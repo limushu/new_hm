@@ -27,10 +27,25 @@ public static class StartupWindow {
  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr window, out Rect rect);
  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
+ [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+ public static double[] LogicalClient(IntPtr window) {
+   var previous = SetThreadDpiAwarenessContext(new IntPtr(-4));
+   try {
+     Rect rect;
+     if (!GetClientRect(window, out rect)) throw new InvalidOperationException("Client size unavailable");
+     var scale = GetDpiForWindow(window) / 96.0;
+     return new double[] { Math.Round(rect.Right / scale), Math.Round(rect.Bottom / scale) };
+   } finally { SetThreadDpiAwarenessContext(previous); }
+ }
 }
 '@
+# Read physical coordinates before converting once to logical pixels. Without
+# matching the app's awareness Windows already virtualizes GetClientRect at 125%.
+[void][StartupWindow]::SetThreadDpiAwarenessContext([IntPtr](-4))
 if ($process.MainWindowHandle -ne [IntPtr]::Zero) {
+  $window = $process.MainWindowHandle
+  $logical = [StartupWindow]::LogicalClient($window)
   $rect = New-Object StartupWindow+Rect
   [void][StartupWindow]::GetWindowRect($process.MainWindowHandle, [ref]$rect)
   $bitmap = New-Object Drawing.Bitmap (($rect.Right - $rect.Left), ($rect.Bottom - $rect.Top))
@@ -45,13 +60,10 @@ if ($process.MainWindowHandle -ne [IntPtr]::Zero) {
       [void]$colors.Add($bitmap.GetPixel($x, $y).ToArgb())
     }
   }
-  $client = New-Object StartupWindow+Rect
-  [void][StartupWindow]::GetClientRect($process.MainWindowHandle, [ref]$client)
-  $scale = [StartupWindow]::GetDpiForWindow($process.MainWindowHandle) / 96.0
   $state.windowImage = @{
     width = $bitmap.Width; height = $bitmap.Height; renderedColors = $colors.Count
-    clientWidth = [math]::Round($client.Right / $scale)
-    clientHeight = [math]::Round($client.Bottom / $scale)
+    clientWidth = $logical[0]
+    clientHeight = $logical[1]
   }
   $bitmap.Dispose()
 }

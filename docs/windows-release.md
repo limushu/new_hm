@@ -1,10 +1,10 @@
-# Windows 1.8.9 测试版
+# Windows 1.9.0 稳定版
 
-本版将最新共用案件功能带到 Windows x64。程序不要求账号，业务数据保存在本机；[本次改动](windows-release-notes.md)与 [iOS 1.8.9](app-store/README.md)共用对象、属性、关系和界面代码。系统能力仍通过[平台驱动](design/platform-driver-map.md)装配。
+本版将最新共用案件功能带到 Windows x64。程序不要求账号，业务数据保存在本机；[本次改动](windows-release-notes.md)与 [iOS 版本](app-store/README.md)共用对象、属性、关系和界面代码。系统能力仍通过[平台驱动](design/platform-driver-map.md)装配。旧版安装用户可在应用内检查更新，也可从 [1.9.0 发布页](https://github.com/limushu/new_hm/releases/tag/v1.9.0)下载安装。
 
 ## 安装与升级
 
-运行 `hm-workspace_1.8.9_windows-x64-setup.exe`，安装到当前 Windows 用户。需要 Microsoft Edge WebView2；缺少时安装器会引导安装，首次安装可能需要联网。无需 Node、Rust 或源码。
+运行 `hm-workspace_1.9.0_windows-x64-setup.exe`，安装到当前 Windows 用户。需要 Microsoft Edge WebView2；缺少时安装器会引导安装，首次安装可能需要联网。无需 Node、Rust 或源码。
 
 旧安装版可覆盖安装，准确数据位置见“设置 → 本地数据”，通常为 `%LOCALAPPDATA%\com.limushu.hm\`。升级前建议在旧版设置中创建完整备份。1.4.3 的 schema 7 会升级到 schema 9，程序会先在 `migration-backups/` 保存原数据库，再事务迁移。保留案件、流程、人员、待办、收支和材料，升级后不要用旧版打开新版数据库。
 
@@ -44,9 +44,19 @@
 
 GitHub 的 `Windows release` 工作流完成核心测试、发布构建、升级签名验证和原生启动/持久化检查，成功后提供 `windows-release` 安装包及 `windows-verification` 截图/报告。候选构建也可在产品源码不变时通过独立 `Windows candidate native checks` 复验，先校验来源、EXE 哈希和升级签名，再执行原生检查。手动触发仅生成测试产物，不变更现有稳定更新入口；发布版本标签仍沿用原有流程。
 
-## 2026-11-22 交付与验证
+## 1.9.0 构建与验证
 
-[下载 Windows 1.8.9 测试包](https://github.com/limushu/new_hm/actions/runs/44982807798/artifacts/14738865848)，解压 `1.8.9/` 后运行安装程序。需要 GitHub 登录；也可将原始 ZIP 转发给其他测试员。当前公开稳定版仍为 1.4.3，测试包需手动覆盖安装。
+Windows 安装包使用主线提交 `e20a1bf246bb147f57913bdf5cb296893f411086` 的公共业务、界面和桌面驱动。未实现的 Windows 登录、同步、转写和系统日历仍按能力契约返回不支持。
+
+本地签名安装包位于 `artifacts/windows/1.9.0/hm-workspace_1.9.0_windows-x64-setup.exe`，SHA-256 为 `ad783d43bed5d59bc9f641db4cd8b2c260418f28a8e0c8f9368bcec6812cb053`。升级公钥签名、受保护版本与篡改拒绝校验通过；同目录提供签名、更新清单、说明和哈希。稳定版安装客户端通过[线上更新清单](https://github.com/limushu/new_hm/releases/latest/download/latest.json)发现新版本。
+
+已完成前端生产构建、100 项单元测试、Rust 三个公共 crate 的测试，以及 16 项 Edge 界面检查（外观、备份文件、案件对象、编辑一致性和设备日程协调）。首轮开发服务器冷启动导航超时，服务器就绪后以 120 秒上限重新执行上述完整 16 项，全部通过；没有因此改变产品代码。
+
+最终打包后的真实 EXE 在隔离虚构工作区通过全部 6 项原生检查：旧库 7→9、业务与材料保留、迁移前原库副本、完整备份哈希、800×600 逻辑客户区及重启持久化。验收工具修正了本机 125% 显示缩放下的坐标虚拟化，并在同一原生调用内读取客户区与 DPI；不修改系统显示设置。报告和截图位于 `artifacts/windows-verification/`。这些检查不等于已全量操作原生界面，也不代表实际麦克风、通知送达或个人云账号已验收。
+
+## 2026-11-22 交付与验证（历史 1.8.9）
+
+[下载 Windows 1.8.9 测试包](https://github.com/limushu/new_hm/actions/runs/44982807798/artifacts/14738865848)，解压 `1.8.9/` 后运行安装程序。需要 GitHub 登录；也可将原始 ZIP 转发给其他测试员。该测试包发布时的稳定版为 1.4.3。
 
 签名候选由[构建任务](https://github.com/limushu/new_hm/actions/runs/44980560412)生成，产品源码 `8858c045711d1011411df99ca79268704654c5ad`。安装包 SHA-256：`9032f63ee4e571f5ffede4381d0beb4084a2e70655ae86ab2bbebeb774ed288b`。已用现有升级公钥验证安装包签名、受保护版本和篡改拒绝；同包文件哈希全部通过，与 1.4.3 保持应用标识、升级公钥和稳定更新地址一致。
 
