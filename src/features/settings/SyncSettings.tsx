@@ -34,8 +34,8 @@ export default function SyncSettings() {
         <Cloud /> iCloud 同步
       </h2>
       <p className="feature-description">
-        开启后，在使用相同案笺账号和 iCloud 账号的 iPhone、iPad
-        之间同步整个工作区，包括案件、人员、日程、收支、材料和录音。
+        开启后，使用相同案笺账号和 iCloud
+        账号的设备可以同步整个工作区，包括案件、人员、日程、收支、材料和录音。
       </p>
       {!status && <p className="field-hint">正在读取同步状态…</p>}
       {status && !status.installed && (

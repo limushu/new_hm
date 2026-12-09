@@ -3,6 +3,8 @@
 pub(crate) mod desktop;
 #[cfg(mobile)]
 mod mobile;
+#[cfg(windows)]
+mod windows;
 use hm_runtime::platform::{DocumentDriver, ExternalOpenDriver, HostDriver, LocalFilesystemDriver};
 use hm_runtime::RuntimeManifest;
 use std::sync::Arc;
@@ -23,6 +25,10 @@ impl NativeDrivers {
 
 pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     use tauri::Manager;
+    #[cfg(windows)]
+    let device = app.path().app_local_data_dir()?.join("windows-device");
+    #[cfg(windows)]
+    let vault = windows::identity::Vault(device.join("credentials"));
     #[cfg(desktop)]
     #[allow(unused_mut)]
     let mut drivers = NativeDrivers {
@@ -30,7 +36,16 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         external_open: Box::new(desktop::DesktopPlatform(app.handle().clone())),
         local_filesystem: Box::new(desktop::DesktopPlatform(app.handle().clone())),
         documents: Arc::new(desktop::documents::DesktopDocuments(app.handle().clone())),
+        #[cfg(not(windows))]
         sync: Arc::new(hm_runtime::platform::UnavailableSync),
+        #[cfg(windows)]
+        sync: Arc::new(windows::cloud::Cloud::new(
+            app.handle().clone(),
+            vault.clone(),
+        )),
+        #[cfg(windows)]
+        manifest: windows::manifest(),
+        #[cfg(not(windows))]
         manifest: RuntimeManifest::desktop(),
     };
     #[cfg(mobile)]
@@ -135,20 +150,26 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         Box::new(hm_runtime::platform::UnavailableNotifications);
     #[cfg(target_os = "ios")]
     let calendar = tauri_plugin_hm_agenda::calendar_driver(app.handle());
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(windows)]
+    let calendar = Box::new(windows::calendar::Outlook(device.join("outlook-consent")));
+    #[cfg(not(any(windows, target_os = "ios")))]
     let calendar: Box<dyn hm_runtime::platform::CalendarDriver> =
         Box::new(hm_runtime::platform::UnavailableCalendar);
     crate::subsystems::agenda::setup(app, notifications, calendar);
     #[cfg(target_os = "ios")]
     let recording = tauri_plugin_hm_recording::driver(app.handle());
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(windows)]
+    let recording = Box::new(windows::recording::Microphone);
+    #[cfg(not(any(windows, target_os = "ios")))]
     let recording = Box::new(hm_runtime::platform::UnavailableRecording);
     app.manage(crate::subsystems::recording::RecordingState(
         std::sync::Mutex::new(hm_application::recording::RecordingService::new(recording)),
     ));
     #[cfg(target_os = "ios")]
     let speech = tauri_plugin_hm_speech::driver(app.handle());
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(windows)]
+    let speech = Box::new(windows::speech::Speech);
+    #[cfg(not(any(windows, target_os = "ios")))]
     let speech = Box::new(hm_runtime::platform::UnavailableSpeech);
     app.manage(crate::subsystems::speech::SpeechState(
         std::sync::Mutex::new(hm_application::speech::SpeechService::new(speech)),
@@ -170,9 +191,20 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     ));
     app.manage(drivers);
     #[cfg(target_os = "ios")]
-    let identity = tauri_plugin_hm_identity::driver(app.handle());
-    #[cfg(not(target_os = "ios"))]
-    let identity = Box::new(hm_runtime::platform::UnavailableIdentity);
-    crate::subsystems::identity::setup(app, identity)?;
+    let identity = || tauri_plugin_hm_identity::driver(app.handle());
+    #[cfg(windows)]
+    let identity = || {
+        Box::new(windows::identity::Login(
+            app.handle().clone(),
+            vault.clone(),
+        ))
+    };
+    #[cfg(not(any(windows, target_os = "ios")))]
+    let identity = || Box::new(hm_runtime::platform::UnavailableIdentity);
+    app.manage(crate::subsystems::research::Research {
+        credentials: identity(),
+        session: Default::default(),
+    });
+    crate::subsystems::identity::setup(app, identity())?;
     Ok(())
 }

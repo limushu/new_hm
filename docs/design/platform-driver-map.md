@@ -1,5 +1,7 @@
 # 平台驱动接入位置
 
+Windows 新增驱动及案件研究接入见[设备配置与验收](../windows-drivers-and-research.md)。
+
 平台装配在 [platforms/mod.rs](../../src-tauri/src/platforms/mod.rs)。前端页面调用子系统命令；业务用例依赖 `hm-runtime` 中的端口；装配层按 `cfg` 选择实现。iOS 原生代码单独放在 Tauri 插件 crate，便于 Cargo/Xcode 编译 Swift，因而不在 `src-tauri/src/platforms/ios/` 下。
 
 | 能力 | 接口 / 用例 | iOS / iPadOS 驱动 | 桌面 / 其他平台 |

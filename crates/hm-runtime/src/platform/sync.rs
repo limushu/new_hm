@@ -48,6 +48,10 @@ pub trait SyncDriver: Send + Sync {
     fn storage_account(&self) -> DriverResult<CloudIdentity> {
         Err(DriverError::unsupported("cloud_account"))
     }
+    /// Explicit user action only. Background work must use storage_account.
+    fn connect_storage(&self) -> DriverResult<CloudIdentity> {
+        self.storage_account()
+    }
     /// Opens a session bound to the authorized cloud account. A provider must
     /// invalidate it on account changes, never silently switch credentials.
     fn open(&self, identity: &ReplicaIdentity) -> DriverResult<Box<dyn SyncSession>>;
@@ -61,6 +65,9 @@ impl<T: SyncDriver + ?Sized> SyncDriver for Arc<T> {
     }
     fn storage_account(&self) -> DriverResult<CloudIdentity> {
         (**self).storage_account()
+    }
+    fn connect_storage(&self) -> DriverResult<CloudIdentity> {
+        (**self).connect_storage()
     }
     fn open(&self, identity: &ReplicaIdentity) -> DriverResult<Box<dyn SyncSession>> {
         (**self).open(identity)

@@ -504,10 +504,9 @@ pub async fn sync_workspaces(app: AppHandle) -> DriverResult<Vec<CloudWorkspace>
         }
         let lease = state.activity.current();
         state.activity.refresh(None)?;
-        let storage = state
-            .activity
-            .guard(state.driver.clone(), lease)
-            .storage_account()?;
+        super::identity::verified(&app, |s| s.verified_user_id())?;
+        let storage = state.driver.connect_storage()?;
+        state.check(lease)?;
         super::identity::verified(&app, |service| {
             let user = service.verified_user_id()?;
             if SyncService::stored_identity(&state.directory)?

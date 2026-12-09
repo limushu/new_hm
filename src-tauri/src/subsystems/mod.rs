@@ -11,6 +11,7 @@ pub mod maintenance;
 #[cfg(mobile)]
 pub mod mobile;
 pub mod recording;
+pub mod research;
 pub mod speech;
 pub mod sync;
 #[cfg(desktop)]
@@ -29,6 +30,7 @@ pub struct RuntimeState {
 pub fn configure(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     #[cfg(any(target_os = "ios", target_os = "android"))]
     let builder = builder
+        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_hm_host::init())
         .plugin(tauri_plugin_hm_documents::init());
     #[cfg(target_os = "ios")]

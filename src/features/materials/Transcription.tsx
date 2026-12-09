@@ -65,7 +65,7 @@ export default function Transcription({
       if (!available.installed || !available.onDevice)
         throw new Error('这台设备暂不支持所选语言的设备内识别，请更换语言或稍后重试。');
       if (available.authorization === 'denied' || available.authorization === 'restricted')
-        throw new Error('请在 iPhone 设置中允许案笺使用语音识别，再返回重试。');
+        throw new Error('请在系统设置中允许案笺使用语音识别，再返回重试。');
       job.current = id;
       documentId.current = crypto.randomUUID();
       const request = startTranscription(id, item.id, selectedLanguage);

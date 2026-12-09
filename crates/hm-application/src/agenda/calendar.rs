@@ -96,6 +96,10 @@ impl CalendarService {
             {
                 return Err(invalid());
             }
+            let mut state = state;
+            if state.links.is_empty() {
+                state.provider = driver.provider().map(str::to_owned);
+            }
             state
         } else {
             Links {

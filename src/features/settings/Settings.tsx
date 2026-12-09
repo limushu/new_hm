@@ -12,6 +12,7 @@ import Welcome from '../../components/Welcome';
 import PrivacyPolicy from './PrivacyPolicy';
 import BackupFiles from './BackupFiles';
 import AccountSettings from './AccountSettings';
+import ResearchSettings from '../research/ResearchSettings';
 import SyncSettings from './SyncSettings';
 import DeviceAgendaSettings from './DeviceAgendaSettings';
 import AccentPicker from './AccentPicker';
@@ -168,6 +169,7 @@ export default function Settings({
         </div>
       </section>
       <AccountSettings />
+      <ResearchSettings />
       <SyncSettings />
       <section className="settings-section">
         <h2>备份与恢复</h2>

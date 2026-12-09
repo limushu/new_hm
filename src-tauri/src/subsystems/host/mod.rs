@@ -24,6 +24,9 @@ pub(super) fn configure(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<t
                 .build(),
         )
         .on_window_event(|window, event| {
+            if window.label() != "main" {
+                return;
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let close_to_tray =
                     access(&window.state::<AppState>(), |s| s.setting("close_to_tray"))

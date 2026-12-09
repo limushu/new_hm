@@ -3,6 +3,7 @@ import { useBackNavigation } from '../../components/useBackNavigation';
 import Dialog from '../../components/Dialog';
 import RetainedView from '../../components/RetainedView';
 import Select from '../../components/Select';
+import CaseResearch from '../research/CaseResearch';
 import CaseOverview from './CaseOverview';
 import CaseChronicle from './CaseChronicle';
 import CaseQuickActions from './CaseQuickActions';
@@ -469,6 +470,7 @@ export default function CasePage({
               <RetainedView active={tab === 'overview'}>
                 <div className="case-overview-content">
                   <CaseChronicle item={item} data={data} save={save} />
+                  <CaseResearch key={item.id} item={item} data={data} save={save} />
                   <details
                     className="case-workspace-details"
                     onToggle={(e) => setArchiveOpen(e.currentTarget.open)}

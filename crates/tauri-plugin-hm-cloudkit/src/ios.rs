@@ -1,27 +1,12 @@
 use hm_runtime::platform::{
     CloudIdentity, DriverError, DriverResult, ReplicaIdentity, SyncDriver, SyncHead, SyncSession,
 };
-use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-use std::{
-    fs::File,
-    io::{Read, Write},
-};
+use serde::Deserialize;
+use std::io::Read;
 use tauri::{plugin::PluginHandle, Manager};
 
 tauri::ios_plugin_binding!(init_plugin_hm_cloudkit);
-const CHUNK: u64 = 16 * 1024 * 1024;
-const MAX_BLOB: u64 = 16 * 1024 * 1024 * 1024;
-fn valid(hash: &str) -> bool {
-    hash.len() == 64
-        && hash
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-fn invalid() -> DriverError {
-    DriverError::invalid_state("sync_data_invalid")
-}
-
+use crate::blobs::{invalid, valid, BlobTransport};
 #[derive(Clone)]
 struct Bridge(PluginHandle<tauri::Wry>);
 #[derive(Default, Deserialize)]
@@ -106,22 +91,6 @@ struct Session {
     identity: ReplicaIdentity,
     id: String,
 }
-#[derive(Serialize, Deserialize)]
-struct BlobIndex {
-    format: u8,
-    digest: String,
-    size: u64,
-    parts: Vec<String>,
-}
-struct Download {
-    file: File,
-    _directory: tempfile::TempDir,
-}
-impl Read for Download {
-    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-        self.file.read(buffer)
-    }
-}
 impl Session {
     fn call(&self, command: &str, mut value: serde_json::Value) -> DriverResult<Reply> {
         value["sessionId"] = self.id.clone().into();
@@ -144,140 +113,11 @@ impl SyncSession for Session {
             .exists
             .unwrap_or(false))
     }
-    fn put_blob(&mut self, hash: &str, source: &mut dyn Read) -> DriverResult<u64> {
-        if !valid(hash) {
-            return Err(invalid());
-        }
-        let directory = tempfile::Builder::new()
-            .prefix("hm-cloudkit-upload-")
-            .tempdir()?;
-        let mut whole = Sha256::new();
-        let mut size = 0;
-        let mut parts = vec![];
-        loop {
-            let path = directory.path().join("part");
-            let mut file = File::create(&path)?;
-            let mut chunk = (&mut *source).take(CHUNK);
-            let mut part = Sha256::new();
-            let mut buffer = [0u8; 65536];
-            let mut bytes = 0;
-            loop {
-                let read = chunk.read(&mut buffer)?;
-                if read == 0 {
-                    break;
-                }
-                file.write_all(&buffer[..read])?;
-                part.update(&buffer[..read]);
-                whole.update(&buffer[..read]);
-                bytes += read as u64;
-            }
-            if bytes == 0 {
-                break;
-            }
-            size += bytes;
-            if size > MAX_BLOB {
-                return Err(invalid());
-            }
-            file.sync_all()?;
-            drop(file);
-            let digest = format!("{:x}", part.finalize());
-            if !self
-                .call(
-                    "exists",
-                    serde_json::json!({"digest":digest,"kind":"chunk"}),
-                )?
-                .exists
-                .unwrap_or(false)
-            {
-                let reply = self.call(
-                    "putChunk",
-                    serde_json::json!({"digest":digest,"path":path,"size":bytes}),
-                )?;
-                if reply.written != Some(bytes) {
-                    return Err(DriverError::invalid_state("sync_upload_incomplete"));
-                }
-            }
-            parts.push(digest);
-        }
-        if format!("{:x}", whole.finalize()) != hash {
-            return Err(invalid());
-        }
-        let json = serde_json::to_string(&BlobIndex {
-            format: 1,
-            digest: hash.into(),
-            size,
-            parts,
-        })
-        .map_err(|_| invalid())?;
-        self.call("putIndex", serde_json::json!({"digest":hash,"json":json}))?;
-        Ok(size)
+    fn put_blob(&mut self, h: &str, r: &mut dyn Read) -> DriverResult<u64> {
+        BlobTransport::put_blob(self, h, r)
     }
-    fn get_blob(&mut self, hash: &str) -> DriverResult<Box<dyn Read>> {
-        if !valid(hash) {
-            return Err(invalid());
-        }
-        let json = self
-            .call("getIndex", serde_json::json!({"digest":hash}))?
-            .json
-            .ok_or_else(invalid)?;
-        if json.len() > 128 * 1024 {
-            return Err(invalid());
-        }
-        let index: BlobIndex = serde_json::from_str(&json).map_err(|_| invalid())?;
-        if index.format != 1
-            || index.digest != hash
-            || index.size > MAX_BLOB
-            || index.parts.len() > 1024
-            || index.parts.iter().any(|p| !valid(p))
-        {
-            return Err(invalid());
-        }
-        let directory = tempfile::Builder::new()
-            .prefix("hm-cloudkit-download-")
-            .tempdir()?;
-        let mut file = File::create(directory.path().join("blob"))?;
-        let mut whole = Sha256::new();
-        let mut total = 0u64;
-        for digest in index.parts {
-            let path = directory.path().join("part");
-            // Each target must be absent for the native complete-copy operation.
-            if path.exists() {
-                std::fs::remove_file(&path)?;
-            }
-            self.call("getChunk", serde_json::json!({"digest":digest,"path":path}))?;
-            let mut input = File::open(path)?;
-            let mut part = Sha256::new();
-            let mut buffer = [0u8; 65536];
-            let mut size = 0;
-            loop {
-                let count = input.read(&mut buffer)?;
-                if count == 0 {
-                    break;
-                }
-                size += count as u64;
-                total += count as u64;
-                if size > CHUNK || total > index.size {
-                    return Err(invalid());
-                }
-                part.update(&buffer[..count]);
-                whole.update(&buffer[..count]);
-                file.write_all(&buffer[..count])?;
-            }
-            if format!("{:x}", part.finalize()) != digest {
-                return Err(invalid());
-            }
-        }
-        if total != index.size || format!("{:x}", whole.finalize()) != hash {
-            return Err(invalid());
-        }
-        file.flush()?;
-        drop(file);
-        // File::create is write-only; reopen after assembling the verified payload.
-        let file = File::open(directory.path().join("blob"))?;
-        Ok(Box::new(Download {
-            file,
-            _directory: directory,
-        }))
+    fn get_blob(&mut self, h: &str) -> DriverResult<Box<dyn Read>> {
+        BlobTransport::get_blob(self, h)
     }
     fn publish(
         &mut self,
@@ -300,5 +140,39 @@ impl SyncSession for Session {
 impl Drop for Session {
     fn drop(&mut self) {
         let _ = self.call("sessionClose", serde_json::json!({}));
+    }
+}
+impl BlobTransport for Session {
+    fn exists(&self, kind: &str, h: &str) -> DriverResult<bool> {
+        Ok(self
+            .call("exists", serde_json::json!({"kind":kind,"digest":h}))?
+            .exists
+            .unwrap_or(false))
+    }
+    fn put_chunk(&self, h: &str, path: &std::path::Path, size: u64) -> DriverResult<()> {
+        if self
+            .call(
+                "putChunk",
+                serde_json::json!({"digest":h,"path":path,"size":size}),
+            )?
+            .written
+            != Some(size)
+        {
+            return Err(DriverError::invalid_state("sync_upload_incomplete"));
+        }
+        Ok(())
+    }
+    fn get_chunk(&self, h: &str, path: &std::path::Path) -> DriverResult<()> {
+        self.call("getChunk", serde_json::json!({"digest":h,"path":path}))?;
+        Ok(())
+    }
+    fn put_index(&self, h: &str, json: &str) -> DriverResult<()> {
+        self.call("putIndex", serde_json::json!({"digest":h,"json":json}))?;
+        Ok(())
+    }
+    fn get_index(&self, h: &str) -> DriverResult<String> {
+        self.call("getIndex", serde_json::json!({"digest":h}))?
+            .json
+            .ok_or_else(invalid)
     }
 }

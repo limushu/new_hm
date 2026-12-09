@@ -1,7 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { projectIdentityConfig } from './identity-config.mjs';
-import { identityAuthPatch, nativeAuthCallback } from './identity-auth-config.mjs';
+import {
+  identityAuthPatch,
+  nativeAuthCallback,
+  windowsAuthCallback,
+} from './identity-auth-config.mjs';
 
 if (!process.argv.includes('--apply')) {
   console.log(
@@ -36,10 +40,12 @@ if (!process.argv.includes('--apply')) {
   if (!verified.ok) throw new Error('Cannot verify Auth routing configuration');
   const auth = await verified.json();
   if (
-    !auth.uri_allow_list
-      ?.split(',')
-      .map((v) => v.trim())
-      .includes(nativeAuthCallback) ||
+    ![nativeAuthCallback, windowsAuthCallback].every((route) =>
+      auth.uri_allow_list
+        ?.split(',')
+        .map((v) => v.trim())
+        .includes(route),
+    ) ||
     auth.security_manual_linking_enabled !== true
   )
     throw new Error('Native callback or manual identity linking was not persisted');

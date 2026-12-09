@@ -2,6 +2,9 @@
 use super::{DriverError, DriverResult};
 
 pub trait IdentityDriver: Send + Sync {
+    fn callback_url(&self) -> &'static str {
+        "anjian://auth/callback"
+    }
     fn installed(&self) -> bool;
     fn load(&self, project: &str) -> DriverResult<Option<String>>;
     /// Replace atomically; a failed write must leave the previous credential intact.

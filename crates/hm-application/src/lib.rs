@@ -3,6 +3,7 @@ pub mod backup;
 pub mod dictation;
 pub mod documents;
 pub mod recording;
+pub mod research;
 pub mod speech;
 pub mod sync;
 

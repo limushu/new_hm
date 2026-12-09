@@ -2,7 +2,7 @@ project_id = "anjian"
 
 [auth]
 site_url = "anjian://auth/callback"
-additional_redirect_urls = ["anjian://auth/callback"]
+additional_redirect_urls = ["anjian://auth/callback", "http://127.0.0.1:47382/auth/callback"]
 jwt_expiry = 3600
 enable_signup = true
 enable_manual_linking = true

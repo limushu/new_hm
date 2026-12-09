@@ -6,7 +6,7 @@ final class IdentityCredentials {
   private let service: String
   init(service: String = "com.limushu.hm.identity") { self.service = service }
   private func query(_ project: String) throws -> [String: Any] {
-    guard project.range(of: "^[a-z0-9]{20}$", options: .regularExpression) != nil else {
+    guard ["external.zhiexa.mcp", "external.research.deepseek", "external.research.openai"].contains(project) || (project.hasPrefix("external.zhiexa.thread.") && UUID(uuidString: String(project.dropFirst("external.zhiexa.thread.".count))) != nil) || project.range(of: "^[a-z0-9]{20}$", options: .regularExpression) != nil else {
       throw NSError(domain: "identity_configuration_invalid", code: 0)
     }
     return [kSecClass as String: kSecClassGenericPassword,

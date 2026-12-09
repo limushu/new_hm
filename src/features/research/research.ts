@@ -1,0 +1,74 @@
+import { nativeInvoke } from '../../platform/ipc';
+export type Provider = 'zhihe' | 'deepseek' | 'openai';
+export const labels: Record<Provider, string> = {
+  zhihe: '智合 · 数字员工',
+  deepseek: 'DeepSeek',
+  openai: 'OpenAI',
+};
+export type Schema = { type?: string; title?: string; description?: string; enum?: unknown[] };
+export type Tool = {
+  name: string;
+  description: string;
+  inputSchema: { type?: string; properties?: Record<string, Schema>; required?: string[] };
+};
+export type Catalog = { connection: string; tools: Tool[] };
+export type Turn = { question: string; answer: string };
+export const invoke = nativeInvoke;
+export const status = () => invoke<{ installed: boolean; configured: boolean }>('research_status');
+export const modelStatus = (provider: Exclude<Provider, 'zhihe'>) =>
+  invoke<string | null>('research_model_status', { provider });
+export function promptKey(t: Tool) {
+  const props = t.inputSchema.properties ?? {};
+  const strings = Object.keys(props).filter((k) => props[k].type === 'string' && !props[k].enum);
+  return (
+    [
+      'prompt',
+      'question',
+      'query',
+      'instruction',
+      'instructions',
+      'message',
+      'task',
+      'task_description',
+      'description',
+      'content',
+      'input',
+      'text',
+    ].find((k) => strings.includes(k)) ??
+    (strings.length === 1 && !/(?:id|url|token|cursor)$/i.test(strings[0]) ? strings[0] : undefined)
+  );
+}
+export function primaryTool(tools: Tool[]) {
+  return (
+    tools.find(
+      (t) =>
+        promptKey(t) &&
+        /dispatch|delegate|ask|research|submit|run_task|create_task|send|派发|研究/i.test(t.name),
+    ) ??
+    tools.find((t) => promptKey(t)) ??
+    tools[0]
+  );
+}
+export function researchQuestion(question: string, excerpt: string) {
+  return [question.trim(), excerpt.trim() ? '律师选定的材料摘录\n' + excerpt.trim() : '']
+    .filter(Boolean)
+    .join('\n\n');
+}
+export function argsFor(t: Tool, extra: string, prompt: string, history: Turn[]) {
+  const a: unknown = JSON.parse(extra.trim() || '{}');
+  if (!a || typeof a !== 'object' || Array.isArray(a))
+    throw new Error('补充参数须为一个 JSON 对象');
+  const args: Record<string, unknown> = { ...a };
+  const key = promptKey(t);
+  if (key) {
+    if (!prompt.trim()) throw new Error('请填写研究问题');
+    args[key] = [
+      '请为经办律师研究以下问题。区分事实、争点、依据与待核实事项，给出可核验出处，无法核验时直接说明。',
+      ...history.flatMap((v) => ['上轮提问\n' + v.question, '上轮回复\n' + v.answer]),
+      prompt,
+    ].join('\n\n');
+  }
+  for (const k of t.inputSchema.required ?? [])
+    if (args[k] === undefined || args[k] === '') throw new Error('请补充工具参数 ' + k);
+  return args;
+}

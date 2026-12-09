@@ -1,5 +1,7 @@
 export const nativeAuthCallback = 'anjian://auth/callback';
 
+export const windowsAuthCallback = 'http://127.0.0.1:47382/auth/callback';
+
 /** Only native routing/linking settings are changed; provider credentials remain untouched. */
 export function identityAuthPatch(current) {
   const patch = {};
@@ -11,8 +13,9 @@ export function identityAuthPatch(current) {
         .filter(Boolean),
     ),
   ];
-  if (!redirects.includes(nativeAuthCallback)) {
-    redirects.push(nativeAuthCallback);
+  for (const route of [nativeAuthCallback, windowsAuthCallback]) {
+    if (redirects.includes(route)) continue;
+    redirects.push(route);
     patch.uri_allow_list = redirects.join(',');
   }
   if (current.security_manual_linking_enabled !== true)

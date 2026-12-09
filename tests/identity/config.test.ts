@@ -1,6 +1,10 @@
 import { expect, test } from 'vitest';
 import { identityConfig, projectIdentityConfig } from '../../scripts/identity-config.mjs';
-import { identityAuthPatch, nativeAuthCallback } from '../../scripts/identity-auth-config.mjs';
+import {
+  identityAuthPatch,
+  nativeAuthCallback,
+  windowsAuthCallback,
+} from '../../scripts/identity-auth-config.mjs';
 
 test('未配置托管服务时不宣告登录可用；只接受公开客户端 key', () => {
   expect(identityConfig({})).toEqual({ configured: false });
@@ -63,7 +67,7 @@ test('原生回调配置保留现有应用网址和提供器密钥，重复应�
   };
   const patch = identityAuthPatch(current);
   expect(patch).toEqual({
-    uri_allow_list: `https://existing.example/callback,${nativeAuthCallback}`,
+    uri_allow_list: `https://existing.example/callback,${nativeAuthCallback},${windowsAuthCallback}`,
     security_manual_linking_enabled: true,
   });
   expect(identityAuthPatch({ ...current, ...patch })).toEqual({});
@@ -75,7 +79,7 @@ test('原生回调配置保留现有应用网址和提供器密钥，重复应�
     }),
   ).toEqual({
     site_url: nativeAuthCallback,
-    uri_allow_list: nativeAuthCallback,
+    uri_allow_list: `${nativeAuthCallback},${windowsAuthCallback}`,
     security_manual_linking_enabled: true,
   });
 });

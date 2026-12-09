@@ -136,13 +136,17 @@ fn account(value: &Value) -> DriverResult<Account> {
 /// PKCE protects the authorization code; reject implicit tokens, wrong routes and
 /// ambiguous parameters rather than importing a bearer from an incoming URL.
 pub fn callback_code(callback: &str) -> DriverResult<String> {
+    callback_code_for(callback, CALLBACK)
+}
+fn callback_code_for(callback: &str, expected: &str) -> DriverResult<String> {
+    let route = Url::parse(expected).map_err(|_| failure("identity_callback_invalid"))?;
     let url = Url::parse(callback).map_err(|_| failure("identity_callback_invalid"))?;
-    if url.scheme() != "anjian"
-        || url.host_str() != Some("auth")
-        || url.path() != "/callback"
+    if url.scheme() != route.scheme()
+        || url.host_str() != route.host_str()
+        || url.path() != route.path()
         || !url.username().is_empty()
         || url.password().is_some()
-        || url.port().is_some()
+        || url.port() != route.port()
         || url.fragment().is_some()
     {
         return Err(failure("identity_callback_invalid"));
@@ -320,7 +324,7 @@ impl IdentityService {
             .map_err(|_| failure("identity_configuration_invalid"))?;
         url.query_pairs_mut()
             .append_pair("provider", provider.name())
-            .append_pair("redirect_to", CALLBACK)
+            .append_pair("redirect_to", self.driver.callback_url())
             .append_pair("code_challenge", &pkce_challenge(&verifier))
             .append_pair("code_challenge_method", "s256");
         if provider == Provider::Azure {
@@ -363,8 +367,10 @@ impl IdentityService {
                 return Err(failure("identity_response_invalid"));
             }
         }
-        let callback = self.driver.authorize(url.as_str(), CALLBACK)?;
-        let code = callback_code(&callback)?;
+        let callback = self
+            .driver
+            .authorize(url.as_str(), self.driver.callback_url())?;
+        let code = callback_code_for(&callback, self.driver.callback_url())?;
         let reply = self.backend.request(
             "POST",
             "/auth/v1/token?grant_type=pkce",

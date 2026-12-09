@@ -33,6 +33,7 @@ jobs:
       - name: Build signed updater and installer
         run: npm run desktop:build -- --ci
         env:
+          ANJIAN_CLOUDKIT_WEB_API_TOKEN: ${{ vars.ANJIAN_CLOUDKIT_WEB_API_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       - run: npm run artifacts:release

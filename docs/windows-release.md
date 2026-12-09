@@ -1,14 +1,16 @@
-# Windows 1.9.0 稳定版
+# Windows 1.10.0 稳定版
 
-本版将最新共用案件功能带到 Windows x64。程序不要求账号，业务数据保存在本机；[本次改动](windows-release-notes.md)与 [iOS 版本](app-store/README.md)共用对象、属性、关系和界面代码。系统能力仍通过[平台驱动](design/platform-driver-map.md)装配。旧版安装用户可在应用内检查更新，也可从 [1.9.0 发布页](https://github.com/limushu/new_hm/releases/tag/v1.9.0)下载安装。
+本版将最新共用案件功能带到 Windows x64。程序不要求账号，业务数据保存在本机；[本次改动](windows-release-notes.md)与 [iOS 版本](app-store/README.md)共用对象、属性、关系和界面代码。系统能力仍通过[平台驱动](design/platform-driver-map.md)装配。旧版安装用户可在应用内检查更新，也可从 [1.10.0 发布页](https://github.com/limushu/new_hm/releases/tag/v1.10.0)下载安装。
 
 ## 安装与升级
 
-运行 `hm-workspace_1.9.0_windows-x64-setup.exe`，安装到当前 Windows 用户。需要 Microsoft Edge WebView2；缺少时安装器会引导安装，首次安装可能需要联网。无需 Node、Rust 或源码。
+运行 `hm-workspace_1.10.0_windows-x64-setup.exe`，安装到当前 Windows 用户。需要 Microsoft Edge WebView2；缺少时安装器会引导安装，首次安装可能需要联网。无需 Node、Rust 或源码。
 
 旧安装版可覆盖安装，准确数据位置见“设置 → 本地数据”，通常为 `%LOCALAPPDATA%\com.limushu.hm\`。升级前建议在旧版设置中创建完整备份。1.4.3 的 schema 7 会升级到 schema 9，程序会先在 `migration-backups/` 保存原数据库，再事务迁移。保留案件、流程、人员、待办、收支和材料，升级后不要用旧版打开新版数据库。
 
 安装包不含开发者数据。升级包使用现有升级公钥验证来源，Windows 发布者代码签名尚未配置；两者属于不同机制。当前关闭窗口可按设置驻留托盘，明确退出后停止后台工作。
+
+详细设置见[Windows 驱动与案件研究](windows-drivers-and-research.md)。
 
 ## 功能范围
 
@@ -16,15 +18,16 @@
 | --- | --- |
 | 案件、时间轴、节点、人员与关系 | 支持 |
 | 自定义属性、标签、重要程度、关联已有/新对象 | 支持 |
-| 本地材料、文档编辑、预览、录音归档 | 支持；录音使用 WebView2 和系统麦克风权限 |
+| 本地材料、文档编辑、预览、录音归档 | 支持，本机录音需要可用麦克风及设备权限 |
 | 收支、费用图表、日程与待办 | 支持 |
 | 深浅主题、跟随系统、自定义强调色 | 支持 |
 | 完整 ZIP 备份、文件恢复、目录自动备份 | 支持；备份文件可手动搬到其他设备，不是自动同步 |
 | 日程系统通知、托盘、开机启动、签名更新 | 支持；应用须运行，设备须允许通知 |
-| 案笺账号、Apple/Google/Microsoft 登录 | Windows 驱动待接入 |
-| iCloud/OneDrive/Google Drive 自动同步 | Windows 驱动待接入 |
-| 语音转写与正文语音输入 | Windows 识别驱动待接入 |
-| 写入设备系统日历 | Windows 日历驱动待接入 |
+| 案件研究 | 案件内提问、添加摘录、跨服务复核、保存草稿。智合、DeepSeek 与 OpenAI 分别配置凭据 |
+| 案笺账号 | 使用系统浏览器授权，当前可选身份提供方以服务端配置为准 |
+| iCloud 自动同步 | 已接入 CloudKit 驱动，本次稳定包未配置容器的 Web API Token，无法开启自动同步 |
+| 语音转写与正文语音输入 | 需已安装对应的 Windows 桌面语音识别组件 |
+| 写入设备日历 | 需已配置默认日历的经典 Outlook |
 
 日程、通知与备份沿用公共子系统。不会将 Windows SQLite/WAL 直接放进 iCloud Drive，也不会把复制文件称作跨设备自动同步。
 
@@ -44,7 +47,7 @@
 
 GitHub 的 `Windows release` 工作流完成核心测试、发布构建、升级签名验证和原生启动/持久化检查，成功后提供 `windows-release` 安装包及 `windows-verification` 截图/报告。候选构建也可在产品源码不变时通过独立 `Windows candidate native checks` 复验，先校验来源、EXE 哈希和升级签名，再执行原生检查。手动触发仅生成测试产物，不变更现有稳定更新入口；发布版本标签仍沿用原有流程。
 
-## 1.9.0 构建与验证
+## 历史版本 1.9.0 构建与验证
 
 Windows 安装包使用主线提交 `e20a1bf246bb147f57913bdf5cb296893f411086` 的公共业务、界面和桌面驱动。未实现的 Windows 登录、同步、转写和系统日历仍按能力契约返回不支持。
 
