@@ -41,6 +41,20 @@ async function localSite(root) {
   throw Error('Test WebView was not available on its isolated debugging port');
 }
 
+async function openFixtureHome(view, url) {
+  // The real embedded window starts its first navigation before the fixture gets attached.
+  // A concurrent completion can abort our first goto. Retry the local fixture only.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await view.goto(url, { waitUntil: 'domcontentloaded' });
+      await view.locator('.home-page').waitFor({ timeout: 4000 });
+      return;
+    } catch (error) {
+      if (attempt === 2 || !String(error).includes('ERR_ABORTED')) throw error;
+      await delay(250);
+    }
+  }
+}
 export async function verifyWebReply(page, dialog, root) {
   await dialog.getByRole('button', { name: /连接 · / }).click();
   await dialog.getByRole('button', { name: '切换模型与服务' }).click();
@@ -59,7 +73,7 @@ export async function verifyWebReply(page, dialog, root) {
           })
         : route.abort(),
     );
-    await view.goto(home);
+    await openFixtureHome(view, home);
     const word = readFileSync(new URL('./fixtures/sample-report.docx', import.meta.url));
     await view.evaluate((base64) => {
       const turns = [];
@@ -240,7 +254,7 @@ export async function verifyWebsiteResume(dialog, root) {
           '<script>document.querySelector("button").onclick=()=>{const q=document.querySelector("textarea").value;const row=document.querySelector("section").cloneNode(true);row.dataset.roundId="r3";row.querySelector(".user-message__bubble").textContent=q;row.querySelector(".assistant-message__text").textContent="原网页话题已续接";document.querySelector("main").append(row);}</script>',
       });
     });
-    await view.goto(home);
+    await openFixtureHome(view, home);
     await chat.getByLabel('继续追问').fill('重新打开后继续本话题');
     await chat.getByRole('button', { name: '发送给智合' }).click();
     await expect(chat.locator('.ca-answer').last()).toHaveText('原网页话题已续接', {

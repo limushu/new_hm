@@ -268,10 +268,14 @@ export default function CaseChat({
   const empty = !turns.length && !pending;
   const [snapshot, setSnapshot] = useState('');
   async function getDocument(index: number, name: string) {
-    if (!work || !chat.handle) return;
+    if (!chat.handle) return;
     const turn = turns
       .slice(0, index)
       .filter((t) => t.state !== 'stopped' && t.state !== 'interrupted').length;
+    if (!work) {
+      await command('export_chat_document', { caseId, id: chat.handle, turn, name });
+      return;
+    }
     const id = await work.save('archive_chat_document', { caseId, id: chat.handle, turn, name });
     chat.replace(
       turns.map((t, i) => (i === index ? { ...t, fileIds: { ...t.fileIds, [name]: id } } : t)),
@@ -484,14 +488,13 @@ export default function CaseChat({
                           <p key={j}>{p}</p>
                         ))}
                       </div>
-                      {work &&
-                        chat.handle &&
+                      {chat.handle &&
                         (t.state === 'complete' || t.state === 'length') &&
                         (t.documents ?? []).map((name) => {
                           const id = t.fileIds?.[name];
                           const filed =
                             id &&
-                            work.data.materials.some(
+                            work?.data.materials.some(
                               (m) => m.id === id && m.caseId === caseId && !m.deletedAt,
                             );
                           return (
@@ -512,7 +515,11 @@ export default function CaseChat({
                                 <small>
                                   {filed
                                     ? '已存入本案材料 · 打开 Word'
-                                    : '从' + service.label + '取回并归档'}
+                                    : chat.archivingDocument === name
+                                      ? '正在取回 Word 原件…'
+                                      : work
+                                        ? '从' + service.label + '取回并归档'
+                                        : '保存到本机'}
                                 </small>
                               </span>
                               {filed ? <ArrowUpRight size={15} /> : <FolderDown size={15} />}

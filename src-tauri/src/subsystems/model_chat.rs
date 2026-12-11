@@ -76,6 +76,31 @@ pub fn archive_chat_transcript(
         .state::<ModelChat>()
         .archive_transcript(&store, &case_id, &id)
 }
+#[tauri::command]
+pub async fn export_chat_document(
+    window: WebviewWindow,
+    case_id: String,
+    id: String,
+    turn: usize,
+    name: String,
+) -> DriverResult<bool> {
+    use crate::platforms::NativeDrivers;
+    use hm_runtime::Capability;
+    local(&window)?;
+    let model = window.state::<ModelChat>();
+    let bytes = model.document_bytes(&case_id, &id, turn, &name).await?;
+    let app = window.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let platform = app.state::<NativeDrivers>();
+        platform.manifest().require(Capability::FileExport)?;
+        platform
+            .documents
+            .export("保存对话文件", &name, &mut bytes.as_slice())
+            .map(|r| r.is_some())
+    })
+    .await
+    .map_err(|_| error("storage_unavailable"))?
+}
 #[tauri::command(async)]
 pub fn model_history_receipt(
     window: WebviewWindow,

@@ -130,6 +130,10 @@ export interface CaseInput {
 }
 export type ProceedingInput = Pick<Proceeding, 'id' | 'stage' | 'caseNumber' | 'court' | 'judge'>;
 export interface Commands {
+  export_chat_document: {
+    args: { caseId: string; id: string; turn: number; name: string };
+    result: boolean;
+  };
   archive_chat_document: {
     args: { caseId: string; id: string; turn: number; name: string };
     result: string;

@@ -45,6 +45,7 @@ export function useModelConversation({
   const [partial, setPartial] = useState('');
   const [stopping, setStopping] = useState(false);
   const [connectionError, setConnectionError] = useState('');
+  const [archivingDocument, setArchivingDocument] = useState('');
   const active = useRef<{ id: string; ready: boolean; stopped: boolean } | null>(null);
   const [status, setStatus] = useState<ModelStatus>('closed'),
     [question, setQuestion] = useState(initialQuestion),
@@ -229,6 +230,8 @@ export function useModelConversation({
       const next = [...turns, completed];
       rememberChat(scope, r.conversationId, next);
       setTurns(next);
+      setPending('');
+      setPartial('');
       setHandle(r.conversationId);
       setToCollect(undefined);
       setUncertain(false);
@@ -243,14 +246,16 @@ export function useModelConversation({
             (t) => t.state !== 'stopped' && t.state !== 'interrupted',
           ).length;
           let failure = '';
+          const fileIds: Record<string, string> = {};
           for (const name of completed.documents) {
+            setArchivingDocument(name);
             try {
-              completed.fileIds[name] = await archiveDocument(r.conversationId, ordinal, name);
+              fileIds[name] = await archiveDocument(r.conversationId, ordinal, name);
             } catch (error) {
               failure = errorMessage(error);
             }
           }
-          const archived = [...turns, { ...completed, fileIds: { ...completed.fileIds } }];
+          const archived = [...turns, { ...completed, fileIds }];
           rememberChat(scope, r.conversationId, archived);
           setTurns(archived);
           if (failure) setError(failure);
@@ -295,6 +300,7 @@ export function useModelConversation({
       throw e;
     } finally {
       setPending('');
+      setArchivingDocument('');
       active.current = null;
       setStopping(false);
       onBusy?.(false);
@@ -312,6 +318,7 @@ export function useModelConversation({
       });
   }
   return {
+    archivingDocument,
     status,
     opening,
     handle,

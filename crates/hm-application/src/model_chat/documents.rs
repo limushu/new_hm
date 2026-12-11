@@ -93,14 +93,34 @@ impl ModelChat {
         if !valid_name(name) {
             return Err(err("model_document_missing"));
         }
-        let (thread, source) = self.history()?.source(case, session, turn, name)?;
         let id = material_id(case, session, &format!("output/{turn}/{name}"))?;
+        self.history()?.case_session(case, session)?;
         {
             let store = workspace.lock()?;
             if existing(&store, case, &id)? {
                 return self.history()?.record_output(session, turn, name, &id);
             }
         }
+        let bytes = self.document_bytes(case, session, turn, name).await?;
+        let store = workspace.lock()?;
+        if !existing(&store, case, &id)? {
+            store
+                .import_reader_with_id(&target(case), name, &mut bytes.as_slice(), &id)
+                .map_err(core_error)?;
+        }
+        self.history()?.record_output(session, turn, name, &id)
+    }
+    pub async fn document_bytes(
+        &self,
+        case: &str,
+        session: &str,
+        turn: usize,
+        name: &str,
+    ) -> DriverResult<Vec<u8>> {
+        if !valid_name(name) {
+            return Err(err("model_document_missing"));
+        }
+        let (thread, source) = self.history()?.source(case, session, turn, name)?;
         let provider = &thread.scope.provider;
         {
             let mut state = self.lock()?;
@@ -113,13 +133,7 @@ impl ModelChat {
         let _active = super::Changing(self, provider);
         let bytes = self.driver(provider)?.document(&source).await?;
         Store::validate_word_original(&bytes).map_err(|_| err("model_document_invalid"))?;
-        let store = workspace.lock()?;
-        if !existing(&store, case, &id)? {
-            store
-                .import_reader_with_id(&target(case), name, &mut bytes.as_slice(), &id)
-                .map_err(core_error)?;
-        }
-        self.history()?.record_output(session, turn, name, &id)
+        Ok(bytes)
     }
     /// An immutable snapshot belongs to the case and travels with its materials.
     /// The same session revision always resolves to the same material, including after a retry.

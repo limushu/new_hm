@@ -56,6 +56,22 @@ impl ModelDriver for Fake {
             Ok(())
         })
     }
+    fn document<'a>(&'a self, source: &'a documents::Source) -> Async<'a, Vec<u8>> {
+        Box::pin(async move {
+            assert_eq!(source.case_id, CASE);
+            assert_eq!(source.question, "请交付示例");
+            assert_eq!(source.ordinal, 0);
+            assert_eq!(source.cursor, "provider-private-cursor");
+            if !self.configured.load(Ordering::SeqCst) {
+                return Err(err("main_chat_login"));
+            }
+            if source.name == "损坏.docx" {
+                Ok(b"<html>login</html>".to_vec())
+            } else {
+                Ok(include_bytes!("../../../../tests/native/fixtures/sample-report.docx").to_vec())
+            }
+        })
+    }
     fn run<'a>(
         &'a self,
         t: Exchange<'a>,
@@ -81,7 +97,11 @@ impl ModelDriver for Fake {
             }
             emit(Event::Delta("yes".into()))?;
             Ok(Outcome {
-                documents: vec![],
+                documents: if t.input.question == "请交付示例" {
+                    vec!["样例.docx".into(), "损坏.docx".into()]
+                } else {
+                    vec![]
+                },
                 state: Finish::Complete,
                 answer: "yes".into(),
                 cursor: (self.mode == HistoryMode::ProviderSession)
@@ -108,6 +128,77 @@ fn req(provider: &str, handle: Option<String>, question: &str) -> Input {
 }
 fn sink(_: Event) -> DriverResult<()> {
     Ok(())
+}
+#[tokio::test]
+async fn older_history_can_recover_a_verified_original_once_and_save_a_case_snapshot() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = temp.path().join("assistant.sqlite3");
+    let mut store = hm_core::Store::open(&temp.path().join("workspace.sqlite3")).unwrap();
+    store.seed_example(CASE).unwrap();
+    let workspace = crate::workspace::WorkspaceCell::new(store, || {});
+    let driver = Arc::new(Fake::new("zhihe-main", HistoryMode::ProviderSession));
+    let chat = ModelChat::new([driver.clone() as Arc<dyn ModelDriver>]).with_history(db.clone());
+    let mut input = req("zhihe-main", None, "请交付示例");
+    input.display = Some(history::DisplayQuestion {
+        question: input.input.question.clone(),
+        refs: vec![],
+    });
+    let session = chat
+        .send(input, &sink)
+        .await
+        .unwrap()
+        .conversation_id
+        .unwrap();
+    assert!(chat
+        .archive_document(&workspace, CASE, &session, 0, "损坏.docx")
+        .await
+        .is_err());
+    let connection = rusqlite::Connection::open(db).unwrap();
+    connection.execute("DELETE FROM turn_outputs", []).unwrap();
+    connection
+        .execute("UPDATE turns SET answer='请查看《样例.docx》。'", [])
+        .unwrap();
+    assert_eq!(
+        chat.history().unwrap().turns(&session).unwrap()[0].documents,
+        ["样例.docx"]
+    );
+    assert!(chat
+        .archive_document(&workspace, CASE, &session, 0, "别处.docx")
+        .await
+        .is_err());
+    let id = chat
+        .archive_document(&workspace, CASE, &session, 0, "样例.docx")
+        .await
+        .unwrap();
+    driver.configured.store(false, Ordering::SeqCst);
+    assert_eq!(
+        chat.archive_document(&workspace, CASE, &session, 0, "样例.docx")
+            .await
+            .unwrap(),
+        id
+    );
+    let turns = chat.history().unwrap().turns(&session).unwrap();
+    assert_eq!(turns[0].file_ids.get("样例.docx"), Some(&id));
+    let store = workspace.lock().unwrap();
+    let path = store.material_path(&id).unwrap();
+    assert_eq!(
+        &std::fs::read(path).unwrap()[..],
+        include_bytes!("../../../../tests/native/fixtures/sample-report.docx")
+    );
+    let transcript = chat.archive_transcript(&store, CASE, &session).unwrap();
+    assert_eq!(
+        chat.archive_transcript(&store, CASE, &session).unwrap(),
+        transcript
+    );
+    assert!(store
+        .read_text_document(&transcript)
+        .unwrap()
+        .contains("交付文件：样例.docx"));
+    assert!(!store
+        .materials()
+        .unwrap()
+        .iter()
+        .any(|m| m.name == "损坏.docx"));
 }
 #[tokio::test]
 async fn replay_does_not_submit_to_the_provider_twice() {
