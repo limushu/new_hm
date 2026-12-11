@@ -19,6 +19,12 @@ async function openInfo(page: Page) {
   await openLegacyCase(page);
   await openFlowDetails(page);
 }
+async function dismissCaseSidePage(page: Page) {
+  await page.getByRole('button', { name: '收起为侧页', exact: true }).click();
+  await page
+    .getByRole('button', { name: '返回主页面', exact: true })
+    .click({ position: { x: 30, y: 300 } });
+}
 test.beforeEach(async ({ page }) => {
   await page.goto('/?preview=1');
 });
@@ -31,31 +37,23 @@ test('编辑显式保存，侧页外退出不隐式提交，空白草稿可取�
     .getByRole('button', { name: '保存', exact: true })
     .click();
   await expect(page.locator('.case-page')).toBeVisible();
-  await page
-    .getByRole('button', { name: '返回主页面', exact: true })
-    .click({ position: { x: 30, y: 300 } });
+  await dismissCaseSidePage(page);
   await expect(page.locator('.case-page')).toHaveCount(0);
   await openInfo(page);
   await expect(page.getByRole('button', { name: '编辑案号', exact: true })).toHaveText(
     '明确保存的案号',
   );
-  await page
-    .getByRole('button', { name: '返回主页面', exact: true })
-    .click({ position: { x: 30, y: 300 } });
+  await dismissCaseSidePage(page);
   await page.getByRole('button', { name: '新建案件', exact: true }).click();
   await page.getByLabel('案件名称', { exact: true }).fill('侧页外保存（虚构）');
-  await page
-    .getByRole('button', { name: '返回主页面', exact: true })
-    .click({ position: { x: 30, y: 300 } });
+  await dismissCaseSidePage(page);
   await page
     .getByRole('dialog', { name: '离开前保存修改？', exact: true })
     .getByRole('button', { name: '保存并离开', exact: true })
     .click();
   await expect(page.locator('.case-card').filter({ hasText: '侧页外保存（虚构）' })).toHaveCount(1);
   await page.getByRole('button', { name: '新建案件', exact: true }).click();
-  await page
-    .getByRole('button', { name: '返回主页面', exact: true })
-    .click({ position: { x: 30, y: 300 } });
+  await dismissCaseSidePage(page);
   await expect(page.locator('.case-card')).toHaveCount(2);
 });
 test('法院法官搜索复用、筛选与反向关联，无需重复建档或手动再关联', async ({ page }) => {

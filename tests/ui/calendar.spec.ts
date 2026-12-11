@@ -127,7 +127,8 @@ test('多项日程折叠，全天优先并按时间排列，取消不会创建',
     '下午安排',
     '傍晚安排',
   ]);
-  await day.dblclick({ position: { x: 10, y: 100 } });
+  // The day cell has a 5px inset. Its empty edge stays clear even when events fill every row.
+  await day.dblclick({ position: { x: 2, y: 2 } });
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByLabel('日程名称', { exact: true }).fill('取消的草稿');
   await page.keyboard.press('Escape');
