@@ -1080,6 +1080,70 @@
   padding: 20px clamp(15px, 4vw, 42px);
   box-sizing: border-box;
 }
+.assistant-mark {
+  display: inline-grid;
+  position: relative;
+  flex: none;
+  place-items: center;
+  color: var(--accent-text);
+}
+.assistant-mark svg {
+  width: 100%;
+  height: 100%;
+}
+.assistant-mark i {
+  position: absolute;
+  top: 66%;
+  left: 26%;
+  width: 11%;
+  height: 7%;
+  border-radius: 50%;
+  background: var(--accent-text);
+  opacity: 0.45;
+}
+.assistant-mark i:last-child {
+  left: 64%;
+}
+.ca-case-history {
+  width: min(100%, 820px);
+  margin-inline: auto;
+  padding-block: clamp(16px, 4vw, 36px);
+}
+.ca-output {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 12px 0 5px;
+  padding: 10px 13px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+}
+.ca-output:hover {
+  background: var(--hover);
+}
+.ca-output > svg {
+  flex: none;
+  color: var(--accent-text);
+}
+.ca-output span {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.ca-output strong {
+  font-size: 14px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.ca-output small {
+  font-size: 12px;
+  color: var(--muted);
+}
 .ca-history header,
 .ca-history-filters,
 .ca-history-filters label,

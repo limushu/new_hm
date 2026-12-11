@@ -8,6 +8,7 @@ export type FileRef = { id: string; name: string; mime: string; size: number; di
 export type Input = { question: string; files: FileRef[] };
 export type History = Input & { answer: string };
 export type Reply = {
+  documents?: string[];
   historySaved?: boolean;
   state: 'complete' | 'length' | 'stopped';
   answer: string;
@@ -34,6 +35,8 @@ export type SessionSummary = {
   updated: number;
 };
 export type SessionTurn = {
+  documents?: string[];
+  fileIds?: Record<string, string>;
   question: string;
   answer: string;
   refs: string[];

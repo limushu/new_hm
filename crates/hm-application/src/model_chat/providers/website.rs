@@ -30,6 +30,7 @@ struct PendingReply {
 pub struct Reply {
     pub conversation_id: String,
     pub answer: String,
+    pub documents: Vec<String>,
 }
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -39,6 +40,7 @@ pub struct Readout {
     pub round: String,
     pub count: usize,
     pub answer: String,
+    pub documents: Vec<String>,
 }
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,6 +59,16 @@ pub trait Page {
     async fn receive(&self, target: &Target<'_>) -> DriverResult<Readout>;
 }
 impl Conversation {
+    pub fn document_target<'a>(
+        source: &'a super::super::documents::Source,
+    ) -> DriverResult<(String, usize, &'a str)> {
+        let thread = Self::previous(Some(&source.cursor), &source.case_id)?
+            .ok_or_else(|| error("main_chat_changed"))?;
+        if source.ordinal >= thread.count {
+            return Err(error("main_chat_changed"));
+        }
+        Ok((thread.remote, source.ordinal, &source.question))
+    }
     pub async fn send(
         &mut self,
         page: &impl Page,
@@ -152,6 +164,7 @@ impl Conversation {
         Ok(Reply {
             conversation_id: checkpoint,
             answer: r.answer,
+            documents: r.documents,
         })
     }
 }
@@ -187,6 +200,7 @@ mod tests {
                 round: format!("r{}", t.count + 1),
                 count: t.count + 1,
                 answer: t.question.into(),
+                documents: vec![],
             })
         }
     }

@@ -285,7 +285,8 @@ impl Store {
         self.import_reader_with_id(target, name, reader, &Uuid::new_v4().to_string())
     }
 
-    fn import_reader_with_id(
+    /// Archive a stream under a caller's stable identity so interrupted imports may be retried.
+    pub fn import_reader_with_id(
         &self,
         target: &MaterialTarget,
         name: &str,

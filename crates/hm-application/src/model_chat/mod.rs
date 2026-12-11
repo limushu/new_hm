@@ -1,5 +1,6 @@
 //! Case- and connection-bound conversation lifecycle. Drivers own provider protocols and secrets.
 mod contracts;
+pub mod documents;
 pub mod excerpt;
 pub mod history;
 pub mod originals;
@@ -205,6 +206,7 @@ impl ModelChat {
                 answer: String::new(),
                 conversation_id: None,
                 history_saved: None,
+                documents: vec![],
             });
         }
         // An interrupted acknowledgement does not make replaying the provider call safe.
@@ -247,6 +249,7 @@ impl ModelChat {
                 answer: out.answer,
                 conversation_id: None,
                 history_saved: None,
+                documents: vec![],
             });
         }
         if out.answer.trim().is_empty()
@@ -256,6 +259,8 @@ impl ModelChat {
         {
             return Err(err("research_protocol_invalid"));
         }
+        let documents = documents::names(out.documents);
+        let submitted = incoming.input.question.clone();
         thread.cursor = out.cursor;
         if cap.history == HistoryMode::Messages {
             thread.past.push(Past {
@@ -290,6 +295,8 @@ impl ModelChat {
                         display,
                         &out.answer,
                         out.state,
+                        &submitted,
+                        &documents,
                     )
                 })
                 .is_ok()
@@ -300,6 +307,7 @@ impl ModelChat {
             answer: out.answer,
             conversation_id: Some(id),
             history_saved,
+            documents,
         })
     }
 }

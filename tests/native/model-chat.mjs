@@ -261,11 +261,13 @@ try {
   pid = null;
   await launch();
   await page.getByRole('button', { name: '案件', exact: true }).first().waitFor();
-  await page.keyboard.press('Control+Shift+J');
+  await page.getByRole('button', { name: '案件', exact: true }).first().click();
+  await page.getByText('示例 · 借款合同纠纷', { exact: true }).first().click();
+  await page.getByRole('tab', { name: '对话', exact: true }).click();
+  const sessions = page.getByRole('region', { name: '本案对话' });
+  await sessions.getByLabel('搜索历史对话').fill('请记住青竹');
+  await sessions.getByRole('button', { name: /请记住青竹/ }).click();
   const reopened = page.getByRole('dialog', { name: '案件助手', exact: true });
-  await reopened.getByRole('button', { name: '历史对话' }).click();
-  await reopened.getByLabel('搜索历史对话').fill('请记住青竹');
-  await reopened.getByRole('button', { name: /请记住青竹/ }).click();
   await expect(reopened.locator('.ca-answer')).toHaveCount(2);
   await expect(reopened.getByRole('button', { name: '已添加到本案待办' })).toBeDisabled();
   await reopened.getByLabel('继续追问').fill('重启后还记得吗？');

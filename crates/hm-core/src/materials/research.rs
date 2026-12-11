@@ -11,6 +11,49 @@ fn too_large() -> Error {
 }
 
 impl Store {
+    pub fn validate_word_original(bytes: &[u8]) -> Result<()> {
+        if bytes.len() > 32 * 1024 * 1024 {
+            return Err(too_large());
+        }
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|_| invalid())?;
+        if !zip.file_names().any(|n| n == "[Content_Types].xml") {
+            return Err(invalid());
+        }
+        let entry = zip.by_name("word/document.xml").map_err(|_| invalid())?;
+        if entry.size() > 32 * 1024 * 1024 {
+            return Err(too_large());
+        }
+        let mut xml = Vec::new();
+        entry
+            .take(32 * 1024 * 1024 + 1)
+            .read_to_end(&mut xml)
+            .map_err(|_| invalid())?;
+        if xml.len() > 32 * 1024 * 1024 {
+            return Err(too_large());
+        }
+        let mut parser = Reader::from_reader(xml.as_slice());
+        let mut document = false;
+        let mut body = false;
+        let mut end = false;
+        loop {
+            match parser.read_event().map_err(|_| invalid())? {
+                Event::Start(e) if e.local_name().as_ref() == "document" => document = true,
+                Event::Start(e) | Event::Empty(e)
+                    if document && e.local_name().as_ref() == "body" =>
+                {
+                    body = true
+                }
+                Event::End(e) if e.local_name().as_ref() == "document" => end = true,
+                Event::DocType(_) => return Err(invalid()),
+                Event::Eof => break,
+                _ => {}
+            }
+        }
+        if !document || !body || !end {
+            return Err(invalid());
+        }
+        Ok(())
+    }
     /// Read only a live, archived file within the requested case. A caller never supplies a path.
     pub fn read_case_attachment(
         &self,

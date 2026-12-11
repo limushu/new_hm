@@ -60,7 +60,8 @@ export async function verifyWebReply(page, dialog, root) {
         : route.abort(),
     );
     await view.goto(home);
-    await view.evaluate(() => {
+    const word = readFileSync(new URL('./fixtures/sample-report.docx', import.meta.url));
+    await view.evaluate((base64) => {
       const turns = [];
       let sent = 0;
       let verified = '';
@@ -98,6 +99,31 @@ export async function verifyWebReply(page, dialog, root) {
           row.querySelector('.user-message__bubble').textContent = turn.question;
           row.querySelector('.assistant-message__text').textContent =
             i === turns.length - 1 ? '一段未完成的文字' : turn.answer;
+          if (i === 0) {
+            const card = document.createElement('button');
+            card.className = 'report-file-card is-docx is-ready can-preview';
+            card.innerHTML =
+              '<span class="report-file-card__title">虚构检索报告</span><small>今天</small>';
+            card.onclick = () => {
+              document.querySelector('.draft-doc-topbar')?.remove();
+              const preview = document.createElement('div');
+              preview.className = 'draft-doc-topbar';
+              preview.innerHTML =
+                '<span class="draft-doc-topbar__title">虚构检索报告</span><button class="draft-doc-topbar__btn">下载</button>';
+              preview.querySelector('button').onclick = () => {
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(
+                  new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], {
+                    type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                  }),
+                );
+                a.download = '虚构检索报告.docx';
+                a.click();
+              };
+              document.body.append(preview);
+            };
+            row.append(card);
+          }
           rows.append(row);
         }
         document.body.append(rows, composer);
@@ -112,13 +138,51 @@ export async function verifyWebReply(page, dialog, root) {
         }, 1100);
       }
       document.querySelector('button').addEventListener('click', send);
-    });
+    }, word.toString('base64'));
     await chat.getByLabel('普通对话问题').fill('@本机摘录');
     await chat.getByRole('option', { name: /本机摘录/ }).click();
     await chat.getByLabel('普通对话问题').fill('请读附件末尾的验收代号');
 
     await chat.getByRole('button', { name: '发送给智合' }).click();
     await expect(chat.locator('.ca-answer')).toHaveText('山茶七一', { timeout: 25000 });
+    await expect(chat.getByRole('button', { name: /虚构检索报告.*已存入本案材料/ })).toBeVisible({
+      timeout: 80000,
+    });
+    const invoke = (name, args = {}) =>
+      page.evaluate(([n, a]) => window.__TAURI_INTERNALS__.invoke(n, a), [name, args]);
+    const [session] = (await invoke('model_history_list')).filter(
+      (s) => s.provider === 'zhihe-main',
+    );
+    const target = { caseId: session.caseId, id: session.id, turn: 0, name: '虚构检索报告.docx' };
+    const filed = await invoke('archive_chat_document', target);
+    const [saved] = await invoke('model_history_open', { id: session.id });
+    assert.equal(saved.fileIds[target.name], filed);
+    assert.deepEqual(
+      readFileSync(join(root, 'data', 'materials', session.caseId, filed, target.name)),
+      word,
+    );
+    await assert.rejects(() =>
+      invoke('archive_chat_document', { ...target, name: '别轮的文件.docx' }),
+    );
+    await assert.rejects(() =>
+      invoke('archive_chat_document', { ...target, caseId: crypto.randomUUID() }),
+    );
+    await chat.getByRole('button', { name: '保存整段对话' }).click();
+    await expect(chat.getByRole('button', { name: '对话已存入材料' })).toBeDisabled();
+    const snap = await invoke('archive_chat_transcript', {
+      id: session.id,
+      caseId: session.caseId,
+    });
+    const ws = await invoke('load_workspace');
+    assert.equal(
+      ws.materials.filter((m) => m.caseId === session.caseId && m.name === target.name).length,
+      1,
+    );
+    const note = ws.materials.find((m) => m.id === snap);
+    assert.match(
+      readFileSync(join(root, 'data', 'materials', session.caseId, snap, note.name), 'utf8'),
+      /山茶七一/,
+    );
     await chat.getByLabel('继续追问').fill('是哪两个字？');
     await chat.getByRole('button', { name: '发送给智合' }).click();
     await expect.poll(() => view.locator('html').getAttribute('data-clicks')).toBe('2');
@@ -139,6 +203,7 @@ export async function verifyWebsiteResume(dialog, root) {
   await dialog.getByRole('button', { name: /请读附件末尾的验收代号/ }).click();
   const chat = dialog.getByRole('region', { name: '智合普通对话' });
   await expect(chat.locator('.ca-answer')).toHaveCount(2);
+  await expect(chat.getByRole('button', { name: /虚构检索报告.*已存入本案材料/ })).toBeVisible();
   await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
   const { browser, view } = await localSite(root);
   const site = 'https://www.zhiexa.com',

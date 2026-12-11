@@ -113,6 +113,7 @@ impl ModelDriver for Completions {
                 _ => return Err(error("research_protocol_invalid")),
             };
             Ok(Outcome {
+                documents: vec![],
                 state,
                 answer: end.answer,
                 cursor: None,

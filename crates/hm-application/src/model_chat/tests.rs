@@ -73,6 +73,7 @@ impl ModelDriver for Fake {
             if t.input.question == "wait" {
                 let _ = cancel.wait_for(|v| *v).await;
                 return Ok(Outcome {
+                    documents: vec![],
                     state: Finish::Stopped,
                     answer: "partial".into(),
                     cursor: None,
@@ -80,6 +81,7 @@ impl ModelDriver for Fake {
             }
             emit(Event::Delta("yes".into()))?;
             Ok(Outcome {
+                documents: vec![],
                 state: Finish::Complete,
                 answer: "yes".into(),
                 cursor: (self.mode == HistoryMode::ProviderSession)

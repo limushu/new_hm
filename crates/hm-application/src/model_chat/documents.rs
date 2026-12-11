@@ -1,0 +1,170 @@
+use super::{err, ModelChat};
+use crate::{errors::core_error, workspace::WorkspaceCell};
+use hm_core::{MaterialTarget, Store};
+use hm_runtime::platform::DriverResult;
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+/// Provider-owned locator. Neither an arbitrary URL nor a filesystem path comes from the renderer.
+pub struct Source {
+    pub case_id: String,
+    pub cursor: String,
+    pub ordinal: usize,
+    pub question: String,
+    pub name: String,
+}
+pub fn valid_name(name: &str) -> bool {
+    name.len() > 5
+        && name.chars().count() <= 180
+        && name.trim() == name
+        && name.to_ascii_lowercase().ends_with(".docx")
+        && !name
+            .chars()
+            .any(|c| c.is_control() || "<>:\"/\\|?*".contains(c))
+}
+pub(super) fn names(values: Vec<String>) -> Vec<String> {
+    let mut names = Vec::new();
+    for name in values.into_iter().filter(|s| valid_name(s)) {
+        if !names.contains(&name) && names.len() < 12 {
+            names.push(name);
+        }
+    }
+    names
+}
+/// Earlier releases retained the prose but omitted structured documents. Only offer a
+/// recovery action for a named report. Its provider must still locate a real file card.
+pub(super) fn legacy_names(text: &str) -> Vec<String> {
+    let mut candidates = Vec::new();
+    for (open, close) in [('《', '》'), ('「', '」'), ('【', '】'), ('[', ']')] {
+        for tail in text.split(open).skip(1) {
+            if let Some((name, _)) = tail.split_once(close) {
+                let name = name.trim();
+                if valid_name(name) {
+                    candidates.push(name.to_owned());
+                }
+            }
+        }
+    }
+    names(candidates)
+}
+fn material_id(case: &str, session: &str, key: &str) -> DriverResult<String> {
+    if case == Uuid::nil().to_string()
+        || Uuid::parse_str(case).is_err()
+        || Uuid::parse_str(session).is_err()
+    {
+        return Err(err("model_thread_changed"));
+    }
+    let digest = Sha256::digest(format!("anjian:case-chat:v1\0{case}\0{session}\0{key}"));
+    let mut bytes = [0; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    Ok(uuid::Builder::from_custom_bytes(bytes)
+        .into_uuid()
+        .to_string())
+}
+fn target(case: &str) -> MaterialTarget {
+    MaterialTarget {
+        case_id: case.into(),
+        proceeding_id: None,
+        parent_id: None,
+        stage_id: None,
+        record_id: None,
+    }
+}
+fn existing(store: &Store, case: &str, id: &str) -> DriverResult<bool> {
+    match store.material(id) {
+        Ok(m) if m.case_id == case && m.kind == "file" => {
+            store.material_path(id).map_err(core_error)?;
+            Ok(true)
+        }
+        Ok(_) => Err(err("model_thread_changed")),
+        Err(hm_core::Error::NotFound) => Ok(false),
+        Err(e) => Err(core_error(e)),
+    }
+}
+impl ModelChat {
+    pub async fn archive_document(
+        &self,
+        workspace: &WorkspaceCell,
+        case: &str,
+        session: &str,
+        turn: usize,
+        name: &str,
+    ) -> DriverResult<String> {
+        if !valid_name(name) {
+            return Err(err("model_document_missing"));
+        }
+        let (thread, source) = self.history()?.source(case, session, turn, name)?;
+        let id = material_id(case, session, &format!("output/{turn}/{name}"))?;
+        {
+            let store = workspace.lock()?;
+            if existing(&store, case, &id)? {
+                return self.history()?.record_output(session, turn, name, &id);
+            }
+        }
+        let provider = &thread.scope.provider;
+        {
+            let mut state = self.lock()?;
+            if state.calls.values().any(|p| p.scope.provider == *provider)
+                || !state.changing.insert(provider.clone())
+            {
+                return Err(err("research_unavailable"));
+            }
+        }
+        let _active = super::Changing(self, provider);
+        let bytes = self.driver(provider)?.document(&source).await?;
+        Store::validate_word_original(&bytes).map_err(|_| err("model_document_invalid"))?;
+        let store = workspace.lock()?;
+        if !existing(&store, case, &id)? {
+            store
+                .import_reader_with_id(&target(case), name, &mut bytes.as_slice(), &id)
+                .map_err(core_error)?;
+        }
+        self.history()?.record_output(session, turn, name, &id)
+    }
+    /// An immutable snapshot belongs to the case and travels with its materials.
+    /// The same session revision always resolves to the same material, including after a retry.
+    pub fn archive_transcript(
+        &self,
+        store: &Store,
+        case: &str,
+        session: &str,
+    ) -> DriverResult<String> {
+        let history = self.history()?;
+        let title = history.case_session(case, session)?;
+        let turns = history.turns(session)?;
+        if turns.is_empty() {
+            return Err(err("model_history_unavailable"));
+        }
+        let id = material_id(case, session, &format!("transcript/{}", turns.len()))?;
+        if existing(store, case, &id)? {
+            return Ok(id);
+        }
+        let mut body = format!("# {title}\n");
+        for (i, t) in turns.iter().enumerate() {
+            body.push_str(&format!(
+                "\n## 第 {} 轮\n\n### 提问\n\n{}\n",
+                i + 1,
+                t.question
+            ));
+            if !t.refs.is_empty() {
+                body.push_str(&format!("\n引用材料：{}\n", t.refs.join("、")));
+            }
+            body.push_str(&format!("\n### 回复\n\n{}\n", t.answer));
+            for name in &t.documents {
+                body.push_str(&format!("\n交付文件：{name}\n"));
+            }
+            if body.len() > 2 * 1024 * 1024 {
+                return Err(err("research_attachment_large"));
+            }
+        }
+        let stem: String = title
+            .chars()
+            .filter(|c| !c.is_control() && !"<>:\"/\\|?*".contains(*c))
+            .take(40)
+            .collect();
+        let name = format!("助手对话-{stem}-{}轮.md", turns.len());
+        store
+            .import_reader_with_id(&target(case), &name, &mut body.as_bytes(), &id)
+            .map_err(core_error)
+    }
+}

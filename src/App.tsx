@@ -1,5 +1,6 @@
 import CaseResearch from './features/research/CaseResearch';
-import { BookOpenText } from 'lucide-react';
+import AssistantMark from './components/AssistantMark';
+import type { SessionSummary } from './services/modelChat';
 import { observeViewport } from './platform/viewport';
 import { compactViewport } from './platform/layout';
 import BrandMark from './components/BrandMark';
@@ -58,7 +59,9 @@ export default function App() {
   const [opened, setOpened] = useState<string | null>(null);
   const [draft, setDraft] = useState<CaseFile | null>(null);
   const [loading, setLoading] = useState(true);
-  const [assistant, setAssistant] = useState<{ caseId?: string } | null>(null);
+  const [assistant, setAssistant] = useState<{ caseId?: string; session?: SessionSummary } | null>(
+    null,
+  );
   const openAssistant = useCallback(() => {
     if (nativeRuntime) setAssistant((prev) => prev ?? { caseId: opened ?? undefined });
   }, [opened]);
@@ -267,7 +270,7 @@ export default function App() {
               onClick={openAssistant}
               title="案件助手（Ctrl+Shift+J）"
             >
-              <BookOpenText size={17} /> 案件助手
+              <AssistantMark /> 案件助手
             </button>
           )}
 
@@ -292,7 +295,7 @@ export default function App() {
         <div className="mobile-utilities">
           {nativeRuntime && (
             <button aria-label="案件助手" onClick={openAssistant}>
-              <BookOpenText />
+              <AssistantMark />
             </button>
           )}
           <button aria-label="搜索工作区" onClick={() => setSearchOpen(true)}>
@@ -361,6 +364,11 @@ export default function App() {
       {welcome && <Welcome onDone={() => setWelcome(false)} />}
       {openItem && (
         <CasePage
+          onConversation={
+            nativeRuntime
+              ? (session) => setAssistant({ caseId: session.caseId, session })
+              : undefined
+          }
           key={syncGeneration + openItem.id + initialTab + (focusMaterialId ?? '')}
           item={openItem}
           data={data}
@@ -405,7 +413,8 @@ export default function App() {
       )}
       {assistant && (
         <CaseResearch
-          key={assistant.caseId ?? 'general'}
+          key={assistant.session?.id ?? assistant.caseId ?? 'general'}
+          initialSession={assistant.session}
           item={activeCases.find((c) => c.id === assistant.caseId)}
           data={data}
           save={save}

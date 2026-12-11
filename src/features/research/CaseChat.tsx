@@ -5,7 +5,6 @@ import {
   FolderDown,
   Copy,
   ArrowUpRight,
-  BookOpenText,
   Check,
   CheckCheck,
   ChevronDown,
@@ -22,6 +21,8 @@ import {
   X,
 } from 'lucide-react';
 import Button from '../../components/Button';
+import AssistantMark from '../../components/AssistantMark';
+import { command } from '../../services/repository';
 import { useAction } from '../../components/useAction';
 import { useModelConversation } from './useModelConversation';
 import {
@@ -171,6 +172,9 @@ export default function CaseChat({
     },
     restore: setRefs,
     afterSend: () => setDraft(null),
+    archiveDocument: work
+      ? (id, turn, name) => work.save('archive_chat_document', { caseId, id, turn, name })
+      : undefined,
   });
   const {
     status,
@@ -262,6 +266,17 @@ export default function CaseChat({
       );
   }
   const empty = !turns.length && !pending;
+  const [snapshot, setSnapshot] = useState('');
+  async function getDocument(index: number, name: string) {
+    if (!work || !chat.handle) return;
+    const turn = turns
+      .slice(0, index)
+      .filter((t) => t.state !== 'stopped' && t.state !== 'interrupted').length;
+    const id = await work.save('archive_chat_document', { caseId, id: chat.handle, turn, name });
+    chat.replace(
+      turns.map((t, i) => (i === index ? { ...t, fileIds: { ...t.fileIds, [name]: id } } : t)),
+    );
+  }
   return (
     <section
       className={
@@ -274,7 +289,7 @@ export default function CaseChat({
     >
       <header className="ca-header">
         <div className="ca-identity">
-          <BookOpenText size={18} aria-hidden="true" />
+          <AssistantMark size={21} />
           <strong>案件助手</strong>
           {work && (
             <span className="ca-case-name" title={work.item.title}>
@@ -417,7 +432,12 @@ export default function CaseChat({
         )}
       </header>
       {historyOpen && navigation && (
-        <ChatHistory navigation={navigation} caseId={caseId} close={() => setHistoryOpen(false)} />
+        <ChatHistory
+          cases={navigation.cases}
+          openSession={navigation.openSession}
+          caseId={caseId}
+          close={() => setHistoryOpen(false)}
+        />
       )}
       <div className="ca-work-area" hidden={historyOpen}>
         <div ref={archive.surface} className="ca-chat-column" inert={inspector && !wideScreen}>
@@ -432,7 +452,7 @@ export default function CaseChat({
             {empty ? (
               <div className="ca-welcome">
                 <span className="ca-welcome-mark">
-                  <BookOpenText size={25} />
+                  <AssistantMark size={30} />
                 </span>
                 <h2>{work ? '这个案件，想从哪里开始？' : '今天想讨论什么？'}</h2>
               </div>
@@ -456,7 +476,7 @@ export default function CaseChat({
                     </div>
                     <div className="ca-reply">
                       <div className="ca-byline">
-                        <BookOpenText size={15} />
+                        <AssistantMark size={17} />
                         {service.label}
                       </div>
                       <div className="ca-answer">
@@ -464,6 +484,41 @@ export default function CaseChat({
                           <p key={j}>{p}</p>
                         ))}
                       </div>
+                      {work &&
+                        chat.handle &&
+                        (t.state === 'complete' || t.state === 'length') &&
+                        (t.documents ?? []).map((name) => {
+                          const id = t.fileIds?.[name];
+                          const filed =
+                            id &&
+                            work.data.materials.some(
+                              (m) => m.id === id && m.caseId === caseId && !m.deletedAt,
+                            );
+                          return (
+                            <button
+                              key={name}
+                              type="button"
+                              className="ca-output"
+                              disabled={a.busy}
+                              onClick={() =>
+                                void a.run(() =>
+                                  filed ? command('open_material', { id }) : getDocument(i, name),
+                                )
+                              }
+                            >
+                              <FileText size={21} />
+                              <span>
+                                <strong>{name}</strong>
+                                <small>
+                                  {filed
+                                    ? '已存入本案材料 · 打开 Word'
+                                    : '从' + service.label + '取回并归档'}
+                                </small>
+                              </span>
+                              {filed ? <ArrowUpRight size={15} /> : <FolderDown size={15} />}
+                            </button>
+                          );
+                        })}
                       {t.state === 'length' && (
                         <small className="field-hint">
                           已达到模型的单次回复长度，可以继续追问。
@@ -473,6 +528,30 @@ export default function CaseChat({
                         <small className="field-hint">仅收到部分答复。本轮不会加入后续追问。</small>
                       )}
                       <div className="ca-actions">
+                        {work &&
+                          chat.handle &&
+                          i === turns.length - 1 &&
+                          t.state !== 'stopped' &&
+                          t.state !== 'interrupted' && (
+                            <button
+                              type="button"
+                              disabled={a.busy || snapshot === chat.handle + ':' + turns.length}
+                              onClick={() =>
+                                void a.run(async () => {
+                                  await work.save('archive_chat_transcript', {
+                                    caseId,
+                                    id: chat.handle!,
+                                  });
+                                  setSnapshot(chat.handle + ':' + turns.length);
+                                })
+                              }
+                            >
+                              <FolderDown size={15} />
+                              {snapshot === chat.handle + ':' + turns.length
+                                ? '对话已存入材料'
+                                : '保存整段对话'}
+                            </button>
+                          )}
                         <button
                           type="button"
                           title={copied === i ? '已复制' : '复制回答'}

@@ -130,6 +130,11 @@ export interface CaseInput {
 }
 export type ProceedingInput = Pick<Proceeding, 'id' | 'stage' | 'caseNumber' | 'court' | 'judge'>;
 export interface Commands {
+  archive_chat_document: {
+    args: { caseId: string; id: string; turn: number; name: string };
+    result: string;
+  };
+  archive_chat_transcript: { args: { caseId: string; id: string }; result: string };
   save_transcription: {
     args: { id: string; documentId: string; name: string; body: string };
     result: string;

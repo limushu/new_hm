@@ -41,6 +41,9 @@ impl ModelDriver for Website {
     fn disconnect(&self) -> Async<'_, ()> {
         Box::pin(async move { web::close_account(self.window()?).await })
     }
+    fn document<'a>(&'a self, output: &'a documents::Source) -> Async<'a, Vec<u8>> {
+        Box::pin(async move { web::document(self.window()?, output).await })
+    }
     fn reset(&self) -> Async<'_, ()> {
         Box::pin(async move { web::new_topic(self.window()?).await })
     }
@@ -115,10 +118,10 @@ async fn resolve(
 ) -> DriverResult<Outcome> {
     tokio::select! {
         biased;
-        _ = cancel.wait_for(|v| *v) => Ok(Outcome { state: Finish::Stopped, answer: String::new(), cursor: None }),
+        _ = cancel.wait_for(|v| *v) => Ok(Outcome { state: Finish::Stopped, answer: String::new(), cursor: None, documents: vec![] }),
         reply = result => {
             let reply = reply?;
-            Ok(Outcome { state: Finish::Complete, answer: reply.answer, cursor: Some(reply.conversation_id) })
+            Ok(Outcome { state: Finish::Complete, answer: reply.answer, cursor: Some(reply.conversation_id), documents: reply.documents })
         }
     }
 }

@@ -91,12 +91,14 @@ pub struct Outcome {
     pub state: Finish,
     pub answer: String,
     pub cursor: Option<String>,
+    pub documents: Vec<String>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Reply {
     pub state: Finish,
     pub answer: String,
+    pub documents: Vec<String>,
     pub conversation_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub history_saved: Option<bool>,
@@ -115,6 +117,9 @@ pub trait ModelDriver: Send + Sync {
     fn access(&self) -> Async<'_, Access>;
     fn connect(&self) -> Async<'_, ()>;
     fn disconnect(&self) -> Async<'_, ()>;
+    fn document<'a>(&'a self, _output: &'a super::documents::Source) -> Async<'a, Vec<u8>> {
+        Box::pin(async { Err(super::err("model_document_unsupported")) })
+    }
     fn reset(&self) -> Async<'_, ()> {
         Box::pin(async { Ok(()) })
     }

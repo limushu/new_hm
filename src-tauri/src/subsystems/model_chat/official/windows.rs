@@ -2,14 +2,66 @@ use super::failure;
 use hm_application::model_chat::providers::website::{Page, Readout, Target, WEB_HOME};
 use hm_runtime::platform::DriverResult;
 use tauri::{
-    webview::NewWindowResponse, AppHandle, Manager, Url, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder,
+    webview::{DownloadEvent, NewWindowResponse},
+    AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 use tokio::time::{sleep, timeout, Duration, Instant};
 
 const LABEL: &str = "zhihe-workspace";
 const BRIDGE: &str = include_str!("page.js");
 pub struct OfficialPage(WebviewWindow, Vec<super::OriginalFile>);
+#[derive(Default)]
+pub(super) struct Downloads {
+    slot: std::sync::Mutex<Option<Transfer>>,
+}
+struct Transfer {
+    path: std::path::PathBuf,
+    expected: String,
+    started: Option<Url>,
+    finished: Option<tokio::sync::oneshot::Sender<bool>>,
+}
+impl Downloads {
+    fn event(&self, event: DownloadEvent<'_>) -> bool {
+        let Ok(mut lock) = self.slot.lock() else {
+            return false;
+        };
+        let Some(t) = lock.as_mut() else { return false };
+        match event {
+            DownloadEvent::Requested { url, destination }
+                if t.started.is_none()
+                    && destination
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .is_some_and(|s| s.eq_ignore_ascii_case(&t.expected))
+                    && (url.scheme() == "https"
+                        || (url.scheme() == "blob"
+                            && url.origin().ascii_serialization() == "https://www.zhiexa.com")) =>
+            {
+                *destination = t.path.clone();
+                t.started = Some(url);
+                true
+            }
+            DownloadEvent::Finished { path, success, url }
+                if t.started.as_ref() == Some(&url)
+                    && (!success || path.as_ref() == Some(&t.path)) =>
+            {
+                if let Some(tx) = t.finished.take() {
+                    let _ = tx.send(success);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+}
+struct ArmedDownload<'a>(&'a Downloads);
+impl Drop for ArmedDownload<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut slot) = self.0.slot.lock() {
+            slot.take();
+        }
+    }
+}
 fn official(u: &Url) -> bool {
     u.scheme() == "https"
         && u.host_str() == Some("www.zhiexa.com")
@@ -43,15 +95,127 @@ pub(crate) fn open(app: &AppHandle) -> DriverResult<OfficialPage> {
         .devtools(false)
         .on_navigation(official)
         .on_new_window(|_, _| NewWindowResponse::Deny)
-        .on_download(|_, _| false)
+        .on_download(|view, event| view.state::<super::MainAccount>().downloads.event(event))
         .build()
         .map_err(failed)?;
     app.state::<super::MainAccount>()
-        .1
+        .fold_after_login
         .store(true, std::sync::atomic::Ordering::SeqCst);
     Ok(OfficialPage(view, Vec::new()))
 }
 impl OfficialPage {
+    pub(super) async fn document(
+        &self,
+        source: &hm_application::model_chat::documents::Source,
+    ) -> DriverResult<Vec<u8>> {
+        use hm_application::model_chat::providers::website::Conversation;
+        use std::io::Read;
+        if self.status().await? != "ready" {
+            return Err(failure("main_chat_login"));
+        }
+        let (cid, ordinal, question) = Conversation::document_target(source)?;
+        let target = Target {
+            cid: Some(&cid),
+            round: None,
+            count: ordinal,
+            previous_question: None,
+            question,
+        };
+        self.visit_thread(&cid, &target).await?;
+        let act = |op| self.inspect_document(op, Some(&target), Some(&source.name));
+        let check = |state: &str| match state {
+            "changed" => Err(failure("main_chat_changed")),
+            "login" => Err(failure("main_chat_login")),
+            "missing" => Err(failure("model_document_missing")),
+            _ => Ok(()),
+        };
+        let end = Instant::now() + Duration::from_secs(12);
+        loop {
+            let read = act("openDocument").await?;
+            if read.state == "opened" {
+                break;
+            }
+            if read.state != "missing" || Instant::now() >= end {
+                check(&read.state)?;
+            }
+            if Instant::now() >= end {
+                return Err(failure("model_document_missing"));
+            }
+            sleep(Duration::from_millis(250)).await;
+        }
+        let dir = tempfile::tempdir().map_err(|_| failure("storage_unavailable"))?;
+        let path = dir.path().join("download.docx");
+        let account = self.0.state::<super::MainAccount>();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        {
+            let mut slot = account
+                .downloads
+                .slot
+                .lock()
+                .map_err(|_| failure("research_unavailable"))?;
+            if slot.is_some() {
+                return Err(failure("research_unavailable"));
+            }
+            *slot = Some(Transfer {
+                path: path.clone(),
+                expected: source.name.clone(),
+                started: None,
+                finished: Some(tx),
+            });
+        }
+        let _armed = ArmedDownload(&account.downloads);
+        let end = Instant::now() + Duration::from_secs(15);
+        loop {
+            let read = act("downloadDocument").await?;
+            if read.state == "downloading" {
+                break;
+            }
+            check(&read.state)?;
+            if Instant::now() >= end {
+                return Err(failure("model_document_download"));
+            }
+            sleep(Duration::from_millis(250)).await;
+        }
+        if timeout(Duration::from_secs(60), rx)
+            .await
+            .ok()
+            .and_then(Result::ok)
+            != Some(true)
+        {
+            return Err(failure("model_document_download"));
+        }
+        let file = std::fs::File::open(path).map_err(|_| failure("model_document_download"))?;
+        let limit = 32 * 1024 * 1024;
+        if file
+            .metadata()
+            .map_err(|_| failure("model_document_download"))?
+            .len()
+            > limit
+        {
+            return Err(failure("research_attachment_large"));
+        }
+        let mut bytes = Vec::new();
+        file.take(limit + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| failure("model_document_download"))?;
+        Ok(bytes)
+    }
+    async fn visit_thread(&self, cid: &str, target: &Target<'_>) -> DriverResult<()> {
+        let current = self.0.url().map_err(|_| failure("main_chat_window"))?;
+        if current.path().trim_end_matches('/') != "/agents/agent"
+            || !current
+                .query_pairs()
+                .any(|(k, v)| (k == "cid" || k == "conversation") && v == cid)
+        {
+            let mut url = Url::parse("https://www.zhiexa.com/agents/agent").unwrap();
+            url.query_pairs_mut().append_pair("cid", cid);
+            self.0
+                .navigate(url)
+                .map_err(|_| failure("main_chat_window"))?;
+            self.wait("thread", target, 20, "thread").await?;
+        }
+        Ok(())
+    }
     pub(super) fn set_files(&mut self, files: Vec<super::OriginalFile>) {
         self.1 = files;
     }
@@ -67,12 +231,20 @@ impl OfficialPage {
         self.0.destroy().map_err(|_| failure("main_chat_window"))
     }
     async fn inspect(&self, op: &str, target: Option<&Target<'_>>) -> DriverResult<Readout> {
+        self.inspect_document(op, target, None).await
+    }
+    async fn inspect_document(
+        &self,
+        op: &str,
+        target: Option<&Target<'_>>,
+        document: Option<&str>,
+    ) -> DriverResult<Readout> {
         if !official(&self.0.url().map_err(|_| failure("main_chat_window"))?) {
             return Err(failure("main_chat_window"));
         }
         let names: Vec<_> = self.1.iter().map(|f| &f.name).collect();
         let files = if op == "attach" { Some(&self.1) } else { None };
-        let args = serde_json::to_string(&(op, target, names, files))
+        let args = serde_json::to_string(&(op, target, names, files, document))
             .map_err(|_| failure("research_arguments_invalid"))?;
         let js = format!("({BRIDGE})(...{args})");
         let (tx, rx) = tokio::sync::oneshot::channel();
@@ -146,7 +318,8 @@ impl OfficialPage {
                             if old.cid == r.cid
                                 && old.round == r.round
                                 && old.count == r.count
-                                && old.answer == r.answer =>
+                                && old.answer == r.answer
+                                && old.documents == r.documents =>
                         {
                             if since.elapsed() >= Duration::from_millis(1400) {
                                 r.state = "done".into();
@@ -192,19 +365,7 @@ impl Page for OfficialPage {
             }
         }
         if let Some(cid) = t.cid {
-            let current = self.0.url().map_err(|_| failure("main_chat_window"))?;
-            if current.path().trim_end_matches('/') != "/agents/agent"
-                || !current
-                    .query_pairs()
-                    .any(|(k, v)| (k == "cid" || k == "conversation") && v == cid)
-            {
-                let mut url = Url::parse("https://www.zhiexa.com/agents/agent").unwrap();
-                url.query_pairs_mut().append_pair("cid", cid);
-                self.0
-                    .navigate(url)
-                    .map_err(|_| failure("main_chat_window"))?;
-                self.wait("thread", t, 20, "thread").await?;
-            }
+            self.visit_thread(cid, t).await?;
         }
         self.wait("fill", t, 12, "filled").await?;
         if !self.1.is_empty() {

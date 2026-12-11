@@ -11,7 +11,7 @@ import ModelConversation from './ModelConversation';
 import ZhiheDraft from './ZhiheDraft';
 import CaseChat from './CaseChat';
 import { generalChatId, type AssistantNavigation, type ComposerDraft } from './caseAssistant';
-import { modelChat } from '../../services/modelChat';
+import { modelChat, type SessionSummary } from '../../services/modelChat';
 import {
   invoke,
   labels,
@@ -34,9 +34,11 @@ export default function CaseResearch({
   data,
   save,
   onDismiss,
+  initialSession,
 }: {
   item?: CaseFile;
   onDismiss?: () => void;
+  initialSession?: SessionSummary;
   data: Workspace;
   save: SaveAction;
 }) {
@@ -45,7 +47,12 @@ export default function CaseResearch({
     browse: boolean;
     sessionId?: string;
     historicalConnection?: string;
-  }>({ id: initialCase?.id ?? null, browse: false });
+  }>({
+    id: initialCase?.id ?? null,
+    browse: false,
+    sessionId: initialSession?.id,
+    historicalConnection: initialSession?.connection,
+  });
   const drafts = useRef(new Map<string, ComposerDraft>());
   const item =
     location.id === initialCase?.id
@@ -95,10 +102,17 @@ export default function CaseResearch({
     [settings, setSettings] = useState(false),
     [revision, setRevision] = useState(0);
   const [configured, setConfigured] = useState<Partial<Record<Provider, string>>>({}),
-    [provider, setProvider] = useState<Provider>('zhihe');
-  const [mainDraft, setMainDraft] = useState(true);
+    [provider, setProvider] = useState<Provider>(
+      () =>
+        (['deepseek', 'openai', 'compatible'] as const).find(
+          (p) => p === initialSession?.provider,
+        ) ?? 'zhihe',
+    );
+  const [mainDraft, setMainDraft] = useState(
+    !initialSession || initialSession.provider === 'zhihe-main',
+  );
   const [mainBusy, setMainBusy] = useState(false);
-  const choseService = useRef(false);
+  const choseService = useRef(!!initialSession);
   const [showServices, setShowServices] = useState(false);
   const [attachmentReview, setAttachmentReview] = useState(false);
   const [installed, setInstalled] = useState<Record<string, boolean>>({});

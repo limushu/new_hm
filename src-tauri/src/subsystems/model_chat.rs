@@ -48,6 +48,34 @@ pub fn model_history_open(
     local(&window)?;
     window.state::<ModelChat>().history()?.turns(&id)
 }
+#[tauri::command]
+pub async fn archive_chat_document(
+    window: WebviewWindow,
+    case_id: String,
+    id: String,
+    turn: usize,
+    name: String,
+) -> DriverResult<String> {
+    local(&window)?;
+    let model = window.state::<ModelChat>();
+    let app = window.state::<crate::AppState>();
+    model
+        .archive_document(&app.0, &case_id, &id, turn, &name)
+        .await
+}
+#[tauri::command(async)]
+pub fn archive_chat_transcript(
+    window: WebviewWindow,
+    case_id: String,
+    id: String,
+) -> DriverResult<String> {
+    local(&window)?;
+    let app = window.state::<crate::AppState>();
+    let store = app.0.lock()?;
+    window
+        .state::<ModelChat>()
+        .archive_transcript(&store, &case_id, &id)
+}
 #[tauri::command(async)]
 pub fn model_history_receipt(
     window: WebviewWindow,

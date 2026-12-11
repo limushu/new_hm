@@ -4,13 +4,15 @@ import { modelHistory, type SessionSummary } from '../../services/modelChat';
 import { errorMessage } from '../../services/errors';
 import { generalChatId, type AssistantNavigation } from './caseAssistant';
 export default function ChatHistory({
-  navigation,
+  cases,
+  openSession,
   caseId,
   close,
 }: {
-  navigation: AssistantNavigation;
+  cases: Pick<AssistantNavigation['cases'][number], 'id' | 'title'>[];
+  openSession: (row: SessionSummary) => void;
   caseId: string;
-  close: () => void;
+  close?: () => void;
 }) {
   const [rows, setRows] = useState<SessionSummary[]>([]),
     [loading, setLoading] = useState(true),
@@ -19,22 +21,26 @@ export default function ChatHistory({
     [onlyCase, setOnlyCase] = useState(caseId !== generalChatId);
   useEffect(() => {
     let live = true;
-    void modelHistory
-      .list()
-      .then((v) => {
-        if (live) setRows(v);
-      })
-      .catch((e) => {
-        if (live) setError(errorMessage(e));
-      })
-      .finally(() => {
-        if (live) setLoading(false);
-      });
+    const refresh = () =>
+      void modelHistory
+        .list()
+        .then((v) => {
+          if (live) setRows(v);
+        })
+        .catch((e) => {
+          if (live) setError(errorMessage(e));
+        })
+        .finally(() => {
+          if (live) setLoading(false);
+        });
+    refresh();
+    window.addEventListener('anjian:chat-history-changed', refresh);
     return () => {
       live = false;
+      window.removeEventListener('anjian:chat-history-changed', refresh);
     };
-  }, []);
-  const names = new Map(navigation.cases.map((c) => [c.id, c.title]));
+  }, [caseId]);
+  const names = new Map(cases.map((c) => [c.id, c.title]));
   const needle = query.trim().toLocaleLowerCase();
   const matches = rows.filter(
     (r) =>
@@ -45,26 +51,31 @@ export default function ChatHistory({
       ),
   );
   return (
-    <section className="ca-history" aria-label="本机历史对话">
+    <section
+      className={close ? 'ca-history' : 'ca-history ca-case-history'}
+      aria-label={close ? '本机历史对话' : '本案对话'}
+    >
       <header>
-        <button aria-label="返回当前对话" onClick={close} type="button">
-          <ChevronLeft size={17} />
-        </button>
-        <h2>历史对话</h2>
+        {close && (
+          <button aria-label="返回当前对话" onClick={close} type="button">
+            <ChevronLeft size={17} />
+          </button>
+        )}
+        <h2>{close ? '历史对话' : '本案对话'}</h2>
       </header>
       <div className="ca-history-filters">
         <label>
           <Search size={15} />
           <input
-            autoFocus
+            autoFocus={!!close}
             type="search"
-            placeholder="搜索标题或案名"
+            placeholder={close ? '搜索标题或案名' : '搜索本案对话'}
             aria-label="搜索历史对话"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
         </label>
-        {caseId !== generalChatId && (
+        {close && caseId !== generalChatId && (
           <button type="button" aria-pressed={onlyCase} onClick={() => setOnlyCase(!onlyCase)}>
             {onlyCase ? '仅本案' : '所有案件'}
           </button>
@@ -77,8 +88,8 @@ export default function ChatHistory({
             key={row.id}
             onClick={() => {
               try {
-                navigation.openSession(row);
-                close();
+                openSession(row);
+                close?.();
               } catch (e) {
                 setError(errorMessage(e));
               }
@@ -87,7 +98,16 @@ export default function ChatHistory({
             <MessageSquare size={16} />
             <span>
               <strong>{row.title}</strong>
-              <small>{names.get(row.caseId) ?? '独立对话'}</small>
+              <small>
+                {close
+                  ? (names.get(row.caseId) ?? '独立对话')
+                  : ({
+                      'zhihe-main': '智合',
+                      deepseek: 'DeepSeek',
+                      openai: 'OpenAI',
+                      compatible: '自定义模型',
+                    }[row.provider] ?? row.provider)}
+              </small>
             </span>
             <time>{new Date(row.updated).toLocaleDateString()}</time>
           </button>

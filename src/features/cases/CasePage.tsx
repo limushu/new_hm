@@ -4,6 +4,8 @@ import Dialog from '../../components/Dialog';
 import RetainedView from '../../components/RetainedView';
 import Select from '../../components/Select';
 import { nativeRuntime } from '../../services/repository';
+import ChatHistory from '../research/ChatHistory';
+import type { SessionSummary } from '../../services/modelChat';
 import CaseOverview from './CaseOverview';
 import CaseChronicle from './CaseChronicle';
 import CaseQuickActions from './CaseQuickActions';
@@ -46,6 +48,7 @@ import {
   Network,
   Ellipsis,
   Wallet,
+  MessagesSquare,
 } from 'lucide-react';
 import type { CaseFile, CaseInput, SaveAction, Workspace, WorkScope } from '../../domain/types';
 import { createCaseHeaderQueue } from '../../domain/caseHeaderQueue';
@@ -60,6 +63,7 @@ interface Props {
   onCase: (id: string) => void;
   initialTab?: string;
   focusMaterialId?: string;
+  onConversation?: (session: SessionSummary) => void;
 }
 export default function CasePage({
   item,
@@ -71,6 +75,7 @@ export default function CasePage({
   onCase,
   initialTab = 'overview',
   focusMaterialId,
+  onConversation,
 }: Props) {
   const [title, setTitle] = useState(item.title);
   const caseType = item.caseType;
@@ -84,6 +89,13 @@ export default function CasePage({
   const [workflowName, setWorkflowName] = useState('');
   const [statusId, setStatusId] = useState(item.statusId);
   const [tab, setTab] = useState(initialTab);
+  const tabs = [
+    { id: 'overview', label: '脉络', Icon: LayoutDashboard },
+    { id: 'materials', label: '材料', Icon: Files },
+    ...(onConversation ? [{ id: 'conversations', label: '对话', Icon: MessagesSquare }] : []),
+    { id: 'relations', label: '人员', Icon: Network },
+    { id: 'finance', label: '费用', Icon: Wallet },
+  ];
   const [materialScope, setMaterialScope] = useState<WorkScope>(caseScope);
   const [financeScope, setFinanceScope] = useState<WorkScope>(caseScope);
   const [stageSelection, setStageSelection] = useState<Record<string, string | null>>({});
@@ -412,12 +424,7 @@ export default function CasePage({
             </p>
           )}
           <nav className="case-tabs" aria-label="案件功能" role="tablist">
-            {[
-              { id: 'overview', label: '脉络', Icon: LayoutDashboard },
-              { id: 'materials', label: '材料', Icon: Files },
-              { id: 'relations', label: '人员', Icon: Network },
-              { id: 'finance', label: '费用', Icon: Wallet },
-            ].map(({ id, label, Icon }, index) => (
+            {tabs.map(({ id, label, Icon }, index) => (
               <button
                 key={id}
                 role="tab"
@@ -426,16 +433,16 @@ export default function CasePage({
                 className={tab === id ? 'active' : ''}
                 onClick={() => setTab(id)}
                 onKeyDown={(e) => {
-                  const ids = ['overview', 'materials', 'relations', 'finance'];
+                  const ids = tabs.map((t) => t.id);
                   const next =
                     e.key === 'ArrowRight'
-                      ? (index + 1) % 4
+                      ? (index + 1) % ids.length
                       : e.key === 'ArrowLeft'
-                        ? (index + 3) % 4
+                        ? (index + ids.length - 1) % ids.length
                         : e.key === 'Home'
                           ? 0
                           : e.key === 'End'
-                            ? 3
+                            ? ids.length - 1
                             : -1;
                   if (next >= 0) {
                     e.preventDefault();
@@ -768,6 +775,9 @@ export default function CasePage({
                   )}
                 </div>
               </RetainedView>
+              {onConversation && tab === 'conversations' && (
+                <ChatHistory caseId={item.id} cases={[item]} openSession={onConversation} />
+              )}
               <RetainedView active={tab === 'relations'}>
                 <CasePeople
                   caseId={item.id}

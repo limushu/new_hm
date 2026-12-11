@@ -26,6 +26,7 @@ export function useModelConversation({
   beforeSend,
   restore,
   afterSend,
+  archiveDocument,
 }: {
   caseId: string;
   initialQuestion?: string;
@@ -37,6 +38,7 @@ export function useModelConversation({
   beforeSend: () => void;
   restore: (parts: ContextPart[]) => void;
   afterSend: () => void;
+  archiveDocument?: (session: string, turn: number, name: string) => Promise<string>;
 }) {
   const scope = JSON.stringify([caseId, service.id, service.profile]);
   const website = service.login === 'website';
@@ -219,7 +221,12 @@ export function useModelConversation({
         return;
       }
       if (!r.conversationId || !r.answer.trim()) throw Error('未取得完整答复，请检查模型连接。');
-      const next = [...turns, turn(r.answer, r.state)];
+      const completed = {
+        ...turn(r.answer, r.state),
+        documents: r.documents ?? [],
+        fileIds: {} as Record<string, string>,
+      };
+      const next = [...turns, completed];
       rememberChat(scope, r.conversationId, next);
       setTurns(next);
       setHandle(r.conversationId);
@@ -229,6 +236,26 @@ export function useModelConversation({
       afterSend();
       if (r.historySaved === false)
         setError('已收到答复，但本机历史未能保存。可以先复制这条答复，再检查磁盘空间。');
+      else {
+        window.dispatchEvent(new Event('anjian:chat-history-changed'));
+        if (archiveDocument && completed.documents.length) {
+          const ordinal = turns.filter(
+            (t) => t.state !== 'stopped' && t.state !== 'interrupted',
+          ).length;
+          let failure = '';
+          for (const name of completed.documents) {
+            try {
+              completed.fileIds[name] = await archiveDocument(r.conversationId, ordinal, name);
+            } catch (error) {
+              failure = errorMessage(error);
+            }
+          }
+          const archived = [...turns, { ...completed, fileIds: { ...completed.fileIds } }];
+          rememberChat(scope, r.conversationId, archived);
+          setTurns(archived);
+          if (failure) setError(failure);
+        }
+      }
     } catch (e) {
       const definitelyUnsent =
         !rref.ready ||

@@ -26,6 +26,9 @@ pub struct SavedTurn {
     pub refs: Vec<String>,
     pub state: String,
     pub receipts: std::collections::BTreeMap<String, String>,
+    pub documents: Vec<String>,
+    #[serde(rename = "fileIds")]
+    pub file_ids: std::collections::BTreeMap<String, String>,
 }
 pub struct HistoryStore {
     path: PathBuf,
@@ -42,7 +45,9 @@ impl HistoryStore {
         db.execute_batch("PRAGMA foreign_keys=ON;
         CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,case_id TEXT NOT NULL,provider TEXT NOT NULL,connection TEXT NOT NULL,title TEXT NOT NULL,updated INTEGER NOT NULL,checkpoint TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS turns(seq INTEGER PRIMARY KEY,session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,request_id TEXT NOT NULL UNIQUE,question TEXT NOT NULL,answer TEXT NOT NULL,refs TEXT NOT NULL,state TEXT NOT NULL,receipts TEXT NOT NULL DEFAULT '{}');
-        CREATE INDEX IF NOT EXISTS session_turns ON turns(session_id,seq);").map_err(storage)?;
+        CREATE INDEX IF NOT EXISTS session_turns ON turns(session_id,seq);
+        CREATE TABLE IF NOT EXISTS turn_outputs(seq INTEGER PRIMARY KEY REFERENCES turns(seq) ON DELETE CASCADE,submitted TEXT NOT NULL,documents TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS archived_outputs(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,material_id TEXT NOT NULL,PRIMARY KEY(seq,name));").map_err(storage)?;
         Ok(db)
     }
     pub(super) fn checkpoint(&self, id: &str, scope: &Scope) -> DriverResult<Option<Thread>> {
@@ -68,6 +73,8 @@ impl HistoryStore {
         display: &DisplayQuestion,
         answer: &str,
         state: Finish,
+        submitted: &str,
+        documents: &[String],
     ) -> DriverResult<()> {
         let mut db = self.open()?;
         let tx = db.transaction().map_err(storage)?;
@@ -83,6 +90,15 @@ impl HistoryStore {
         tx.execute("INSERT INTO sessions(id,case_id,provider,connection,title,updated,checkpoint) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET updated=excluded.updated,checkpoint=excluded.checkpoint",
           params![id,thread.scope.case_id,thread.scope.provider,thread.scope.connection,title,when,serde_json::to_string(thread).map_err(storage)?]).map_err(storage)?;
         tx.execute("INSERT INTO turns(session_id,request_id,question,answer,refs,state) VALUES(?,?,?,?,?,?)",params![id,request,display.question,answer,serde_json::to_string(&display.refs).map_err(storage)?,if state==Finish::Length{"length"}else{"complete"}]).map_err(storage)?;
+        tx.execute(
+            "INSERT INTO turn_outputs(seq,submitted,documents) VALUES(?,?,?)",
+            params![
+                tx.last_insert_rowid(),
+                submitted,
+                serde_json::to_string(documents).map_err(storage)?
+            ],
+        )
+        .map_err(storage)?;
         tx.commit().map_err(storage)
     }
     pub fn list(&self) -> DriverResult<Vec<Session>> {
@@ -104,29 +120,100 @@ impl HistoryStore {
     }
     pub fn turns(&self, id: &str) -> DriverResult<Vec<SavedTurn>> {
         let db = self.open()?;
-        let mut query=db.prepare("SELECT question,answer,refs,state,receipts FROM turns WHERE session_id=? ORDER BY seq").map_err(storage)?;
+        let mut query=db.prepare("SELECT question,answer,refs,state,receipts,documents,
+            (SELECT json_group_object(a.name,a.material_id) FROM archived_outputs a WHERE a.seq=turns.seq),s.provider
+            FROM turns JOIN sessions s ON s.id=turns.session_id LEFT JOIN turn_outputs USING(seq)
+            WHERE session_id=? ORDER BY seq").map_err(storage)?;
         let rows = query
             .query_map([id], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
-                    r.get(1)?,
+                    r.get::<_, String>(1)?,
                     r.get::<_, String>(2)?,
                     r.get(3)?,
                     r.get::<_, String>(4)?,
+                    r.get::<_, Option<String>>(5)?,
+                    r.get::<_, String>(6)?,
+                    r.get::<_, String>(7)?,
                 ))
             })
             .map_err(storage)?;
         rows.map(|row| {
-            let (question, answer, refs, state, receipts) = row.map_err(storage)?;
+            let (question, answer, refs, state, receipts, documents, files, provider) =
+                row.map_err(storage)?;
+            let documents = match documents {
+                Some(json) => serde_json::from_str(&json).map_err(storage)?,
+                None if provider == "zhihe-main" => super::documents::legacy_names(&answer),
+                None => vec![],
+            };
             Ok(SavedTurn {
                 question,
                 answer,
                 refs: serde_json::from_str(&refs).map_err(storage)?,
                 state,
                 receipts: serde_json::from_str(&receipts).map_err(storage)?,
+                documents,
+                file_ids: serde_json::from_str(&files).map_err(storage)?,
             })
         })
         .collect()
+    }
+    pub(super) fn record_output(
+        &self,
+        session: &str,
+        turn: usize,
+        name: &str,
+        id: &str,
+    ) -> DriverResult<String> {
+        let count=self.open()?.execute("INSERT INTO archived_outputs(seq,name,material_id) SELECT seq,?1,?2 FROM turns WHERE session_id=?3 ORDER BY seq LIMIT 1 OFFSET ?4 ON CONFLICT(seq,name) DO UPDATE SET material_id=excluded.material_id",params![name,id,session,i64::try_from(turn).map_err(storage)?]).map_err(storage)?;
+        if count != 1 {
+            return Err(err("model_history_unavailable"));
+        }
+        Ok(id.into())
+    }
+    pub(super) fn source(
+        &self,
+        case: &str,
+        id: &str,
+        ordinal: usize,
+        name: &str,
+    ) -> DriverResult<(super::Thread, super::documents::Source)> {
+        let db = self.open()?;
+        let row = db.query_row("SELECT s.checkpoint,coalesce(o.submitted,t.question),t.answer,o.documents FROM turns t JOIN sessions s ON s.id=t.session_id LEFT JOIN turn_outputs o ON o.seq=t.seq WHERE s.id=? AND s.case_id=? ORDER BY t.seq LIMIT 1 OFFSET ?",params![id,case,i64::try_from(ordinal).map_err(storage)?], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,Option<String>>(3)?))).optional().map_err(storage)?.ok_or_else(||err("model_thread_changed"))?;
+        let thread: super::Thread = serde_json::from_str(&row.0).map_err(storage)?;
+        // Old releases kept the answer but lost the file cards. The driver will additionally
+        // verify the card in the original turn before allowing the download.
+        let known = match row.3 {
+            Some(json) => serde_json::from_str::<Vec<String>>(&json)
+                .map_err(storage)?
+                .iter()
+                .any(|file| file == name),
+            None => super::documents::legacy_names(&row.2)
+                .iter()
+                .any(|file| file == name),
+        };
+        if thread.scope.case_id != case || !known {
+            return Err(err("model_document_missing"));
+        }
+        let source = super::documents::Source {
+            case_id: case.into(),
+            cursor: thread.cursor.clone().unwrap_or_default(),
+            question: row.1,
+            ordinal,
+            name: name.into(),
+        };
+        Ok((thread, source))
+    }
+    pub(crate) fn case_session(&self, case: &str, id: &str) -> DriverResult<String> {
+        self.open()?
+            .query_row(
+                "SELECT title FROM sessions WHERE case_id=? AND id=?",
+                params![case, id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(storage)?
+            .ok_or_else(|| err("model_thread_changed"))
     }
     pub fn receipt(&self, id: &str, turn: usize, kind: &str) -> DriverResult<()> {
         let (path, label) = match kind {

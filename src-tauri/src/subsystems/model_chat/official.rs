@@ -5,10 +5,34 @@ use tauri::{Manager, WebviewWindow};
 #[cfg(windows)]
 mod windows;
 #[derive(Default)]
-pub struct MainAccount(
-    tokio::sync::Mutex<Conversation>,
-    std::sync::atomic::AtomicBool,
-);
+pub struct MainAccount {
+    session: tokio::sync::Mutex<Conversation>,
+    fold_after_login: std::sync::atomic::AtomicBool,
+    #[cfg(windows)]
+    downloads: windows::Downloads,
+}
+pub(super) async fn document(
+    window: WebviewWindow,
+    output: &hm_application::model_chat::documents::Source,
+) -> DriverResult<Vec<u8>> {
+    check(&window)?;
+    #[cfg(windows)]
+    {
+        let account = window.state::<MainAccount>();
+        let _session = account
+            .session
+            .try_lock()
+            .map_err(|_| failure("research_unavailable"))?;
+        let page =
+            windows::existing(window.app_handle()).ok_or_else(|| failure("main_chat_login"))?;
+        return page.document(output).await;
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = output;
+        Err(DriverError::unsupported("main_chat"))
+    }
+}
 fn failure(code: &str) -> DriverError {
     DriverError::invalid_state(code)
 }
@@ -33,7 +57,7 @@ pub(crate) async fn open_account(window: WebviewWindow) -> DriverResult<()> {
     {
         let account = window.state::<MainAccount>();
         let mut session = account
-            .0
+            .session
             .try_lock()
             .map_err(|_| failure("research_unavailable"))?;
         let existing = windows::existing(window.app_handle()).is_some();
@@ -41,7 +65,9 @@ pub(crate) async fn open_account(window: WebviewWindow) -> DriverResult<()> {
         if existing {
             if matches!(page.status().await, Ok("login")) {
                 *session = Conversation::default();
-                account.1.store(true, std::sync::atomic::Ordering::SeqCst);
+                account
+                    .fold_after_login
+                    .store(true, std::sync::atomic::Ordering::SeqCst);
             }
         } else {
             *session = Conversation::default();
@@ -59,7 +85,7 @@ pub(crate) async fn status(window: WebviewWindow) -> DriverResult<&'static str> 
         if state == "ready"
             && window
                 .state::<MainAccount>()
-                .1
+                .fold_after_login
                 .swap(false, std::sync::atomic::Ordering::SeqCst)
         {
             // A focus or hide failure does not invalidate a working authenticated page.
@@ -76,7 +102,7 @@ pub(crate) async fn close_account(window: WebviewWindow) -> DriverResult<()> {
     check(&window)?;
     let account = window.state::<MainAccount>();
     let mut session = account
-        .0
+        .session
         .try_lock()
         .map_err(|_| failure("research_unavailable"))?;
     #[cfg(windows)]
@@ -90,7 +116,7 @@ pub(crate) async fn new_topic(window: WebviewWindow) -> DriverResult<()> {
     check(&window)?;
     let account = window.state::<MainAccount>();
     *account
-        .0
+        .session
         .try_lock()
         .map_err(|_| failure("research_unavailable"))? = Conversation::default();
     Ok(())
@@ -111,7 +137,7 @@ pub(super) async fn submit(
         page.set_files(files);
         let account = window.state::<MainAccount>();
         let mut session = account
-            .0
+            .session
             .try_lock()
             .map_err(|_| failure("research_unavailable"))?;
         return session
@@ -142,7 +168,7 @@ pub(crate) async fn collect(
             windows::existing(window.app_handle()).ok_or_else(|| failure("main_chat_login"))?;
         let account = window.state::<MainAccount>();
         let mut session = account
-            .0
+            .session
             .try_lock()
             .map_err(|_| failure("research_unavailable"))?;
         return session.collect(&page, case_id, request_id).await;

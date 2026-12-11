@@ -1,4 +1,4 @@
-function zhihePage(operation, target, names = [], files = null) {
+function zhihePage(operation, target, names = [], files = null, documentName = null) {
   // Fixed operations on the official site's own visible controls. No page storage or network.
   const result = (state) => ({ state });
   if (window.top !== window || location.origin !== 'https://www.zhiexa.com')
@@ -39,6 +39,62 @@ function zhihePage(operation, target, names = [], files = null) {
     '.agent-paywall__header-text,[aria-modal="true"],.el-overlay-dialog,.capsule-gate-dialog',
   );
   const normalize = (value) => value.replace(/\r\n?/g, '\n').trim();
+  const cardName = (card) => {
+    const title = card.querySelector('.report-file-card__title');
+    const value = (title?.innerText || title?.getAttribute('title') || '').trim();
+    return value ? (/\.docx$/i.test(value) ? value : value + '.docx') : '';
+  };
+  const cardsFor = (group) => {
+    const first = group[0];
+    if (!first) return [];
+    const after = rows[rows.indexOf(group.at(-1)) + 1];
+    // Reports can be siblings of a message row or live inside an assistant-only row.
+    // The document order between consecutive user rounds binds both layouts to one turn.
+    return all('.message-list__inner .report-file-card.is-docx.is-ready').filter(
+      (card) =>
+        Boolean(first.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+        (!after ||
+          Boolean(card.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING)) &&
+        !card.closest('.user-message__bubble'),
+    );
+  };
+  if (operation === 'openDocument' || operation === 'downloadDocument') {
+    if (!threadOpen || cid !== target.cid || turns.length <= target.count) return result('waiting');
+    const row = turns[target.count];
+    const question = row.querySelector('.user-message__bubble')?.textContent;
+    if (
+      !question ||
+      (normalize(question) !== normalize(target.question) &&
+        !normalize(question).startsWith(
+          normalize(target.question) + '\n\n以下是我提供的材料摘录，请直接阅读正文。\n【',
+        ))
+    )
+      return result('changed');
+    const next = turns[target.count + 1];
+    const group = rows.slice(rows.indexOf(row), next ? rows.indexOf(next) : undefined);
+    const matches = cardsFor(group).filter((card) => cardName(card) === documentName);
+    if (matches.length !== 1) return result('missing');
+    if (operation === 'openDocument') {
+      if (
+        !matches[0].classList.contains('is-selected') ||
+        !all('.draft-doc-topbar__title').some((title) =>
+          [documentName, documentName.replace(/\.docx$/i, '')].includes(title.innerText.trim()),
+        )
+      )
+        matches[0].click();
+      return result('opened');
+    }
+    const bars = all('.draft-doc-topbar').filter((bar) => {
+      const title = bar.querySelector('.draft-doc-topbar__title')?.innerText.trim();
+      return title === documentName || title === documentName?.replace(/\.docx$/i, '');
+    });
+    const buttons = bars
+      .flatMap((bar) => all('button,[role=button],.draft-doc-topbar__btn', bar))
+      .filter((e) => e.innerText.trim() === '下载' && !e.matches(':disabled,[aria-disabled=true]'));
+    if (buttons.length !== 1) return result('waiting');
+    buttons[0].click();
+    return result('downloading');
+  }
   if (operation === 'reply') {
     if (!agent || !cid) return result('waiting');
     if (target.cid && target.cid !== cid) return result('changed');
@@ -85,9 +141,17 @@ function zhihePage(operation, target, names = [], files = null) {
       .map((e) => e.innerText.trim())
       .filter(Boolean)
       .join('\n\n');
-    if (!answer || !id) return result(blocked ? 'blocked' : 'waiting');
+    const documents = [...new Set(cardsFor(group).map(cardName).filter(Boolean))];
+    if ((!answer && !documents.length) || !id) return result(blocked ? 'blocked' : 'waiting');
     if (new TextEncoder().encode(answer).length > 256 * 1024) return result('oversize');
-    return { state: complete ? 'done' : 'settling', cid, round: id, count: turns.length, answer };
+    return {
+      state: complete ? 'done' : 'settling',
+      cid,
+      round: id,
+      count: turns.length,
+      answer: answer || documents.join('\n'),
+      documents,
+    };
   }
   if (blocked) return result('blocked');
   if (!['fill', 'attach', 'uploads', 'canSend', 'send'].includes(operation))
