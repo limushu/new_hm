@@ -291,12 +291,14 @@ impl ModelChat {
                     db.append(
                         &id,
                         &thread,
-                        &incoming.request_id,
-                        display,
-                        &out.answer,
-                        out.state,
-                        &submitted,
-                        &documents,
+                        history::CompletedTurn {
+                            request: &incoming.request_id,
+                            display,
+                            answer: &out.answer,
+                            state: out.state,
+                            submitted: &submitted,
+                            documents: &documents,
+                        },
                     )
                 })
                 .is_ok()

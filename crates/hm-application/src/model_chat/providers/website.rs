@@ -59,9 +59,9 @@ pub trait Page {
     async fn receive(&self, target: &Target<'_>) -> DriverResult<Readout>;
 }
 impl Conversation {
-    pub fn document_target<'a>(
-        source: &'a super::super::documents::Source,
-    ) -> DriverResult<(String, usize, &'a str)> {
+    pub fn document_target(
+        source: &super::super::documents::Source,
+    ) -> DriverResult<(String, usize, &str)> {
         let thread = Self::previous(Some(&source.cursor), &source.case_id)?
             .ok_or_else(|| error("main_chat_changed"))?;
         if source.ordinal >= thread.count {

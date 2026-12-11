@@ -9,6 +9,14 @@ pub struct DisplayQuestion {
     pub question: String,
     pub refs: Vec<String>,
 }
+pub(super) struct CompletedTurn<'a> {
+    pub request: &'a str,
+    pub display: &'a DisplayQuestion,
+    pub answer: &'a str,
+    pub state: Finish,
+    pub submitted: &'a str,
+    pub documents: &'a [String],
+}
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Session {
@@ -69,13 +77,16 @@ impl HistoryStore {
         &self,
         id: &str,
         thread: &Thread,
-        request: &str,
-        display: &DisplayQuestion,
-        answer: &str,
-        state: Finish,
-        submitted: &str,
-        documents: &[String],
+        turn: CompletedTurn<'_>,
     ) -> DriverResult<()> {
+        let CompletedTurn {
+            request,
+            display,
+            answer,
+            state,
+            submitted,
+            documents,
+        } = turn;
         let mut db = self.open()?;
         let tx = db.transaction().map_err(storage)?;
         let title = display
