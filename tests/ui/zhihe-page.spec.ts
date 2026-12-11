@@ -4,14 +4,47 @@ const bridge = readFileSync('src-tauri/src/subsystems/model_chat/official/page.j
 const origin = 'https://www.zhiexa.com';
 const t1 = { cid: null, round: null, count: 0, question: '记住青竹' };
 const t2 = { cid: 'test-cid', round: 'r1', count: 1, question: '哪两个字？' };
-async function inspect(page: Page, op: string, target: unknown = null) {
-  return page.evaluate('(' + bridge + ')(...' + JSON.stringify([op, target]) + ')');
+async function inspect(page: Page, op: string, target: unknown = null, file: string | null = null) {
+  return page.evaluate('(' + bridge + ')(...' + JSON.stringify([op, target, [], null, file]) + ')');
 }
 const signed = '<div class="user-info"><span class="sidebar-user-thumb">账户</span></div>';
 const home =
   '<main class="home-page"><label class="main-input-area-input-textarea"><textarea></textarea></label><div class="send-btn-wrap"><button class="send-btn is-ready">发送</button></div></main>';
 const chat =
   '<div class="chat-input"><label class="chat-input__textarea"><textarea></textarea></label><div class="tools-submit"><button class="send-btn is-ready">发送</button></div></div>';
+test('取回旧报告只操作原轮次的文件卡，并核对右栏的预览标题', async ({ page }) => {
+  const card = (name: string) =>
+    '<button class="report-file-card is-docx is-ready"><span class="report-file-card__title">' +
+    name +
+    '</span></button>';
+  const html =
+    signed +
+    '<main class="message-list__inner">' +
+    row('r1', t1.question, '《第一份.docx》', true) +
+    card('第一份') +
+    row('r2', t2.question, '交付另一份', true) +
+    card('第二份') +
+    '</main>' +
+    chat +
+    '<div class="draft-doc-topbar"><span class="draft-doc-topbar__title">第二份</span><button>下载</button></div>';
+  await page.route('**/*', (r) =>
+    r.fulfill({ contentType: 'text/html; charset=utf-8', body: html }),
+  );
+  await page.goto(origin + '/agents/agent?cid=test-cid');
+  const first = { ...t1, cid: 'test-cid' };
+  expect((await inspect(page, 'reply', t2)).documents).toEqual(['第二份.docx']);
+  expect((await inspect(page, 'openDocument', first, '第二份.docx')).state).toBe('missing');
+  expect((await inspect(page, 'openDocument', first, '第一份.docx')).state).toBe('opened');
+  expect((await inspect(page, 'downloadDocument', first, '第一份.docx')).state).toBe('waiting');
+  await page.locator('.draft-doc-topbar__title').evaluate((e) => {
+    e.textContent = '第一份';
+  });
+  await page
+    .locator('.draft-doc-topbar button')
+    .evaluate((e) => e.addEventListener('click', () => e.setAttribute('data-clicked', 'yes')));
+  expect((await inspect(page, 'downloadDocument', first, '第一份.docx')).state).toBe('downloading');
+  await expect(page.locator('.draft-doc-topbar button')).toHaveAttribute('data-clicked', 'yes');
+});
 const row = (id: string, question: string, answer: string, end: boolean) =>
   '<section class="message-list__round" data-round-id="' +
   id +
