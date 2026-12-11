@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Check, ChevronLeft, FileText, FolderOpen, Plus, Search, X } from 'lucide-react';
 import type { Material } from '../../domain/types';
 import { readCaseMaterialExcerpt, supportsExcerpt } from '../../services/caseMaterialExcerpt';
 import { errorMessage } from '../../services/errors';
-import MaterialContent from '../materials/MaterialContent';
+const MaterialContent = lazy(() => import('../materials/MaterialContent'));
 import type { CaseWork, ContextPart } from './caseAssistant';
 import { canCiteMaterial, materialReference } from './materialReference';
 
@@ -193,7 +193,9 @@ export default function CaseInspector({
             {textPreview ? (
               <p className="inspector-text">{excerpt || (!error ? '正在读取正文…' : '')}</p>
             ) : (
-              <MaterialContent key={picked.id} item={picked} />
+              <Suspense fallback={<p>正在打开材料…</p>}>
+                <MaterialContent key={picked.id} item={picked} />
+              </Suspense>
             )}
           </>
         ) : (

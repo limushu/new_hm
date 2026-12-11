@@ -92,6 +92,9 @@ test('流程详情按侧页实际宽度适配，小桌面、展开和手机均�
   }
 
   await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(page.locator('.case-page')).toHaveClass(/expanded/);
+  await page.getByRole('button', { name: '收起为侧页', exact: true }).click();
+  await expectPaneFits(page);
   await page.getByRole('button', { name: '展开案件', exact: true }).click();
   await expectPaneFits(page);
   await page.getByText('流程关系', { exact: true }).click();

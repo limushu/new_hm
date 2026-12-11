@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync } fro
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { chromium, expect } from '@playwright/test';
-import { verifyWebReply } from './zhihe-webview.mjs';
+import { verifyWebReply, verifyWebsiteResume } from './zhihe-webview.mjs';
 if (process.platform !== 'win32') throw Error('Windows test required');
 const root = mkdtempSync(resolve('target/model-chat-smoke-')),
   exe = join(root, '案笺.exe');
@@ -168,6 +168,11 @@ try {
     .getByRole('button', { name: '案件助手', exact: true })
     .click();
   const dlg = page.getByRole('dialog', { name: '案件助手' });
+  if (process.env.CASE_ASSISTANT_PREVIEWS) {
+    const out = resolve('artifacts/windows-verification/assistant-1.10.4');
+    mkdirSync(out, { recursive: true });
+    await dlg.screenshot({ path: join(out, '案件对话与案卷.png') });
+  }
   // Exercise the installed native event listener and the regular SQLite/file import use case.
   const dropFile = join(root, '本机拖入的材料.md');
   writeFileSync(dropFile, '仅在当前测试工作区归档的字符。');
@@ -236,7 +241,7 @@ try {
       'PASS: WebView2 website round trip, no completion badge, stop and collect without sending again.',
     );
   }
-  await invoke('quit_app');
+  await invoke('quit_app').catch(() => {});
   await expect
     .poll(
       () => {
@@ -255,6 +260,7 @@ try {
   page = null;
   pid = null;
   await launch();
+  await page.getByRole('button', { name: '案件', exact: true }).first().waitFor();
   await page.keyboard.press('Control+Shift+J');
   const reopened = page.getByRole('dialog', { name: '案件助手', exact: true });
   await reopened.getByRole('button', { name: '历史对话' }).click();
@@ -269,6 +275,7 @@ try {
     prompts.at(-1).map((m) => m.role),
     ['system', 'user', 'assistant', 'user', 'assistant', 'user'],
   );
+  if (process.argv.includes('--website')) await verifyWebsiteResume(reopened, root);
   console.log(
     'PASS: archived drop, case mention, desktop coverage, actual process restart and continued original API session.',
   );

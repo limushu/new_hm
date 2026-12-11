@@ -132,3 +132,61 @@ export async function verifyWebReply(page, dialog, root) {
     await browser.close();
   }
 }
+
+export async function verifyWebsiteResume(dialog, root) {
+  await dialog.getByRole('button', { name: '历史对话' }).click();
+  await dialog.getByLabel('搜索历史对话').fill('请读附件末尾的验收代号');
+  await dialog.getByRole('button', { name: /请读附件末尾的验收代号/ }).click();
+  const chat = dialog.getByRole('region', { name: '智合普通对话' });
+  await expect(chat.locator('.ca-answer')).toHaveCount(2);
+  await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
+  const { browser, view } = await localSite(root);
+  const site = 'https://www.zhiexa.com',
+    home = site + '/agents/home',
+    original = site + '/agents/agent?cid=synthetic';
+  const composer =
+    '<div class="chat-input"><label class="chat-input__textarea"><textarea></textarea></label><div class="tools-submit"><button class="send-btn is-ready">发送</button></div></div>';
+  const row = (id, q, a) =>
+    '<section class="message-list__round" data-round-id="' +
+    id +
+    '"><span class="user-message__bubble">' +
+    q +
+    '</span><div class="assistant-message"><span class="assistant-message__text">' +
+    a +
+    '</span></div><span class="dialogue-round-toolbar__complete">完成</span></section>';
+  let restored = 0;
+  try {
+    await view.route('**/*', async (route) => {
+      if (route.request().url() === home)
+        return route.fulfill({
+          contentType: 'text/html; charset=utf-8',
+          body: '<div class="user-info"><span class="sidebar-user-thumb">虚构用户</span></div><div class="home-page"><textarea class="main-input-area-input-textarea"></textarea></div>',
+        });
+      if (route.request().url() !== original) return route.abort();
+      restored++;
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body:
+          '<main class="message-list__inner">' +
+          row('history-0', '请读附件末尾的验收代号', '山茶七一') +
+          row('history-1', '是哪两个字？', '青竹') +
+          '</main>' +
+          composer +
+          '<script>document.querySelector("button").onclick=()=>{const q=document.querySelector("textarea").value;const row=document.querySelector("section").cloneNode(true);row.dataset.roundId="r3";row.querySelector(".user-message__bubble").textContent=q;row.querySelector(".assistant-message__text").textContent="原网页话题已续接";document.querySelector("main").append(row);}</script>',
+      });
+    });
+    await view.goto(home);
+    await chat.getByLabel('继续追问').fill('重新打开后继续本话题');
+    await chat.getByRole('button', { name: '发送给智合' }).click();
+    await expect(chat.locator('.ca-answer').last()).toHaveText('原网页话题已续接', {
+      timeout: 30000,
+    });
+    assert.equal(restored, 1);
+    assert.equal(await view.locator('.user-message__bubble').count(), 3);
+    console.log(
+      'PASS: after process restart the web driver navigated to the saved test thread, checked its prior turn, and sent exactly one follow-up.',
+    );
+  } finally {
+    await browser.close();
+  }
+}
