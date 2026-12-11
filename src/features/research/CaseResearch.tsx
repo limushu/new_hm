@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BookOpenCheck, ArrowUpRight, Plus, Settings2 } from 'lucide-react';
 import Button from '../../components/Button';
 import Dialog from '../../components/Dialog';
@@ -7,11 +7,17 @@ import { useAction } from '../../components/useAction';
 import type { CaseFile, Workspace, SaveAction } from '../../domain/types';
 import { nativeRuntime, command } from '../../services/repository';
 import { ConnectionDialog } from './ResearchSettings';
+import ModelConversation from './ModelConversation';
+import ZhiheDraft from './ZhiheDraft';
+import CaseChat from './CaseChat';
+import { modelChat } from '../../services/modelChat';
 import {
   invoke,
   labels,
   status,
-  modelStatus,
+  modelProfile,
+  type ModelProfile,
+  type ModelProvider,
   primaryTool,
   promptKey,
   argsFor,
@@ -36,6 +42,12 @@ export default function CaseResearch({
     [revision, setRevision] = useState(0);
   const [configured, setConfigured] = useState<Partial<Record<Provider, string>>>({}),
     [provider, setProvider] = useState<Provider>('zhihe');
+  const [mainDraft, setMainDraft] = useState(true);
+  const [mainBusy, setMainBusy] = useState(false);
+  const choseService = useRef(false);
+  const [showServices, setShowServices] = useState(false);
+  const [attachmentReview, setAttachmentReview] = useState(false);
+  const [installed, setInstalled] = useState<Record<string, boolean>>({});
   const [catalog, setCatalog] = useState<Catalog | null>(null),
     [toolName, setTool] = useState(''),
     [extra, setExtra] = useState('{}');
@@ -43,6 +55,12 @@ export default function CaseResearch({
     [excerpt, setExcerpt] = useState(''),
     [doc, setDoc] = useState('');
   const [history, setHistory] = useState<Partial<Record<Provider, Turn[]>>>({});
+  const [profiles, setProfiles] = useState<Partial<Record<ModelProvider, ModelProfile | null>>>({});
+  const [seed, setSeed] = useState<{
+    provider: Provider;
+    question: string;
+    excerpt: string;
+  } | null>(null);
   const [preview, setPreview] = useState(false),
     [web, setWeb] = useState(false),
     [link, setLink] = useState(''),
@@ -55,17 +73,30 @@ export default function CaseResearch({
     let live = true;
     void Promise.all([
       status(),
-      modelStatus('deepseek'),
-      modelStatus('openai'),
+      modelProfile('deepseek'),
+      modelProfile('openai'),
+      modelProfile('compatible'),
       invoke<string | null>('research_thread', { caseId: item.id }),
+      modelChat.catalog(),
     ])
-      .then(([s, d, o, url]) => {
+      .then(([s, d, o, shared, url, drivers]) => {
         if (!live) return;
-        const c = { zhihe: s.configured ? '数字员工' : '', deepseek: d ?? '', openai: o ?? '' };
+        setProfiles({ deepseek: d, openai: o, compatible: shared });
+        setInstalled(Object.fromEntries(drivers.map(([id, c]) => [id, c.installed])));
+        const c = {
+          zhihe: s.configured ? '数字员工' : '',
+          deepseek: d?.model ?? '',
+          openai: o?.model ?? '',
+          compatible: shared?.model ?? '',
+        };
         setConfigured(c);
-        setProvider((p) =>
-          c[p] ? p : c.zhihe ? 'zhihe' : c.deepseek ? 'deepseek' : c.openai ? 'openai' : 'zhihe',
-        );
+        if (!choseService.current) {
+          const web = drivers.find(([id]) => id === 'zhihe-main')?.[1].installed;
+          const preferred = (['deepseek', 'openai', 'compatible'] as const).find((k) => !!c[k]);
+          setMainDraft(web !== false || (!preferred && !s.configured));
+          if (web === false) setProvider(preferred ?? 'zhihe');
+          choseService.current = true;
+        }
         setLink(url ?? '');
         setPinned(url ?? '');
       })
@@ -77,7 +108,7 @@ export default function CaseResearch({
     };
   }, [open, item.id, revision]);
   useEffect(() => {
-    if (!open || provider !== 'zhihe' || !configured.zhihe) return;
+    if (!open || mainDraft || provider !== 'zhihe' || !configured.zhihe) return;
     let live = true;
     setCatalog(null);
     void invoke<Catalog>('research_tools')
@@ -94,7 +125,7 @@ export default function CaseResearch({
     return () => {
       live = false;
     };
-  }, [configured.zhihe, provider, open, revision]);
+  }, [configured.zhihe, mainDraft, provider, open, revision]);
   const turns = history[provider] ?? [];
   const tool = catalog?.tools.find((t) => t.name === toolName);
   const files = data.materials.filter(
@@ -107,26 +138,33 @@ export default function CaseResearch({
     setNotice('');
     a.setError('');
   };
+  const review = (p: Provider, answer: string) => {
+    const q = '请复核这份初稿。哪些结论有依据，哪些需要补证或重新核对？';
+    setSeed({ provider: p, question: q, excerpt: answer });
+    setQuestion(q);
+    setExcerpt(answer);
+    setDoc('');
+    choseService.current = true;
+    setMainDraft(false);
+    setProvider(p);
+    edit();
+    setNotice('已将所选答复放入摘录。核对并确认后才会发送给 ' + labels[p]);
+  };
   async function send() {
-    if (!configured[provider]) throw new Error('请先配置所选研究服务');
-    if (provider === 'zhihe' && !tool) throw new Error('请先读取智合可用工具');
-    if (!question.trim() && (provider !== 'zhihe' || !tool || promptKey(tool)))
-      throw new Error('请先填写研究问题');
-    const args = provider === 'zhihe' && tool ? argsFor(tool, extra, prompt, turns) : null;
+    if (mainDraft || provider !== 'zhihe' || !configured.zhihe || !tool || !catalog)
+      throw new Error('请先连接智合数字员工');
+    if (!question.trim() && promptKey(tool)) throw new Error('请先填写研究问题');
+    const args = argsFor(tool, extra, prompt, turns);
     if (!preview) {
       setPreview(true);
       return;
     }
-    const answer =
-      provider === 'zhihe'
-        ? await invoke<string>('research_call', {
-            connection: catalog!.connection,
-            name: toolName,
-            arguments: args,
-          })
-        : await invoke<string>('research_answer', { provider, question: prompt, history: turns });
-    const asked =
-      provider === 'zhihe' && tool && !promptKey(tool) ? tool.name + ' ' + extra : prompt;
+    const answer = await invoke<string>('research_call', {
+      connection: catalog.connection,
+      name: toolName,
+      arguments: args,
+    });
+    const asked = promptKey(tool) ? prompt : tool.name + ' ' + extra;
     setHistory((h) => ({
       ...h,
       [provider]: [...(h[provider] ?? []), { question: asked, answer }],
@@ -141,287 +179,383 @@ export default function CaseResearch({
   return (
     <section className="case-research">
       <Button icon={BookOpenCheck} onClick={() => setOpen(true)}>
-        法律研究
+        案件助手
       </Button>
       {open && (
         <Dialog
-          title="案件研究"
-          className="case-research-dialog"
+          title="案件助手"
+          className={
+            'case-research-dialog' +
+            (mainDraft || (provider !== 'zhihe' && !attachmentReview) ? ' ca-dialog' : '')
+          }
+          headerActions={
+            <Button
+              variant="ghost"
+              icon={Settings2}
+              disabled={a.busy || mainBusy}
+              aria-expanded={showServices}
+              onClick={() => setShowServices(!showServices)}
+            >
+              服务选项
+            </Button>
+          }
           onClose={() => {
-            if (!a.busy) {
+            if (!a.busy && !mainBusy) {
               setOpen(false);
               setPreview(false);
             }
           }}
           showFooter={false}
         >
-          <div className="research-heading">
-            <strong>{item.title}</strong>
-            <Button
-              variant="ghost"
-              icon={Settings2}
-              disabled={a.busy}
-              onClick={() => setSettings(true)}
-            >
-              研究服务
-            </Button>
-          </div>
-          <label>
-            本次使用
-            <Select
-              aria-label="研究服务"
-              value={provider}
-              disabled={a.busy}
-              onValueChange={(v) => {
-                setProvider(v as Provider);
-                edit();
-              }}
-            >
-              {Object.entries(labels).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                  {configured[k as Provider] ? '' : ' · 未连接'}
-                </option>
-              ))}
-            </Select>
-          </label>
-          {provider === 'zhihe' && !!catalog && (
-            <details>
-              <summary>智合工具 · {toolName}</summary>
+          <div className="ca-services" hidden={!showServices}>
+            <div className="research-heading">
+              <strong>{item.title}</strong>
+              <Button
+                variant="ghost"
+                icon={Settings2}
+                disabled={a.busy || mainBusy}
+                onClick={() => setSettings(true)}
+              >
+                连接设置
+              </Button>
+            </div>
+            <label>
+              本次使用
               <Select
-                aria-label="智合工具"
-                value={toolName}
+                aria-label="研究服务"
+                value={mainDraft ? 'zhihe-main' : provider}
+                disabled={a.busy || mainBusy}
                 onValueChange={(v) => {
-                  setTool(v);
-                  setExtra('{}');
+                  choseService.current = true;
+                  setShowServices(false);
+                  setMainDraft(v === 'zhihe-main');
+                  setAttachmentReview(false);
+                  if (v !== 'zhihe-main') setProvider(v as Provider);
+                  setSeed(null);
+                  setExcerpt('');
+                  setQuestion('');
+                  setDoc('');
                   edit();
                 }}
-                disabled={a.busy}
               >
-                {catalog.tools.map((t) => (
-                  <option key={t.name} value={t.name}>
-                    {t.name}
+                <option value="zhihe-main">
+                  智合 · 主站普通对话{installed['zhihe-main'] === false ? ' · 当前平台不支持' : ''}
+                </option>
+                {Object.entries(labels).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                    {installed[k] === false
+                      ? ' · 当前平台不支持'
+                      : configured[k as Provider]
+                        ? ''
+                        : ' · 未连接'}
                   </option>
                 ))}
               </Select>
-              {tool?.description && <p>{tool.description}</p>}
-              {tool && (
-                <label>
-                  补充参数（JSON）
-                  <textarea
-                    value={extra}
-                    disabled={a.busy}
-                    onChange={(e) => {
-                      setExtra(e.target.value);
-                      edit();
-                    }}
-                  />
-                  <small>
-                    可用字段：{Object.keys(tool.inputSchema.properties ?? {}).join('、') || '无'}。
-                    {promptKey(tool)
-                      ? '研究问题会自动填入 ' + promptKey(tool)
-                      : '请按工具要求填写参数。'}
-                  </small>
-                </label>
-              )}
-            </details>
-          )}
-          {!turns.length && !question && (
-            <div className="feature-toolbar">
-              {[
-                ['梳理争点', '请梳理双方可能的争点，列出每个争点需要查清的事实和对应证据。'],
-                ['核对法条', '请梳理适用法条，列明适用条件、生效时间和有待核对的官方出处。'],
-                [
-                  '比较类案',
-                  '请给出类案检索思路，区分可比事实与差异。仅在能核验时列出案号和出处。',
-                ],
-              ].map(([name, prompt]) => (
-                <Button
-                  key={name}
-                  variant="ghost"
-                  onClick={() => {
-                    setQuestion(prompt);
-                    edit();
-                  }}
-                >
-                  {name}
-                </Button>
-              ))}
-            </div>
-          )}
-          {turns.map((t, i) => (
-            <article className="research-turn" key={i}>
-              <h3>
-                第 {i + 1} 轮 · {labels[provider]}
-              </h3>
-              <details>
-                <summary>已发送的问题与摘录</summary>
-                <pre>{t.question}</pre>
-              </details>
-              <pre>{t.answer}</pre>
-              {i === turns.length - 1 && (
-                <div className="feature-toolbar">
-                  {(Object.keys(labels) as Provider[])
-                    .filter((p) => p !== provider && configured[p])
-                    .map((p) => (
-                      <Button
-                        key={p}
-                        variant="ghost"
-                        disabled={a.busy}
-                        onClick={() => {
-                          setExcerpt(t.answer);
-                          setQuestion('请复核这份初稿。哪些结论有依据，哪些需要补证或重新核对？');
-                          setDoc('');
-                          setProvider(p);
-                          edit();
-                          setNotice('已将所选答复放入摘录。核对并确认后才会发送给 ' + labels[p]);
-                        }}
-                      >
-                        用 {labels[p]} 复核
-                      </Button>
-                    ))}
-                </div>
-              )}
-            </article>
-          ))}
-          <label>
-            {turns.length ? '继续追问' : '研究问题'}
-            <textarea
-              rows={3}
-              placeholder="例如：本案的主要争点是什么？哪些事实还需要举证？"
-              value={question}
-              disabled={a.busy}
-              onChange={(e) => {
-                setQuestion(e.target.value);
-                edit();
-              }}
-            />
-          </label>
-          <details>
-            <summary>添加材料摘录{excerpt ? ' · 已选择' : ''}</summary>
-            {files.length > 0 && (
-              <div className="feature-toolbar">
-                <Select
-                  aria-label="本案文本文档"
-                  value={doc}
-                  onValueChange={setDoc}
-                  disabled={a.busy}
-                >
-                  <option value="">本案文本文档</option>
-                  {files.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.name}
-                    </option>
-                  ))}
-                </Select>
-                <Button
-                  icon={Plus}
-                  disabled={!doc || a.busy}
-                  onClick={() =>
-                    void a.run(async () => {
-                      const text = await command('read_text_document', { id: doc });
-                      setExcerpt((prev) => [prev, text].filter(Boolean).join('\n\n'));
-                      edit();
-                    })
-                  }
-                >
-                  加入摘录
-                </Button>
-              </div>
-            )}
-            <label>
-              发送前可删改、脱敏
-              <textarea
-                rows={4}
-                value={excerpt}
-                disabled={a.busy}
-                onChange={(e) => {
-                  setExcerpt(e.target.value);
-                  edit();
-                }}
-                placeholder="也可以粘贴其他材料的相关段落"
-              />
             </label>
-          </details>
-          {preview && (
-            <div className="research-preview">
-              <strong>将发送到 {labels[provider]}</strong>
-              <p>请核对下列内容。本次调用可能消耗账号额度。</p>
-              <pre>
-                {provider === 'zhihe' && tool
-                  ? JSON.stringify(argsFor(tool, extra, prompt, turns), null, 2)
-                  : [previous, prompt].filter(Boolean).join('\n\n')}
-              </pre>
-            </div>
-          )}
-          <div className="feature-toolbar">
-            {configured[provider] ? (
+            {!mainDraft && provider !== 'zhihe' && profiles[provider] && (
               <Button
-                variant="primary"
-                disabled={a.busy || (provider === 'zhihe' && !tool)}
-                onClick={() => void a.run(send)}
+                variant="ghost"
+                disabled={mainBusy}
+                onClick={() => {
+                  setAttachmentReview(!attachmentReview);
+                  setShowServices(false);
+                }}
               >
-                {a.busy ? '处理中…' : preview ? '确认发送' : '预览本次提问'}
+                {attachmentReview ? '返回普通对话' : '材料研究模式'}
               </Button>
+            )}
+            {mainDraft && (
+              <details>
+                <summary>本机提问草稿</summary>
+                <ZhiheDraft key={item.id} item={item} data={data} save={save} />
+              </details>
+            )}
+          </div>
+          {mainDraft ? (
+            <CaseChat
+              key={item.id}
+              caseId={item.id}
+              work={{ item, data, save }}
+              onBusy={setMainBusy}
+            />
+          ) : provider !== 'zhihe' ? (
+            profiles[provider] ? (
+              attachmentReview ? (
+                <ModelConversation
+                  key={item.id + profiles[provider]!.connection}
+                  item={item}
+                  data={data}
+                  save={save}
+                  profile={profiles[provider]!}
+                  provider={provider}
+                  initialQuestion={seed?.provider === provider ? seed.question : ''}
+                  initialExcerpt={seed?.provider === provider ? seed.excerpt : ''}
+                  reviewWith={(Object.keys(labels) as Provider[]).filter(
+                    (p) => p !== provider && !!configured[p],
+                  )}
+                  onReview={review}
+                />
+              ) : (
+                <CaseChat
+                  key={item.id + provider + profiles[provider]!.connection}
+                  caseId={item.id}
+                  work={{ item, data, save }}
+                  service={{
+                    id: provider,
+                    label: labels[provider],
+                    profile: profiles[provider]!.connection,
+                    login: 'settings',
+                  }}
+                  onConfigure={() => setSettings(true)}
+                  onBusy={setMainBusy}
+                />
+              )
             ) : (
               <Button variant="primary" onClick={() => setSettings(true)}>
                 连接研究服务
               </Button>
-            )}
-            {!!turns.length && (
-              <Button
-                disabled={a.busy || saved === provider + turns.length}
-                onClick={() =>
-                  void a.run(async () => {
-                    await save('create_text_document', {
-                      target: { caseId: item.id, proceedingId: null, parentId: null },
-                      name: '案件研究-' + new Date().toISOString().slice(0, 10) + '.md',
-                      body: '# 案件研究草稿\n\n服务：' + labels[provider] + '\n\n' + previous,
-                    });
-                    setSaved(provider + turns.length);
-                    setNotice('研究草稿已保存到本案材料');
-                  })
-                }
-              >
-                保存到本案材料
-              </Button>
-            )}
-          </div>
-          <p className="field-hint">
-            当前对话按服务分开。需要保留时请保存到材料，引用前请核对原始依据。
-          </p>
-          <details open={web} onToggle={(e) => setWeb(e.currentTarget.open)}>
-            <summary>继续智合网页会话</summary>
-            <label>
-              本案会话链接
-              <input
-                value={link}
-                placeholder="可选，粘贴浏览器地址栏中的普通会话链接"
-                onChange={(e) => setLink(e.target.value)}
-              />
-            </label>
-            <div className="feature-toolbar">
-              <Button
-                disabled={a.busy || pinned === link}
-                onClick={() =>
-                  void a.run(async () => {
-                    await invoke('research_pin', { caseId: item.id, url: link.trim() || null });
-                    setPinned(link);
-                    setNotice(link ? '已记住本案会话' : '已移除本案会话链接');
-                  })
-                }
-              >
-                保存链接
-              </Button>
-              <Button
-                icon={ArrowUpRight}
-                disabled={a.busy || pinned !== link}
-                onClick={() => void a.run(() => invoke('research_open', { caseId: item.id }))}
-              >
-                {pinned ? '打开已关联会话' : '打开智合网页'}
-              </Button>
-            </div>
-          </details>
+            )
+          ) : (
+            <>
+              <p className="field-hint">
+                当前服务为智合数字员工。普通聊天可在上方选择「智合 · 主站普通对话」。
+              </p>
+              {provider === 'zhihe' && !!catalog && (
+                <details>
+                  <summary>智合工具 · {toolName}</summary>
+                  <Select
+                    aria-label="智合工具"
+                    value={toolName}
+                    onValueChange={(v) => {
+                      setTool(v);
+                      setExtra('{}');
+                      edit();
+                    }}
+                    disabled={a.busy}
+                  >
+                    {catalog.tools.map((t) => (
+                      <option key={t.name} value={t.name}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </Select>
+                  {tool?.description && <p>{tool.description}</p>}
+                  {tool && (
+                    <label>
+                      补充参数（JSON）
+                      <textarea
+                        value={extra}
+                        disabled={a.busy}
+                        onChange={(e) => {
+                          setExtra(e.target.value);
+                          edit();
+                        }}
+                      />
+                      <small>
+                        可用字段：
+                        {Object.keys(tool.inputSchema.properties ?? {}).join('、') || '无'}。
+                        {promptKey(tool)
+                          ? '研究问题会自动填入 ' + promptKey(tool)
+                          : '请按工具要求填写参数。'}
+                      </small>
+                    </label>
+                  )}
+                </details>
+              )}
+              {!turns.length && !question && (
+                <div className="feature-toolbar">
+                  {[
+                    ['梳理争点', '请梳理双方可能的争点，列出每个争点需要查清的事实和对应证据。'],
+                    ['核对法条', '请梳理适用法条，列明适用条件、生效时间和有待核对的官方出处。'],
+                    [
+                      '比较类案',
+                      '请给出类案检索思路，区分可比事实与差异。仅在能核验时列出案号和出处。',
+                    ],
+                  ].map(([name, prompt]) => (
+                    <Button
+                      key={name}
+                      variant="ghost"
+                      onClick={() => {
+                        setQuestion(prompt);
+                        edit();
+                      }}
+                    >
+                      {name}
+                    </Button>
+                  ))}
+                </div>
+              )}
+              {turns.map((t, i) => (
+                <article className="research-turn" key={i}>
+                  <h3>
+                    第 {i + 1} 轮 · {labels[provider]}
+                  </h3>
+                  <details>
+                    <summary>已发送的问题与摘录</summary>
+                    <pre>{t.question}</pre>
+                  </details>
+                  <pre>{t.answer}</pre>
+                  {i === turns.length - 1 && (
+                    <div className="feature-toolbar">
+                      {(Object.keys(labels) as Provider[])
+                        .filter((p) => p !== provider && configured[p])
+                        .map((p) => (
+                          <Button
+                            key={p}
+                            variant="ghost"
+                            disabled={a.busy}
+                            onClick={() => {
+                              review(p, t.answer);
+                            }}
+                          >
+                            用 {labels[p]} 复核
+                          </Button>
+                        ))}
+                    </div>
+                  )}
+                </article>
+              ))}
+              <label>
+                {turns.length ? '继续追问' : '研究问题'}
+                <textarea
+                  rows={3}
+                  placeholder="例如：本案的主要争点是什么？哪些事实还需要举证？"
+                  value={question}
+                  disabled={a.busy}
+                  onChange={(e) => {
+                    setQuestion(e.target.value);
+                    edit();
+                  }}
+                />
+              </label>
+              <details>
+                <summary>添加材料摘录{excerpt ? ' · 已选择' : ''}</summary>
+                {files.length > 0 && (
+                  <div className="feature-toolbar">
+                    <Select
+                      aria-label="本案文本文档"
+                      value={doc}
+                      onValueChange={setDoc}
+                      disabled={a.busy}
+                    >
+                      <option value="">本案文本文档</option>
+                      {files.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.name}
+                        </option>
+                      ))}
+                    </Select>
+                    <Button
+                      icon={Plus}
+                      disabled={!doc || a.busy}
+                      onClick={() =>
+                        void a.run(async () => {
+                          const text = await command('read_text_document', { id: doc });
+                          setExcerpt((prev) => [prev, text].filter(Boolean).join('\n\n'));
+                          edit();
+                        })
+                      }
+                    >
+                      加入摘录
+                    </Button>
+                  </div>
+                )}
+                <label>
+                  发送前可删改、脱敏
+                  <textarea
+                    rows={4}
+                    value={excerpt}
+                    disabled={a.busy}
+                    onChange={(e) => {
+                      setExcerpt(e.target.value);
+                      edit();
+                    }}
+                    placeholder="也可以粘贴其他材料的相关段落"
+                  />
+                </label>
+              </details>
+              {preview && (
+                <div className="research-preview">
+                  <strong>将发送到 {labels[provider]}</strong>
+                  <p>请核对下列内容。本次调用可能消耗账号额度。</p>
+                  <pre>
+                    {provider === 'zhihe' && tool
+                      ? JSON.stringify(argsFor(tool, extra, prompt, turns), null, 2)
+                      : [previous, prompt].filter(Boolean).join('\n\n')}
+                  </pre>
+                </div>
+              )}
+              <div className="feature-toolbar">
+                {configured[provider] ? (
+                  <Button
+                    variant="primary"
+                    disabled={a.busy || (provider === 'zhihe' && !tool)}
+                    onClick={() => void a.run(send)}
+                  >
+                    {a.busy ? '处理中…' : preview ? '确认发送' : '预览本次提问'}
+                  </Button>
+                ) : (
+                  <Button variant="primary" onClick={() => setSettings(true)}>
+                    连接研究服务
+                  </Button>
+                )}
+                {!!turns.length && (
+                  <Button
+                    disabled={a.busy || saved === provider + turns.length}
+                    onClick={() =>
+                      void a.run(async () => {
+                        await save('create_text_document', {
+                          target: { caseId: item.id, proceedingId: null, parentId: null },
+                          name: '案件研究-' + new Date().toISOString().slice(0, 10) + '.md',
+                          body: '# 案件研究草稿\n\n服务：' + labels[provider] + '\n\n' + previous,
+                        });
+                        setSaved(provider + turns.length);
+                        setNotice('研究草稿已保存到本案材料');
+                      })
+                    }
+                  >
+                    保存到本案材料
+                  </Button>
+                )}
+              </div>
+              <p className="field-hint">
+                当前对话按服务分开。需要保留时请保存到材料，引用前请核对原始依据。
+              </p>
+              <details open={web} onToggle={(e) => setWeb(e.currentTarget.open)}>
+                <summary>继续智合网页会话</summary>
+                <label>
+                  本案会话链接
+                  <input
+                    value={link}
+                    placeholder="可选，粘贴浏览器地址栏中的普通会话链接"
+                    onChange={(e) => setLink(e.target.value)}
+                  />
+                </label>
+                <div className="feature-toolbar">
+                  <Button
+                    disabled={a.busy || pinned === link}
+                    onClick={() =>
+                      void a.run(async () => {
+                        await invoke('research_pin', { caseId: item.id, url: link.trim() || null });
+                        setPinned(link);
+                        setNotice(link ? '已记住本案会话' : '已移除本案会话链接');
+                      })
+                    }
+                  >
+                    保存链接
+                  </Button>
+                  <Button
+                    icon={ArrowUpRight}
+                    disabled={a.busy || pinned !== link}
+                    onClick={() => void a.run(() => invoke('research_open', { caseId: item.id }))}
+                  >
+                    {pinned ? '打开已关联会话' : '打开智合网页'}
+                  </Button>
+                </div>
+              </details>
+            </>
+          )}
           {notice && <p role="status">{notice}</p>}
           {a.error && (
             <p className="error-message" role="alert">
@@ -432,6 +566,7 @@ export default function CaseResearch({
       )}
       {settings && (
         <ConnectionDialog
+          initialProvider={provider}
           onClose={() => {
             setSettings(false);
             setPreview(false);

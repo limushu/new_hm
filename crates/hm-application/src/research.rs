@@ -1,6 +1,5 @@
 //! User-initiated MCP calls to the explicitly configured Zhihe employee.
 //! No workspace access, automatic tool execution, roots, sampling, or filesystem.
-pub mod chat;
 #[cfg(test)]
 mod transport_tests;
 use hm_runtime::platform::{DriverError, DriverResult};

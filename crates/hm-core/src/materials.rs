@@ -3,6 +3,7 @@ use crate::{ImportReport, Material, MaterialTarget};
 use rusqlite::{params, OptionalExtension};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
+mod research;
 
 pub(crate) fn valid_name(name: &str) -> Result<String> {
     let name = name.trim();

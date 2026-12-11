@@ -1,16 +1,16 @@
-# Windows 1.10.0 稳定版
+# Windows 1.10.1 稳定版
 
-本版将最新共用案件功能带到 Windows x64。程序不要求账号，业务数据保存在本机；[本次改动](windows-release-notes.md)与 [iOS 版本](app-store/README.md)共用对象、属性、关系和界面代码。系统能力仍通过[平台驱动](design/platform-driver-map.md)装配。旧版安装用户可在应用内检查更新，也可从 [1.10.0 发布页](https://github.com/limushu/new_hm/releases/tag/v1.10.0)下载安装。
+本版将最新共用案件功能带到 Windows x64。程序不要求账号，业务数据保存在本机；[本次改动](windows-release-notes.md)与 [iOS 版本](app-store/README.md)共用对象、属性、关系和界面代码。系统能力仍通过[平台驱动](design/platform-driver-map.md)装配。旧版安装用户可在应用内检查更新，也可从 [1.10.1 发布页](https://github.com/limushu/new_hm/releases/tag/v1.10.1)下载安装。
 
 ## 安装与升级
 
-运行 `hm-workspace_1.10.0_windows-x64-setup.exe`，安装到当前 Windows 用户。需要 Microsoft Edge WebView2；缺少时安装器会引导安装，首次安装可能需要联网。无需 Node、Rust 或源码。
+运行 `hm-workspace_1.10.1_windows-x64-setup.exe`，安装到当前 Windows 用户。需要 Microsoft Edge WebView2；缺少时安装器会引导安装，首次安装可能需要联网。无需 Node、Rust 或源码。
 
 旧安装版可覆盖安装，准确数据位置见“设置 → 本地数据”，通常为 `%LOCALAPPDATA%\com.limushu.hm\`。升级前建议在旧版设置中创建完整备份。1.4.3 的 schema 7 会升级到 schema 9，程序会先在 `migration-backups/` 保存原数据库，再事务迁移。保留案件、流程、人员、待办、收支和材料，升级后不要用旧版打开新版数据库。
 
 安装包不含开发者数据。升级包使用现有升级公钥验证来源，Windows 发布者代码签名尚未配置；两者属于不同机制。当前关闭窗口可按设置驻留托盘，明确退出后停止后台工作。
 
-详细设置见[Windows 驱动与案件研究](windows-drivers-and-research.md)。
+打开案件概览可进入[案件助手](windows-case-assistant.md)。设备与服务配置见 [Windows 驱动与案件研究](windows-drivers-and-research.md)。
 
 ## 功能范围
 
@@ -23,7 +23,7 @@
 | 深浅主题、跟随系统、自定义强调色 | 支持 |
 | 完整 ZIP 备份、文件恢复、目录自动备份 | 支持；备份文件可手动搬到其他设备，不是自动同步 |
 | 日程系统通知、托盘、开机启动、签名更新 | 支持；应用须运行，设备须允许通知 |
-| 案件研究 | 案件内提问、添加摘录、跨服务复核、保存草稿。智合、DeepSeek 与 OpenAI 分别配置凭据 |
+| 案件研究 | 案件助手支持智合网页普通对话、文件摘录、连续追问、保存工作记录和待办。也可使用 DeepSeek、OpenAI 或自定义兼容服务 |
 | 案笺账号 | 使用系统浏览器授权，当前可选身份提供方以服务端配置为准 |
 | iCloud 自动同步 | 已接入 CloudKit 驱动，本次稳定包未配置容器的 Web API Token，无法开启自动同步 |
 | 语音转写与正文语音输入 | 需已安装对应的 Windows 桌面语音识别组件 |

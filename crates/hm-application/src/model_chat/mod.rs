@@ -1,0 +1,331 @@
+//! Case- and connection-bound conversation lifecycle. Drivers own provider protocols and secrets.
+mod contracts;
+pub mod excerpt;
+pub mod providers;
+#[cfg(test)]
+mod tests;
+pub use contracts::*;
+use hm_runtime::platform::{DriverError, DriverResult};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::{Arc, Mutex},
+};
+use tokio::sync::watch;
+use uuid::Uuid;
+
+fn err(code: &str) -> DriverError {
+    DriverError::invalid_state(code)
+}
+#[derive(Clone, PartialEq, Eq)]
+struct Scope {
+    case_id: String,
+    provider: String,
+    connection: String,
+}
+#[derive(Clone)]
+struct Thread {
+    scope: Scope,
+    cursor: Option<String>,
+    past: Vec<Past>,
+    touched: u64,
+}
+struct Pending {
+    scope: Scope,
+    cancel: watch::Sender<bool>,
+}
+#[derive(Default)]
+struct State {
+    threads: HashMap<String, Thread>,
+    calls: HashMap<String, Pending>,
+    dispatched: VecDeque<String>,
+    tick: u64,
+    changing: std::collections::HashSet<String>,
+}
+#[derive(Default)]
+pub struct ModelChat {
+    drivers: HashMap<&'static str, Arc<dyn ModelDriver>>,
+    state: Mutex<State>,
+}
+impl ModelChat {
+    pub fn new(drivers: impl IntoIterator<Item = Arc<dyn ModelDriver>>) -> Self {
+        let mut s = Self::default();
+        for driver in drivers {
+            assert!(
+                s.drivers.insert(driver.id(), driver).is_none(),
+                "duplicate model driver"
+            );
+        }
+        s
+    }
+    fn driver(&self, id: &str) -> DriverResult<&dyn ModelDriver> {
+        self.drivers
+            .get(id)
+            .map(|d| d.as_ref())
+            .ok_or_else(|| err("model_driver_unavailable"))
+    }
+    pub fn catalog(&self) -> Vec<(&'static str, Capabilities)> {
+        let mut v: Vec<_> = self
+            .drivers
+            .iter()
+            .map(|(id, d)| (*id, d.capabilities()))
+            .collect();
+        v.sort_by_key(|(id, _)| *id);
+        v
+    }
+    pub async fn access(&self, id: &str) -> DriverResult<Access> {
+        self.driver(id)?.access().await
+    }
+    pub async fn connect(&self, id: &str) -> DriverResult<()> {
+        self.driver(id)?.connect().await
+    }
+    pub async fn disconnect(&self, id: &str) -> DriverResult<()> {
+        let driver = self.driver(id)?;
+        {
+            let mut s = self.lock()?;
+            if s.calls.values().any(|a| a.scope.provider == id) || !s.changing.insert(id.to_owned())
+            {
+                return Err(err("research_unavailable"));
+            }
+        }
+        let change = Changing(self, id);
+        driver.disconnect().await?;
+        self.lock()?.threads.retain(|_, t| t.scope.provider != id);
+        drop(change);
+        Ok(())
+    }
+    fn lock(&self) -> DriverResult<std::sync::MutexGuard<'_, State>> {
+        self.state.lock().map_err(|_| err("research_unavailable"))
+    }
+    pub fn cancel(&self, id: &str) -> DriverResult<bool> {
+        Ok(self
+            .lock()?
+            .calls
+            .get(id)
+            .is_some_and(|a| a.cancel.send(true).is_ok()))
+    }
+    pub async fn reset(&self, case_id: &str, provider: &str, connection: &str) -> DriverResult<()> {
+        let driver = self.driver(provider)?;
+        let scope = Scope {
+            case_id: case_id.into(),
+            provider: provider.into(),
+            connection: connection.into(),
+        };
+        {
+            let mut s = self.lock()?;
+            if s.calls.values().any(|a| a.scope.provider == provider)
+                || !s.changing.insert(provider.to_owned())
+            {
+                return Err(err("research_unavailable"));
+            }
+        }
+        let _change = Changing(self, provider);
+        driver.reset().await?;
+        self.lock()?.threads.retain(|_, t| t.scope != scope);
+        Ok(())
+    }
+    pub async fn send(&self, incoming: Input, events: &Sink<'_>) -> DriverResult<Reply> {
+        let driver = self.driver(&incoming.provider)?;
+        let cap = driver.capabilities();
+        validate(&incoming, cap)?;
+        let scope = Scope {
+            case_id: incoming.case_id.clone(),
+            provider: incoming.provider.clone(),
+            connection: incoming.connection.clone(),
+        };
+        let (tx, rx) = watch::channel(false);
+        let (id, mut thread) = {
+            let mut s = self.lock()?;
+            if s.dispatched.contains(&incoming.request_id) {
+                return Err(err("model_request_repeated"));
+            }
+            if s.calls.len() >= 8
+                || s.calls.contains_key(&incoming.request_id)
+                || s.calls.values().any(|a| a.scope == scope)
+                || s.changing.contains(&scope.provider)
+            {
+                return Err(err("research_unavailable"));
+            }
+            let existing = match &incoming.conversation_id {
+                Some(id) => s
+                    .threads
+                    .get(id)
+                    .filter(|t| t.scope == scope)
+                    .cloned()
+                    .ok_or_else(|| err("model_thread_changed"))?,
+                None => Thread {
+                    scope: scope.clone(),
+                    cursor: None,
+                    past: incoming.history.clone(),
+                    touched: 0,
+                },
+            };
+            let id = incoming
+                .conversation_id
+                .clone()
+                .unwrap_or_else(|| Uuid::new_v4().to_string());
+            s.calls
+                .insert(incoming.request_id.clone(), Pending { scope, cancel: tx });
+            (id, existing)
+        };
+        let _active = Running(self, &incoming.request_id);
+        let access = driver.access().await?;
+        if access.status != "ready" {
+            return Err(err("model_connection_required"));
+        }
+        if access.connection.as_deref() != Some(&incoming.connection) {
+            return Err(err("research_endpoint_expired"));
+        }
+        events(Event::Ready)?;
+        if *rx.borrow() {
+            return Ok(Reply {
+                state: Finish::Stopped,
+                answer: String::new(),
+                conversation_id: None,
+            });
+        }
+        // An interrupted acknowledgement does not make replaying the provider call safe.
+        {
+            let mut s = self.lock()?;
+            if s.dispatched.len() >= 256 {
+                s.dispatched.pop_front();
+            }
+            s.dispatched.push_back(incoming.request_id.clone());
+        }
+        let result = match &incoming.collect_request_id {
+            Some(original) => driver.collect(&incoming.case_id, original, rx).await,
+            None => {
+                let exchange = Exchange {
+                    request_id: &incoming.request_id,
+                    case_id: &incoming.case_id,
+                    connection: &incoming.connection,
+                    cursor: thread.cursor.as_deref(),
+                    input: &incoming.input,
+                    past: &thread.past,
+                };
+                driver.run(exchange, rx, events).await
+            }
+        };
+        let out = match result {
+            Ok(o) => o,
+            Err(e) => {
+                if cap.history == HistoryMode::ProviderSession && !cap.collect_reply {
+                    self.lock()?.threads.remove(&id);
+                }
+                return Err(e);
+            }
+        };
+        if out.state == Finish::Stopped {
+            if cap.history == HistoryMode::ProviderSession && !cap.collect_reply {
+                self.lock()?.threads.remove(&id);
+            }
+            return Ok(Reply {
+                state: Finish::Stopped,
+                answer: out.answer,
+                conversation_id: None,
+            });
+        }
+        if out.answer.trim().is_empty()
+            || out.answer.len() > 512 * 1024
+            || (cap.history == HistoryMode::ProviderSession
+                && out.cursor.as_deref().is_none_or(str::is_empty))
+        {
+            return Err(err("research_protocol_invalid"));
+        }
+        thread.cursor = out.cursor;
+        if cap.history == HistoryMode::Messages {
+            thread.past.push(Past {
+                input: incoming.input,
+                answer: out.answer.clone(),
+            });
+            if thread.past.len() > 32 {
+                thread.past.drain(..thread.past.len() - 32);
+            }
+        }
+        let mut s = self.lock()?;
+        s.tick += 1;
+        thread.touched = s.tick;
+        if s.threads.len() >= 64 && !s.threads.contains_key(&id) {
+            if let Some(old) = s
+                .threads
+                .iter()
+                .filter(|(_, t)| !s.calls.values().any(|p| p.scope == t.scope))
+                .min_by_key(|(_, t)| t.touched)
+                .map(|(k, _)| k.clone())
+            {
+                s.threads.remove(&old);
+            }
+        }
+        s.threads.insert(id.clone(), thread);
+        Ok(Reply {
+            state: out.state,
+            answer: out.answer,
+            conversation_id: Some(id),
+        })
+    }
+}
+struct Running<'a>(&'a ModelChat, &'a str);
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut s) = self.0.state.lock() {
+            s.calls.remove(self.1);
+        }
+    }
+}
+struct Changing<'a>(&'a ModelChat, &'a str);
+impl Drop for Changing<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut s) = self.0.state.lock() {
+            s.changing.remove(self.1);
+        }
+    }
+}
+fn validate(input: &Input, cap: Capabilities) -> DriverResult<()> {
+    if !cap.installed {
+        return Err(err("model_driver_unavailable"));
+    }
+    if let Some(original) = &input.collect_request_id {
+        if !cap.collect_reply
+            || Uuid::parse_str(original).is_err()
+            || original == &input.request_id
+            || !input.history.is_empty()
+            || !input.input.files.is_empty()
+        {
+            return Err(err("model_reply_unavailable"));
+        }
+    }
+    if Uuid::parse_str(&input.request_id).is_err()
+        || Uuid::parse_str(&input.case_id).is_err()
+        || input.connection.is_empty()
+        || input.connection.len() > 160
+        || input.input.question.trim().is_empty()
+        || input.input.question.len() > 128 * 1024
+        || input.history.len() > 32
+        || ((input.conversation_id.is_some() || cap.history == HistoryMode::ProviderSession)
+            && !input.history.is_empty())
+    {
+        return Err(err("research_arguments_invalid"));
+    }
+    if input
+        .history
+        .iter()
+        .map(|t| t.input.question.len() + t.answer.len())
+        .sum::<usize>()
+        > 128 * 1024
+    {
+        return Err(err("research_arguments_invalid"));
+    }
+    for turn in input
+        .history
+        .iter()
+        .map(|t| &t.input)
+        .chain(std::iter::once(&input.input))
+    {
+        if turn.files.len() > 8
+            || (!cap.text_files && !turn.files.is_empty())
+            || (!cap.originals && turn.files.iter().any(|f| f.mime != "text/plain"))
+        {
+            return Err(err("research_attachment_format"));
+        }
+    }
+    Ok(())
+}

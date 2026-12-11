@@ -1,0 +1,87 @@
+//! Composition and local IPC boundary. The application layer coordinates every model turn.
+use hm_application::model_chat::*;
+use hm_runtime::platform::{DriverError, DriverResult};
+use std::sync::Arc;
+use tauri::{AppHandle, Manager, WebviewWindow};
+mod completions;
+pub(crate) mod configuration;
+pub(crate) struct ModelCredentials(pub Box<dyn hm_runtime::platform::IdentityDriver>);
+pub(crate) mod official;
+mod website;
+
+fn error(code: &str) -> DriverError {
+    DriverError::invalid_state(code)
+}
+fn local(w: &WebviewWindow) -> DriverResult<()> {
+    if w.label() == "main" {
+        Ok(())
+    } else {
+        Err(error("permission_denied"))
+    }
+}
+pub(crate) fn setup(app: &AppHandle) {
+    use hm_application::model_chat::providers::profiles::ModelProvider::*;
+    let mut drivers: Vec<Arc<dyn ModelDriver>> = vec![Arc::new(website::Website(app.clone()))];
+    for (id, p) in [
+        ("deepseek", Deepseek),
+        ("openai", Openai),
+        ("compatible", Compatible),
+    ] {
+        drivers.push(Arc::new(completions::Completions::new(app.clone(), id, p)));
+    }
+    app.manage(ModelChat::new(drivers));
+}
+#[tauri::command]
+pub fn model_catalog(window: WebviewWindow) -> DriverResult<Vec<(&'static str, Capabilities)>> {
+    local(&window)?;
+    Ok(window.state::<ModelChat>().catalog())
+}
+#[tauri::command]
+pub async fn model_status(window: WebviewWindow, provider: String) -> DriverResult<Access> {
+    local(&window)?;
+    window.state::<ModelChat>().access(&provider).await
+}
+#[tauri::command]
+pub async fn model_connect(window: WebviewWindow, provider: String) -> DriverResult<()> {
+    local(&window)?;
+    window.state::<ModelChat>().connect(&provider).await
+}
+#[tauri::command]
+pub async fn model_disconnect(window: WebviewWindow, provider: String) -> DriverResult<()> {
+    local(&window)?;
+    window.state::<ModelChat>().disconnect(&provider).await
+}
+#[tauri::command]
+pub async fn model_reset(
+    window: WebviewWindow,
+    case_id: String,
+    provider: String,
+    connection: String,
+) -> DriverResult<()> {
+    local(&window)?;
+    window
+        .state::<ModelChat>()
+        .reset(&case_id, &provider, &connection)
+        .await
+}
+#[tauri::command]
+pub fn model_stop(window: WebviewWindow, request_id: String) -> DriverResult<bool> {
+    local(&window)?;
+    window.state::<ModelChat>().cancel(&request_id)
+}
+#[tauri::command]
+pub async fn model_send(
+    window: WebviewWindow,
+    request: Input,
+    on_text: tauri::ipc::Channel<Event>,
+) -> DriverResult<Reply> {
+    local(&window)?;
+    let state = window.state::<ModelChat>();
+    state
+        .send(request, &move |event| {
+            on_text
+                .send(event)
+                .map_err(|_| error("research_interrupted"))
+        })
+        .await
+}

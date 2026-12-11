@@ -1,9 +1,12 @@
 import { nativeInvoke } from '../../platform/ipc';
-export type Provider = 'zhihe' | 'deepseek' | 'openai';
+export type ModelProvider = 'deepseek' | 'openai' | 'compatible';
+export type Provider = 'zhihe' | ModelProvider;
+export type ModelProfile = { model: string; endpoint: string; connection: string };
 export const labels: Record<Provider, string> = {
   zhihe: '智合 · 数字员工',
   deepseek: 'DeepSeek',
   openai: 'OpenAI',
+  compatible: '自定义模型服务',
 };
 export type Schema = { type?: string; title?: string; description?: string; enum?: unknown[] };
 export type Tool = {
@@ -17,6 +20,8 @@ export const invoke = nativeInvoke;
 export const status = () => invoke<{ installed: boolean; configured: boolean }>('research_status');
 export const modelStatus = (provider: Exclude<Provider, 'zhihe'>) =>
   invoke<string | null>('research_model_status', { provider });
+export const modelProfile = (provider: ModelProvider) =>
+  invoke<ModelProfile | null>('research_model_profile', { provider });
 export function promptKey(t: Tool) {
   const props = t.inputSchema.properties ?? {};
   const strings = Object.keys(props).filter((k) => props[k].type === 'string' && !props[k].enum);

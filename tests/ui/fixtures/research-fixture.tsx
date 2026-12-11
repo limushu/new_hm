@@ -1,13 +1,134 @@
 import { createRoot } from 'react-dom/client';
-import type { CaseFile, Workspace } from '../../../src/domain/types';
+import CaseResearch from '../../../src/features/research/CaseResearch';
+import '../../../src/styles.css';
+import '../../../src/themes.css';
+import '../../../src/components/workspace.css';
+import '../../../src/components/buttons.css';
+import { emptyWorkspace, type CaseFile, type Material } from '../../../src/domain/types';
 const calls: unknown[] = [];
+let mainStatus = 'closed';
+const stops = new Map<string, () => void>();
+const samples = [
+  { id: 'file-a', name: '验收条件.docx', caseId: 'case-fixture', kind: 'file', deletedAt: null },
+  { id: 'file-b', name: '不要发送.pdf', caseId: 'case-other', kind: 'file', deletedAt: null },
+  {
+    id: 'file-trash',
+    name: '已删除材料.txt',
+    caseId: 'case-fixture',
+    kind: 'file',
+    deletedAt: '2026-01-01',
+  },
+] as Material[];
 Object.assign(window, {
   isTauri: true,
   researchCalls: calls,
   __TAURI_INTERNALS__: {
+    transformCallback: () => 1,
+    unregisterCallback: () => {},
     invoke: async (name: string, args: Record<string, unknown>) => {
+      if (name === 'model_catalog')
+        return ['zhihe-main', 'deepseek', 'openai', 'compatible'].map((id) => [
+          id,
+          {
+            installed: true,
+            history: id === 'zhihe-main' ? 'providerSession' : 'messages',
+            textFiles: id !== 'zhihe-main',
+            streaming: id !== 'zhihe-main',
+            originals: id === 'openai',
+          },
+        ]);
+      if (name === 'model_status')
+        return args.provider === 'zhihe-main'
+          ? {
+              status: mainStatus,
+              connection: mainStatus === 'ready' ? 'official-web' : null,
+              model: null,
+            }
+          : {
+              status: args.provider === 'deepseek' ? 'ready' : 'configure',
+              connection: args.provider === 'deepseek' ? 'fixture-connection' : null,
+              model: 'synthetic-chat',
+            };
+      if (name === 'model_connect') {
+        mainStatus = 'ready';
+        calls.push({ name });
+        if (Reflect.get(window, 'connectWindowTransition')) throw { code: 'main_chat_window' };
+        return;
+      }
+      if (name === 'model_material_excerpt') {
+        if (args.caseId !== 'case-fixture' || args.id !== 'file-a') throw Error('材料不在本案');
+        return { kind: 'text', text: '虚构材料摘录', truncated: false };
+      }
+      if (name === 'model_disconnect') {
+        mainStatus = 'closed';
+        calls.push({ name });
+        return;
+      }
+      if (name === 'model_reset') return;
+      if (
+        name === 'model_send' &&
+        (args.request as { provider: string }).provider === 'zhihe-main'
+      ) {
+        const request = args.request as Record<string, unknown>;
+        calls.push({ name, args: request });
+        (args.onText as { onmessage: (e: unknown) => void }).onmessage({ type: 'ready' });
+        if (mainStatus !== 'ready') throw { code: 'main_chat_login' };
+        if (request.collectRequestId)
+          return { state: 'complete', conversationId: 'fixture-main', answer: '稍后完成的原答复' };
+        if (Reflect.get(window, 'mainInterrupted')) throw { code: 'main_chat_uncertain' };
+        return {
+          state: 'complete',
+          conversationId: 'fixture-main',
+          answer: String(
+            Reflect.get(window, 'mainFixtureAnswer') ||
+              (request.conversationId === 'fixture-main' ? '青竹' : '收到'),
+          ),
+        };
+      }
       if (name === 'research_status') return { installed: true, configured: true };
       if (name === 'research_thread') return null;
+      if (name === 'research_model_profile')
+        return args.provider === 'deepseek'
+          ? {
+              model: 'synthetic-chat',
+              endpoint: 'https://example.invalid/v1/',
+              connection: 'fixture-connection',
+            }
+          : null;
+      if (name === 'research_files' || name === 'research_draft_files') {
+        if (args.caseId !== 'case-fixture' || (args.ids as string[]).some((id) => id !== 'file-a'))
+          throw Error('材料不在本案');
+        return (args.ids as string[]).map((id) => ({
+          id,
+          name: '验收条件.docx',
+          mime: 'text/plain',
+          size: 18,
+          digest: 'synthetic-digest',
+          sample: '虚构材料摘录',
+        }));
+      }
+      if (name === 'model_stop') {
+        stops.get(String(args.requestId))?.();
+        return true;
+      }
+      if (name === 'model_send') {
+        const { onText } = args;
+        const { requestId, ...payload } = args.request as Record<string, unknown>;
+        const channel = onText as { onmessage: (v: unknown) => void };
+        const id = String(requestId);
+        calls.push({ name, args: payload });
+        channel.onmessage({ type: 'ready' });
+        channel.onmessage({ type: 'delta', text: '第一段。' });
+        const mode = Reflect.get(window, 'researchStreamMode');
+        if (mode === 'fail') throw Error('模拟连接中断');
+        if (mode === 'hold') {
+          await new Promise<void>((yes) => stops.set(id, yes));
+          stops.delete(id);
+          return { state: 'stopped', answer: '第一段。' };
+        }
+        channel.onmessage({ type: 'delta', text: '第二段。' });
+        return { state: 'complete', answer: '第一段。第二段。', conversationId: 'fixture-api' };
+      }
       if (name === 'research_model_status')
         return args.provider === 'deepseek' ? 'synthetic-chat' : null;
       if (name === 'research_tools')
@@ -33,11 +154,10 @@ Object.assign(window, {
     },
   },
 });
-const CaseResearch = (await import('../../../src/features/research/CaseResearch')).default;
 createRoot(document.getElementById('root')!).render(
   <CaseResearch
     item={{ id: 'case-fixture', title: '不应披露的案名' } as CaseFile}
-    data={{ materials: [] } as unknown as Workspace}
+    data={{ ...emptyWorkspace, materials: samples }}
     save={async (name, args) => {
       calls.push({ name, args });
       return undefined as never;

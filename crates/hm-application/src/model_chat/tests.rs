@@ -1,0 +1,255 @@
+use super::*;
+use std::sync::atomic::{AtomicBool, Ordering};
+const CASE: &str = "11111111-1111-4111-8111-111111111111";
+struct Fake {
+    id: &'static str,
+    mode: HistoryMode,
+    configured: AtomicBool,
+    seen: Mutex<Vec<(Option<String>, usize)>>,
+}
+impl Fake {
+    fn new(id: &'static str, mode: HistoryMode) -> Self {
+        Self {
+            id,
+            mode,
+            configured: true.into(),
+            seen: Default::default(),
+        }
+    }
+}
+impl ModelDriver for Fake {
+    fn id(&self) -> &'static str {
+        self.id
+    }
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            installed: true,
+            history: self.mode,
+            text_files: false,
+            originals: false,
+            streaming: self.mode == HistoryMode::Messages,
+            collect_reply: false,
+        }
+    }
+    fn access(&self) -> Async<'_, Access> {
+        Box::pin(async move {
+            Ok(if self.configured.load(Ordering::SeqCst) {
+                Access {
+                    status: "ready",
+                    connection: Some("p".into()),
+                    model: None,
+                }
+            } else {
+                Access::state("login")
+            })
+        })
+    }
+    fn connect(&self) -> Async<'_, ()> {
+        Box::pin(async move {
+            self.configured.store(true, Ordering::SeqCst);
+            Ok(())
+        })
+    }
+    fn disconnect(&self) -> Async<'_, ()> {
+        Box::pin(async move {
+            self.configured.store(false, Ordering::SeqCst);
+            Ok(())
+        })
+    }
+    fn run<'a>(
+        &'a self,
+        t: Exchange<'a>,
+        mut cancel: watch::Receiver<bool>,
+        emit: &'a Sink<'a>,
+    ) -> Async<'a, Outcome> {
+        Box::pin(async move {
+            self.seen
+                .lock()
+                .unwrap()
+                .push((t.cursor.map(str::to_string), t.past.len()));
+            if t.input.question == "fail" {
+                return Err(err("research_interrupted"));
+            }
+            if t.input.question == "wait" {
+                let _ = cancel.wait_for(|v| *v).await;
+                return Ok(Outcome {
+                    state: Finish::Stopped,
+                    answer: "partial".into(),
+                    cursor: None,
+                });
+            }
+            emit(Event::Delta("yes".into()))?;
+            Ok(Outcome {
+                state: Finish::Complete,
+                answer: "yes".into(),
+                cursor: (self.mode == HistoryMode::ProviderSession)
+                    .then(|| "provider-private-cursor".into()),
+            })
+        })
+    }
+}
+fn req(provider: &str, handle: Option<String>, question: &str) -> Input {
+    Input {
+        provider: provider.into(),
+        case_id: CASE.into(),
+        request_id: Uuid::new_v4().to_string(),
+        collect_request_id: None,
+        connection: "p".into(),
+        conversation_id: handle,
+        input: Question {
+            question: question.into(),
+            files: vec![],
+        },
+        history: vec![],
+    }
+}
+fn sink(_: Event) -> DriverResult<()> {
+    Ok(())
+}
+#[tokio::test]
+async fn replay_does_not_submit_to_the_provider_twice() {
+    let d = Arc::new(Fake::new("a", HistoryMode::Messages));
+    let s = ModelChat::new(vec![d.clone() as Arc<dyn ModelDriver>]);
+    for text in ["once", "fail"] {
+        let r = req("a", None, text);
+        let first = s.send(r.clone(), &sink).await;
+        assert_eq!(first.is_ok(), text == "once");
+        assert!(matches!(s.send(r, &sink).await, Err(e) if e.code == "model_request_repeated"));
+    }
+    assert_eq!(d.seen.lock().unwrap().len(), 2);
+}
+#[tokio::test]
+async fn long_conversation_keeps_recent_context_available() {
+    let d = Arc::new(Fake::new("a", HistoryMode::Messages));
+    let s = ModelChat::new(vec![d.clone() as Arc<dyn ModelDriver>]);
+    let mut handle = None;
+    for _ in 0..38 {
+        handle = s
+            .send(req("a", handle, "next"), &sink)
+            .await
+            .unwrap()
+            .conversation_id;
+    }
+    assert_eq!(d.seen.lock().unwrap().last().unwrap().1, 32);
+}
+#[tokio::test]
+async fn two_modes_share_one_use_case_and_do_not_mix_scopes() {
+    let a = Arc::new(Fake::new("a", HistoryMode::Messages));
+    let b = Arc::new(Fake::new("b", HistoryMode::ProviderSession));
+    let drivers: Vec<Arc<dyn ModelDriver>> = vec![a.clone(), b.clone()];
+    let service = ModelChat::new(drivers);
+    for d in [&a, &b] {
+        let first = service
+            .send(req(d.id, None, "hello"), &sink)
+            .await
+            .unwrap()
+            .conversation_id
+            .unwrap();
+        assert_ne!(first, "provider-private-cursor");
+        let bad = if d.id == "a" { "b" } else { "a" };
+        assert_eq!(
+            service
+                .send(req(bad, Some(first.clone()), "leak"), &sink)
+                .await
+                .err()
+                .unwrap()
+                .code,
+            "model_thread_changed"
+        );
+        let mut foreign = req(d.id, Some(first.clone()), "foreign");
+        foreign.case_id = Uuid::new_v4().to_string();
+        assert!(service.send(foreign, &sink).await.is_err());
+        let out = service
+            .send(req(d.id, Some(first.clone()), "follow"), &sink)
+            .await
+            .unwrap();
+        assert_eq!(out.conversation_id, Some(first));
+    }
+    assert_eq!(*a.seen.lock().unwrap(), vec![(None, 0), (None, 1)]);
+    assert_eq!(
+        *b.seen.lock().unwrap(),
+        vec![(None, 0), (Some("provider-private-cursor".into()), 0)]
+    );
+}
+#[tokio::test]
+async fn no_dispatch_without_connection_or_for_unsupported_inputs() {
+    let d = Arc::new(Fake::new("site", HistoryMode::ProviderSession));
+    let svc = ModelChat::new([d.clone() as Arc<dyn ModelDriver>]);
+    d.configured.store(false, Ordering::SeqCst);
+    assert!(svc.send(req("site", None, "hello"), &sink).await.is_err());
+    svc.connect("site").await.unwrap();
+    let mut r = req("site", None, "hello");
+    r.input.files.push(FileRef {
+        id: "id".into(),
+        name: "a".into(),
+        mime: "text/plain".into(),
+        size: 1,
+        digest: "abc".into(),
+    });
+    assert!(svc.send(r, &sink).await.is_err());
+    let mut r = req("site", None, "hello");
+    r.connection = "old-profile".into();
+    assert!(svc.send(r, &sink).await.is_err());
+    let mut r = req("site", None, "hello");
+    r.history.push(Past {
+        input: Question::default(),
+        answer: "foreign".into(),
+    });
+    assert!(svc.send(r, &sink).await.is_err());
+    assert!(d.seen.lock().unwrap().is_empty());
+}
+#[tokio::test]
+async fn cancel_and_reset_are_scoped_and_never_turn_partial_output_into_history() {
+    let d = Arc::new(Fake::new("api", HistoryMode::Messages));
+    let svc = Arc::new(ModelChat::new([d.clone() as Arc<dyn ModelDriver>]));
+    let handle = svc
+        .send(req("api", None, "first"), &sink)
+        .await
+        .unwrap()
+        .conversation_id;
+    let r = req("api", handle.clone(), "wait");
+    let id = r.request_id.clone();
+    let other = svc.clone();
+    let job = tokio::spawn(async move { other.send(r, &sink).await });
+    while d.seen.lock().unwrap().len() < 2 {
+        tokio::task::yield_now().await;
+    }
+    assert!(svc
+        .send(req("api", handle.clone(), "overlap"), &sink)
+        .await
+        .is_err());
+    assert!(svc.disconnect("api").await.is_err());
+    assert!(svc.cancel(&id).unwrap());
+    let stopped = job.await.unwrap().unwrap();
+    assert_eq!(stopped.state, Finish::Stopped);
+    assert!(!svc.cancel(&id).unwrap());
+    svc.send(req("api", handle.clone(), "after"), &sink)
+        .await
+        .unwrap();
+    assert_eq!(d.seen.lock().unwrap().last().unwrap().1, 1);
+    svc.reset(CASE, "api", "p").await.unwrap();
+    assert!(svc.send(req("api", handle, "old"), &sink).await.is_err());
+}
+#[tokio::test]
+async fn auth_loss_or_failure_does_not_cross_a_new_connection() {
+    let d = Arc::new(Fake::new("web", HistoryMode::ProviderSession));
+    let svc = ModelChat::new([d.clone() as Arc<dyn ModelDriver>]);
+    let handle = svc
+        .send(req("web", None, "first"), &sink)
+        .await
+        .unwrap()
+        .conversation_id;
+    assert!(svc
+        .send(req("web", handle.clone(), "fail"), &sink)
+        .await
+        .is_err());
+    assert!(svc.send(req("web", handle, "retry"), &sink).await.is_err());
+    let new = svc
+        .send(req("web", None, "new"), &sink)
+        .await
+        .unwrap()
+        .conversation_id;
+    svc.disconnect("web").await.unwrap();
+    svc.connect("web").await.unwrap();
+    assert!(svc.send(req("web", new, "stale"), &sink).await.is_err());
+}

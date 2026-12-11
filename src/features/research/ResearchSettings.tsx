@@ -5,9 +5,15 @@ import Dialog from '../../components/Dialog';
 import Select from '../../components/Select';
 import { useAction } from '../../components/useAction';
 import { nativeRuntime } from '../../services/repository';
-import { invoke, labels, modelStatus, status, type Provider } from './research';
-export function ConnectionDialog({ onClose }: { onClose: () => void }) {
-  const [provider, setProvider] = useState<Provider>('zhihe');
+import { invoke, labels, modelProfile, status, type Provider } from './research';
+export function ConnectionDialog({
+  onClose,
+  initialProvider = 'zhihe',
+}: {
+  onClose: () => void;
+  initialProvider?: Provider;
+}) {
+  const [provider, setProvider] = useState<Provider>(initialProvider);
   const [endpoint, setEndpoint] = useState('');
   const [token, setToken] = useState('');
   const [models, setModels] = useState<string[]>([]);
@@ -18,13 +24,20 @@ export function ConnectionDialog({ onClose }: { onClose: () => void }) {
     let live = true;
     setCurrent('');
     setToken('');
+    setEndpoint('');
     setModel('');
     setModels([]);
     a.setError('');
     const q =
       provider === 'zhihe'
         ? status().then((v) => (v.configured ? '已连接' : ''))
-        : modelStatus(provider);
+        : modelProfile(provider).then((p) => {
+            if (live && p && provider === 'compatible') {
+              setEndpoint(p.endpoint);
+              setModel(p.model);
+            }
+            return p?.model;
+          });
     void q
       .then((v) => {
         if (live) setCurrent(v ?? '');
@@ -40,10 +53,23 @@ export function ConnectionDialog({ onClose }: { onClose: () => void }) {
     <Dialog
       title="研究服务"
       onClose={onClose}
-      submitLabel={provider !== 'zhihe' && !models.length ? '读取可用模型' : '验证并保存'}
-      submitDisabled={a.busy || !token.trim() || (provider === 'zhihe' && !endpoint.trim())}
+      submitLabel={
+        provider === 'compatible'
+          ? '保存连接'
+          : provider !== 'zhihe' && !models.length
+            ? '读取可用模型'
+            : '验证并保存'
+      }
+      submitDisabled={
+        a.busy ||
+        (provider === 'compatible'
+          ? !endpoint.trim() || !model.trim()
+          : !token.trim() || (provider === 'zhihe' && !endpoint.trim()))
+      }
       onSubmit={async () => {
         if (provider === 'zhihe') await invoke('research_configure', { endpoint, token });
+        else if (provider === 'compatible')
+          await invoke('research_model_save', { provider, token, endpoint, model });
         else if (!models.length) {
           const list = await invoke<string[]>('research_models', { provider, token });
           if (!list.length) throw new Error('此凭据没有可用模型');
@@ -67,6 +93,31 @@ export function ConnectionDialog({ onClose }: { onClose: () => void }) {
           ))}
         </Select>
       </label>
+      {provider === 'compatible' && (
+        <>
+          <label>
+            模型服务地址
+            <input
+              type="url"
+              value={endpoint}
+              onChange={(e) => setEndpoint(e.target.value)}
+              placeholder="服务方提供的 API 基础地址"
+              autoComplete="off"
+            />
+          </label>
+          <label>
+            模型名称
+            <input
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+              placeholder="填写服务方提供的模型标识"
+            />
+          </label>
+          <p className="field-hint">
+            适用于获准使用的 Chat Completions 服务。本机服务可以不填密钥。
+          </p>
+        </>
+      )}
       {current && (
         <div className="feature-toolbar">
           <span>本机已连接 · {current === '已连接' ? '智合' : current}</span>
@@ -89,7 +140,8 @@ export function ConnectionDialog({ onClose }: { onClose: () => void }) {
       {provider === 'zhihe' && (
         <>
           <p className="field-hint">
-            在智合 Skill 工作台的「连接器 → 对外接入令牌」绑定数字员工，填写生成的服务地址和令牌。
+            此连接使用智合 Skill 工作台的数字员工授权。普通聊天请在「智合 ·
+            主站普通对话」中打开官方工作台登录。
           </p>
           <label>
             远程 MCP 服务地址
@@ -113,7 +165,7 @@ export function ConnectionDialog({ onClose }: { onClose: () => void }) {
           onChange={(e) => {
             setToken(e.target.value);
             setModels([]);
-            setModel('');
+            if (provider !== 'compatible') setModel('');
           }}
         />
       </label>

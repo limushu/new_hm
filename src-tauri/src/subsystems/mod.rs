@@ -10,6 +10,7 @@ pub mod identity;
 pub mod maintenance;
 #[cfg(mobile)]
 pub mod mobile;
+pub mod model_chat;
 pub mod recording;
 pub mod research;
 pub mod speech;
@@ -53,6 +54,25 @@ pub fn subsystem_manifest(state: State<'_, RuntimeState>) -> RuntimeManifest {
 pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(health::RuntimeHealth::default());
     crate::platforms::setup(app)?;
+    let mut manifest = app.state::<crate::platforms::NativeDrivers>().manifest();
+    let model_installed = app
+        .state::<hm_application::model_chat::ModelChat>()
+        .catalog()
+        .iter()
+        .any(|(_, c)| c.installed);
+    manifest.subsystems.push(hm_runtime::SubsystemDescriptor {
+        id: hm_runtime::SubsystemId::ModelChat,
+        state: if model_installed {
+            hm_runtime::Availability::Ready
+        } else {
+            hm_runtime::Availability::Unsupported
+        },
+        capabilities: if model_installed {
+            vec![hm_runtime::Capability::ModelConversation]
+        } else {
+            vec![]
+        },
+    });
     sync::setup(app)?;
     #[cfg(desktop)]
     {
@@ -60,17 +80,12 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         let workers = WorkerScope::default();
         updates::setup(app, &workers)?;
         maintenance::setup(app, &workers)?;
-        app.manage(RuntimeState {
-            manifest: app.state::<crate::platforms::NativeDrivers>().manifest(),
-            workers,
-        });
+        app.manage(RuntimeState { manifest, workers });
     }
     #[cfg(mobile)]
     {
         mobile::setup(app);
-        app.manage(RuntimeState {
-            manifest: app.state::<crate::platforms::NativeDrivers>().manifest(),
-        });
+        app.manage(RuntimeState { manifest });
     }
     Ok(())
 }

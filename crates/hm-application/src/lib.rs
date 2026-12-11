@@ -2,6 +2,7 @@
 pub mod backup;
 pub mod dictation;
 pub mod documents;
+pub mod model_chat;
 pub mod recording;
 pub mod research;
 pub mod speech;

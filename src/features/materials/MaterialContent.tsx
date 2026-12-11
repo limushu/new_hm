@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Minus, Plus, FileText, Maximize2 } from 'lucide-react';
 import { materialSource } from '../../platform/documents';
 import type { PDFDocumentProxy, PDFDocumentLoadingTask } from 'pdfjs-dist';
-import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { createPdfLoadingTask } from '../../services/pdfDocument';
 import { command } from '../../services/repository';
 import type { Material, SaveAction } from '../../domain/types';
 import { useSubsystems } from '../../platform/SubsystemProvider';
@@ -63,15 +63,7 @@ export default function MaterialContent({
         if (canceled) return;
         setUrl(source);
         if (extension === 'pdf') {
-          const lib = await import('pdfjs-dist');
-          lib.GlobalWorkerOptions.workerSrc = worker;
-          loading = lib.getDocument({
-            url: source,
-            cMapUrl: '/pdfjs/cmaps/',
-            cMapPacked: true,
-            standardFontDataUrl: '/pdfjs/standard_fonts/',
-            wasmUrl: '/pdfjs/wasm/',
-          });
+          loading = await createPdfLoadingTask(source);
           const document = await loading.promise;
           if (canceled) {
             await loading.destroy();

@@ -91,3 +91,41 @@ fn text_documents_reject_invalid_payloads_and_foreign_targets_without_archiving(
         .unwrap();
     assert!(store.read_text_document(&oversized).is_err());
 }
+
+#[test]
+fn research_word_body_is_case_scoped_and_ignores_external_content() {
+    use std::io::{Cursor, Write};
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(&dir.path().join("workspace.sqlite3")).unwrap();
+    let a = target(&mut store);
+    let other = target(&mut store);
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    zip.start_file(
+        "word/document.xml",
+        zip::write::SimpleFileOptions::default(),
+    )
+    .unwrap();
+    zip.write_all(br#"<w:document xmlns:w="test"><w:body><w:p><w:r><w:t>one &amp; two</w:t></w:r><w:r><w:t> pieces</w:t></w:r></w:p><w:p><w:t>next</w:t></w:p></w:body></w:document>"#).unwrap();
+    zip.start_file(
+        "word/comments.xml",
+        zip::write::SimpleFileOptions::default(),
+    )
+    .unwrap();
+    zip.write_all(b"excluded comment").unwrap();
+    let file = zip.finish().unwrap().into_inner();
+    let id = store
+        .import_reader(&a, "client.docx", &mut Cursor::new(file))
+        .unwrap();
+    let (name, mime, bytes) = store.read_case_attachment(&a.case_id, &id).unwrap();
+    assert_eq!(name, "client.docx");
+    assert_eq!(mime, "text/plain");
+    assert_eq!(
+        std::str::from_utf8(&bytes).unwrap(),
+        "one & two pieces\nnext\n"
+    );
+    assert!(store.read_case_attachment(&other.case_id, &id).is_err());
+    let invalid = store
+        .import_reader(&a, "invalid.pdf", &mut Cursor::new(b"not a PDF"))
+        .unwrap();
+    assert!(store.read_case_attachment(&a.case_id, &invalid).is_err());
+}

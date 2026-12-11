@@ -201,10 +201,13 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     };
     #[cfg(not(any(windows, target_os = "ios")))]
     let identity = || Box::new(hm_runtime::platform::UnavailableIdentity);
+    app.manage(crate::subsystems::model_chat::official::MainAccount::default());
+    app.manage(crate::subsystems::model_chat::ModelCredentials(identity()));
     app.manage(crate::subsystems::research::Research {
         credentials: identity(),
         session: Default::default(),
     });
+    crate::subsystems::model_chat::setup(app.handle());
     crate::subsystems::identity::setup(app, identity())?;
     Ok(())
 }

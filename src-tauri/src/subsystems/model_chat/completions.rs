@@ -1,0 +1,122 @@
+use super::ModelCredentials;
+use super::{error, AppHandle, Manager};
+use hm_application::model_chat::{
+    providers::{
+        completions as conversation,
+        profiles::{self as chat, ModelProvider},
+    },
+    *,
+};
+use tokio::sync::watch;
+pub(super) struct Completions {
+    app: AppHandle,
+    id: &'static str,
+    provider: ModelProvider,
+}
+impl Completions {
+    pub(super) fn new(app: AppHandle, id: &'static str, provider: ModelProvider) -> Self {
+        Self { app, id, provider }
+    }
+}
+impl ModelDriver for Completions {
+    fn id(&self) -> &'static str {
+        self.id
+    }
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            installed: self.app.state::<ModelCredentials>().0.installed(),
+            history: HistoryMode::Messages,
+            text_files: true,
+            originals: self.provider == ModelProvider::Openai,
+            streaming: true,
+            collect_reply: false,
+        }
+    }
+    fn access(&self) -> Async<'_, Access> {
+        Box::pin(async move {
+            let app = self.app.clone();
+            let p = self.provider;
+            tauri::async_runtime::spawn_blocking(move || {
+                let service = app.state::<ModelCredentials>();
+                if !service.0.installed() {
+                    return Ok(Access::state("unsupported"));
+                }
+                Ok(match chat::profile(service.0.as_ref(), p)? {
+                    Some(v) => Access {
+                        status: "ready",
+                        connection: Some(v.connection),
+                        model: Some(v.model),
+                    },
+                    None => Access::state("configure"),
+                })
+            })
+            .await
+            .map_err(|_| error("research_unavailable"))?
+        })
+    }
+    fn connect(&self) -> Async<'_, ()> {
+        Box::pin(async move {
+            if self.access().await?.status == "ready" {
+                Ok(())
+            } else {
+                Err(error("research_not_configured"))
+            }
+        })
+    }
+    fn disconnect(&self) -> Async<'_, ()> {
+        Box::pin(async move {
+            let app = self.app.clone();
+            let p = self.provider;
+            tauri::async_runtime::spawn_blocking(move || {
+                app.state::<ModelCredentials>().0.save(p.key(), None)
+            })
+            .await
+            .map_err(|_| error("research_unavailable"))?
+        })
+    }
+    fn run<'a>(
+        &'a self,
+        turn: Exchange<'a>,
+        cancel: watch::Receiver<bool>,
+        events: &'a Sink<'a>,
+    ) -> Async<'a, Outcome> {
+        Box::pin(async move {
+            let app = self.app.clone();
+            let provider = self.provider;
+            let (case, connection, input, past) = (
+                turn.case_id.to_owned(),
+                turn.connection.to_owned(),
+                turn.input.clone(),
+                turn.past.to_vec(),
+            );
+            let req = tauri::async_runtime::spawn_blocking(move || {
+                let state = app.state::<crate::AppState>();
+                let store = state.0.lock()?;
+                let service = app.state::<ModelCredentials>();
+                conversation::build(
+                    &store,
+                    service.0.as_ref(),
+                    &case,
+                    provider,
+                    &connection,
+                    &input,
+                    &past,
+                )
+            })
+            .await
+            .map_err(|_| error("research_unavailable"))??;
+            let end = conversation::stream(req, cancel, |s| events(Event::Delta(s.into()))).await?;
+            let state = match end.state {
+                "complete" => Finish::Complete,
+                "length" => Finish::Length,
+                "stopped" => Finish::Stopped,
+                _ => return Err(error("research_protocol_invalid")),
+            };
+            Ok(Outcome {
+                state,
+                answer: end.answer,
+                cursor: None,
+            })
+        })
+    }
+}

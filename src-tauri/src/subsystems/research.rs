@@ -53,80 +53,8 @@ pub async fn research_open(app: AppHandle, case_id: String) -> DriverResult<()> 
         .open_url(hm_application::research::web_link(&url)?, None::<&str>)
         .map_err(|_| failure())
 }
-use hm_application::research::chat::{self, ModelConfig, ModelProvider, Turn};
-#[tauri::command]
-pub async fn research_models(provider: ModelProvider, token: String) -> DriverResult<Vec<String>> {
-    tauri::async_runtime::spawn_blocking(move || chat::models(provider, token.trim()))
-        .await
-        .map_err(|_| failure())?
-}
-#[tauri::command]
-pub async fn research_model_save(
-    app: AppHandle,
-    provider: ModelProvider,
-    token: String,
-    model: String,
-) -> DriverResult<()> {
-    run(app, move |s| {
-        let token = token.trim();
-        if !chat::models(provider, token)?.contains(&model) {
-            return Err(DriverError::invalid_state("research_model_invalid"));
-        }
-        let data = serde_json::to_string(&ModelConfig {
-            model,
-            token: token.into(),
-        })
-        .map_err(|_| failure())?;
-        s.credentials.save(provider.key(), Some(&data))
-    })
-    .await
-}
-#[tauri::command]
-pub async fn research_model_status(
-    app: AppHandle,
-    provider: ModelProvider,
-) -> DriverResult<Option<String>> {
-    run(app, move |s| {
-        if !s.credentials.installed() {
-            return Ok(None);
-        }
-        s.credentials
-            .load(provider.key())?
-            .map(|data| {
-                serde_json::from_str::<ModelConfig>(&data)
-                    .map(|c| c.model)
-                    .map_err(|_| failure())
-            })
-            .transpose()
-    })
-    .await
-}
-#[tauri::command]
-pub async fn research_model_remove(app: AppHandle, provider: ModelProvider) -> DriverResult<()> {
-    run(app, move |s| s.credentials.save(provider.key(), None)).await
-}
-#[tauri::command]
-pub async fn research_answer(
-    app: AppHandle,
-    provider: ModelProvider,
-    question: String,
-    history: Vec<Turn>,
-) -> DriverResult<String> {
-    run(app, move |s| {
-        let data = s
-            .credentials
-            .load(provider.key())?
-            .ok_or_else(|| DriverError::invalid_state("research_not_configured"))?;
-        chat::answer(
-            provider,
-            serde_json::from_str(&data).map_err(|_| failure())?,
-            &question,
-            &history,
-        )
-    })
-    .await
-}
 const KEY: &str = "external.zhiexa.mcp";
+
 pub struct Research {
     pub credentials: Box<dyn IdentityDriver>,
     pub session: Mutex<Option<Session>>,

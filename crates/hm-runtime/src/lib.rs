@@ -26,6 +26,7 @@ pub enum Capability {
     SystemNotifications,
     SystemCalendar,
     AccountLogin,
+    ModelConversation,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -40,6 +41,7 @@ pub enum SubsystemId {
     Speech,
     Backup,
     Identity,
+    ModelChat,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

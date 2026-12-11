@@ -107,10 +107,22 @@ fn restore_case(state: State<'_, AppState>, id: String) -> Result<(), String> {
 pub fn run() {
     #[cfg(desktop)]
     let executable = std::env::current_exe().expect("无法确定程序所在位置");
+    #[cfg(all(windows, debug_assertions))]
+    let assistant_preview = std::env::args().any(|a| a == "--case-assistant-preview")
+        || (executable.file_stem().and_then(|s| s.to_str()) == Some("案笺案件助手")
+            && executable.with_file_name(".portable").is_file());
     let context = tauri::generate_context!();
     #[cfg(desktop)]
     let context = {
         let mut context = context;
+        #[cfg(all(windows, debug_assertions))]
+        if assistant_preview || std::env::args().any(|a| a == "--zhihe-login-test") {
+            for w in &mut context.config_mut().app.windows {
+                if w.label == "main" {
+                    w.url = tauri::WebviewUrl::App("index.html?zhihe-test=1".into());
+                }
+            }
+        }
         let portable =
             StorageLocation::portable_directory(&executable, cfg!(target_os = "windows")).is_some();
         if portable {
@@ -162,12 +174,26 @@ pub fn run() {
             #[cfg(target_os = "windows")]
             if location.portable {
                 let config = app.config().app.windows.first().ok_or("缺少主窗口配置")?;
+                let title = "案笺 · 绿色版";
+                #[cfg(debug_assertions)]
+                let title = if assistant_preview {
+                    "案笺 · 案件助手体验版"
+                } else {
+                    title
+                };
                 tauri::WebviewWindowBuilder::from_config(app, config)?
                     .data_directory(location.data_directory.join("webview"))
-                    .title("案笺 · 绿色版")
+                    .title(title)
                     .build()?;
             }
             subsystems::setup(app)?;
+            #[cfg(all(windows, debug_assertions))]
+            if std::env::args().any(|a| a == "--zhihe-login-test") {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = subsystems::model_chat::official::open(&handle);
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -289,11 +315,21 @@ pub fn run() {
             subsystems::sync::sync_tick,
             subsystems::sync::sync_apply_pending,
             subsystems::sync::sync_resolve,
-            subsystems::research::research_models,
-            subsystems::research::research_model_save,
-            subsystems::research::research_model_status,
-            subsystems::research::research_model_remove,
-            subsystems::research::research_answer,
+            subsystems::model_chat::model_catalog,
+            subsystems::model_chat::configuration::model_material_excerpt,
+            subsystems::model_chat::model_status,
+            subsystems::model_chat::model_connect,
+            subsystems::model_chat::model_disconnect,
+            subsystems::model_chat::model_reset,
+            subsystems::model_chat::model_send,
+            subsystems::model_chat::model_stop,
+            subsystems::model_chat::configuration::research_models,
+            subsystems::model_chat::configuration::research_model_save,
+            subsystems::model_chat::configuration::research_model_status,
+            subsystems::model_chat::configuration::research_model_profile,
+            subsystems::model_chat::configuration::research_model_remove,
+            subsystems::model_chat::configuration::research_files,
+            subsystems::model_chat::configuration::research_draft_files,
             subsystems::research::research_open,
             subsystems::research::research_pin,
             subsystems::research::research_thread,

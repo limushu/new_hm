@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { errorMessage } from '../services/errors';
 export function useAction() {
   const active = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -16,7 +17,7 @@ export function useAction() {
         await action();
         return true;
       } catch (reason) {
-        setError(String(reason));
+        setError(errorMessage(reason));
         return false;
       } finally {
         active.current = false;

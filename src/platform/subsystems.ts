@@ -18,7 +18,8 @@ export type Capability =
   | 'backup-files'
   | 'system-calendar'
   | 'system-notifications'
-  | 'account-login';
+  | 'account-login'
+  | 'model-conversation';
 
 export interface RuntimeManifest {
   version: 1;
@@ -32,7 +33,8 @@ export interface RuntimeManifest {
       | 'recording'
       | 'speech'
       | 'backup'
-      | 'identity';
+      | 'identity'
+      | 'modelChat';
     state: 'ready' | 'unsupported';
     capabilities: Capability[];
   }>;

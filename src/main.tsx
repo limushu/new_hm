@@ -10,17 +10,25 @@ import './themes.css';
 import './components/workspace.css';
 import './components/buttons.css';
 import './components/page-header.css';
+import AssistantTestPage from './features/research/AssistantTestPage';
+import './features/research/research.css';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <SubsystemProvider>
+    {new URLSearchParams(location.search).has('zhihe-test') ? (
       <ThemeProvider>
-        <DeviceAgendaProvider>
-          <SyncProvider>
-            <App />
-          </SyncProvider>
-        </DeviceAgendaProvider>
+        <AssistantTestPage />
       </ThemeProvider>
-    </SubsystemProvider>
+    ) : (
+      <SubsystemProvider>
+        <ThemeProvider>
+          <DeviceAgendaProvider>
+            <SyncProvider>
+              <App />
+            </SyncProvider>
+          </DeviceAgendaProvider>
+        </ThemeProvider>
+      </SubsystemProvider>
+    )}
   </React.StrictMode>,
 );
