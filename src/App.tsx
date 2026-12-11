@@ -1,3 +1,6 @@
+import CaseResearch from './features/research/CaseResearch';
+import Dialog from './components/Dialog';
+import { BotMessageSquare } from 'lucide-react';
 import { observeViewport } from './platform/viewport';
 import { compactViewport } from './platform/layout';
 import BrandMark from './components/BrandMark';
@@ -56,6 +59,26 @@ export default function App() {
   const [opened, setOpened] = useState<string | null>(null);
   const [draft, setDraft] = useState<CaseFile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [assistant, setAssistant] = useState<{ caseId?: string } | null>(null);
+  const [chooseAssistantCase, setChooseAssistantCase] = useState(false);
+  const [caseFilter, setCaseFilter] = useState('');
+  const openAssistant = useCallback(() => {
+    if (nativeRuntime) setAssistant((prev) => prev ?? { caseId: opened ?? undefined });
+  }, [opened]);
+  useEffect(() => {
+    const hotkey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'j') {
+        e.preventDefault();
+        openAssistant();
+      }
+    };
+    window.addEventListener('keydown', hotkey);
+    window.addEventListener('anjian-open-assistant', openAssistant);
+    return () => {
+      window.removeEventListener('keydown', hotkey);
+      window.removeEventListener('anjian-open-assistant', openAssistant);
+    };
+  }, [openAssistant]);
   const [welcome, setWelcome] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -231,6 +254,15 @@ export default function App() {
         {!compact && page === 'today' && (
           <MiniCalendar selected={calendarDate} onSelect={setCalendarDate} />
         )}
+        {nativeRuntime && (
+          <button
+            className="workspace-assistant-trigger"
+            onClick={openAssistant}
+            title="案件助手（Ctrl+Shift+J）"
+          >
+            <BotMessageSquare size={17} /> 案件助手
+          </button>
+        )}
         <div className="sidebar-caption">最近案件</div>
         <div className="recent-cases">
           {activeCases.slice(0, 5).map((c) => (
@@ -260,6 +292,11 @@ export default function App() {
           </div>
         )}
         <div className="mobile-utilities">
+          {nativeRuntime && (
+            <button aria-label="案件助手" onClick={openAssistant}>
+              <BotMessageSquare />
+            </button>
+          )}
           <button aria-label="搜索工作区" onClick={() => setSearchOpen(true)}>
             <Search />
           </button>
@@ -367,6 +404,55 @@ export default function App() {
           onCase={navigateCase}
           onClose={() => setContactOpen(null)}
         />
+      )}
+      {assistant && (
+        <CaseResearch
+          key={assistant.caseId ?? 'general'}
+          item={activeCases.find((c) => c.id === assistant.caseId)}
+          data={data}
+          save={save}
+          onDismiss={() => setAssistant(null)}
+          chooseCase={() => {
+            setCaseFilter('');
+            setChooseAssistantCase(true);
+          }}
+        />
+      )}
+      {chooseAssistantCase && (
+        <Dialog title="选择案件" showFooter={false} onClose={() => setChooseAssistantCase(false)}>
+          <input
+            type="search"
+            aria-label="搜索案件"
+            placeholder="搜索案件…"
+            value={caseFilter}
+            onChange={(e) => setCaseFilter(e.target.value)}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setAssistant({});
+              setChooseAssistantCase(false);
+            }}
+          >
+            独立对话
+          </button>
+          {activeCases
+            .filter((c) =>
+              c.title.toLocaleLowerCase().includes(caseFilter.trim().toLocaleLowerCase()),
+            )
+            .map((c) => (
+              <button
+                type="button"
+                key={c.id}
+                onClick={() => {
+                  setAssistant({ caseId: c.id });
+                  setChooseAssistantCase(false);
+                }}
+              >
+                {c.title}
+              </button>
+            ))}
+        </Dialog>
       )}
     </div>
   );

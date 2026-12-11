@@ -19,8 +19,8 @@ impl ModelDriver for Website {
         Capabilities {
             installed: cfg!(windows),
             history: HistoryMode::ProviderSession,
-            text_files: false,
-            originals: false,
+            text_files: true,
+            originals: true,
             streaming: false,
             collect_reply: true,
         }
@@ -52,12 +52,45 @@ impl ModelDriver for Website {
     ) -> Async<'a, Outcome> {
         Box::pin(async move {
             let win = self.window()?;
+            let refs = t.input.files.clone();
+            let case = t.case_id.to_owned();
+            let app = self.0.clone();
+            let originals = tauri::async_runtime::spawn_blocking(move || {
+                use base64::{engine::general_purpose::STANDARD, Engine};
+                let state = app.state::<crate::AppState>();
+                let store = state.0.lock()?;
+                let mut total = 0;
+                let mut names = std::collections::HashSet::new();
+                refs.into_iter()
+                    .map(|expected| {
+                        let (file, bytes) = originals::read(&store, &case, &expected.id)?;
+                        if file != expected {
+                            return Err(error("research_attachment_changed"));
+                        }
+                        total += bytes.len();
+                        if total > 16 * 1024 * 1024 {
+                            return Err(error("research_attachment_large"));
+                        }
+                        if !names.insert(file.name.to_lowercase()) {
+                            return Err(error("main_chat_file_names"));
+                        }
+                        Ok(web::OriginalFile {
+                            name: file.name,
+                            mime: file.mime,
+                            data: STANDARD.encode(bytes),
+                        })
+                    })
+                    .collect::<DriverResult<Vec<_>>>()
+            })
+            .await
+            .map_err(|_| error("research_unavailable"))??;
             let send = web::submit(
                 win,
                 t.case_id.into(),
                 t.cursor.map(str::to_owned),
                 t.input.question.clone(),
                 t.request_id,
+                originals,
             );
             resolve(send, &mut cancel).await
         })

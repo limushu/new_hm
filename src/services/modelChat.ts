@@ -32,6 +32,8 @@ export type Capabilities = {
   collectReply: boolean;
 };
 export const modelChat = {
+  original: (caseId: string, id: string) =>
+    nativeInvoke<FileRef>('model_original_file', { caseId, id }),
   catalog: () => nativeInvoke<[string, Capabilities][]>('model_catalog'),
   status: (provider: string) => nativeInvoke<Access>('model_status', { provider }),
   connect: (provider: string) => nativeInvoke<void>('model_connect', { provider }),

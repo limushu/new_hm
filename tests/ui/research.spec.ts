@@ -1,11 +1,19 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+async function openServices(page: Page) {
+  const d = page.getByRole('dialog', { name: '案件助手', exact: true });
+  const picker = d.getByRole('button', { name: /连接 · / });
+  if (await picker.count()) {
+    await picker.click();
+    await d.getByRole('button', { name: '切换模型与服务' }).click();
+  } else await d.getByRole('button', { name: '服务选项' }).click();
+}
 test('普通对话切换模型不会带走前一个服务的内容，中断时保留可辨认的部分答复', async ({ page }) => {
   await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: '案件助手', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '案件助手', exact: true });
   const choose = async (label: string) => {
-    await dialog.getByRole('button', { name: '服务选项' }).click();
-    await dialog.getByRole('combobox', { name: '研究服务', exact: true }).click();
+    await openServices(page);
+    await page.getByRole('combobox', { name: '研究服务', exact: true }).click();
     await page.getByRole('option', { name: label, exact: true }).click();
   };
   const site = dialog.getByRole('region', { name: '智合普通对话' });
@@ -43,8 +51,8 @@ test('确认发送、服务隔离与归档', async ({ page }) => {
   await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: '案件助手', exact: true }).click();
   const d = page.getByRole('dialog', { name: '案件助手', exact: true });
-  await d.getByRole('button', { name: '服务选项' }).click();
-  await d.getByRole('combobox', { name: '研究服务', exact: true }).click();
+  await openServices(page);
+  await page.getByRole('combobox', { name: '研究服务', exact: true }).click();
   await page.getByRole('option', { name: '智合 · 数字员工', exact: true }).click();
   await d.getByRole('button', { name: '梳理争点', exact: true }).click();
   await d.getByText('添加材料摘录', { exact: true }).click();
@@ -62,11 +70,11 @@ test('确认发送、服务隔离与归档', async ({ page }) => {
   expect(JSON.stringify((await logs())[0])).not.toContain('不应披露的案名');
   await d.getByRole('button', { name: '保存到本案材料' }).click();
   expect((await logs())[1].name).toBe('create_text_document');
-  await d.getByRole('button', { name: '服务选项' }).click();
-  await d.getByRole('combobox', { name: '研究服务', exact: true }).click();
+  await openServices(page);
+  await page.getByRole('combobox', { name: '研究服务', exact: true }).click();
   await page.getByRole('option', { name: 'DeepSeek', exact: true }).click();
-  await d.getByRole('button', { name: '服务选项' }).click();
-  await d.getByRole('button', { name: '材料研究模式' }).click();
+  await openServices(page);
+  await page.getByRole('button', { name: '材料研究模式' }).click();
   await expect(d.locator('.research-turn')).toHaveCount(0);
   await d.getByPlaceholder('例如：本案的主要争点是什么？哪些事实还需要举证？').fill('另一个问题');
   await d.getByRole('button', { name: '预览本次提问' }).click();
@@ -89,11 +97,11 @@ test('本案材料、停止、手动重发和重启恢复', async ({ page }) => 
   const open = async () => {
     await page.getByRole('button', { name: '案件助手', exact: true }).click();
     const d = page.getByRole('dialog', { name: '案件助手', exact: true });
-    await d.getByRole('button', { name: '服务选项' }).click();
-    await d.getByRole('combobox', { name: '研究服务', exact: true }).click();
+    await openServices(page);
+    await page.getByRole('combobox', { name: '研究服务', exact: true }).click();
     await page.getByRole('option', { name: 'DeepSeek', exact: true }).click();
-    await d.getByRole('button', { name: '服务选项' }).click();
-    await d.getByRole('button', { name: '材料研究模式' }).click();
+    await openServices(page);
+    await page.getByRole('button', { name: '材料研究模式' }).click();
     return d;
   };
   const logs = () =>
@@ -151,8 +159,8 @@ test('本案材料、停止、手动重发和重启恢复', async ({ page }) => 
 test('主站的本机草稿可以独立保存，不转发给数字员工', async ({ page }) => {
   await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: '案件助手', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: '案件助手', exact: true });
-  await dialog.getByRole('button', { name: '服务选项' }).click();
+  await openServices(page);
+  const dialog = page.getByRole('dialog', { name: '模型与服务' });
   await dialog.getByText('本机提问草稿', { exact: true }).click();
   await expect(dialog.getByRole('note')).toContainText('不会从这里发送');
   await dialog.getByPlaceholder('写下希望智合研究的问题').fill('请梳理这份材料');

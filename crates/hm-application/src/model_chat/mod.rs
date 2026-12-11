@@ -1,6 +1,7 @@
 //! Case- and connection-bound conversation lifecycle. Drivers own provider protocols and secrets.
 mod contracts;
 pub mod excerpt;
+pub mod originals;
 pub mod providers;
 #[cfg(test)]
 mod tests;

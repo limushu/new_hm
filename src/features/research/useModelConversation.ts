@@ -17,6 +17,7 @@ export function useModelConversation({
   onBusy,
   setError,
   beforeSend,
+  restore,
   afterSend,
 }: {
   caseId: string;
@@ -25,6 +26,7 @@ export function useModelConversation({
   onBusy?: (busy: boolean) => void;
   setError: (error: string) => void;
   beforeSend: () => void;
+  restore: (parts: ContextPart[]) => void;
   afterSend: () => void;
 }) {
   const scope = JSON.stringify([caseId, service.id, service.profile]);
@@ -122,6 +124,7 @@ export function useModelConversation({
     if (!original && website && new TextEncoder().encode(payload).length > 32768)
       throw Error('本次提问和引用文字较长，请删减或分两次发送。');
     beforeSend();
+    if (!original) setQuestion('');
     setPending(text);
     setPartial('');
     setStopping(false);
@@ -149,7 +152,10 @@ export function useModelConversation({
           conversationId: handle,
           requestId: rref.id,
           ...(original ? { collectRequestId: original.requestId } : {}),
-          input: { question: payload, files: [] },
+          input: {
+            question: payload,
+            files: original ? [] : refs.flatMap((p) => (p.file ? [p.file] : [])),
+          },
           history: [],
         },
         (event) => {
@@ -180,29 +186,38 @@ export function useModelConversation({
       setQuestion('');
       afterSend();
     } catch (e) {
+      const definitelyUnsent =
+        !rref.ready ||
+        (isOperationError(e) &&
+          [
+            'main_chat_upload',
+            'main_chat_file_names',
+            'resource_not_found',
+            'research_attachment_empty',
+            'research_attachment_changed',
+            'research_attachment_invalid',
+            'research_attachment_large',
+            'research_attachment_format',
+            'main_chat_dirty',
+            'main_chat_changed',
+            'main_chat_login',
+            'research_arguments_invalid',
+          ].includes(e.code));
+      if (!original && (definitelyUnsent || !website)) {
+        setQuestion(text);
+        restore(refs);
+      }
       if (received.trim()) replace([...turns, turn(received, 'interrupted')]);
       if (isOperationError(e) && e.code === 'main_chat_login') setStatus('login');
       const missing = isOperationError(e) && e.code === 'model_reply_unavailable';
       if (missing) {
         setToCollect(undefined);
         rememberChat(scope, handle, turns);
-      } else if (
-        website &&
-        rref.ready &&
-        !(
-          isOperationError(e) &&
-          [
-            'main_chat_dirty',
-            'main_chat_changed',
-            'main_chat_login',
-            'research_arguments_invalid',
-          ].includes(e.code)
-        )
-      ) {
+      } else if (website && rref.ready && !definitelyUnsent) {
         keepReceipt();
       }
       setUncertain(
-        (website && (rref.ready || !!original)) ||
+        (website && !definitelyUnsent && (rref.ready || !!original)) ||
           (isOperationError(e) &&
             ['model_thread_changed', 'research_endpoint_expired'].includes(e.code)),
       );

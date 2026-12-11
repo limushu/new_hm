@@ -12,6 +12,12 @@ pub struct MainAccount(
 fn failure(code: &str) -> DriverError {
     DriverError::invalid_state(code)
 }
+#[derive(serde::Serialize)]
+pub(super) struct OriginalFile {
+    pub name: String,
+    pub mime: String,
+    pub data: String,
+}
 fn check(window: &WebviewWindow) -> DriverResult<()> {
     if window.label() != "main" {
         return Err(failure("permission_denied"));
@@ -89,18 +95,20 @@ pub(crate) async fn new_topic(window: WebviewWindow) -> DriverResult<()> {
         .map_err(|_| failure("research_unavailable"))? = Conversation::default();
     Ok(())
 }
-pub(crate) async fn submit(
+pub(super) async fn submit(
     window: WebviewWindow,
     case_id: String,
     conversation_id: Option<String>,
     question: String,
     request_id: &str,
+    files: Vec<OriginalFile>,
 ) -> DriverResult<Reply> {
     check(&window)?;
     #[cfg(windows)]
     {
-        let page =
+        let mut page =
             windows::existing(window.app_handle()).ok_or_else(|| failure("main_chat_login"))?;
+        page.set_files(files);
         let account = window.state::<MainAccount>();
         let mut session = account
             .0
@@ -118,7 +126,7 @@ pub(crate) async fn submit(
     }
     #[cfg(not(windows))]
     {
-        let _ = (case_id, conversation_id, question, request_id);
+        let _ = (case_id, conversation_id, question, request_id, files);
         Err(DriverError::unsupported("main_chat"))
     }
 }

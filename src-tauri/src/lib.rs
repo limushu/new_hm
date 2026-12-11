@@ -317,6 +317,7 @@ pub fn run() {
             subsystems::sync::sync_resolve,
             subsystems::model_chat::model_catalog,
             subsystems::model_chat::configuration::model_material_excerpt,
+            subsystems::model_chat::configuration::model_original_file,
             subsystems::model_chat::model_status,
             subsystems::model_chat::model_connect,
             subsystems::model_chat::model_disconnect,

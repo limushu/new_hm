@@ -9,7 +9,7 @@ use tokio::time::{sleep, timeout, Duration, Instant};
 
 const LABEL: &str = "zhihe-workspace";
 const BRIDGE: &str = include_str!("page.js");
-pub struct OfficialPage(WebviewWindow);
+pub struct OfficialPage(WebviewWindow, Vec<super::OriginalFile>);
 fn official(u: &Url) -> bool {
     u.scheme() == "https"
         && u.host_str() == Some("www.zhiexa.com")
@@ -18,7 +18,8 @@ fn official(u: &Url) -> bool {
         && u.password().is_none()
 }
 pub fn existing(app: &AppHandle) -> Option<OfficialPage> {
-    app.get_webview_window(LABEL).map(OfficialPage)
+    app.get_webview_window(LABEL)
+        .map(|w| OfficialPage(w, Vec::new()))
 }
 pub(crate) fn open(app: &AppHandle) -> DriverResult<OfficialPage> {
     let failed = |_| failure("main_chat_window");
@@ -48,9 +49,12 @@ pub(crate) fn open(app: &AppHandle) -> DriverResult<OfficialPage> {
     app.state::<super::MainAccount>()
         .1
         .store(true, std::sync::atomic::Ordering::SeqCst);
-    Ok(OfficialPage(view))
+    Ok(OfficialPage(view, Vec::new()))
 }
 impl OfficialPage {
+    pub(super) fn set_files(&mut self, files: Vec<super::OriginalFile>) {
+        self.1 = files;
+    }
     pub fn fold(&self, main: &WebviewWindow) -> DriverResult<()> {
         let foreground = self.0.is_focused().unwrap_or(false);
         self.0.hide().map_err(|_| failure("main_chat_window"))?;
@@ -66,7 +70,9 @@ impl OfficialPage {
         if !official(&self.0.url().map_err(|_| failure("main_chat_window"))?) {
             return Err(failure("main_chat_window"));
         }
-        let args = serde_json::to_string(&(op, target))
+        let names: Vec<_> = self.1.iter().map(|f| &f.name).collect();
+        let files = if op == "attach" { Some(&self.1) } else { None };
+        let args = serde_json::to_string(&(op, target, names, files))
             .map_err(|_| failure("research_arguments_invalid"))?;
         let js = format!("({BRIDGE})(...{args})");
         let (tx, rx) = tokio::sync::oneshot::channel();
@@ -109,7 +115,9 @@ impl OfficialPage {
         let mut stable: Option<(Readout, Instant)> = None;
         loop {
             if Instant::now() >= end {
-                return Err(failure(if op == "reply" {
+                return Err(failure(if op == "uploads" {
+                    "main_chat_upload"
+                } else if op == "reply" {
                     "main_chat_uncertain"
                 } else {
                     "main_chat_layout"
@@ -155,6 +163,7 @@ impl OfficialPage {
                 "failed" => return Err(failure("research_remote_error")),
                 "oversize" => return Err(failure("research_protocol_invalid")),
                 "dirty" => return Err(failure("main_chat_dirty")),
+                "uploadFailed" => return Err(failure("main_chat_upload")),
                 "layout" => return Err(failure("main_chat_layout")),
                 "waiting" if Instant::now() < end => sleep(Duration::from_millis(350)).await,
                 _ => {
@@ -183,7 +192,27 @@ impl Page for OfficialPage {
             }
         }
         self.wait("fill", t, 12, "filled").await?;
-        self.wait("canSend", t, 5, "armed").await?;
+        if !self.1.is_empty() {
+            if self
+                .inspect("attach", Some(t))
+                .await
+                .map_err(|_| failure("main_chat_upload"))?
+                .state
+                != "attached"
+            {
+                return Err(failure("main_chat_upload"));
+            }
+            self.wait("uploads", t, 65, "uploaded")
+                .await
+                .map_err(|_| failure("main_chat_upload"))?;
+        }
+        self.wait("canSend", t, 5, "armed").await.map_err(|e| {
+            if self.1.is_empty() {
+                e
+            } else {
+                failure("main_chat_upload")
+            }
+        })?;
         Ok(())
     }
     async fn submit(&self, t: &Target<'_>) -> DriverResult<()> {

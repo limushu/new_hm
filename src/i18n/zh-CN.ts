@@ -101,6 +101,8 @@ export const operationMessages: Record<string, string> = {
   research_attachment_changed: '案件材料已更改，请重新选择并预览。历史材料有变化时请开始新对话',
   research_not_configured: '请先在研究服务中配置本机凭据',
   main_chat_window: '无法连接智合窗口，请重新打开官方工作台',
+  main_chat_upload: '智合尚未确认附件上传完成，问题未发送。请在智合工作台检查文件状态。',
+  main_chat_file_names: '本轮有同名附件，请分别发送。',
   model_driver_unavailable: '此设备没有安装所选模型的连接驱动',
   model_thread_changed: '这个话题属于另一个案件或模型连接，或已结束。请开始新话题',
   model_request_repeated: '这条消息已提交过。请先查看答复，以免重复发送。',

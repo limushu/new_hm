@@ -3,7 +3,7 @@ import { useBackNavigation } from '../../components/useBackNavigation';
 import Dialog from '../../components/Dialog';
 import RetainedView from '../../components/RetainedView';
 import Select from '../../components/Select';
-import CaseResearch from '../research/CaseResearch';
+import { BotMessageSquare } from 'lucide-react';
 import CaseOverview from './CaseOverview';
 import CaseChronicle from './CaseChronicle';
 import CaseQuickActions from './CaseQuickActions';
@@ -301,6 +301,16 @@ export default function CasePage({
             <ChevronLeft />
           </button>
           <span>案件 / {draft ? '新建案件' : item.title}</span>
+          {saved && (
+            <button
+              className="icon-button"
+              aria-label="案件助手"
+              title="案件助手（Ctrl+Shift+J）"
+              onClick={() => window.dispatchEvent(new Event('anjian-open-assistant'))}
+            >
+              <BotMessageSquare size={18} />
+            </button>
+          )}
           <button className="expand-action" onClick={() => setExpanded(!expanded)}>
             <Expand />
             {expanded ? '收起为侧页' : '展开案件'}
@@ -470,7 +480,6 @@ export default function CasePage({
               <RetainedView active={tab === 'overview'}>
                 <div className="case-overview-content">
                   <CaseChronicle item={item} data={data} save={save} />
-                  <CaseResearch key={item.id} item={item} data={data} save={save} />
                   <details
                     className="case-workspace-details"
                     onToggle={(e) => setArchiveOpen(e.currentTarget.open)}

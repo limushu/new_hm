@@ -113,9 +113,15 @@ pub fn build(
     input: &Question,
     past: &[Past],
 ) -> DriverResult<Request> {
-    store
-        .case_header(case_id)
-        .map_err(crate::errors::core_error)?;
+    if case_id == uuid::Uuid::nil().to_string() {
+        if !input.files.is_empty() || past.iter().any(|t| !t.input.files.is_empty()) {
+            return Err(error("research_attachment_invalid"));
+        }
+    } else {
+        store
+            .case_header(case_id)
+            .map_err(crate::errors::core_error)?;
+    }
     let config = chat::load(driver, p)?.ok_or_else(|| error("research_not_configured"))?;
     if chat::describe(p, &config)?.connection != connection {
         return Err(error("research_endpoint_expired"));

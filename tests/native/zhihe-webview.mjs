@@ -42,8 +42,9 @@ async function localSite(root) {
 }
 
 export async function verifyWebReply(page, dialog, root) {
-  await dialog.getByRole('button', { name: '服务选项' }).click();
-  await dialog.getByRole('combobox', { name: '研究服务', exact: true }).click();
+  await dialog.getByRole('button', { name: /连接 · / }).click();
+  await dialog.getByRole('button', { name: '切换模型与服务' }).click();
+  await page.getByRole('combobox', { name: '研究服务', exact: true }).click();
   await page.getByRole('option', { name: '智合 · 主站普通对话', exact: true }).click();
   const chat = dialog.getByRole('region', { name: '智合普通对话' });
   await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
@@ -54,7 +55,7 @@ export async function verifyWebReply(page, dialog, root) {
       route.request().url() === home
         ? route.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: '<div class="user-info"><span class="sidebar-user-thumb">虚构用户</span></div><main class="home-page"><textarea class="main-input-area-input-textarea"></textarea><div class="send-btn-wrap"><button class="send-btn is-ready">发送</button></div></main>',
+            body: '<div class="user-info"><span class="sidebar-user-thumb">虚构用户</span></div><main class="home-page"><textarea class="main-input-area-input-textarea"></textarea><div class="file-select-dropdown"><input type="file" multiple accept=".md,.txt"></div><div class="file-input-area"></div><div class="send-btn-wrap"><button class="send-btn is-ready">发送</button></div></main>',
           })
         : route.abort(),
     );
@@ -62,12 +63,25 @@ export async function verifyWebReply(page, dialog, root) {
     await view.evaluate(() => {
       const turns = [];
       let sent = 0;
+      let verified = '';
+      document.querySelector('input[type=file]').addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        const content = await file.text();
+        verified = content.endsWith('文件末尾验收代号-山茶七一') ? '山茶七一' : '附件字节不完整';
+        const entry = document.createElement('div');
+        entry.className = 'single-file-item';
+        const name = document.createElement('span');
+        name.className = 'single-file-name--preview';
+        name.textContent = file.name;
+        entry.append(name);
+        setTimeout(() => document.querySelector('.file-input-area').append(entry), 350);
+      });
       function send() {
         const question = document.querySelector('textarea').value;
         sent++;
         document.documentElement.dataset.clicks = String(sent);
         history.replaceState(null, '', '/agents/agent?conversation=synthetic');
-        turns.push({ question, answer: sent === 1 ? '收到' : '青竹' });
+        turns.push({ question, answer: sent === 1 ? verified || '没有文件' : '青竹' });
         document.body.replaceChildren();
         const rows = document.createElement('main');
         rows.className = 'message-list__inner';
@@ -99,9 +113,12 @@ export async function verifyWebReply(page, dialog, root) {
       }
       document.querySelector('button').addEventListener('click', send);
     });
-    await chat.getByLabel('普通对话问题').fill('请记住青竹');
+    await chat.getByLabel('普通对话问题').fill('@本机摘录');
+    await chat.getByRole('option', { name: /本机摘录/ }).click();
+    await chat.getByLabel('普通对话问题').fill('请读附件末尾的验收代号');
+
     await chat.getByRole('button', { name: '发送给智合' }).click();
-    await expect(chat.locator('.ca-answer')).toHaveText('收到', { timeout: 25000 });
+    await expect(chat.locator('.ca-answer')).toHaveText('山茶七一', { timeout: 25000 });
     await chat.getByLabel('继续追问').fill('是哪两个字？');
     await chat.getByRole('button', { name: '发送给智合' }).click();
     await expect.poll(() => view.locator('html').getAttribute('data-clicks')).toBe('2');

@@ -58,6 +58,14 @@ Object.assign(window, {
         if (Reflect.get(window, 'connectWindowTransition')) throw { code: 'main_chat_window' };
         return;
       }
+      if (name === 'model_original_file' && args.id === 'file-a' && args.caseId === 'case-fixture')
+        return {
+          id: 'file-a',
+          name: '验收条件.docx',
+          mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          size: 512,
+          digest: 'original-contract',
+        };
       if (name === 'model_material_excerpt') {
         if (args.caseId !== 'case-fixture' || args.id !== 'file-a') throw Error('材料不在本案');
         return { kind: 'text', text: '虚构材料摘录', truncated: false };
@@ -76,6 +84,8 @@ Object.assign(window, {
         calls.push({ name, args: request });
         (args.onText as { onmessage: (e: unknown) => void }).onmessage({ type: 'ready' });
         if (mainStatus !== 'ready') throw { code: 'main_chat_login' };
+        if (Reflect.get(window, 'slowWebsiteReply')) await new Promise((r) => setTimeout(r, 700));
+        if (Reflect.get(window, 'rejectUpload')) throw { code: 'main_chat_upload' };
         if (request.collectRequestId)
           return { state: 'complete', conversationId: 'fixture-main', answer: '稍后完成的原答复' };
         if (Reflect.get(window, 'mainInterrupted')) throw { code: 'main_chat_uncertain' };

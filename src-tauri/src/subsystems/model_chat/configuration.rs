@@ -2,6 +2,21 @@
 use super::{error, ModelCredentials};
 use hm_runtime::platform::DriverResult;
 use tauri::{AppHandle, Manager};
+#[tauri::command]
+pub async fn model_original_file(
+    window: tauri::WebviewWindow,
+    case_id: String,
+    id: String,
+) -> DriverResult<hm_application::model_chat::FileRef> {
+    super::local(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = window.state::<crate::AppState>();
+        let store = state.0.lock()?;
+        hm_application::model_chat::originals::read(&store, &case_id, &id).map(|(file, _)| file)
+    })
+    .await
+    .map_err(|_| error("research_unavailable"))?
+}
 #[derive(serde::Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum ExcerptSource {

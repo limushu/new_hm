@@ -1,4 +1,4 @@
-function zhihePage(operation, target) {
+function zhihePage(operation, target, names = [], files = null) {
   // Fixed operations on the official site's own visible controls. No page storage or network.
   const result = (state) => ({ state });
   if (window.top !== window || location.origin !== 'https://www.zhiexa.com')
@@ -86,7 +86,8 @@ function zhihePage(operation, target) {
     return { state: complete ? 'done' : 'settling', cid, round: id, count: turns.length, answer };
   }
   if (blocked) return result('blocked');
-  if (!['fill', 'canSend', 'send'].includes(operation)) return result('layout');
+  if (!['fill', 'attach', 'uploads', 'canSend', 'send'].includes(operation))
+    return result('layout');
   const priorText = last?.querySelector('.user-message__bubble')?.textContent;
   const previousMatches =
     id === target.round ||
@@ -106,9 +107,18 @@ function zhihePage(operation, target) {
   const inputs = all(editor + ' textarea,textarea' + editor, root[0]);
   const buttons = all(home ? '.send-btn-wrap .send-btn' : '.tools-submit .send-btn', root[0]);
   if (inputs.length !== 1 || buttons.length !== 1 || inputs[0].disabled) return result('waiting');
-  if (exists('.composer-inline-input__chip,.file-input-area .file-list-container', root[0]))
-    return result('dirty');
   const input = inputs[0];
+  const cards = all('.single-file-item,.success-file-item,.el-upload-list__item', root[0]);
+  const busyFiles = exists(
+    '.upload-progress-container,.el-progress,.is-uploading,[aria-busy="true"]',
+    root[0],
+  );
+  if (
+    exists('.composer-inline-input__chip', root[0]) ||
+    ((!names.length || operation === 'fill' || operation === 'attach') &&
+      (cards.length || busyFiles || exists('.file-input-area .file-list-container', root[0])))
+  )
+    return result('dirty');
   if (operation === 'fill') {
     if (input.value && input.value !== target.question) return result('dirty');
     const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
@@ -117,6 +127,62 @@ function zhihePage(operation, target) {
     return result('filled');
   }
   if (input.value !== target.question) return result('dirty');
+  if (operation === 'attach') {
+    const pickers = root[0].querySelectorAll(
+      '.file-select-dropdown input[type=file],input[type=file]',
+    );
+    if (
+      pickers.length !== 1 ||
+      !files?.length ||
+      pickers[0].disabled ||
+      (files.length > 1 && !pickers[0].multiple)
+    )
+      return result('uploadFailed');
+    const dt = new DataTransfer();
+    for (const f of files) {
+      const accepted = pickers[0].accept
+        .toLowerCase()
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (
+        accepted.length &&
+        !accepted.some((rule) =>
+          rule.startsWith('.')
+            ? f.name.toLowerCase().endsWith(rule)
+            : rule === f.mime || (rule.endsWith('/*') && f.mime.startsWith(rule.slice(0, -1))),
+        )
+      )
+        return result('uploadFailed');
+      dt.items.add(
+        new File([Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0))], f.name, { type: f.mime }),
+      );
+    }
+    pickers[0].files = dt.files;
+    pickers[0].dispatchEvent(new Event('change', { bubbles: true }));
+    return result('attached');
+  }
+  if (names.length) {
+    if (exists('.is-fail,.upload-error,.el-message--error', document))
+      return result('uploadFailed');
+    const completed = cards.filter((c) => !cards.some((other) => other !== c && c.contains(other)));
+    if (
+      busyFiles ||
+      completed.length !== names.length ||
+      !names.every((name) =>
+        completed.some((c) =>
+          [
+            c,
+            ...c.querySelectorAll(
+              '[title],.single-file-name--preview,.el-upload-list__item-file-name',
+            ),
+          ].some((el) => el.title === name || el.textContent.trim() === name),
+        ),
+      )
+    )
+      return result('waiting');
+    if (operation === 'uploads') return result('uploaded');
+  }
   if (!buttons[0].matches('.is-ready') || buttons[0].matches(':disabled')) return result('waiting');
   if (operation === 'canSend') return result('armed');
   buttons[0].click();

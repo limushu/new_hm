@@ -37,29 +37,40 @@ test('智合仅在已连接时显示绿色，切换主题及强调色保留状�
   });
   await expect(dot).toHaveCSS('background-color', neutral);
 });
-test('本案文件摘录可在发送前编辑，其他案件及回收站文件不出现', async ({ page }) => {
+test('@ 选择原文件，问句立即归入消息；错误可恢复草稿，答复可复制', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: '案件助手', exact: true }).click();
   const chat = page.getByRole('region', { name: '智合普通对话' });
   await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
-  await chat.getByRole('button', { name: '引用本案信息' }).click();
-  await chat.getByText('引用本案文件', { exact: false }).click();
-  await chat.getByRole('checkbox', { name: '验收条件.docx' }).check();
+  const input = chat.getByLabel('普通对话问题');
+  await input.fill('检查@验收');
+  await expect(chat.getByRole('option', { name: /验收条件.docx/ })).toBeVisible();
   await expect(chat.getByText('不要发送.pdf')).toHaveCount(0);
-  await expect(chat.getByText('已删除材料.txt')).toHaveCount(0);
-  const preview = chat.getByLabel('验收条件.docx发送预览');
-  await expect(preview).toHaveValue('虚构材料摘录');
-  await preview.fill('只发送核对过的条款');
-  await chat.getByRole('button', { name: '收起引用预览' }).click();
-  await chat.getByLabel('普通对话问题').fill('请核对');
+  await input.press('Enter');
+  await expect(input).toHaveValue('检查');
+  await expect(chat.getByRole('button', { name: '预览验收条件.docx' })).toBeVisible();
+  await page.evaluate(() => {
+    Reflect.set(window, 'rejectUpload', true);
+    Reflect.set(window, 'slowWebsiteReply', true);
+  });
+  await chat.getByRole('button', { name: '发送给智合' }).click();
+  await expect(input).toHaveValue('');
+  await expect(chat.locator('.ca-live .ca-question')).toHaveText('检查');
+  await expect(chat.getByRole('alert')).toContainText('问题未发送');
+  await expect(input).toHaveValue('检查');
+  await expect(chat.getByRole('button', { name: '移除验收条件.docx' })).toBeVisible();
+  await page.evaluate(() => Reflect.set(window, 'rejectUpload', false));
   await chat.getByRole('button', { name: '发送给智合' }).click();
   await expect(chat.locator('.ca-answer')).toHaveText('收到');
   const calls = await page.evaluate(() => Reflect.get(window, 'researchCalls'));
-  const input = calls.find((entry: { name: string }) => entry.name === 'model_send').args.input;
-  expect(input.question).toContain('只发送核对过的条款');
-  expect(input.question).toContain('验收条件.docx');
-  expect(input.question).not.toContain('虚构材料摘录');
-  expect(input.files).toEqual([]);
+  expect(calls.at(-1).args.input).toMatchObject({
+    question: '检查',
+    files: [{ name: '验收条件.docx', digest: 'original-contract' }],
+  });
+  await chat.getByRole('button', { name: '复制回答' }).click();
+  await expect(chat.getByRole('button', { name: '已复制' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('收到');
 });
 test('网页完成登录后清除上一条连接错误', async ({ page }) => {
   await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
@@ -83,7 +94,7 @@ test('先预览引用和动作，案件待办及记录只在确认后写入', as
   expect(await logs()).toEqual([]);
   await expect(chat.getByLabel('普通对话问题')).toHaveValue(/待证明/);
   await chat.getByRole('button', { name: '引用本案信息' }).click();
-  await chat.getByRole('checkbox', { name: '案件概况' }).check();
+  await chat.getByRole('option', { name: /案件概况/ }).click();
   await chat.getByLabel('案件概况发送预览').fill('虚构的购销合同尚缺签收单');
   await chat.getByRole('button', { name: '收起引用预览' }).click();
   await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
@@ -129,6 +140,7 @@ test('助手在桌面、手机和深浅主题保持输入框可见', async ({ pa
   const dialog = page.getByRole('dialog', { name: '案件助手' }),
     chat = dialog.getByRole('region', { name: '智合普通对话' });
   await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
+  await expect(chat.getByRole('button', { name: '智合连接 · 已连接' })).toBeVisible();
   for (const [w, h, theme] of [
     [1080, 800, 'light'],
     [390, 844, 'dark'],
@@ -143,7 +155,7 @@ test('助手在桌面、手机和深浅主题保持输入框可见', async ({ pa
     const composer = await chat.locator('.ca-composer').boundingBox();
     expect(suggestion).not.toBeNull();
     expect(composer).not.toBeNull();
-    expect(suggestion!.y + suggestion!.height).toBeLessThanOrEqual(composer!.y);
+    expect(suggestion!.y).toBeGreaterThanOrEqual(composer!.y + composer!.height - 1);
     expect(box).not.toBeNull();
     expect(box!.x).toBeGreaterThanOrEqual(0);
     expect(box!.x + box!.width).toBeLessThanOrEqual(w);
@@ -151,7 +163,7 @@ test('助手在桌面、手机和深浅主题保持输入框可见', async ({ pa
     expect(await chat.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     if (process.env.CASE_ASSISTANT_PREVIEWS && w !== 320) {
       await page.evaluate(() => {
-        const el = document.querySelector('.ca-identity>div>span');
+        const el = document.querySelector('.ca-case-name');
         if (el) el.textContent = '示例 · 借款合同纠纷';
       });
       mkdirSync(shots, { recursive: true });

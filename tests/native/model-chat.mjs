@@ -107,13 +107,16 @@ try {
   const material = await invoke('create_text_document', {
     target: { caseId: id },
     name: '本机摘录.md',
-    body: '青竹'.repeat(1600),
+    body: '青竹'.repeat(1600) + '文件末尾验收代号-山茶七一',
   });
   const excerpt = await invoke('model_material_excerpt', { caseId: id, id: material });
   assert.deepEqual(excerpt, { kind: 'text', text: '青竹'.repeat(1500), truncated: true });
   await assert.rejects(() =>
     invoke('model_material_excerpt', { caseId: 'other-case', id: material }),
   );
+  const original = await invoke('model_original_file', { caseId: id, id: material });
+  assert.equal(original.size, Buffer.byteLength('青竹'.repeat(1600) + '文件末尾验收代号-山茶七一'));
+  await assert.rejects(() => invoke('model_original_file', { caseId: 'other-case', id: material }));
   const catalog = Object.fromEntries(await invoke('model_catalog'));
   assert.deepEqual(Object.keys(catalog).sort(), ['compatible', 'deepseek', 'openai', 'zhihe-main']);
   assert.equal(catalog['zhihe-main'].history, 'providerSession');
@@ -132,13 +135,23 @@ try {
   const welcome = page.getByRole('dialog', { name: '欢迎使用案笺', exact: true });
   await welcome.getByRole('button', { name: '开始使用', exact: true }).click();
   await expect(welcome).toHaveCount(0);
+  // Launch a general chat from the calendar before entering a case.
+  await page.keyboard.press('Control+Shift+J');
+  const general = page.getByRole('dialog', { name: '案件助手', exact: true });
+  await expect(general.getByRole('button', { name: '选择案件' })).toBeVisible();
+  await expect(general.getByRole('button', { name: '引用本案信息' })).toHaveCount(0);
+  await general.getByRole('button', { name: '关闭', exact: true }).click();
   // Access the real case through the installed app navigation.
   await page.getByRole('button', { name: '案件', exact: true }).first().click();
   await page.getByText('示例 · 借款合同纠纷', { exact: true }).first().click();
-  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  await page
+    .getByRole('region', { name: '案件详情' })
+    .getByRole('button', { name: '案件助手', exact: true })
+    .click();
   const dlg = page.getByRole('dialog', { name: '案件助手' });
-  await dlg.getByRole('button', { name: '服务选项' }).click();
-  await dlg.getByRole('combobox', { name: '研究服务', exact: true }).click();
+  await dlg.getByRole('button', { name: /连接 · / }).click();
+  await dlg.getByRole('button', { name: '切换模型与服务' }).click();
+  await page.getByRole('combobox', { name: '研究服务', exact: true }).click();
   await page.getByRole('option', { name: /自定义模型服务/ }).click();
   const chat = dlg.getByRole('region', { name: '自定义模型服务普通对话' });
   await chat.getByLabel('普通对话问题').fill('请记住青竹');
