@@ -106,6 +106,7 @@ export const operationMessages: Record<string, string> = {
   model_driver_unavailable: '此设备没有安装所选模型的连接驱动',
   model_thread_changed: '这个话题属于另一个案件或模型连接，或已结束。请开始新话题',
   model_request_repeated: '这条消息已提交过。请先查看答复，以免重复发送。',
+  model_history_unavailable: '本机对话历史暂时无法读写，请检查磁盘空间和权限。',
   model_reply_unavailable: '当前连接没有这条待取回的答复，请在原话题核对。',
   model_connection_required: '模型尚未连接，请先登录或检查本机配置',
   main_chat_login: '请在案笺打开的智合官方工作台完成登录',

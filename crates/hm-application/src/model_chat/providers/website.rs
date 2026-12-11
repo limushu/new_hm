@@ -6,7 +6,7 @@ use hm_runtime::platform::DriverResult;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Thread {
     handle: String,
     case_id: String,
@@ -17,7 +17,6 @@ struct Thread {
 }
 #[derive(Default)]
 pub struct Conversation {
-    active: Option<Thread>,
     pending: Option<PendingReply>,
 }
 struct PendingReply {
@@ -73,7 +72,8 @@ impl Conversation {
         if self.pending.is_some() {
             return Err(error("main_chat_uncertain"));
         }
-        let target = Self::target(self.active.as_ref(), case_id, handle, question)?;
+        let previous = Self::previous(handle, case_id)?;
+        let target = Self::target(previous.as_ref(), question);
         page.prepare(&target).await?;
         // Keep the original identity even if navigation, cancellation or a late reply interrupts collection.
         self.pending = Some(PendingReply {
@@ -85,26 +85,25 @@ impl Conversation {
         page.submit(&target).await?;
         self.collect(page, case_id, request_id).await
     }
-    fn target<'a>(
-        active: Option<&'a Thread>,
-        case_id: &str,
-        handle: Option<&str>,
-        question: &'a str,
-    ) -> DriverResult<Target<'a>> {
-        let previous = handle
-            .map(|id| {
-                active
-                    .filter(|t| t.handle == id && t.case_id == case_id)
+    // This driver checkpoint stays inside the native history store. The renderer only sees its local session UUID.
+    fn previous(handle: Option<&str>, case_id: &str) -> DriverResult<Option<Thread>> {
+        handle
+            .map(|value| {
+                serde_json::from_str::<Thread>(value)
+                    .ok()
+                    .filter(|t| t.case_id == case_id)
                     .ok_or_else(|| error("main_chat_changed"))
             })
-            .transpose()?;
-        Ok(Target {
+            .transpose()
+    }
+    fn target<'a>(previous: Option<&'a Thread>, question: &'a str) -> Target<'a> {
+        Target {
             cid: previous.map(|p| p.remote.as_str()),
             round: previous.map(|p| p.round.as_str()),
             count: previous.map_or(0, |p| p.count),
             previous_question: previous.map(|p| p.question.as_str()),
             question,
-        })
+        }
     }
     pub async fn collect(
         &mut self,
@@ -117,12 +116,8 @@ impl Conversation {
             .as_ref()
             .filter(|p| p.case_id == case_id && p.request_id == request_id)
             .ok_or_else(|| error("model_reply_unavailable"))?;
-        let target = Self::target(
-            self.active.as_ref(),
-            case_id,
-            pending.handle.as_deref(),
-            &pending.question,
-        )?;
+        let previous = Self::previous(pending.handle.as_deref(), case_id)?;
+        let target = Self::target(previous.as_ref(), &pending.question);
         let r = page.receive(&target).await?;
         let valid = |s: &str| {
             !s.is_empty()
@@ -141,21 +136,21 @@ impl Conversation {
         {
             return Err(error("main_chat_uncertain"));
         }
-        let id = pending
-            .handle
-            .clone()
+        let id = previous
+            .map(|t| t.handle)
             .unwrap_or_else(|| Uuid::new_v4().to_string());
-        self.active = Some(Thread {
-            handle: id.clone(),
+        let checkpoint = serde_json::to_string(&Thread {
+            handle: id,
             case_id: case_id.into(),
             remote: r.cid,
             round: r.round,
             count: r.count,
             question: pending.question.clone(),
-        });
+        })
+        .map_err(|_| error("research_protocol_invalid"))?;
         self.pending = None;
         Ok(Reply {
-            conversation_id: id,
+            conversation_id: checkpoint,
             answer: r.answer,
         })
     }
@@ -210,11 +205,20 @@ mod tests {
             .await
             .is_err());
         assert_eq!(p.clicks.get(), 1);
-        let two = s
+        let two = Conversation::default()
             .send(&p, CASE, Some(&one.conversation_id), "second", "two")
             .await
             .unwrap();
-        assert_eq!(one.conversation_id, two.conversation_id);
+        assert_eq!(
+            Conversation::previous(Some(&one.conversation_id), CASE)
+                .unwrap()
+                .unwrap()
+                .handle,
+            Conversation::previous(Some(&two.conversation_id), CASE)
+                .unwrap()
+                .unwrap()
+                .handle
+        );
         assert_eq!(two.answer, "second");
     }
     #[tokio::test]

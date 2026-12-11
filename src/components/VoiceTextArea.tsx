@@ -13,12 +13,15 @@ import { supports } from '../platform/subsystems';
 import { errorMessage } from '../services/errors';
 import './voice-textarea.css';
 
-type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'> & {
-  label: string;
+type VoiceProps = {
   value: string;
   onValueChange: (value: string) => void;
   onVoiceActivity?: (active: boolean) => void;
+  disabled?: boolean;
+  maxLength?: number;
 };
+type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'> &
+  VoiceProps & { label: string };
 export default function VoiceTextArea({
   label,
   value,
@@ -27,6 +30,37 @@ export default function VoiceTextArea({
   ...props
 }: Props) {
   const id = useId();
+  return (
+    <div className="voice-text-field">
+      <div className="voice-text-heading">
+        <label htmlFor={props.id ?? id}>{label}</label>
+      </div>
+      <textarea
+        {...props}
+        id={props.id ?? id}
+        value={value}
+        onChange={(e) => onValueChange(e.target.value)}
+      />
+      {!props.readOnly && (
+        <VoiceInput
+          value={value}
+          onValueChange={onValueChange}
+          onVoiceActivity={onVoiceActivity}
+          disabled={props.disabled}
+          maxLength={props.maxLength}
+        />
+      )}
+    </div>
+  );
+}
+export function VoiceInput({
+  value,
+  onValueChange,
+  onVoiceActivity,
+  disabled,
+  maxLength,
+  compact = false,
+}: VoiceProps & { compact?: boolean }) {
   const { manifest } = useSubsystems();
   const available = supports(manifest, 'record-audio') && supports(manifest, 'transcribe-audio');
   const [snapshot, setSnapshot] = useState<DictationSnapshot | null>(null);
@@ -41,8 +75,8 @@ export default function VoiceTextArea({
   const operating = useRef(false);
   const polling = useRef(false);
   const applied = useRef(false);
-  const current = useRef({ value, onValueChange, maxLength: props.maxLength });
-  current.current = { value, onValueChange, maxLength: props.maxLength };
+  const current = useRef({ value, onValueChange, maxLength });
+  current.current = { value, onValueChange, maxLength };
   const recognizing = speechRunning(snapshot?.speech ?? null);
   useEffect(() => {
     onVoiceActivity?.(open);
@@ -84,7 +118,7 @@ export default function VoiceTextArea({
       return false;
     }
     latest.onValueChange(next);
-    setNotice('文字已追加，请核对后保存。');
+    setNotice(compact ? '转录文字已加入提问。' : '文字已追加，请核对后保存。');
     return true;
   }
   useEffect(() => {
@@ -179,21 +213,22 @@ export default function VoiceTextArea({
     }
   }
   return (
-    <div className="voice-text-field" data-sync-busy={open || undefined}>
-      <div className="voice-text-heading">
-        <label htmlFor={props.id ?? id}>{label}</label>
-        {available && !open && !props.readOnly && (
-          <Button variant="ghost" icon={Mic} disabled={props.disabled} onClick={() => void start()}>
-            语音输入
-          </Button>
-        )}
-      </div>
-      <textarea
-        {...props}
-        id={props.id ?? id}
-        value={value}
-        onChange={(e) => onValueChange(e.target.value)}
-      />
+    <div
+      className={compact ? 'voice-control chat-voice' : 'voice-control editor-voice'}
+      data-sync-busy={open || undefined}
+    >
+      {available && !open && (
+        <Button
+          variant="ghost"
+          icon={Mic}
+          aria-label="语音输入"
+          title="语音输入"
+          disabled={disabled}
+          onClick={() => void start()}
+        >
+          {compact ? null : '语音输入'}
+        </Button>
+      )}
       {open && (
         <div className="voice-input-panel">
           <p role="status" className="voice-input-status">
@@ -212,7 +247,9 @@ export default function VoiceTextArea({
                         : '正在结束语音输入…'}
           </p>
           {snapshot?.capture && !busy && (
-            <p className="field-hint">普通话 · 结束后转写并追加到正文</p>
+            <p className="field-hint">
+              {compact ? '结束后将识别文字放入提问框' : '普通话 · 结束后转写并追加到正文'}
+            </p>
           )}
           {recognizing && (
             <progress
@@ -245,15 +282,13 @@ export default function VoiceTextArea({
             {pending !== null && (
               <Button
                 disabled={
-                  busy ||
-                  !pending.trim() ||
-                  appendDictation(value, pending, props.maxLength) == null
+                  busy || !pending.trim() || appendDictation(value, pending, maxLength) == null
                 }
                 onClick={() => {
                   if (insert(pending)) void release();
                 }}
               >
-                追加到正文
+                {compact ? '追加到提问' : '追加到正文'}
               </Button>
             )}
             <Button variant="ghost" disabled={busy} onClick={() => void release()}>

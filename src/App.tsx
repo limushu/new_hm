@@ -1,6 +1,5 @@
 import CaseResearch from './features/research/CaseResearch';
-import Dialog from './components/Dialog';
-import { BotMessageSquare } from 'lucide-react';
+import { BookOpenText } from 'lucide-react';
 import { observeViewport } from './platform/viewport';
 import { compactViewport } from './platform/layout';
 import BrandMark from './components/BrandMark';
@@ -60,8 +59,6 @@ export default function App() {
   const [draft, setDraft] = useState<CaseFile | null>(null);
   const [loading, setLoading] = useState(true);
   const [assistant, setAssistant] = useState<{ caseId?: string } | null>(null);
-  const [chooseAssistantCase, setChooseAssistantCase] = useState(false);
-  const [caseFilter, setCaseFilter] = useState('');
   const openAssistant = useCallback(() => {
     if (nativeRuntime) setAssistant((prev) => prev ?? { caseId: opened ?? undefined });
   }, [opened]);
@@ -254,15 +251,6 @@ export default function App() {
         {!compact && page === 'today' && (
           <MiniCalendar selected={calendarDate} onSelect={setCalendarDate} />
         )}
-        {nativeRuntime && (
-          <button
-            className="workspace-assistant-trigger"
-            onClick={openAssistant}
-            title="案件助手（Ctrl+Shift+J）"
-          >
-            <BotMessageSquare size={17} /> 案件助手
-          </button>
-        )}
         <div className="sidebar-caption">最近案件</div>
         <div className="recent-cases">
           {activeCases.slice(0, 5).map((c) => (
@@ -273,6 +261,16 @@ export default function App() {
         </div>
         <UpdateNotice />
         <div className="sidebar-bottom">
+          {nativeRuntime && (
+            <button
+              className="workspace-assistant-trigger"
+              onClick={openAssistant}
+              title="案件助手（Ctrl+Shift+J）"
+            >
+              <BookOpenText size={17} /> 案件助手
+            </button>
+          )}
+
           <span className="storage-indicator">
             <i />
             {previewMode
@@ -294,7 +292,7 @@ export default function App() {
         <div className="mobile-utilities">
           {nativeRuntime && (
             <button aria-label="案件助手" onClick={openAssistant}>
-              <BotMessageSquare />
+              <BookOpenText />
             </button>
           )}
           <button aria-label="搜索工作区" onClick={() => setSearchOpen(true)}>
@@ -412,47 +410,7 @@ export default function App() {
           data={data}
           save={save}
           onDismiss={() => setAssistant(null)}
-          chooseCase={() => {
-            setCaseFilter('');
-            setChooseAssistantCase(true);
-          }}
         />
-      )}
-      {chooseAssistantCase && (
-        <Dialog title="选择案件" showFooter={false} onClose={() => setChooseAssistantCase(false)}>
-          <input
-            type="search"
-            aria-label="搜索案件"
-            placeholder="搜索案件…"
-            value={caseFilter}
-            onChange={(e) => setCaseFilter(e.target.value)}
-          />
-          <button
-            type="button"
-            onClick={() => {
-              setAssistant({});
-              setChooseAssistantCase(false);
-            }}
-          >
-            独立对话
-          </button>
-          {activeCases
-            .filter((c) =>
-              c.title.toLocaleLowerCase().includes(caseFilter.trim().toLocaleLowerCase()),
-            )
-            .map((c) => (
-              <button
-                type="button"
-                key={c.id}
-                onClick={() => {
-                  setAssistant({ caseId: c.id });
-                  setChooseAssistantCase(false);
-                }}
-              >
-                {c.title}
-              </button>
-            ))}
-        </Dialog>
       )}
     </div>
   );

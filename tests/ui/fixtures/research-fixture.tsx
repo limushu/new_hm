@@ -1,3 +1,4 @@
+import SubsystemProvider from '../../../src/platform/SubsystemProvider';
 import { createRoot } from 'react-dom/client';
 import CaseResearch from '../../../src/features/research/CaseResearch';
 import '../../../src/styles.css';
@@ -29,6 +30,33 @@ Object.assign(window, {
     transformCallback: () => 1,
     unregisterCallback: () => {},
     invoke: async (name: string, args: Record<string, unknown>) => {
+      if (name === 'subsystem_manifest')
+        return {
+          version: 1,
+          subsystems: [
+            { id: 'recording', state: 'ready', capabilities: ['record-audio'] },
+            { id: 'speech', state: 'ready', capabilities: ['transcribe-audio'] },
+          ],
+        };
+      if (name === 'start_dictation') {
+        if (Reflect.get(window, 'denyMic')) throw { code: 'microphone_permission_denied' };
+        return { capture: 'recording', speech: null };
+      }
+      if (name === 'finish_dictation')
+        return {
+          capture: null,
+          speech: {
+            phase: 'completed',
+            totalSeconds: 1,
+            completedSeconds: 1,
+            segments: [{ startSeconds: 0, endSeconds: 1, text: '请核对签收单' }],
+            partial: null,
+            error: null,
+          },
+        };
+      if (name === 'dictation_state') return { capture: 'recording', speech: null };
+      if (name === 'discard_dictation' || name === 'model_history_receipt') return;
+      if (name === 'model_history_list') return [];
       if (name === 'model_catalog')
         return ['zhihe-main', 'deepseek', 'openai', 'compatible'].map((id) => [
           id,
@@ -167,13 +195,38 @@ Object.assign(window, {
     },
   },
 });
+const fixtureCase = {
+  id: 'case-fixture',
+  title: '不应披露的案名',
+  currentProceedingId: 'flow-fixture',
+  statusId: 'in_progress',
+} as CaseFile;
 createRoot(document.getElementById('root')!).render(
-  <CaseResearch
-    item={{ id: 'case-fixture', title: '不应披露的案名' } as CaseFile}
-    data={{ ...emptyWorkspace, materials: samples }}
-    save={async (name, args) => {
-      calls.push({ name, args });
-      return undefined as never;
-    }}
-  />,
+  <SubsystemProvider>
+    <CaseResearch
+      item={new URLSearchParams(location.search).has('general') ? undefined : fixtureCase}
+      data={{
+        ...emptyWorkspace,
+        cases: [
+          fixtureCase,
+          { ...fixtureCase, id: 'case-deleted', title: '回收站案件', deletedAt: 'yesterday' },
+        ],
+        proceedings: [
+          {
+            id: 'flow-fixture',
+            caseId: fixtureCase.id,
+            name: '一审',
+            stage: '立案',
+            caseNumber: '示例案128',
+            court: '示例法院',
+          } as (typeof emptyWorkspace.proceedings)[number],
+        ],
+        materials: samples,
+      }}
+      save={async (name, args) => {
+        calls.push({ name, args });
+        return undefined as never;
+      }}
+    />
+  </SubsystemProvider>,
 );

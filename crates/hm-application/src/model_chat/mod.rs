@@ -1,6 +1,7 @@
 //! Case- and connection-bound conversation lifecycle. Drivers own provider protocols and secrets.
 mod contracts;
 pub mod excerpt;
+pub mod history;
 pub mod originals;
 pub mod providers;
 #[cfg(test)]
@@ -17,13 +18,13 @@ use uuid::Uuid;
 fn err(code: &str) -> DriverError {
     DriverError::invalid_state(code)
 }
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct Scope {
     case_id: String,
     provider: String,
     connection: String,
 }
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Thread {
     scope: Scope,
     cursor: Option<String>,
@@ -44,10 +45,20 @@ struct State {
 }
 #[derive(Default)]
 pub struct ModelChat {
+    history: Option<history::HistoryStore>,
     drivers: HashMap<&'static str, Arc<dyn ModelDriver>>,
     state: Mutex<State>,
 }
 impl ModelChat {
+    pub fn with_history(mut self, path: std::path::PathBuf) -> Self {
+        self.history = Some(history::HistoryStore::new(path));
+        self
+    }
+    pub fn history(&self) -> DriverResult<&history::HistoryStore> {
+        self.history
+            .as_ref()
+            .ok_or_else(|| err("model_history_unavailable"))
+    }
     pub fn new(drivers: impl IntoIterator<Item = Arc<dyn ModelDriver>>) -> Self {
         let mut s = Self::default();
         for driver in drivers {
@@ -139,6 +150,11 @@ impl ModelChat {
             if s.dispatched.contains(&incoming.request_id) {
                 return Err(err("model_request_repeated"));
             }
+            if let (Some(_), Some(history)) = (&incoming.display, &self.history) {
+                if history.contains_request(&incoming.request_id)? {
+                    return Err(err("model_request_repeated"));
+                }
+            }
             if s.calls.len() >= 8
                 || s.calls.contains_key(&incoming.request_id)
                 || s.calls.values().any(|a| a.scope == scope)
@@ -147,12 +163,18 @@ impl ModelChat {
                 return Err(err("research_unavailable"));
             }
             let existing = match &incoming.conversation_id {
-                Some(id) => s
-                    .threads
-                    .get(id)
-                    .filter(|t| t.scope == scope)
-                    .cloned()
-                    .ok_or_else(|| err("model_thread_changed"))?,
+                Some(id) => match s.threads.get(id) {
+                    Some(t) => Some(t.clone()),
+                    None if incoming.display.is_some() => self
+                        .history
+                        .as_ref()
+                        .map(|db| db.checkpoint(id, &scope))
+                        .transpose()?
+                        .flatten(),
+                    None => None,
+                }
+                .filter(|t| t.scope == scope)
+                .ok_or_else(|| err("model_thread_changed"))?,
                 None => Thread {
                     scope: scope.clone(),
                     cursor: None,
@@ -182,6 +204,7 @@ impl ModelChat {
                 state: Finish::Stopped,
                 answer: String::new(),
                 conversation_id: None,
+                history_saved: None,
             });
         }
         // An interrupted acknowledgement does not make replaying the provider call safe.
@@ -223,6 +246,7 @@ impl ModelChat {
                 state: Finish::Stopped,
                 answer: out.answer,
                 conversation_id: None,
+                history_saved: None,
             });
         }
         if out.answer.trim().is_empty()
@@ -256,11 +280,26 @@ impl ModelChat {
                 s.threads.remove(&old);
             }
         }
+        let history_saved = incoming.display.as_ref().map(|display| {
+            self.history()
+                .and_then(|db| {
+                    db.append(
+                        &id,
+                        &thread,
+                        &incoming.request_id,
+                        display,
+                        &out.answer,
+                        out.state,
+                    )
+                })
+                .is_ok()
+        });
         s.threads.insert(id.clone(), thread);
         Ok(Reply {
             state: out.state,
             answer: out.answer,
             conversation_id: Some(id),
+            history_saved,
         })
     }
 }
@@ -281,6 +320,15 @@ impl Drop for Changing<'_> {
     }
 }
 fn validate(input: &Input, cap: Capabilities) -> DriverResult<()> {
+    if let Some(display) = &input.display {
+        if display.question.trim().is_empty()
+            || display.question.len() > 128 * 1024
+            || display.refs.len() > 8
+            || display.refs.iter().any(|s| s.len() > 2048)
+        {
+            return Err(err("research_arguments_invalid"));
+        }
+    }
     if !cap.installed {
         return Err(err("model_driver_unavailable"));
     }

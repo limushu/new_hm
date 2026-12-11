@@ -173,3 +173,59 @@ test('助手在桌面、手机和深浅主题保持输入框可见', async ({ pa
     }
   }
 });
+test('独立对话通过案号进入案件，保留问题并接着引用文件', async ({ page }) => {
+  await page.goto('/tests/ui/fixtures/research.html?general=1', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const chat = page.getByRole('region', { name: '智合普通对话' }),
+    input = chat.getByLabel('普通对话问题');
+  await expect(chat.getByRole('button', { name: '引用案件文件' })).toBeVisible();
+  await input.fill('核对以下材料 @128');
+  await expect(chat.getByRole('option', { name: /不应披露的案名/ })).toBeVisible();
+  await expect(chat.getByRole('option', { name: /回收站案件/ })).toHaveCount(0);
+  await input.press('Enter');
+  await expect(input).toHaveValue('核对以下材料 ');
+  await chat.getByRole('option', { name: /验收条件.docx/ }).click();
+  await expect(chat.getByRole('button', { name: '预览验收条件.docx' })).toBeVisible();
+  await expect(chat.getByRole('button', { name: '返回独立对话' })).toBeVisible();
+  expect(await page.evaluate(() => Reflect.get(window, 'researchCalls'))).toEqual([]);
+});
+test('案情栏可查看案号、预览和引用资料，窄屏可收起继续输入', async ({ page }) => {
+  await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const panel = page.getByRole('complementary', { name: '本案资料栏' }),
+    chat = page.getByRole('region', { name: '智合普通对话' });
+  await expect(panel).toContainText('示例案128');
+  await panel.getByRole('button', { name: '引用案件概况', exact: true }).click();
+  await chat.getByRole('button', { name: '预览案件概况' }).click();
+  await expect(chat.getByLabel('案件概况发送预览')).toHaveValue(/示例法院/);
+  await chat.getByRole('button', { name: '收起引用预览' }).click();
+  await panel.getByRole('button', { name: /查看本案材料/ }).click();
+  await panel.getByRole('button', { name: '查看验收条件.docx' }).click();
+  await expect(panel).toContainText('虚构材料摘录');
+  await expect(chat.getByRole('button', { name: '移除验收条件.docx' })).toHaveCount(0);
+  await panel.getByRole('button', { name: '引用验收条件.docx' }).click();
+  await expect(chat.getByRole('button', { name: '移除验收条件.docx' })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(panel).toHaveCount(0);
+  await chat.getByRole('button', { name: '查看案件概览' }).click();
+  await expect(panel).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(chat.getByRole('button', { name: '移除验收条件.docx' })).toBeVisible();
+});
+test('口述追加到最新问题，拒绝权限可继续打字，转录不自动发送', async ({ page }) => {
+  await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const chat = page.getByRole('region', { name: '智合普通对话' }),
+    input = chat.getByLabel('普通对话问题');
+  await input.fill('手写');
+  await page.evaluate(() => Reflect.set(window, 'denyMic', true));
+  await chat.getByRole('button', { name: '语音输入', exact: true }).click();
+  await expect(chat.getByRole('alert')).toContainText(/麦克风/);
+  await page.evaluate(() => Reflect.set(window, 'denyMic', false));
+  await chat.getByRole('button', { name: '语音输入', exact: true }).click();
+  await input.fill('边录边写');
+  await chat.getByRole('button', { name: '结束并转文字' }).click();
+  await expect(input).toHaveValue('边录边写\n\n请核对签收单');
+  expect(await page.evaluate(() => Reflect.get(window, 'researchCalls'))).toEqual([]);
+});

@@ -10,6 +10,7 @@ import { ConnectionDialog } from './ResearchSettings';
 import ModelConversation from './ModelConversation';
 import ZhiheDraft from './ZhiheDraft';
 import CaseChat from './CaseChat';
+import { generalChatId, type AssistantNavigation, type ComposerDraft } from './caseAssistant';
 import { modelChat } from '../../services/modelChat';
 import {
   invoke,
@@ -29,18 +30,67 @@ import {
 import './research.css';
 
 export default function CaseResearch({
-  item,
+  item: initialCase,
   data,
   save,
   onDismiss,
-  chooseCase,
 }: {
   item?: CaseFile;
   onDismiss?: () => void;
-  chooseCase?: () => void;
   data: Workspace;
   save: SaveAction;
 }) {
+  const [location, setLocation] = useState<{
+    id: string | null;
+    browse: boolean;
+    sessionId?: string;
+    historicalConnection?: string;
+  }>({ id: initialCase?.id ?? null, browse: false });
+  const drafts = useRef(new Map<string, ComposerDraft>());
+  const item =
+    location.id === initialCase?.id
+      ? initialCase
+      : data.cases.find((c) => c.id === location.id && !c.deletedAt);
+  const navigation: AssistantNavigation = {
+    cases: data.cases
+      .filter((c) => !c.deletedAt)
+      .map((c) => {
+        const flow = data.proceedings.find(
+          (p) => p.caseId === c.id && p.id === c.currentProceedingId,
+        );
+        const detail = [
+          flow?.caseNumber,
+          flow?.court || flow?.name || data.statuses.find((s) => s.id === c.statusId)?.name,
+        ]
+          .filter(Boolean)
+          .join(' · ');
+        return { id: c.id, title: c.title, detail };
+      }),
+    drafts: drafts.current,
+    browse: location.browse,
+    enter: (id, browse) => setLocation({ id, browse }),
+    sessionId: location.sessionId,
+    openSession: (s) => {
+      if (s.caseId !== generalChatId && !data.cases.some((c) => c.id === s.caseId && !c.deletedAt))
+        throw Error('这个案件目前不在工作区。');
+      if (s.provider !== 'zhihe-main') {
+        const next = (['deepseek', 'openai', 'compatible'] as const).find(
+          (id) => id === s.provider,
+        );
+        if (!next) throw Error('当前版本不支持这段对话的模型服务。');
+        setProvider(next);
+      }
+      choseService.current = true;
+      setMainDraft(s.provider === 'zhihe-main');
+      setAttachmentReview(false);
+      setLocation({
+        id: s.caseId === generalChatId ? null : s.caseId,
+        browse: false,
+        sessionId: s.id,
+        historicalConnection: s.connection,
+      });
+    },
+  };
   const [open, setOpen] = useState(!!onDismiss),
     [settings, setSettings] = useState(false),
     [revision, setRevision] = useState(0);
@@ -72,9 +122,12 @@ export default function CaseResearch({
   const [notice, setNotice] = useState(''),
     [saved, setSaved] = useState('');
   const a = useAction();
-  const scopeId = item?.id ?? '00000000-0000-0000-0000-000000000000';
-  const normalChat =
-    mainDraft || (provider !== 'zhihe' && !!profiles[provider] && !attachmentReview);
+  const scopeId = item?.id ?? generalChatId;
+  const chatConnection =
+    provider !== 'zhihe'
+      ? (location.historicalConnection ?? profiles[provider]?.connection)
+      : undefined;
+  const normalChat = mainDraft || (provider !== 'zhihe' && !!chatConnection && !attachmentReview);
   function closeAssistant() {
     if (a.busy || mainBusy) return;
     setOpen(false);
@@ -247,6 +300,7 @@ export default function CaseResearch({
                     onValueChange={(v) => {
                       choseService.current = true;
                       setShowServices(false);
+                      setLocation((current) => ({ id: current.id, browse: false }));
                       setMainDraft(v === 'zhihe-main');
                       setAttachmentReview(false);
                       if (v !== 'zhihe-main') setProvider(v as Provider);
@@ -298,17 +352,17 @@ export default function CaseResearch({
           )}
           {mainDraft ? (
             <CaseChat
-              key={scopeId}
+              key={scopeId + (location.sessionId ?? '')}
               caseId={scopeId}
               work={item ? { item, data, save } : undefined}
               onClose={closeAssistant}
               onServices={() => setShowServices(true)}
-              chooseCase={chooseCase}
+              navigation={navigation}
               onBusy={setMainBusy}
             />
           ) : provider !== 'zhihe' ? (
-            profiles[provider] ? (
-              attachmentReview && item ? (
+            chatConnection ? (
+              attachmentReview && item && profiles[provider] ? (
                 <ModelConversation
                   key={item.id + profiles[provider]!.connection}
                   item={item}
@@ -325,16 +379,16 @@ export default function CaseResearch({
                 />
               ) : (
                 <CaseChat
-                  key={scopeId + provider + profiles[provider]!.connection}
+                  key={scopeId + provider + chatConnection + (location.sessionId ?? '')}
                   caseId={scopeId}
                   work={item ? { item, data, save } : undefined}
                   onClose={closeAssistant}
                   onServices={() => setShowServices(true)}
-                  chooseCase={chooseCase}
+                  navigation={navigation}
                   service={{
                     id: provider,
                     label: labels[provider],
-                    profile: profiles[provider]!.connection,
+                    profile: chatConnection,
                     login: 'settings',
                   }}
                   onConfigure={() => setSettings(true)}

@@ -191,6 +191,21 @@ impl Page for OfficialPage {
                 self.wait("home", t, 20, "home").await?;
             }
         }
+        if let Some(cid) = t.cid {
+            let current = self.0.url().map_err(|_| failure("main_chat_window"))?;
+            if current.path().trim_end_matches('/') != "/agents/agent"
+                || !current
+                    .query_pairs()
+                    .any(|(k, v)| (k == "cid" || k == "conversation") && v == cid)
+            {
+                let mut url = Url::parse("https://www.zhiexa.com/agents/agent").unwrap();
+                url.query_pairs_mut().append_pair("cid", cid);
+                self.0
+                    .navigate(url)
+                    .map_err(|_| failure("main_chat_window"))?;
+                self.wait("thread", t, 20, "thread").await?;
+            }
+        }
         self.wait("fill", t, 12, "filled").await?;
         if !self.1.is_empty() {
             if self

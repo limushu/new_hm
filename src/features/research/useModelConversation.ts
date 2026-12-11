@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { modelChat, type Connection, type ModelStatus } from '../../services/modelChat';
+import {
+  modelChat,
+  modelHistory,
+  type Connection,
+  type ModelStatus,
+} from '../../services/modelChat';
 import { errorMessage, isOperationError } from '../../services/errors';
 import {
   recentChat,
@@ -12,6 +17,8 @@ import {
 } from './caseAssistant';
 export function useModelConversation({
   caseId,
+  initialQuestion = '',
+  sessionId,
   service,
   refs,
   onBusy,
@@ -21,6 +28,8 @@ export function useModelConversation({
   afterSend,
 }: {
   caseId: string;
+  initialQuestion?: string;
+  sessionId?: string;
   service: Connection;
   refs: ContextPart[];
   onBusy?: (busy: boolean) => void;
@@ -36,7 +45,7 @@ export function useModelConversation({
   const [connectionError, setConnectionError] = useState('');
   const active = useRef<{ id: string; ready: boolean; stopped: boolean } | null>(null);
   const [status, setStatus] = useState<ModelStatus>('closed'),
-    [question, setQuestion] = useState(''),
+    [question, setQuestion] = useState(initialQuestion),
     [handle, setHandle] = useState<string | null>(() => recentChat(scope)?.handle ?? null);
   const [turns, setTurns] = useState<AssistantTurn[]>(() => recentChat(scope)?.turns ?? []),
     [pending, setPending] = useState(''),
@@ -44,6 +53,37 @@ export function useModelConversation({
   const [toCollect, setToCollect] = useState<PendingReply | undefined>(
     () => recentChat(scope)?.pending,
   );
+  const [opening, setOpening] = useState(!!sessionId);
+  useEffect(() => {
+    if (!sessionId) return;
+    let live = true;
+    setOpening(true);
+    void modelHistory
+      .open(sessionId)
+      .then((values) => {
+        if (!live) return;
+        if (!values.length) throw Error('这段对话在本机没有记录。');
+        setHandle(sessionId);
+        setTurns(values);
+        setToCollect(undefined);
+        setUncertain(false);
+        rememberChat(scope, sessionId, values);
+      })
+      .catch((reason) => {
+        if (live) {
+          setTurns([]);
+          setHandle(null);
+          setUncertain(true);
+          setError(errorMessage(reason));
+        }
+      })
+      .finally(() => {
+        if (live) setOpening(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [sessionId, scope, setError]);
   useEffect(() => {
     let live = true;
     let checking = false;
@@ -118,7 +158,8 @@ export function useModelConversation({
   }
   async function runTurn(original?: PendingReply) {
     const text = original?.text ?? question.trim();
-    if (!text || status !== 'ready' || (!original && uncertain) || active.current) return;
+    if (!text || opening || status !== 'ready' || (!original && uncertain) || active.current)
+      return;
     const labels = original?.labels ?? refs.map((p) => p.label);
     const payload = original ? text : messageForAssistant(text, refs);
     if (!original && website && new TextEncoder().encode(payload).length > 32768)
@@ -156,6 +197,7 @@ export function useModelConversation({
             question: payload,
             files: original ? [] : refs.flatMap((p) => (p.file ? [p.file] : [])),
           },
+          display: { question: text, refs: labels },
           history: [],
         },
         (event) => {
@@ -185,6 +227,8 @@ export function useModelConversation({
       setUncertain(false);
       setQuestion('');
       afterSend();
+      if (r.historySaved === false)
+        setError('已收到答复，但本机历史未能保存。可以先复制这条答复，再检查磁盘空间。');
     } catch (e) {
       const definitelyUnsent =
         !rref.ready ||
@@ -242,6 +286,8 @@ export function useModelConversation({
   }
   return {
     status,
+    opening,
+    handle,
     connectionError,
     question,
     setQuestion,

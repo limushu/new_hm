@@ -29,7 +29,37 @@ pub(crate) fn setup(app: &AppHandle) {
     ] {
         drivers.push(Arc::new(completions::Completions::new(app.clone(), id, p)));
     }
-    app.manage(ModelChat::new(drivers));
+    let path = app
+        .state::<hm_core::StorageLocation>()
+        .data_directory
+        .join("assistant-history.sqlite3");
+    app.manage(ModelChat::new(drivers).with_history(path));
+}
+#[tauri::command(async)]
+pub fn model_history_list(window: WebviewWindow) -> DriverResult<Vec<history::Session>> {
+    local(&window)?;
+    window.state::<ModelChat>().history()?.list()
+}
+#[tauri::command(async)]
+pub fn model_history_open(
+    window: WebviewWindow,
+    id: String,
+) -> DriverResult<Vec<history::SavedTurn>> {
+    local(&window)?;
+    window.state::<ModelChat>().history()?.turns(&id)
+}
+#[tauri::command(async)]
+pub fn model_history_receipt(
+    window: WebviewWindow,
+    id: String,
+    turn: usize,
+    kind: String,
+) -> DriverResult<()> {
+    local(&window)?;
+    window
+        .state::<ModelChat>()
+        .history()?
+        .receipt(&id, turn, &kind)
 }
 #[tauri::command]
 pub fn model_catalog(window: WebviewWindow) -> DriverResult<Vec<(&'static str, Capabilities)>> {

@@ -51,54 +51,57 @@ function invoke(name, args = {}) {
   return page.evaluate(([n, a]) => window.__TAURI_INTERNALS__.invoke(n, a), [name, args]);
 }
 try {
-  const started = spawnSync(
-    'pwsh',
-    [
-      '-NoProfile',
-      '-NonInteractive',
-      '-File',
-      resolve('tests/native/start-hidden.ps1'),
-      '-Executable',
-      exe,
-      '-TaskDirectory',
-      root,
-    ],
-    {
-      windowsHide: true,
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
-          '--remote-debugging-port=0 --remote-debugging-address=127.0.0.1' +
-          ' --proxy-server=http://127.0.0.1:' +
-          blockPort +
-          ' --disable-quic',
+  async function launch() {
+    const started = spawnSync(
+      'pwsh',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-File',
+        resolve('tests/native/start-hidden.ps1'),
+        '-Executable',
+        exe,
+        '-TaskDirectory',
+        root,
+      ],
+      {
+        windowsHide: true,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
+            '--remote-debugging-port=0 --remote-debugging-address=127.0.0.1' +
+            ' --proxy-server=http://127.0.0.1:' +
+            blockPort +
+            ' --disable-quic',
+        },
       },
-    },
-  );
-  if (started.status !== 0) throw Error(started.stderr);
-  pid = Number(started.stdout.trim());
-  assert(pid > 0);
-  for (let i = 0; i < 100; i++) {
-    try {
-      const debugPort = Number(
-        readFileSync(
-          join(root, 'data', 'webview', 'EBWebView', 'DevToolsActivePort'),
-          'utf8',
-        ).split(/\r?\n/)[0],
-      );
-      const meta = await fetch('http://127.0.0.1:' + debugPort + '/json/version').then((r) =>
-        r.json(),
-      );
-      browser = await chromium.connectOverCDP(meta.webSocketDebuggerUrl);
-      break;
-    } catch {
-      await new Promise((ok) => setTimeout(ok, 200));
+    );
+    if (started.status !== 0) throw Error(started.stderr);
+    pid = Number(started.stdout.trim());
+    assert(pid > 0);
+    for (let i = 0; i < 100; i++) {
+      try {
+        const debugPort = Number(
+          readFileSync(
+            join(root, 'data', 'webview', 'EBWebView', 'DevToolsActivePort'),
+            'utf8',
+          ).split(/\r?\n/)[0],
+        );
+        const meta = await fetch('http://127.0.0.1:' + debugPort + '/json/version').then((r) =>
+          r.json(),
+        );
+        browser = await chromium.connectOverCDP(meta.webSocketDebuggerUrl);
+        break;
+      } catch {
+        await new Promise((ok) => setTimeout(ok, 200));
+      }
     }
+    if (!browser) throw Error('Owned runtime debugging endpoint is not available');
+    page = browser.contexts()[0].pages()[0];
+    await page.waitForFunction(() => !!window.__TAURI_INTERNALS__);
   }
-  if (!browser) throw Error('Owned runtime debugging endpoint is not available');
-  page = browser.contexts()[0].pages()[0];
-  await page.waitForFunction(() => !!window.__TAURI_INTERNALS__);
+  await launch();
   const loc = await invoke('storage_info');
   assert.equal(loc.portable, true);
   assert.equal(resolve(loc.dataDirectory).toLowerCase(), join(root, 'data').toLowerCase());
@@ -138,17 +141,64 @@ try {
   // Launch a general chat from the calendar before entering a case.
   await page.keyboard.press('Control+Shift+J');
   const general = page.getByRole('dialog', { name: '案件助手', exact: true });
-  await expect(general.getByRole('button', { name: '选择案件' })).toBeVisible();
-  await expect(general.getByRole('button', { name: '引用本案信息' })).toHaveCount(0);
+  await expect(general.getByRole('button', { name: '引用案件文件' })).toBeVisible();
+  const generalInput = general.getByLabel('普通对话问题');
+  await generalInput.fill('检查 @借款');
+  await general.getByRole('option', { name: /借款合同纠纷/ }).click();
+  await expect(generalInput).toHaveValue('检查 ');
+  await expect(general.getByRole('option', { name: /本机摘录.md/ })).toBeVisible();
+  await page.keyboard.press('Escape');
   await general.getByRole('button', { name: '关闭', exact: true }).click();
-  // Access the real case through the installed app navigation.
+  // Opening a case covers the viewport next to the workspace navigation.
   await page.getByRole('button', { name: '案件', exact: true }).first().click();
   await page.getByText('示例 · 借款合同纠纷', { exact: true }).first().click();
+  const casePage = page.getByRole('region', { name: '案件详情' });
+  await expect(casePage).toHaveClass(/expanded/);
+  const coverage = await casePage.evaluate((el) => ({
+    left: el.getBoundingClientRect().left,
+    right: el.getBoundingClientRect().right,
+    edge: document.querySelector('.sidebar').getBoundingClientRect().right,
+    width: innerWidth,
+  }));
+  assert(
+    Math.abs(coverage.left - coverage.edge) <= 2 && Math.abs(coverage.right - coverage.width) <= 2,
+  );
   await page
-    .getByRole('region', { name: '案件详情' })
+    .locator('.sidebar-bottom')
     .getByRole('button', { name: '案件助手', exact: true })
     .click();
   const dlg = page.getByRole('dialog', { name: '案件助手' });
+  // Exercise the installed native event listener and the regular SQLite/file import use case.
+  const dropFile = join(root, '本机拖入的材料.md');
+  writeFileSync(dropFile, '仅在当前测试工作区归档的字符。');
+  const dropPoint = await dlg.locator('.ca-composer').evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return {
+      x: Math.round((r.left + r.width / 2) * devicePixelRatio),
+      y: Math.round((r.top + 12) * devicePixelRatio),
+    };
+  });
+  await invoke('plugin:event|emit', {
+    event: 'tauri://drag-drop',
+    payload: { position: dropPoint, paths: [dropFile] },
+  });
+  await expect(dlg.getByRole('button', { name: '移除本机拖入的材料.md' })).toBeVisible({
+    timeout: 12000,
+  });
+  const archived = (await invoke('load_workspace')).materials.filter(
+    (m) => m.caseId === id && m.name === '本机拖入的材料.md',
+  );
+  assert.equal(archived.length, 1);
+  assert.equal(
+    await invoke('read_text_document', { id: archived[0].id }),
+    '仅在当前测试工作区归档的字符。',
+  );
+  assert.equal((await invoke('model_history_list')).length, 0);
+  await dlg.getByRole('button', { name: '移除本机拖入的材料.md' }).click();
+  assert.equal(
+    (await invoke('load_workspace')).materials.filter((m) => m.id === archived[0].id).length,
+    1,
+  );
   await dlg.getByRole('button', { name: /连接 · / }).click();
   await dlg.getByRole('button', { name: '切换模型与服务' }).click();
   await page.getByRole('combobox', { name: '研究服务', exact: true }).click();
@@ -186,6 +236,42 @@ try {
       'PASS: WebView2 website round trip, no completion badge, stop and collect without sending again.',
     );
   }
+  await invoke('quit_app');
+  await expect
+    .poll(
+      () => {
+        try {
+          process.kill(pid, 0);
+          return false;
+        } catch {
+          return true;
+        }
+      },
+      { timeout: 15000 },
+    )
+    .toBe(true);
+  await browser.close().catch(() => {});
+  browser = null;
+  page = null;
+  pid = null;
+  await launch();
+  await page.keyboard.press('Control+Shift+J');
+  const reopened = page.getByRole('dialog', { name: '案件助手', exact: true });
+  await reopened.getByRole('button', { name: '历史对话' }).click();
+  await reopened.getByLabel('搜索历史对话').fill('请记住青竹');
+  await reopened.getByRole('button', { name: /请记住青竹/ }).click();
+  await expect(reopened.locator('.ca-answer')).toHaveCount(2);
+  await expect(reopened.getByRole('button', { name: '已添加到本案待办' })).toBeDisabled();
+  await reopened.getByLabel('继续追问').fill('重启后还记得吗？');
+  await reopened.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await expect(reopened.locator('.ca-answer')).toHaveCount(3);
+  assert.deepEqual(
+    prompts.at(-1).map((m) => m.role),
+    ['system', 'user', 'assistant', 'user', 'assistant', 'user'],
+  );
+  console.log(
+    'PASS: archived drop, case mention, desktop coverage, actual process restart and continued original API session.',
+  );
 } finally {
   blocker.close();
   if (page)

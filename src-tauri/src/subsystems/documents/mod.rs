@@ -58,10 +58,7 @@ pub fn pick_materials(
 ) -> Result<ImportReport, DriverError> {
     platform.manifest().require(Capability::FilePicker)?;
     let Some(documents) = platform.documents.pick(&dialog_title, true)? else {
-        return Ok(ImportReport {
-            imported: 0,
-            errors: vec![],
-        });
+        return Ok(ImportReport::default());
     };
     import_selected(&state, &target, documents)
 }
@@ -78,15 +75,13 @@ pub fn import_material_paths(
         if paths.len() > 500 {
             return Err(DriverError::invalid_state("import_limit_exceeded"));
         }
-        let mut report = ImportReport {
-            imported: 0,
-            errors: vec![],
-        };
+        let mut report = ImportReport::default();
         for path in paths {
             match crate::platforms::desktop::documents::open_local(path.clone()) {
                 Ok(document) => {
                     let imported = import_selected(&state, &target, vec![document])?;
                     report.imported += imported.imported;
+                    report.materials.extend(imported.materials);
                     report.errors.extend(imported.errors);
                 }
                 Err(error) => report.errors.push(ImportIssue {

@@ -78,6 +78,9 @@ fn pathless_provider_archives_bytes_and_releases_grant() {
     let report = import_documents(&store, &target, vec![document(drops.clone(), false)]).unwrap();
     assert_eq!(report.imported, 1);
     let item = store.materials().unwrap().remove(0);
+    assert_eq!(report.materials.len(), 1);
+    assert_eq!(report.materials[0].id, item.id);
+    assert_eq!(report.materials[0].name, item.name);
     assert_eq!(item.name, "证据.txt");
     assert_eq!(
         std::fs::read(store.material_path(&item.id).unwrap()).unwrap(),
@@ -100,6 +103,8 @@ fn interrupted_provider_leaves_no_row_or_partial_object_and_other_files_continue
     .unwrap();
     assert_eq!(report.imported, 1);
     assert_eq!(report.errors.len(), 1);
+    assert_eq!(report.materials.len(), 1);
+    assert!(store.material(&report.materials[0].id).is_ok());
     assert_eq!(store.materials().unwrap().len(), 1);
     assert_eq!(drops.load(Ordering::SeqCst), 2);
     fn files(path: &std::path::Path) -> usize {

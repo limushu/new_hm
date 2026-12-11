@@ -1,15 +1,9 @@
 import type { CaseFile, SaveAction, Workspace } from '../../domain/types';
 import { caseScope } from '../../domain/workspace';
-import type { FileRef } from '../../services/modelChat';
+import type { FileRef, SessionSummary, SessionTurn } from '../../services/modelChat';
 export type CaseWork = { item: CaseFile; data: Workspace; save: SaveAction };
-export type AssistantTurn = {
-  question: string;
-  answer: string;
-  refs: string[];
-  state?: 'complete' | 'length' | 'stopped' | 'interrupted';
-  receipts?: Partial<Record<'task' | 'record', string>>;
-};
-// Local process memory only. Bound both case count and restored turns; never write chats to storage.
+export type AssistantTurn = SessionTurn;
+// Cache open views and outstanding requests. Completed sessions also live in the device history store.
 export type PendingReply = { requestId: string; text: string; labels: string[] };
 const recent = new Map<
   string,
@@ -25,7 +19,7 @@ export function rememberChat(
   pending?: PendingReply,
 ) {
   recent.delete(caseId);
-  recent.set(caseId, { handle, turns: turns.slice(-24), pending });
+  recent.set(caseId, { handle, turns, pending });
   if (recent.size > 8) {
     const first = recent.keys().next().value;
     if (first) recent.delete(first);
@@ -42,6 +36,16 @@ export type ContextPart = {
   truncated?: boolean;
   file?: FileRef;
 };
+export type ComposerDraft = { question: string; refs: ContextPart[] };
+export type AssistantNavigation = {
+  cases: { id: string; title: string; detail: string }[];
+  drafts: Map<string, ComposerDraft>;
+  enter: (id: string | null, browse: boolean) => void;
+  browse: boolean;
+  openSession: (session: SessionSummary) => void;
+  sessionId?: string;
+};
+export const generalChatId = '00000000-0000-0000-0000-000000000000';
 export const starters = [
   {
     id: 'issues',
@@ -72,7 +76,14 @@ export function caseContext({ item, data }: Pick<CaseWork, 'item' | 'data'>): Co
     {
       key: 'summary',
       label: '案件概况',
-      text: [item.title, flow && [flow.name, flow.stage].filter(Boolean).join(' · '), facts]
+      text: [
+        item.title,
+        data.statuses.find((s) => s.id === item.statusId)?.name,
+        flow && [flow.name, flow.stage].filter(Boolean).join(' · '),
+        flow?.caseNumber && '案号　' + flow.caseNumber,
+        flow?.court && '法院　' + flow.court,
+        facts,
+      ]
         .filter(Boolean)
         .join('\n')
         .slice(0, 3000),

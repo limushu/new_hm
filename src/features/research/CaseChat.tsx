@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ChevronLeft,
+  History,
+  FolderDown,
   Copy,
   ArrowUpRight,
   BookOpenText,
@@ -13,6 +16,7 @@ import {
   LoaderCircle,
   NotebookPen,
   PanelTopOpen,
+  PanelRight,
   ScanLine,
   SquarePen,
   X,
@@ -25,12 +29,22 @@ import {
   confirmWork,
   proposeWork,
   starters,
+  generalChatId,
+  type AssistantNavigation,
   type CaseWork,
   type ContextPart,
   type WorkDraft,
 } from './caseAssistant';
-import { officialChat, type ModelStatus, type Connection } from '../../services/modelChat';
+import {
+  modelHistory,
+  officialChat,
+  type ModelStatus,
+  type Connection,
+} from '../../services/modelChat';
 import ChatComposer from './ChatComposer';
+import CaseInspector from './CaseInspector';
+import ChatHistory from './ChatHistory';
+import { useChatMaterials } from './useChatMaterials';
 import WorkDraftEditor from './WorkDraftEditor';
 import './case-assistant.css';
 
@@ -52,7 +66,7 @@ export default function CaseChat({
   standalone = false,
   onClose,
   onServices,
-  chooseCase,
+  navigation,
 }: {
   caseId: string;
   work?: CaseWork;
@@ -62,12 +76,51 @@ export default function CaseChat({
   standalone?: boolean;
   onClose?: () => void;
   onServices?: () => void;
-  chooseCase?: () => void;
+  navigation?: AssistantNavigation;
 }) {
   const website = service.login === 'website',
     openLabel = website ? '打开智合官方登录页' : '配置模型连接',
     detailsLabel = website ? '查看智合工作台' : '查看模型连接';
-  const [refs, setRefs] = useState<ContextPart[]>([]),
+  const wide = '(min-width: 900px)';
+  const [wideScreen, setWideScreen] = useState(() => window.matchMedia(wide).matches);
+  const [wideInspector, setWideInspector] = useState(true),
+    [narrowInspector, setNarrowInspector] = useState(false);
+  const inspector = !!work && (wideScreen ? wideInspector : narrowInspector);
+  const toggleInspector = (value: boolean) =>
+    wideScreen ? setWideInspector(value) : setNarrowInspector(value);
+  const inspectorToggle = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const query = window.matchMedia(wide);
+    const resize = () => {
+      setWideScreen(query.matches);
+      setNarrowInspector(false);
+    };
+    query.addEventListener('change', resize);
+    return () => query.removeEventListener('change', resize);
+  }, []);
+  useEffect(() => {
+    if (!narrowInspector || wideScreen) return;
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setNarrowInspector(false);
+        inspectorToggle.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', escape, true);
+    return () => document.removeEventListener('keydown', escape, true);
+  }, [narrowInspector, wideScreen]);
+  const files = useMemo(
+    () =>
+      work?.data.materials.filter(
+        (m) => m.caseId === caseId && !m.deletedAt && m.kind === 'file',
+      ) ?? [],
+    [work?.data.materials, caseId],
+  );
+  const draftKey = (id: string) => JSON.stringify([id, service.id, service.profile]);
+  const savedDraft = navigation?.sessionId ? undefined : navigation?.drafts.get(draftKey(caseId));
+  const [refs, setRefs] = useState<ContextPart[]>(() => savedDraft?.refs ?? []),
     [account, setAccount] = useState(false);
   const [draft, setDraft] = useState<(WorkDraft & { index: number }) | null>(null);
   const stream = useRef<HTMLDivElement>(null);
@@ -80,17 +133,40 @@ export default function CaseChat({
     clearTimeout(copyTimer.current);
     copyTimer.current = setTimeout(() => setCopied(null), 1800);
   }
+  const [historyOpen, setHistoryOpen] = useState(false),
+    [voiceActive, setVoiceActive] = useState(false);
+  const [composerVersion, setComposerVersion] = useState(0);
   const a = useAction(),
     { setError } = a;
   const options = useMemo(() => (work ? caseContext(work) : []), [work?.item, work?.data]);
+  const citations = useRef(refs);
+  citations.current = refs;
+  function addReference(part: ContextPart) {
+    if (citations.current.some((r) => r.key === part.key)) return;
+    if (citations.current.length >= 8) throw Error('每轮最多选择 8 项。');
+    const next = [...citations.current, part];
+    citations.current = next;
+    setRefs(next);
+  }
+  const archive = useChatMaterials(
+    work,
+    website,
+    addReference,
+    a.busy || voiceActive || historyOpen,
+  );
+  const editing = archive.busy || voiceActive;
   const chat = useModelConversation({
+    sessionId: navigation?.sessionId,
     caseId,
+    initialQuestion: savedDraft?.question,
     service,
     refs,
     onBusy,
     setError,
     beforeSend: () => {
+      navigation?.drafts.delete(draftKey(caseId));
       setRefs([]);
+      archive.clear();
       setAccount(false);
     },
     restore: setRefs,
@@ -135,8 +211,24 @@ export default function CaseChat({
       document.removeEventListener('keydown', key, true);
     };
   }, [account]);
+  function enterCase(id: string | null, text: string) {
+    if (!navigation || a.busy || editing) return;
+    const source = draftKey(caseId),
+      dest = draftKey(id ?? generalChatId);
+    if (!work && id && text.trim()) {
+      const previous = navigation.drafts.get(dest);
+      navigation.drafts.set(dest, {
+        question: [previous?.question, text].filter(Boolean).join('\n\n'),
+        refs: previous?.refs ?? [],
+      });
+      navigation.drafts.delete(source);
+    } else navigation.drafts.set(source, { question: text, refs });
+    navigation.enter(id, !!id);
+  }
   function clearEditor() {
     setDraft(null);
+    archive.clear();
+    setComposerVersion((v) => v + 1);
     setRefs([]);
   }
   async function open() {
@@ -160,12 +252,23 @@ export default function CaseChat({
     );
     chat.replace(next);
     setDraft(null);
+    if (chat.handle)
+      await modelHistory.receipt(
+        chat.handle,
+        turns
+          .slice(0, draft.index)
+          .filter((t) => t.state !== 'stopped' && t.state !== 'interrupted').length,
+        draft.kind,
+      );
   }
   const empty = !turns.length && !pending;
   return (
     <section
       className={
-        'case-assistant' + (standalone ? ' ca-standalone' : '') + (empty ? ' ca-empty' : '')
+        'case-assistant' +
+        (standalone ? ' ca-standalone' : '') +
+        (empty ? ' ca-empty' : '') +
+        (inspector ? ' ca-with-inspector' : '')
       }
       aria-label={service.label + '普通对话'}
     >
@@ -178,18 +281,50 @@ export default function CaseChat({
               {work.item.title}
             </span>
           )}
-          {chooseCase && (
+          {work && navigation && (
             <button
               type="button"
-              className="ca-context-trigger"
-              disabled={a.busy}
-              onClick={chooseCase}
+              className="ca-icon ca-return"
+              disabled={a.busy || editing}
+              aria-label="返回独立对话"
+              title="返回独立对话"
+              onClick={() => enterCase(null, question)}
             >
-              选择案件
+              <ChevronLeft size={15} />
             </button>
           )}
         </div>
         <div className="ca-head-tools">
+          {navigation && (
+            <button
+              type="button"
+              className="ca-icon"
+              title="历史对话"
+              aria-label="历史对话"
+              aria-expanded={historyOpen}
+              disabled={a.busy || editing}
+              onClick={() => {
+                setHistoryOpen(!historyOpen);
+                setAccount(false);
+              }}
+            >
+              <History size={17} />
+            </button>
+          )}
+          {work && !historyOpen && (
+            <button
+              ref={inspectorToggle}
+              type="button"
+              className="ca-icon ca-inspect-toggle"
+              aria-label={inspector ? '隐藏案件概览' : '查看案件概览'}
+              aria-expanded={inspector}
+              title="案件概览"
+              onClick={() => toggleInspector(!inspector)}
+            >
+              <PanelRight size={17} />
+              <span>案情</span>
+            </button>
+          )}
           <button
             type="button"
             className="ca-status"
@@ -208,11 +343,12 @@ export default function CaseChat({
               className="ca-icon"
               title="开始新话题"
               aria-label="开始新话题"
-              disabled={a.busy}
+              disabled={a.busy || editing || chat.opening}
               onClick={() =>
                 void a.run(async () => {
                   await chat.reset();
                   clearEditor();
+                  setHistoryOpen(false);
                 })
               }
             >
@@ -280,200 +416,271 @@ export default function CaseChat({
           </div>
         )}
       </header>
-      <div className="ca-scroll" ref={stream} aria-label="对话内容">
-        {empty ? (
-          <div className="ca-welcome">
-            <span className="ca-welcome-mark">
-              <BookOpenText size={25} />
-            </span>
-            <h2>{work ? '这个案件，想从哪里开始？' : '今天想讨论什么？'}</h2>
-          </div>
-        ) : (
-          <div className="ca-messages" role="log" aria-live="polite">
-            {turns.map((t, i) => (
-              <article
-                key={i}
-                className="ca-turn research-turn"
-                aria-label={'第 ' + (i + 1) + ' 轮'}
-              >
-                <div className="ca-question">
-                  <span className="ca-sr">我问</span>
-                  {t.question}
-                  {t.refs.length > 0 && (
-                    <small>
-                      <FileText size={12} />
-                      {t.refs.join('、')}
-                    </small>
-                  )}
-                </div>
-                <div className="ca-reply">
-                  <div className="ca-byline">
-                    <BookOpenText size={15} />
-                    {service.label}
-                  </div>
-                  <div className="ca-answer">
-                    {t.answer.split(/\n\s*\n/).map((p, j) => (
-                      <p key={j}>{p}</p>
-                    ))}
-                  </div>
-                  {t.state === 'length' && (
-                    <small className="field-hint">已达到模型的单次回复长度，可以继续追问。</small>
-                  )}
-                  {(t.state === 'stopped' || t.state === 'interrupted') && (
-                    <small className="field-hint">仅收到部分答复。本轮不会加入后续追问。</small>
-                  )}
-                  <div className="ca-actions">
-                    <button
-                      type="button"
-                      title={copied === i ? '已复制' : '复制回答'}
-                      aria-label={copied === i ? '已复制' : '复制回答'}
-                      onClick={() => void a.run(() => copyAnswer(t.answer, i))}
-                    >
-                      {copied === i ? <Check size={15} /> : <Copy size={15} />}
-                    </button>
-                    {work && t.state !== 'stopped' && t.state !== 'interrupted' && (
-                      <>
-                        {(['record', 'task'] as const).map((kind) => {
-                          const done = t.receipts?.[kind];
-                          const Icon = done
-                            ? CheckCheck
-                            : kind === 'record'
-                              ? NotebookPen
-                              : ClipboardList;
-                          return (
-                            <button
-                              type="button"
-                              key={kind}
-                              title={done || (kind === 'record' ? '存为工作记录' : '提取待办')}
-                              disabled={!!done || a.busy}
-                              onClick={() =>
-                                setDraft({ ...proposeWork(caseId, kind, t.answer), index: i })
-                              }
-                            >
-                              <Icon size={15} />
-                              <span className="ca-sr">
-                                {done || (kind === 'record' ? '存为工作记录' : '提取待办')}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </>
+      {historyOpen && navigation && (
+        <ChatHistory navigation={navigation} caseId={caseId} close={() => setHistoryOpen(false)} />
+      )}
+      <div className="ca-work-area" hidden={historyOpen}>
+        <div ref={archive.surface} className="ca-chat-column" inert={inspector && !wideScreen}>
+          {archive.over && (
+            <div className="ca-drop-overlay">
+              <FolderDown size={26} />
+              <strong>松开以归档到本案并引用</strong>
+              <span>{work?.item.title}</span>
+            </div>
+          )}
+          <div className="ca-scroll" ref={stream} aria-label="对话内容">
+            {empty ? (
+              <div className="ca-welcome">
+                <span className="ca-welcome-mark">
+                  <BookOpenText size={25} />
+                </span>
+                <h2>{work ? '这个案件，想从哪里开始？' : '今天想讨论什么？'}</h2>
+              </div>
+            ) : (
+              <div className="ca-messages" role="log" aria-live="polite">
+                {turns.map((t, i) => (
+                  <article
+                    key={i}
+                    className="ca-turn research-turn"
+                    aria-label={'第 ' + (i + 1) + ' 轮'}
+                  >
+                    <div className="ca-question">
+                      <span className="ca-sr">我问</span>
+                      {t.question}
+                      {t.refs.length > 0 && (
+                        <small>
+                          <FileText size={12} />
+                          {t.refs.join('、')}
+                        </small>
+                      )}
+                    </div>
+                    <div className="ca-reply">
+                      <div className="ca-byline">
+                        <BookOpenText size={15} />
+                        {service.label}
+                      </div>
+                      <div className="ca-answer">
+                        {t.answer.split(/\n\s*\n/).map((p, j) => (
+                          <p key={j}>{p}</p>
+                        ))}
+                      </div>
+                      {t.state === 'length' && (
+                        <small className="field-hint">
+                          已达到模型的单次回复长度，可以继续追问。
+                        </small>
+                      )}
+                      {(t.state === 'stopped' || t.state === 'interrupted') && (
+                        <small className="field-hint">仅收到部分答复。本轮不会加入后续追问。</small>
+                      )}
+                      <div className="ca-actions">
+                        <button
+                          type="button"
+                          title={copied === i ? '已复制' : '复制回答'}
+                          aria-label={copied === i ? '已复制' : '复制回答'}
+                          onClick={() => void a.run(() => copyAnswer(t.answer, i))}
+                        >
+                          {copied === i ? <Check size={15} /> : <Copy size={15} />}
+                        </button>
+                        {work && t.state !== 'stopped' && t.state !== 'interrupted' && (
+                          <>
+                            {(['record', 'task'] as const).map((kind) => {
+                              const done = t.receipts?.[kind];
+                              const Icon = done
+                                ? CheckCheck
+                                : kind === 'record'
+                                  ? NotebookPen
+                                  : ClipboardList;
+                              return (
+                                <button
+                                  type="button"
+                                  key={kind}
+                                  title={done || (kind === 'record' ? '存为工作记录' : '提取待办')}
+                                  disabled={!!done || a.busy}
+                                  onClick={() =>
+                                    setDraft({ ...proposeWork(caseId, kind, t.answer), index: i })
+                                  }
+                                >
+                                  <Icon size={15} />
+                                  <span className="ca-sr">
+                                    {done || (kind === 'record' ? '存为工作记录' : '提取待办')}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </>
+                        )}
+                      </div>
+                      {draft?.index === i && (
+                        <WorkDraftEditor
+                          draft={draft}
+                          setDraft={setDraft}
+                          title={work?.item.title ?? ''}
+                          busy={a.busy}
+                          save={() => void a.run(saveDraft)}
+                          close={() => setDraft(null)}
+                        />
+                      )}
+                    </div>
+                  </article>
+                ))}
+                {pending && (
+                  <div className="ca-live">
+                    <div className="ca-question">{pending}</div>
+                    {partial && (
+                      <div className="ca-answer">
+                        <p>{partial}</p>
+                      </div>
                     )}
-                  </div>
-                  {draft?.index === i && (
-                    <WorkDraftEditor
-                      draft={draft}
-                      setDraft={setDraft}
-                      title={work?.item.title ?? ''}
-                      busy={a.busy}
-                      save={() => void a.run(saveDraft)}
-                      close={() => setDraft(null)}
-                    />
-                  )}
-                </div>
-              </article>
-            ))}
-            {pending && (
-              <div className="ca-live">
-                <div className="ca-question">{pending}</div>
-                {partial && (
-                  <div className="ca-answer">
-                    <p>{partial}</p>
+                    <span>
+                      <LoaderCircle size={15} />
+                      {service.label}正在回答…
+                    </span>
                   </div>
                 )}
-                <span>
-                  <LoaderCircle size={15} />
-                  {service.label}正在回答…
-                </span>
               </div>
             )}
           </div>
-        )}
-      </div>
-      <footer className="ca-dock">
-        {(a.error || chat.connectionError || (collect && !pending)) && (
-          <div role="alert" className="ca-error">
-            {a.error || chat.connectionError || '这轮答复尚待取回。'}
-            {collect && !pending && (
+          <footer className="ca-dock">
+            {(a.error || chat.connectionError || (collect && !pending)) && (
+              <div role="alert" className="ca-error">
+                {a.error || chat.connectionError || '这轮答复尚待取回。'}
+                {collect && !pending && (
+                  <button
+                    type="button"
+                    disabled={a.busy || status !== 'ready'}
+                    onClick={() => void a.run(collect)}
+                  >
+                    取回上次答复
+                  </button>
+                )}
+                {uncertain && (
+                  <button type="button" onClick={() => void a.run(open)}>
+                    {detailsLabel}
+                  </button>
+                )}
+              </div>
+            )}
+            {status !== 'ready' && (
+              <div className="ca-connect">
+                <span>
+                  {status === 'unsupported'
+                    ? '当前平台暂不支持此连接'
+                    : status === 'login'
+                      ? '请在官方窗口完成登录'
+                      : status === 'loading'
+                        ? '正在等待模型服务'
+                        : '连接' + service.label + '后即可发送'}
+                </span>
+                {status !== 'unsupported' && (
+                  <button type="button" disabled={a.busy} onClick={() => void a.run(open)}>
+                    {status === 'closed' || status === 'configure' ? openLabel : detailsLabel}
+                    <ArrowUpRight size={13} />
+                  </button>
+                )}
+              </div>
+            )}
+            {(archive.busy || archive.notice || chat.opening) && (
+              <div className="ca-archive-notice" role="status">
+                {archive.busy
+                  ? '正在归档材料…'
+                  : chat.opening
+                    ? '正在打开历史对话…'
+                    : archive.notice}
+                {archive.notice && (
+                  <button type="button" aria-label="收起归档提示" onClick={archive.clear}>
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+            )}
+            <ChatComposer
+              key={composerVersion}
+              pick={archive.pick}
+              locked={archive.busy || chat.opening}
+              onVoiceActivity={setVoiceActive}
+              caseId={caseId}
+              cases={navigation?.cases}
+              onEnterCase={navigation ? (id, text) => enterCase(id, text) : undefined}
+              browseMaterials={!!navigation?.browse}
+              materials={files}
+              add={addReference}
+              options={options}
+              website={website}
+              service={service.label}
+              refs={refs}
+              setRefs={setRefs}
+              question={question}
+              setQuestion={setQuestion}
+              followup={!!turns.length}
+              pending={!!pending}
+              stopping={stopping}
+              canSend={
+                status === 'ready' &&
+                !uncertain &&
+                !a.busy &&
+                !editing &&
+                !chat.opening &&
+                !!question.trim()
+              }
+              send={() => void a.run(send)}
+              stop={chat.stop}
+              caseTitle={work?.item.title}
+            />
+            {empty && (
+              <div className="ca-starters">
+                {starters.map((s, i) => {
+                  const Icon = actions[i];
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      disabled={a.busy}
+                      onClick={() => {
+                        setQuestion(s.question);
+                        setError('');
+                        (
+                          stream.current?.parentElement?.querySelector(
+                            '.ca-composer > textarea',
+                          ) as HTMLTextAreaElement | null
+                        )?.focus();
+                      }}
+                    >
+                      <Icon size={17} />
+                      <span>{s.title}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </footer>
+        </div>
+        {inspector && work && (
+          <>
+            {!wideScreen && (
               <button
                 type="button"
-                disabled={a.busy || status !== 'ready'}
-                onClick={() => void a.run(collect)}
-              >
-                取回上次答复
-              </button>
+                className="ca-inspector-scrim"
+                aria-label="返回对话"
+                onClick={() => toggleInspector(false)}
+              />
             )}
-            {uncertain && (
-              <button type="button" onClick={() => void a.run(open)}>
-                {detailsLabel}
-              </button>
-            )}
-          </div>
+            <CaseInspector
+              overlay={!wideScreen}
+              work={work}
+              options={options}
+              files={files}
+              refs={refs}
+              website={website}
+              busy={a.busy || editing}
+              add={addReference}
+              close={() => {
+                toggleInspector(false);
+                inspectorToggle.current?.focus();
+              }}
+            />
+          </>
         )}
-        {status !== 'ready' && (
-          <div className="ca-connect">
-            <span>
-              {status === 'unsupported'
-                ? '当前平台暂不支持此连接'
-                : status === 'login'
-                  ? '请在官方窗口完成登录'
-                  : status === 'loading'
-                    ? '正在等待模型服务'
-                    : '连接' + service.label + '后即可发送'}
-            </span>
-            {status !== 'unsupported' && (
-              <button type="button" disabled={a.busy} onClick={() => void a.run(open)}>
-                {status === 'closed' || status === 'configure' ? openLabel : detailsLabel}
-                <ArrowUpRight size={13} />
-              </button>
-            )}
-          </div>
-        )}
-        <ChatComposer
-          caseId={caseId}
-          materials={work?.data.materials ?? []}
-          options={options}
-          website={website}
-          service={service.label}
-          refs={refs}
-          setRefs={setRefs}
-          question={question}
-          setQuestion={setQuestion}
-          followup={!!turns.length}
-          pending={!!pending}
-          stopping={stopping}
-          canSend={status === 'ready' && !uncertain && !a.busy && !!question.trim()}
-          send={() => void a.run(send)}
-          stop={chat.stop}
-          caseTitle={work?.item.title}
-        />
-        {empty && (
-          <div className="ca-starters">
-            {starters.map((s, i) => {
-              const Icon = actions[i];
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  disabled={a.busy}
-                  onClick={() => {
-                    setQuestion(s.question);
-                    setError('');
-                    (
-                      stream.current?.parentElement?.querySelector(
-                        '.ca-composer > textarea',
-                      ) as HTMLTextAreaElement | null
-                    )?.focus();
-                  }}
-                >
-                  <Icon size={17} />
-                  <span>{s.title}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </footer>
+      </div>
     </section>
   );
 }

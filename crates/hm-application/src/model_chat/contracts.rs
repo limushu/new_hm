@@ -11,13 +11,13 @@ pub struct FileRef {
     pub size: usize,
     pub digest: String,
 }
-#[derive(Clone, Deserialize, Debug, Default)]
+#[derive(Clone, Deserialize, Serialize, Debug, Default)]
 pub struct Question {
     pub question: String,
     #[serde(default)]
     pub files: Vec<FileRef>,
 }
-#[derive(Clone, Deserialize, Debug)]
+#[derive(Clone, Deserialize, Serialize, Debug)]
 pub struct Past {
     #[serde(flatten)]
     pub input: Question,
@@ -66,6 +66,8 @@ pub struct Input {
     pub collect_request_id: Option<String>,
     pub conversation_id: Option<String>,
     pub input: Question,
+    #[serde(default)]
+    pub display: Option<super::history::DisplayQuestion>,
     /// Approved local draft opened after restart. Only valid on a new messages-mode session.
     #[serde(default)]
     pub history: Vec<Past>,
@@ -96,6 +98,8 @@ pub struct Reply {
     pub state: Finish,
     pub answer: String,
     pub conversation_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub history_saved: Option<bool>,
 }
 #[derive(Clone, Serialize)]
 #[serde(tag = "type", content = "text", rename_all = "lowercase")]

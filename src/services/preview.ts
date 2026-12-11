@@ -974,6 +974,7 @@ export async function previewCommand<K extends keyof Commands>(
     }
     case 'import_material_paths': {
       const target = a.target as MaterialTarget;
+      const materials: { id: string; name: string }[] = [];
       for (const path of a.paths as string[]) {
         const file = previewFiles.get(path);
         if (!file) throw new Error('预览文件不存在');
@@ -997,6 +998,7 @@ export async function previewCommand<K extends keyof Commands>(
         }
         const id = crypto.randomUUID();
         previewFiles.set(id, file);
+        materials.push({ id, name });
         data.materials.push({
           id,
           ...target,
@@ -1020,7 +1022,7 @@ export async function previewCommand<K extends keyof Commands>(
             label: '',
           });
       }
-      result = { imported: (a.paths as string[]).length, errors: [] };
+      result = { imported: materials.length, materials, errors: [] };
       break;
     }
     case 'material_preview':

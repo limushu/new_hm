@@ -1,18 +1,36 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ArrowUp, AtSign, Check, FileText, LoaderCircle, Paperclip, Square, X } from 'lucide-react';
+import {
+  ArrowUp,
+  AtSign,
+  BookOpenText,
+  Check,
+  FileText,
+  LoaderCircle,
+  Paperclip,
+  Square,
+  X,
+} from 'lucide-react';
 import type { Material } from '../../domain/types';
-import { readCaseMaterialExcerpt, supportsExcerpt } from '../../services/caseMaterialExcerpt';
+import { canCiteMaterial, materialReference } from './materialReference';
+import { VoiceInput } from '../../components/VoiceTextArea';
 import { errorMessage } from '../../services/errors';
-import { modelChat } from '../../services/modelChat';
-import type { ContextPart } from './caseAssistant';
+
+import type { AssistantNavigation, ContextPart } from './caseAssistant';
 
 type Props = {
   caseId: string;
+  cases?: AssistantNavigation['cases'];
+  onEnterCase?: (id: string, question: string) => void;
+  browseMaterials: boolean;
+  pick?: () => void;
+  locked: boolean;
+  onVoiceActivity: (active: boolean) => void;
   materials: Material[];
   options: ContextPart[];
   website: boolean;
   service: string;
   refs: ContextPart[];
+  add: (part: ContextPart) => void;
   setRefs: React.Dispatch<React.SetStateAction<ContextPart[]>>;
   question: string;
   setQuestion: (text: string) => void;
@@ -27,7 +45,6 @@ type Props = {
 type Menu =
   | { kind: 'mention'; start: number; end: number; filter: string }
   | { kind: 'all'; filter: string };
-const originalFormat = /\.(md|markdown|txt|docx|pdf|xlsx|csv|png|jpe?g)$/i;
 function matchMention(text: string, caret: number): Menu | null {
   const match = /(?:^|[^\p{L}\p{N}_@]|[\p{Script=Han}])[@＠]([^@＠\s]{0,100})$/u.exec(
     text.slice(0, caret),
@@ -37,7 +54,15 @@ function matchMention(text: string, caret: number): Menu | null {
     : null;
 }
 export default function ChatComposer(p: Props) {
-  const [menu, setMenu] = useState<Menu | null>(null),
+  const [voiceActive, setVoiceActive] = useState(false);
+  useEffect(() => {
+    p.onVoiceActivity(voiceActive);
+    return () => p.onVoiceActivity(false);
+  }, [voiceActive, p.onVoiceActivity]);
+  const general = !p.caseTitle && !!p.onEnterCase;
+  const initialMenu =
+    p.browseMaterials && p.caseTitle ? { kind: 'all' as const, filter: '' } : null;
+  const [menu, setMenu] = useState<Menu | null>(initialMenu),
     [active, setActive] = useState(0),
     [reading, setReading] = useState(false);
   const [preview, setPreview] = useState(''),
@@ -47,24 +72,42 @@ export default function ChatComposer(p: Props) {
     seq = useRef(0),
     list = useId();
   const part = p.refs.find((r) => r.key === preview);
-  const choices = [
-    ...p.materials
-      .filter((m) => m.caseId === p.caseId && !m.deletedAt && m.kind === 'file')
-      .map((m) => ({
-        key: 'file:' + m.id,
-        label: m.name,
-        material: m,
-        info: undefined as ContextPart | undefined,
-      })),
-    ...(menu?.kind === 'all' ? p.options : []).map((info) => ({
-      key: info.key,
-      label: info.label,
-      material: undefined as Material | undefined,
-      info,
-    })),
-  ].filter((c) => c.label.toLocaleLowerCase().includes((menu?.filter ?? '').toLocaleLowerCase()));
-  const usable = (c: (typeof choices)[number]) =>
-    !c.material || (p.website ? originalFormat.test(c.label) : supportsExcerpt(c.label));
+  type Choice = {
+    key: string;
+    label: string;
+    description: string;
+    material?: Material;
+    info?: ContextPart;
+    caseId?: string;
+  };
+  const entries: Choice[] = general
+    ? (p.cases ?? []).map((c) => ({
+        key: 'case:' + c.id,
+        caseId: c.id,
+        label: c.title,
+        description: c.detail || '案件',
+      }))
+    : [
+        ...p.materials.map((material) => ({
+          key: 'file:' + material.id,
+          label: material.name,
+          material,
+          description: p.website ? '原文件' : '文字摘录',
+        })),
+        ...(menu?.kind === 'all' ? p.options : []).map((info) => ({
+          key: info.key,
+          label: info.label,
+          info,
+          description: '案件信息',
+        })),
+      ];
+  const needle = (menu?.filter ?? '').trim().toLocaleLowerCase();
+  const choices = entries.filter(
+    (c) =>
+      c.label.toLocaleLowerCase().includes(needle) ||
+      (!!c.caseId && c.description.toLocaleLowerCase().includes(needle)),
+  );
+  const usable = (c: Choice) => !c.material || canCiteMaterial(c.label, p.website);
   function close() {
     seq.current++;
     setReading(false);
@@ -79,6 +122,8 @@ export default function ChatComposer(p: Props) {
   );
   useEffect(() => {
     if (p.pending) {
+      seq.current++;
+      setReading(false);
       setMenu(null);
       setPreview('');
       setIssue('');
@@ -109,33 +154,33 @@ export default function ChatComposer(p: Props) {
     setIssue('');
     setPreview('');
     setActive(0);
-    setMenu(p.caseTitle ? matchMention(text, caret) : null);
+    setMenu(p.caseTitle || general ? matchMention(text, caret) : null);
   }
   function remove(key: string) {
     p.setRefs((rs) => rs.filter((r) => r.key !== key));
     setPreview('');
   }
   async function choose(c: (typeof choices)[number]) {
-    if (reading || !usable(c)) return;
+    if (reading || voiceActive || p.locked || p.pending || !usable(c)) return;
+    if (c.caseId) {
+      const text =
+        menu?.kind === 'mention'
+          ? p.question.slice(0, menu.start) + p.question.slice(menu.end)
+          : p.question;
+      p.onEnterCase?.(c.caseId, text);
+      return;
+    }
     const ticket = ++seq.current;
     setReading(true);
     setIssue('');
     try {
       const existing = p.refs.find((r) => r.key === c.key);
-      if (!existing && p.refs.length >= 8) throw Error('每轮最多选择 8 项。');
-      let next = existing ?? c.info;
-      if (!next && c.material) {
-        if (p.website) {
-          const file = await modelChat.original(p.caseId, c.material.id);
-          next = { key: c.key, label: file.name, text: '', file };
-        } else {
-          const excerpt = await readCaseMaterialExcerpt(p.caseId, c.material.id);
-          next = { key: c.key, label: c.label, ...excerpt };
-        }
-      }
+      const next =
+        existing ??
+        c.info ??
+        (c.material ? await materialReference(p.caseId, c.material, p.website) : null);
       if (ticket !== seq.current || !next) return;
-      const value = next;
-      p.setRefs((rs) => (rs.some((r) => r.key === value.key) ? rs : [...rs, value]));
+      p.add(next);
       if (menu?.kind === 'mention') {
         const text = p.question.slice(0, menu.start) + p.question.slice(menu.end);
         p.setQuestion(text);
@@ -161,8 +206,22 @@ export default function ChatComposer(p: Props) {
             <input
               type="search"
               autoFocus
-              aria-label="搜索本案资料"
-              placeholder="搜索文件或案件信息…"
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setActive((i) =>
+                    choices.length
+                      ? (i + (e.key === 'ArrowDown' ? 1 : -1) + choices.length) % choices.length
+                      : 0,
+                  );
+                } else if (e.key === 'Enter') {
+                  e.preventDefault();
+                  if (choices[active]) void choose(choices[active]);
+                }
+              }}
+              aria-label={general ? '搜索可引用的案件' : '搜索本案资料'}
+              placeholder={general ? '搜索案件名称或案号…' : '搜索文件或案件信息…'}
               value={menu.filter}
               onChange={(e) => {
                 setMenu({ kind: 'all', filter: e.target.value });
@@ -171,10 +230,23 @@ export default function ChatComposer(p: Props) {
             />
           ) : (
             <div className="ca-picker-title">
-              <AtSign size={14} /> 本案文件
+              <AtSign size={14} /> {general ? '进入案件并引用材料' : '本案文件'}
             </div>
           )}
-          <div role="listbox" aria-label="本案资料" id={list}>
+          {menu.kind === 'all' && p.pick && (
+            <button
+              type="button"
+              className="ca-local-pick"
+              onClick={() => {
+                close();
+                p.pick?.();
+              }}
+            >
+              <Paperclip size={15} />
+              从设备归档并引用
+            </button>
+          )}
+          <div role="listbox" aria-label={general ? '可引用的案件' : '本案资料'} id={list}>
             {choices.map((c, i) => (
               <button
                 type="button"
@@ -187,21 +259,21 @@ export default function ChatComposer(p: Props) {
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => void choose(c)}
               >
-                <FileText size={16} />
+                {c.caseId ? <BookOpenText size={16} /> : <FileText size={16} />}
                 <span>{c.label}</span>
-                <small>
-                  {!usable(c)
-                    ? '不支持此格式'
-                    : c.material
-                      ? p.website
-                        ? '原文件'
-                        : '文字摘录'
-                      : '案件信息'}
-                </small>
+                <small>{usable(c) ? c.description : '不支持此格式'}</small>
                 {p.refs.some((r) => r.key === c.key) && <Check size={13} />}
               </button>
             ))}
-            {!choices.length && <p>没有匹配的本案资料</p>}
+            {!choices.length && (
+              <p>
+                {general
+                  ? (p.cases?.length ?? 0)
+                    ? '没有找到这个案件，试试案号或其他关键词。'
+                    : '还没有案件，可以先直接提问。'
+                  : '没有匹配的本案资料'}
+              </p>
+            )}
           </div>
           {reading && <small role="status">正在读取材料…</small>}
         </div>
@@ -272,12 +344,22 @@ export default function ChatComposer(p: Props) {
         aria-activedescendant={menu && choices[active] ? list + '-' + active : undefined}
         aria-autocomplete="list"
         rows={2}
-        disabled={p.pending || reading}
+        disabled={p.pending || p.locked || reading}
         value={p.question}
-        placeholder={p.caseTitle ? '提问，或输入 @ 引用本案文件…' : '有什么想讨论的？'}
+        placeholder={
+          p.caseTitle
+            ? '提问，或输入 @ 引用本案文件…'
+            : general
+              ? '提问，或输入 @ 查找案件和材料…'
+              : '有什么想讨论的？'
+        }
         onChange={(e) => update(e.target.value, e.target.selectionStart)}
         onClick={(e) =>
-          setMenu(p.caseTitle ? matchMention(p.question, e.currentTarget.selectionStart) : null)
+          setMenu(
+            p.caseTitle || general
+              ? matchMention(p.question, e.currentTarget.selectionStart)
+              : null,
+          )
         }
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing || e.keyCode === 229) return;
@@ -294,19 +376,19 @@ export default function ChatComposer(p: Props) {
             e.preventDefault();
             if (menu) {
               if (choices[active]) void choose(choices[active]);
-            } else if (p.canSend) p.send();
+            } else if (p.canSend && !voiceActive) p.send();
           }
         }}
       />
       <div className="ca-composer-bar">
         <div>
-          {p.caseTitle && (
+          {(p.caseTitle || general) && (
             <button
               type="button"
               className="ca-context-trigger"
-              aria-label="引用本案信息"
-              title="添加本案文件或信息（@）"
-              disabled={p.pending || reading}
+              aria-label={general ? '引用案件文件' : '引用本案信息'}
+              title={general ? '查找案件以引用材料（@）' : '添加本案文件或信息（@）'}
+              disabled={p.pending || p.locked || reading || voiceActive}
               aria-expanded={!!menu}
               onClick={() => {
                 setPreview('');
@@ -316,26 +398,35 @@ export default function ChatComposer(p: Props) {
               }}
             >
               <Paperclip size={17} />
-              <span>添加资料</span>
+              <span>{general ? '引用案件文件' : '添加资料'}</span>
             </button>
           )}
         </div>
-        <button
-          className="ca-send"
-          type="button"
-          aria-label={p.pending ? '停止接收' : '发送给' + p.service}
-          title={p.pending ? '停止接收' : '发送'}
-          disabled={p.pending ? p.stopping : !p.canSend || reading || !!menu}
-          onClick={p.pending ? p.stop : p.send}
-        >
-          {p.pending ? (
-            <Square size={14} />
-          ) : reading ? (
-            <LoaderCircle size={16} />
-          ) : (
-            <ArrowUp size={19} />
-          )}
-        </button>
+        <div className="ca-send-tools">
+          <VoiceInput
+            compact
+            value={p.question}
+            onValueChange={p.setQuestion}
+            onVoiceActivity={setVoiceActive}
+            disabled={p.pending || p.locked || reading}
+          />
+          <button
+            className="ca-send"
+            type="button"
+            aria-label={p.pending ? '停止接收' : '发送给' + p.service}
+            title={p.pending ? '停止接收' : '发送'}
+            disabled={p.pending ? p.stopping : !p.canSend || reading || voiceActive || !!menu}
+            onClick={p.pending ? p.stop : p.send}
+          >
+            {p.pending ? (
+              <Square size={14} />
+            ) : reading ? (
+              <LoaderCircle size={16} />
+            ) : (
+              <ArrowUp size={19} />
+            )}
+          </button>
+        </div>
       </div>
     </div>
   );

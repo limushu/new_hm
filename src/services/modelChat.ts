@@ -8,12 +8,14 @@ export type FileRef = { id: string; name: string; mime: string; size: number; di
 export type Input = { question: string; files: FileRef[] };
 export type History = Input & { answer: string };
 export type Reply = {
+  historySaved?: boolean;
   state: 'complete' | 'length' | 'stopped';
   answer: string;
   conversationId: string | null;
 };
 export type Event = { type: 'ready' } | { type: 'delta'; text: string };
 export type Request = {
+  display?: { question: string; refs: string[] };
   provider: string;
   connection: string;
   requestId: string;
@@ -22,6 +24,27 @@ export type Request = {
   conversationId: string | null;
   input: Input;
   history: History[];
+};
+export type SessionSummary = {
+  id: string;
+  caseId: string;
+  provider: string;
+  connection: string;
+  title: string;
+  updated: number;
+};
+export type SessionTurn = {
+  question: string;
+  answer: string;
+  refs: string[];
+  state?: 'complete' | 'length' | 'stopped' | 'interrupted';
+  receipts?: Partial<Record<'task' | 'record', string>>;
+};
+export const modelHistory = {
+  list: () => nativeInvoke<SessionSummary[]>('model_history_list'),
+  open: (id: string) => nativeInvoke<SessionTurn[]>('model_history_open', { id }),
+  receipt: (id: string, turn: number, kind: 'task' | 'record') =>
+    nativeInvoke<void>('model_history_receipt', { id, turn, kind }),
 };
 export type Capabilities = {
   installed: boolean;

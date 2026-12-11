@@ -365,6 +365,7 @@ export interface Reminder {
 }
 export interface ImportReport {
   imported: number;
+  materials: Pick<Material, 'id' | 'name'>[];
   errors: (string | { name: string; error: OperationError })[];
 }
 export interface Commands {

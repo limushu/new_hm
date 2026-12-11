@@ -132,6 +132,7 @@ export default function Materials({
   const [drop, setDrop] = useState(false);
   const { busy, error, setError, run } = useAction();
   const fileInput = useRef<HTMLInputElement>(null);
+  const dropSurface = useRef<HTMLElement>(null);
   const menuElement = useRef<HTMLDivElement>(null);
   const target = useRef<MaterialTarget>({ caseId, proceedingId: null, parentId: null, recordId });
   target.current = {
@@ -198,10 +199,10 @@ export default function Materials({
       );
   }
   useEffect(() => {
-    if (!nativeRuntime || !dragEnabled) return;
+    if (!nativeRuntime || !dragEnabled || !dropSurface.current) return;
     let canceled = false;
     let stop: (() => void) | undefined;
-    void watchMaterialDrop((event) => {
+    void watchMaterialDrop(dropSurface.current, (event) => {
       if (canceled) return;
       if (event.type === 'over') setDrop(true);
       if (event.type === 'leave') setDrop(false);
@@ -331,6 +332,7 @@ export default function Materials({
   return (
     <section
       className={`materials-panel ${tapToOpen ? 'materials-touch' : ''} ${drop ? 'is-file-drop' : ''}`}
+      ref={dropSurface}
       aria-label="案件材料"
       onDragOver={
         dragEnabled && !nativeRuntime

@@ -90,6 +90,7 @@ impl ModelDriver for Fake {
 }
 fn req(provider: &str, handle: Option<String>, question: &str) -> Input {
     Input {
+        display: None,
         provider: provider.into(),
         case_id: CASE.into(),
         request_id: Uuid::new_v4().to_string(),
@@ -131,6 +132,43 @@ async fn long_conversation_keeps_recent_context_available() {
             .conversation_id;
     }
     assert_eq!(d.seen.lock().unwrap().last().unwrap().1, 32);
+}
+#[tokio::test]
+async fn device_history_survives_restart_without_crossing_case_or_connection() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("history.sqlite3");
+    let driver = Arc::new(Fake::new("a", HistoryMode::Messages));
+    let make =
+        || ModelChat::new([driver.clone() as Arc<dyn ModelDriver>]).with_history(path.clone());
+    let mut first = req("a", None, "question with approved excerpt");
+    first.display = Some(history::DisplayQuestion {
+        question: "question".into(),
+        refs: vec!["source".into()],
+    });
+    let id = make()
+        .send(first.clone(), &sink)
+        .await
+        .unwrap()
+        .conversation_id
+        .unwrap();
+    let restarted = make();
+    assert_eq!(
+        restarted.history().unwrap().list().unwrap()[0].title,
+        "question"
+    );
+    let saved = restarted.history().unwrap().turns(&id).unwrap();
+    assert_eq!(saved[0].refs, vec!["source"]);
+    assert_eq!(saved[0].question, "question");
+    assert!(
+        matches!(restarted.send(first.clone(),&sink).await,Err(e) if e.code=="model_request_repeated")
+    );
+    let mut next = req("a", Some(id), "follow");
+    next.display = first.display;
+    let mut foreign = next.clone();
+    foreign.case_id = Uuid::new_v4().to_string();
+    assert!(matches!(restarted.send(foreign,&sink).await,Err(e) if e.code=="model_thread_changed"));
+    assert!(restarted.send(next, &sink).await.is_ok());
+    assert_eq!(driver.seen.lock().unwrap().last().unwrap().1, 1);
 }
 #[tokio::test]
 async fn two_modes_share_one_use_case_and_do_not_mix_scopes() {

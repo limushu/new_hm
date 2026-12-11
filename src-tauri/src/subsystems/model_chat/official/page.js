@@ -29,6 +29,10 @@ function zhihePage(operation, target, names = [], files = null) {
   const rows = all('.message-list__inner .message-list__round[data-round-id]');
   // The site can emit assistant-only rows. Count user prompts for continuation.
   const turns = rows.filter((row) => exists('.user-message__bubble', row));
+  if (operation === 'thread')
+    return result(
+      threadOpen && cid === target.cid && turns.length >= target.count ? 'thread' : 'waiting',
+    );
   const last = turns.at(-1);
   const id = last?.getAttribute('data-round-id') || '';
   const blocked = exists(
