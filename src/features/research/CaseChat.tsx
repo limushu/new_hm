@@ -164,10 +164,11 @@ export default function CaseChat({
             type="button"
             className="ca-status"
             aria-label={service.label + '连接 · ' + statusText[status]}
+            title={statusText[status]}
             aria-expanded={account}
             onClick={() => setAccount(!account)}
           >
-            <i data-ready={status === 'ready'} />
+            <i data-ready={status === 'ready'} aria-hidden="true" />
             <span>{service.label}</span>
             <ChevronDown size={13} />
           </button>

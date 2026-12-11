@@ -1,6 +1,42 @@
 import { expect, test } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 const shots = 'docs/design/current';
+test('智合仅在已连接时显示绿色，切换主题及强调色保留状态语义', async ({ page }) => {
+  await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const chat = page.getByRole('region', { name: '智合普通对话' });
+  const badge = chat.getByRole('button', { name: /^智合连接/ });
+  const dot = badge.locator('i');
+  await expect(badge).toHaveAccessibleName('智合连接 · 未连接');
+  const mockStatus = async (status: 'login' | 'ready') => {
+    await page.evaluate((status) => {
+      Reflect.get(window, 'setFixtureWebsiteStatus')(status);
+      window.dispatchEvent(new Event('focus'));
+    }, status);
+  };
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = 'dark';
+    document.documentElement.style.setProperty('--accent-text', 'magenta');
+  });
+  const neutral = await dot.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await mockStatus('login');
+  await expect(badge).toHaveAccessibleName('智合连接 · 等待登录');
+  await expect(dot).toHaveCSS('background-color', neutral);
+  await mockStatus('ready');
+  await expect(badge).toHaveAccessibleName('智合连接 · 已连接');
+  await expect(dot).toHaveCSS('background-color', 'rgb(98, 187, 139)');
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = 'light';
+  });
+  await expect(dot).toHaveCSS('background-color', 'rgb(73, 148, 107)');
+  await badge.click();
+  await chat.getByRole('button', { name: '断开本机连接' }).click();
+  await expect(badge).toHaveAttribute('title', '未连接');
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = 'dark';
+  });
+  await expect(dot).toHaveCSS('background-color', neutral);
+});
 test('本案文件摘录可在发送前编辑，其他案件及回收站文件不出现', async ({ page }) => {
   await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: '案件助手', exact: true }).click();

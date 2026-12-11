@@ -22,6 +22,9 @@ const samples = [
 Object.assign(window, {
   isTauri: true,
   researchCalls: calls,
+  setFixtureWebsiteStatus: (status: 'login' | 'ready') => {
+    mainStatus = status;
+  },
   __TAURI_INTERNALS__: {
     transformCallback: () => 1,
     unregisterCallback: () => {},

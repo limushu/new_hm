@@ -44,8 +44,12 @@ export function useModelConversation({
   );
   useEffect(() => {
     let live = true;
+    let checking = false;
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
+      if (!live || checking) return;
+      checking = true;
+      clearTimeout(timer);
       try {
         const a = await modelChat.status(service.id);
         const s = a.status === 'ready' && a.connection !== service.profile ? 'configure' : a.status;
@@ -56,14 +60,17 @@ export function useModelConversation({
       } catch {
         if (live) setStatus('loading');
       }
-      if (live && service.login === 'website') timer = setTimeout(poll, 2000);
+      checking = false;
+      if (live && website) timer = setTimeout(poll, 2000);
     }
     void poll();
+    if (website) window.addEventListener('focus', poll);
     return () => {
       live = false;
       clearTimeout(timer);
+      if (website) window.removeEventListener('focus', poll);
     };
-  }, [service.id, service.profile, service.login]);
+  }, [service.id, service.profile, website]);
   useEffect(
     () => () => {
       const r = active.current;

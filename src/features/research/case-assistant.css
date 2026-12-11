@@ -114,15 +114,20 @@
 .ca-status {
   font-size: 13px !important;
 }
-.ca-status i,
+.ca-status i {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--quiet);
+}
+.ca-status i[data-ready='true'] {
+  background: var(--status-green-dot);
+}
 .ca-kicker > span {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--quiet);
-}
-.ca-status i[data-ready='true'],
-.ca-kicker > span {
   background: var(--accent-text);
 }
 .ca-account {
