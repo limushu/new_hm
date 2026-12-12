@@ -76,7 +76,7 @@
   resize: none;
   overflow: hidden;
   min-height: 26px;
-  font-size: var(--text-heading);
+  font-size: var(--text-title);
   line-height: 1.35;
 }
 .case-page.case-redesigned .case-toolbar .case-properties {
