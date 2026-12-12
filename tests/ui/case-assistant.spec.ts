@@ -88,7 +88,7 @@ test('同一会话内完成选择、继续追问并从失效的旧回执恢复',
     collectRequestId: requests[0].requestId,
     decision: { id: 'test-choice', selected: [1] },
   });
-  expect(requests[2].input.question).toBe('继续核对');
+  expect(requests[2].input.question).toBe('继续核对合同');
 });
 test('多题在案内逐题作答，勾选可以修改，提交失败可原样重试', async ({ page }, testInfo) => {
   await page.goto('/tests/ui/fixtures/research.html');
