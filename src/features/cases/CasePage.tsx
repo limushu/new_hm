@@ -4,8 +4,8 @@ import Dialog from '../../components/Dialog';
 import RetainedView from '../../components/RetainedView';
 import Select from '../../components/Select';
 import { nativeRuntime } from '../../services/repository';
-import ChatHistory from '../research/ChatHistory';
-import type { SessionSummary } from '../../services/modelChat';
+import CaseResearch from '../research/CaseResearch';
+import type { CaseChatEntry, ComposerDraft } from '../research/caseAssistant';
 import CaseOverview from './CaseOverview';
 import CaseChronicle from './CaseChronicle';
 import CaseQuickActions from './CaseQuickActions';
@@ -61,11 +61,12 @@ interface Props {
   close: () => void;
   created: (id: string) => void;
   onCase: (id: string) => void;
-  initialTab?: string;
+  tab: string;
+  setTab: (tab: string) => void;
   focusMaterialId?: string;
-  onConversation?: (session: SessionSummary) => void;
-  onAssistant?: () => void;
-  returnToChat?: boolean;
+  openMaterial: (id: string) => void;
+  chatEntry?: CaseChatEntry;
+  chatDrafts: Map<string, ComposerDraft>;
 }
 export default function CasePage({
   item,
@@ -75,11 +76,12 @@ export default function CasePage({
   close,
   created,
   onCase,
-  initialTab = 'overview',
+  tab,
+  setTab,
   focusMaterialId,
-  onConversation,
-  onAssistant,
-  returnToChat = false,
+  openMaterial,
+  chatEntry,
+  chatDrafts,
 }: Props) {
   const [title, setTitle] = useState(item.title);
   const caseType = item.caseType;
@@ -92,11 +94,15 @@ export default function CasePage({
   const [renaming, setRenaming] = useState(false);
   const [workflowName, setWorkflowName] = useState('');
   const [statusId, setStatusId] = useState(item.statusId);
-  const [tab, setTab] = useState(initialTab);
+  const inChat = tab === 'conversations';
+  const [visitedChat, setVisitedChat] = useState(inChat);
+  if (inChat && !visitedChat) setVisitedChat(true);
   const tabs = [
     { id: 'overview', label: '脉络', Icon: LayoutDashboard },
     { id: 'materials', label: '材料', Icon: Files },
-    ...(onConversation ? [{ id: 'conversations', label: '对话', Icon: MessagesSquare }] : []),
+    ...(nativeRuntime && !draft
+      ? [{ id: 'conversations', label: '对话', Icon: MessagesSquare }]
+      : []),
     { id: 'relations', label: '人员', Icon: Network },
     { id: 'finance', label: '费用', Icon: Wallet },
   ];
@@ -313,20 +319,12 @@ export default function CasePage({
         data-tab={tab}
       >
         <div className="case-toolbar">
-          <button
-            className="icon-button"
-            title={returnToChat ? '返回当前对话' : '返回看板'}
-            onClick={onClose}
-          >
+          <button className="icon-button" title="返回看板" onClick={onClose}>
             <ChevronLeft />
           </button>
-          <span>案件 / {draft ? '新建案件' : item.title}</span>
-          {saved && onAssistant && (
-            <button type="button" className="case-chat-entry" onClick={onAssistant}>
-              <MessagesSquare size={16} />
-              {returnToChat ? '继续对话' : '案件对话'}
-            </button>
-          )}
+          <span title={item.title}>
+            {inChat ? item.title : '案件 / ' + (draft ? '新建案件' : item.title)}
+          </span>
           <button className="expand-action" onClick={() => setExpanded(!expanded)}>
             <Expand />
             {expanded ? '收起为侧页' : '展开案件'}
@@ -342,7 +340,7 @@ export default function CasePage({
           )}
         </div>
         <div className="case-body">
-          <div className="case-title-row">
+          <div className="case-title-row" hidden={inChat && title.trim() === item.title}>
             <BookOpen className="case-page-icon" aria-hidden="true" />
             <textarea
               ref={titleInput}
@@ -442,6 +440,8 @@ export default function CasePage({
               <button
                 key={id}
                 role="tab"
+                id={'case-tab-' + id}
+                aria-controls={id === 'conversations' ? 'case-conversation-panel' : undefined}
                 aria-selected={tab === id}
                 tabIndex={tab === id ? 0 : -1}
                 className={tab === id ? 'active' : ''}
@@ -789,8 +789,30 @@ export default function CasePage({
                   )}
                 </div>
               </RetainedView>
-              {onConversation && tab === 'conversations' && (
-                <ChatHistory caseId={item.id} cases={[item]} openSession={onConversation} />
+              {nativeRuntime && visitedChat && (
+                <section
+                  id="case-conversation-panel"
+                  role="tabpanel"
+                  aria-labelledby="case-tab-conversations"
+                  hidden={!inChat}
+                >
+                  <CaseResearch
+                    embedded
+                    visible={inChat}
+                    item={item}
+                    data={data}
+                    save={save}
+                    entry={chatEntry}
+                    drafts={chatDrafts}
+                    onOpenCase={(id, target = 'overview', material) => {
+                      if (id !== item.id) return;
+                      if (target === 'materials' && material) {
+                        setMaterialScope(caseScope);
+                        openMaterial(material);
+                      } else setTab(target);
+                    }}
+                  />
+                </section>
               )}
               <RetainedView active={tab === 'relations'}>
                 <CasePeople
@@ -813,6 +835,7 @@ export default function CasePage({
                     />
                   )}
                   <Materials
+                    key={focusMaterialId}
                     caseId={item.id}
                     data={data}
                     save={save}
@@ -837,7 +860,7 @@ export default function CasePage({
             </>
           )}
         </div>
-        {saved && (
+        {saved && !inChat && (
           <CaseQuickActions
             caseId={item.id}
             data={data}

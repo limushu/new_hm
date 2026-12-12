@@ -20,6 +20,7 @@ import { runCaseTool, type CaseTool } from '../../services/modelChat';
 import type { AssistantNavigation, ContextPart } from './caseAssistant';
 
 type Props = {
+  visible: boolean;
   caseId: string;
   cases?: AssistantNavigation['cases'];
   onEnterCase?: (id: string, question: string) => void;
@@ -151,7 +152,7 @@ export default function ChatComposer(p: Props) {
     }
   }, [p.pending]);
   useEffect(() => {
-    if (!menu && !preview) return;
+    if (!p.visible || (!menu && !preview)) return;
     const click = (e: PointerEvent) => {
       if (scope.current && !scope.current.contains(e.target as Node)) close();
     };
@@ -169,7 +170,7 @@ export default function ChatComposer(p: Props) {
       document.removeEventListener('pointerdown', click);
       document.removeEventListener('keydown', key, true);
     };
-  }, [!!menu, !!preview]);
+  }, [!!menu, !!preview, p.visible]);
   function update(text: string, caret: number) {
     p.setQuestion(text);
     setIssue('');

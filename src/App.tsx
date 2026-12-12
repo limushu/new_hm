@@ -1,6 +1,6 @@
 import CaseResearch from './features/research/CaseResearch';
 import AssistantMark from './components/AssistantMark';
-import type { SessionSummary } from './services/modelChat';
+import type { CaseChatEntry, ComposerDraft } from './features/research/caseAssistant';
 import { observeViewport } from './platform/viewport';
 import { compactViewport } from './platform/layout';
 import BrandMark from './components/BrandMark';
@@ -59,19 +59,15 @@ export default function App() {
   const [opened, setOpened] = useState<string | null>(null);
   const [draft, setDraft] = useState<CaseFile | null>(null);
   const [loading, setLoading] = useState(true);
-  const [assistant, setAssistant] = useState<{ caseId?: string; session?: SessionSummary } | null>(
-    null,
-  );
-  const [viewingCase, setViewingCase] = useState<string | null>(null);
+  const [assistant, setAssistant] = useState(false);
+  const [caseTab, setCaseTab] = useState('overview');
+  const [chatEntry, setChatEntry] = useState<CaseChatEntry>();
+  const [chatDrafts] = useState(() => new Map<string, ComposerDraft>());
   const openAssistant = useCallback(() => {
     if (!nativeRuntime) return;
-    setAssistant((prev) =>
-      viewingCase && viewingCase !== opened
-        ? { caseId: opened ?? undefined }
-        : (prev ?? { caseId: opened ?? undefined }),
-    );
-    setViewingCase(null);
-  }, [opened, viewingCase]);
+    if (opened && opened !== draft?.id) setCaseTab('conversations');
+    else setAssistant(true);
+  }, [opened, draft?.id]);
   useEffect(() => {
     const hotkey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'j') {
@@ -90,7 +86,6 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [contactOpen, setContactOpen] = useState<Contact | null>(null);
-  const [initialTab, setInitialTab] = useState('overview');
   const [focusMaterialId, setFocusMaterialId] = useState<string | undefined>();
   const [error, setError] = useState('');
   const [storage, setStorage] = useState<Commands['storage_info']['result'] | null>(null);
@@ -166,7 +161,8 @@ export default function App() {
     [refresh, afterAgendaSave],
   );
   function create(statusId = 'not_started') {
-    setInitialTab('overview');
+    setChatEntry(undefined);
+    setCaseTab('overview');
     setFocusMaterialId(undefined);
     if (draft) {
       setOpened(draft.id);
@@ -191,15 +187,10 @@ export default function App() {
     ? data.cases.find((c) => c.id === opened && !c.deletedAt) ||
       (draft?.id === opened ? draft : null)
     : null;
-  useEffect(() => {
-    if (viewingCase && !activeCases.some((c) => c.id === viewingCase)) {
-      setAssistant(null);
-      setViewingCase(null);
-    }
-  }, [activeCases, viewingCase]);
   function navigateCase(id: string, tab = 'overview', materialId?: string) {
+    if (id !== opened) setChatEntry(undefined);
     setFocusMaterialId(materialId);
-    setInitialTab(tab);
+    setCaseTab(tab);
     setOpened(id);
   }
   useEffect(() => {
@@ -377,30 +368,21 @@ export default function App() {
       {welcome && <Welcome onDone={() => setWelcome(false)} />}
       {openItem && (
         <CasePage
-          onAssistant={nativeRuntime ? openAssistant : undefined}
-          returnToChat={viewingCase === openItem.id}
-          onConversation={
-            nativeRuntime
-              ? (session) => {
-                  setViewingCase(null);
-                  setAssistant({ caseId: session.caseId, session });
-                }
-              : undefined
-          }
-          key={syncGeneration + openItem.id + initialTab + (focusMaterialId ?? '')}
+          key={syncGeneration + openItem.id}
           item={openItem}
           data={data}
           onCase={navigateCase}
-          initialTab={initialTab}
+          tab={caseTab}
+          setTab={setCaseTab}
+          chatEntry={chatEntry}
+          chatDrafts={chatDrafts}
           focusMaterialId={focusMaterialId}
+          openMaterial={(id) => navigateCase(openItem.id, 'materials', id)}
           draft={!data.cases.some((c) => c.id === openItem.id)}
           save={save}
           close={() => {
-            if (viewingCase === openItem.id) {
-              setViewingCase(null);
-              return;
-            }
             setOpened(null);
+            setChatEntry(undefined);
             setDraft(null);
           }}
           created={(id) => {
@@ -435,21 +417,16 @@ export default function App() {
       )}
       {assistant && (
         <CaseResearch
-          key={assistant.session?.id ?? assistant.caseId ?? 'general'}
-          initialSession={assistant.session}
-          visible={viewingCase === null}
-          onOpenCase={(id, tab = 'overview', material) => {
-            if (!activeCases.some((c) => c.id === id)) return;
-            navigateCase(id, tab, material);
-            setViewingCase(id);
+          drafts={chatDrafts}
+          onEnterCase={(id, entry) => {
+            if (!activeCases.some((c) => c.id === id)) throw Error('这个案件目前不在工作区。');
+            navigateCase(id, 'conversations');
+            setChatEntry(entry);
+            setAssistant(false);
           }}
-          item={activeCases.find((c) => c.id === assistant.caseId)}
           data={data}
           save={save}
-          onDismiss={() => {
-            setAssistant(null);
-            setViewingCase(null);
-          }}
+          onDismiss={() => setAssistant(false)}
         />
       )}
     </div>

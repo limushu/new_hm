@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BookOpenCheck, ArrowUpRight, Plus, Settings2 } from 'lucide-react';
 import Button from '../../components/Button';
 import Dialog from '../../components/Dialog';
@@ -10,8 +10,13 @@ import { ConnectionDialog } from './ResearchSettings';
 import ModelConversation from './ModelConversation';
 import ZhiheDraft from './ZhiheDraft';
 import CaseChat from './CaseChat';
-import { generalChatId, type AssistantNavigation, type ComposerDraft } from './caseAssistant';
-import { modelChat, type SessionSummary } from '../../services/modelChat';
+import {
+  generalChatId,
+  type AssistantNavigation,
+  type CaseChatEntry,
+  type ComposerDraft,
+} from './caseAssistant';
+import { modelChat, modelHistory, officialChat } from '../../services/modelChat';
 import {
   invoke,
   labels,
@@ -29,18 +34,64 @@ import {
 } from './research';
 import './research.css';
 
+function ResearchSurface({
+  embedded,
+  visible,
+  normalChat,
+  onClose,
+  actions,
+  children,
+}: {
+  embedded: boolean;
+  visible: boolean;
+  normalChat: boolean;
+  onClose: () => void;
+  actions: ReactNode;
+  children: ReactNode;
+}) {
+  if (embedded)
+    return (
+      <div className={normalChat ? 'ca-inline-chat' : 'ca-inline-research'}>
+        {actions}
+        {children}
+      </div>
+    );
+  return (
+    <Dialog
+      title="案件助手"
+      visible={visible}
+      className={'case-research-dialog' + (normalChat ? ' ca-dialog' : '')}
+      headerActions={actions}
+      onClose={onClose}
+      showFooter={false}
+    >
+      {children}
+    </Dialog>
+  );
+}
+
+function chatProvider(id?: string) {
+  return (['deepseek', 'openai', 'compatible'] as const).find((p) => p === id);
+}
+
 export default function CaseResearch({
   item: initialCase,
   data,
   save,
   onDismiss,
-  initialSession,
+  embedded = false,
+  entry,
+  drafts: sharedDrafts,
+  onEnterCase,
   onOpenCase,
   visible = true,
 }: {
   item?: CaseFile;
   onDismiss?: () => void;
-  initialSession?: SessionSummary;
+  embedded?: boolean;
+  entry?: CaseChatEntry;
+  drafts?: Map<string, ComposerDraft>;
+  onEnterCase?: (id: string, entry: CaseChatEntry) => void;
   onOpenCase?: AssistantNavigation['openCase'];
   visible?: boolean;
   data: Workspace;
@@ -54,9 +105,9 @@ export default function CaseResearch({
     revision?: number;
   }>({
     id: initialCase?.id ?? null,
-    browse: false,
-    sessionId: initialSession?.id,
-    historicalConnection: initialSession?.connection,
+    browse: !!entry?.browse,
+    sessionId: entry?.sessionId,
+    historicalConnection: entry?.connection,
   });
   const drafts = useRef(new Map<string, ComposerDraft>());
   const item =
@@ -78,10 +129,16 @@ export default function CaseResearch({
           .join(' · ');
         return { id: c.id, title: c.title, detail };
       }),
-    drafts: drafts.current,
+    drafts: sharedDrafts ?? drafts.current,
     openCase: onOpenCase,
     browse: location.browse,
-    enter: (id, browse) => setLocation({ id, browse }),
+    enter: (id, browse) => {
+      if (id && onEnterCase) {
+        const connection = mainDraft ? officialChat.profile : chatConnection;
+        if (!connection) throw Error('请先选择模型连接。');
+        onEnterCase(id, { provider: mainDraft ? officialChat.id : provider, connection, browse });
+      } else if (!embedded) setLocation({ id, browse });
+    },
     sessionId: location.sessionId,
     newSession: () =>
       setLocation((prev) => ({
@@ -93,13 +150,15 @@ export default function CaseResearch({
     openSession: (s) => {
       if (s.caseId !== generalChatId && !data.cases.some((c) => c.id === s.caseId && !c.deletedAt))
         throw Error('这个案件目前不在工作区。');
-      if (s.provider !== 'zhihe-main') {
-        const next = (['deepseek', 'openai', 'compatible'] as const).find(
-          (id) => id === s.provider,
-        );
-        if (!next) throw Error('当前版本不支持这段对话的模型服务。');
-        setProvider(next);
+      const next = chatProvider(s.provider);
+      if (!next && s.provider !== officialChat.id)
+        throw Error('当前版本不支持这段对话的模型服务。');
+      if (embedded && s.caseId !== initialCase?.id) throw Error('请选择本案的对话。');
+      if (onEnterCase && s.caseId !== generalChatId) {
+        onEnterCase(s.caseId, { provider: s.provider, connection: s.connection, sessionId: s.id });
+        return;
       }
+      if (next) setProvider(next);
       choseService.current = true;
       setMainDraft(s.provider === 'zhihe-main');
       setAttachmentReview(false);
@@ -111,21 +170,15 @@ export default function CaseResearch({
       });
     },
   };
-  const [open, setOpen] = useState(!!onDismiss),
+  const [open, setOpen] = useState(embedded || !!onDismiss),
     [settings, setSettings] = useState(false),
     [revision, setRevision] = useState(0);
   const [configured, setConfigured] = useState<Partial<Record<Provider, string>>>({}),
-    [provider, setProvider] = useState<Provider>(
-      () =>
-        (['deepseek', 'openai', 'compatible'] as const).find(
-          (p) => p === initialSession?.provider,
-        ) ?? 'zhihe',
-    );
-  const [mainDraft, setMainDraft] = useState(
-    !initialSession || initialSession.provider === 'zhihe-main',
-  );
+    [provider, setProvider] = useState<Provider>(() => chatProvider(entry?.provider) ?? 'zhihe');
+  const [mainDraft, setMainDraft] = useState(!entry || entry.provider === officialChat.id);
   const [mainBusy, setMainBusy] = useState(false);
-  const choseService = useRef(!!initialSession);
+  const choseService = useRef(!!entry);
+  const [restoring, setRestoring] = useState(embedded && !entry);
   const [showServices, setShowServices] = useState(false);
   const [attachmentReview, setAttachmentReview] = useState(false);
   const [installed, setInstalled] = useState<Record<string, boolean>>({});
@@ -172,8 +225,14 @@ export default function CaseResearch({
       modelProfile('compatible'),
       item ? invoke<string | null>('research_thread', { caseId: item.id }) : Promise.resolve(null),
       modelChat.catalog(),
+      embedded && !choseService.current
+        ? modelHistory.list().catch((e) => {
+            if (live) a.setError(String(e));
+            return [];
+          })
+        : Promise.resolve([]),
     ])
-      .then(([s, d, o, shared, url, drivers]) => {
+      .then(([s, d, o, shared, url, drivers, sessions]) => {
         if (!live) return;
         setProfiles({ deepseek: d, openai: o, compatible: shared });
         setInstalled(Object.fromEntries(drivers.map(([id, c]) => [id, c.installed])));
@@ -184,7 +243,13 @@ export default function CaseResearch({
           compatible: shared?.model ?? '',
         };
         setConfigured(c);
-        if (!choseService.current) {
+        const latest = sessions.find(
+          (row) =>
+            row.caseId === scopeId &&
+            (row.provider === officialChat.id || chatProvider(row.provider)),
+        );
+        if (!choseService.current && latest) navigation.openSession(latest);
+        else if (!choseService.current) {
           const web = drivers.find(([id]) => id === 'zhihe-main')?.[1].installed;
           const preferred = (['deepseek', 'openai', 'compatible'] as const).find((k) => !!c[k]);
           setMainDraft(web !== false || (!preferred && !s.configured));
@@ -199,6 +264,9 @@ export default function CaseResearch({
       })
       .catch((e) => {
         if (live) a.setError(String(e));
+      })
+      .finally(() => {
+        if (live) setRestoring(false);
       });
     return () => {
       live = false;
@@ -274,18 +342,18 @@ export default function CaseResearch({
   }
   if (!nativeRuntime) return null;
   return (
-    <section className="case-research">
-      {!onDismiss && (
+    <section className={embedded ? 'case-research-inline' : 'case-research'}>
+      {!embedded && !onDismiss && (
         <Button icon={BookOpenCheck} onClick={() => setOpen(true)}>
           案件助手
         </Button>
       )}
       {open && (
-        <Dialog
-          title="案件助手"
+        <ResearchSurface
+          embedded={embedded}
           visible={visible}
-          className={'case-research-dialog' + (normalChat ? ' ca-dialog' : '')}
-          headerActions={
+          normalChat={normalChat}
+          actions={
             !normalChat && (
               <Button
                 variant="ghost"
@@ -299,7 +367,6 @@ export default function CaseResearch({
             )
           }
           onClose={closeAssistant}
-          showFooter={false}
         >
           {showServices && (
             <Dialog
@@ -378,12 +445,18 @@ export default function CaseResearch({
               </div>
             </Dialog>
           )}
-          {mainDraft ? (
+          {restoring ? (
+            <p className="field-hint" role="status">
+              正在打开本案对话…
+            </p>
+          ) : mainDraft ? (
             <CaseChat
               key={scopeId + (location.sessionId ?? '') + (location.revision ?? '')}
               caseId={scopeId}
               work={item ? { item, data, save } : undefined}
-              onClose={closeAssistant}
+              embedded={embedded}
+              visible={visible}
+              onClose={embedded ? undefined : closeAssistant}
               onServices={() => setShowServices(true)}
               navigation={navigation}
               onBusy={setMainBusy}
@@ -416,7 +489,9 @@ export default function CaseResearch({
                   }
                   caseId={scopeId}
                   work={item ? { item, data, save } : undefined}
-                  onClose={closeAssistant}
+                  embedded={embedded}
+                  visible={visible}
+                  onClose={embedded ? undefined : closeAssistant}
                   onServices={() => setShowServices(true)}
                   navigation={navigation}
                   service={{
@@ -685,7 +760,7 @@ export default function CaseResearch({
               {a.error}
             </p>
           )}
-        </Dialog>
+        </ResearchSurface>
       )}
       {settings && (
         <ConnectionDialog

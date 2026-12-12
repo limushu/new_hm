@@ -15,6 +15,8 @@ writeFileSync(join(root, '.portable'), 'isolated smoke workspace');
 mkdirSync(join(root, 'branding'));
 copyFileSync(resolve('src-tauri/icons/icon.ico'), join(root, 'branding/hm-mark.ico'));
 const prompts = [];
+let finishFirstAnswer;
+const firstAnswer = new Promise((resolve) => (finishFirstAnswer = resolve));
 const loopback = createServer(async (req, res) => {
   if (req.method !== 'POST' || req.url !== '/v1/chat/completions') {
     res.writeHead(404).end();
@@ -35,6 +37,7 @@ const loopback = createServer(async (req, res) => {
         answer = JSON.stringify({ tool: 'read', material: 'M1' });
       else answer = JSON.stringify({ tool: 'materials', query: '本机摘录' });
     }
+    if (prompts.length === 1) await firstAnswer;
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     res.end(
       'data: ' +
@@ -154,14 +157,14 @@ try {
   const generalInput = general.getByLabel('普通对话问题');
   await generalInput.fill('检查 @借款');
   await general.getByRole('option', { name: /借款合同纠纷/ }).click();
-  await expect(generalInput).toHaveValue('检查 ');
-  await expect(general.getByRole('option', { name: /本机摘录.md/ })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await general.getByRole('button', { name: '关闭', exact: true }).click();
-  // Opening a case covers the viewport next to the workspace navigation.
-  await page.getByRole('button', { name: '案件', exact: true }).first().click();
-  await page.getByText('示例 · 借款合同纠纷', { exact: true }).first().click();
   const casePage = page.getByRole('region', { name: '案件详情' });
+  const dlg = casePage.getByRole('tabpanel', { name: '对话', exact: true });
+  await expect(general).toHaveCount(0);
+  await expect(dlg.getByLabel('普通对话问题')).toHaveValue('检查 ');
+  await dlg.getByRole('option', { name: /本机摘录.md/ }).click();
+  await expect(dlg.getByRole('button', { name: '移除本机摘录.md' })).toBeVisible();
+  await casePage.getByRole('tab', { name: '材料', exact: true }).click();
+  await expect(dlg).not.toBeVisible();
   await expect(casePage).toHaveClass(/expanded/);
   const coverage = await casePage.evaluate((el) => ({
     left: el.getBoundingClientRect().left,
@@ -176,11 +179,18 @@ try {
     .locator('.sidebar-bottom')
     .getByRole('button', { name: '案件助手', exact: true })
     .click();
-  const dlg = page.getByRole('dialog', { name: '案件助手' });
+  await expect(dlg.getByLabel('普通对话问题')).toHaveValue('检查 ');
+  await dlg.getByRole('button', { name: '移除本机摘录.md' }).click();
+  await expect(dlg.locator('.ca-workspaces, .ca-inspector')).toHaveCount(0);
+  await dlg.getByRole('button', { name: '查看案件概览' }).click();
+  await expect(dlg.getByRole('complementary', { name: '本案资料栏' })).toContainText(
+    '示例 · 借款合同纠纷',
+  );
+  await dlg.getByRole('button', { name: '收起案情栏' }).click();
   if (process.env.CASE_ASSISTANT_PREVIEWS) {
-    const out = resolve('artifacts/windows-verification/assistant-1.10.4');
+    const out = resolve(process.env.CASE_ASSISTANT_PREVIEWS);
     mkdirSync(out, { recursive: true });
-    await dlg.screenshot({ path: join(out, '案件对话与案卷.png') });
+    await casePage.screenshot({ path: join(out, '案件对话-深色.png') });
   }
   // Exercise the installed native event listener and the regular SQLite/file import use case.
   const dropFile = join(root, '本机拖入的材料.md');
@@ -220,6 +230,12 @@ try {
   const chat = dlg.getByRole('region', { name: '自定义模型服务普通对话' });
   await chat.getByLabel('普通对话问题').fill('请记住青竹');
   await chat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await expect.poll(() => prompts.length).toBe(1);
+  await casePage.getByRole('tab', { name: '脉络', exact: true }).click();
+  await expect(dlg).not.toBeVisible();
+  finishFirstAnswer();
+  await expect.poll(async () => (await invoke('model_history_list')).length).toBe(1);
+  await page.keyboard.press('Control+Shift+J');
   await expect(chat.locator('.ca-answer')).toHaveText('收到青竹', { timeout: 15000 });
   await chat.getByLabel('继续追问').fill('记住的是哪两个字？');
   await chat.getByRole('button', { name: '发送给自定义模型服务' }).click();
@@ -250,6 +266,7 @@ try {
       'PASS: WebView2 website round trip, no completion badge, stop and collect without sending again.',
     );
   }
+  await invoke('set_setting', { key: 'theme', value: 'light' });
   await invoke('quit_app').catch(() => {});
   await expect
     .poll(
@@ -273,10 +290,17 @@ try {
   await page.getByRole('button', { name: '案件', exact: true }).first().click();
   await page.getByText('示例 · 借款合同纠纷', { exact: true }).first().click();
   await page.getByRole('tab', { name: '对话', exact: true }).click();
-  const sessions = page.getByRole('region', { name: '本案对话' });
+  const reopened = page.getByRole('tabpanel', { name: '对话', exact: true });
+  await expect(reopened.locator('.ca-answer')).toHaveCount(2);
+  await expect(
+    reopened.getByRole('region', {
+      name: process.argv.includes('--website') ? '智合普通对话' : '自定义模型服务普通对话',
+    }),
+  ).toBeVisible();
+  await reopened.getByRole('button', { name: '历史对话' }).click();
+  const sessions = reopened.getByRole('region', { name: '本案历史对话' });
   await sessions.getByLabel('搜索历史对话').fill('请记住青竹');
   await sessions.getByRole('button', { name: /请记住青竹/ }).click();
-  const reopened = page.getByRole('dialog', { name: '案件助手', exact: true });
   await expect(reopened.locator('.ca-answer')).toHaveCount(2);
   await expect(reopened.getByRole('button', { name: '已添加到本案待办' })).toBeDisabled();
   await reopened.getByLabel('继续追问').fill('重启后还记得吗？');
@@ -313,8 +337,31 @@ try {
     .click();
   const caseDetails = page.getByRole('region', { name: '案件详情', exact: true });
   await expect(caseDetails.locator('.material-row.is-focused')).toContainText('本机摘录.md');
-  await caseDetails.getByRole('button', { name: '继续对话', exact: true }).click();
+  await caseDetails.getByRole('tab', { name: '对话', exact: true }).click();
   await expect(reopened.locator('.ca-answer').last()).toContainText('山茶七一');
+  if (process.env.CASE_ASSISTANT_PREVIEWS) {
+    const out = resolve(process.env.CASE_ASSISTANT_PREVIEWS);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await caseDetails.screenshot({ path: join(out, '案件对话-浅色.png') });
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    try {
+      const composer = reopened.locator('.ca-composer');
+      await composer.scrollIntoViewIfNeeded();
+      const box = await composer.boundingBox();
+      assert(box && box.x >= 0 && box.x + box.width <= 391 && box.y + box.height <= 845);
+      assert(await caseDetails.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+      await caseDetails.screenshot({ path: join(out, '案件对话-窄屏.png') });
+    } finally {
+      await cdp.send('Emulation.clearDeviceMetricsOverride');
+      await cdp.detach();
+    }
+  }
   console.log(
     'PASS: model-driven file search, two local reading steps, answer and archived source in the same case session.',
   );
@@ -323,6 +370,7 @@ try {
     'PASS: archived drop, case mention, desktop coverage, actual process restart and continued original API session.',
   );
 } finally {
+  finishFirstAnswer();
   blocker.close();
   if (page)
     try {

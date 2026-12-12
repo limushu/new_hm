@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import Button from '../../components/Button';
+import { useBackNavigation } from '../../components/useBackNavigation';
 import AssistantMark from '../../components/AssistantMark';
 import { command } from '../../services/repository';
 import { useAction } from '../../components/useAction';
@@ -73,6 +74,8 @@ export default function CaseChat({
   service = officialChat,
   onConfigure,
   standalone = false,
+  embedded = false,
+  visible = true,
   onClose,
   onServices,
   navigation,
@@ -83,6 +86,8 @@ export default function CaseChat({
   service?: Connection;
   onConfigure?: () => void;
   standalone?: boolean;
+  embedded?: boolean;
+  visible?: boolean;
   onClose?: () => void;
   onServices?: () => void;
   navigation?: AssistantNavigation;
@@ -91,9 +96,10 @@ export default function CaseChat({
     openLabel = website ? '打开智合官方登录页' : '配置模型连接',
     detailsLabel = website ? '继续登录' : '查看模型连接';
   const [caseAgent, setCaseAgent] = useState(() => !!work && canReadCaseFiles(caseId));
-  const [workspaceMenu, setWorkspaceMenu] = useState(
+  const [workspaceExpanded, setWorkspaceMenu] = useState(
     () => window.matchMedia('(min-width: 1180px)').matches,
   );
+  const workspaceMenu = !embedded && workspaceExpanded;
   const workspaceToggle = useRef<HTMLButtonElement>(null);
   const [railWide, setRailWide] = useState(() => window.matchMedia('(min-width: 1180px)').matches);
   useEffect(() => {
@@ -123,7 +129,7 @@ export default function CaseChat({
   }, [workspaceMenu, railWide]);
   const wide = '(min-width: 900px)';
   const [wideScreen, setWideScreen] = useState(() => window.matchMedia(wide).matches);
-  const [wideInspector, setWideInspector] = useState(true),
+  const [wideInspector, setWideInspector] = useState(!embedded),
     [narrowInspector, setNarrowInspector] = useState(false);
   const inspector = !!work && (wideScreen ? wideInspector : narrowInspector);
   const toggleInspector = (value: boolean) =>
@@ -139,7 +145,7 @@ export default function CaseChat({
     return () => query.removeEventListener('change', resize);
   }, []);
   useEffect(() => {
-    if (!narrowInspector || wideScreen) return;
+    if (!visible || !narrowInspector || wideScreen) return;
     const escape = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -150,7 +156,7 @@ export default function CaseChat({
     };
     document.addEventListener('keydown', escape, true);
     return () => document.removeEventListener('keydown', escape, true);
-  }, [narrowInspector, wideScreen]);
+  }, [narrowInspector, wideScreen, visible]);
   const files = useMemo(
     () =>
       work?.data.materials.filter(
@@ -159,7 +165,11 @@ export default function CaseChat({
     [work?.data.materials, caseId],
   );
   const draftKey = (id: string) => JSON.stringify([id, service.id, service.profile]);
-  const savedDraft = navigation?.sessionId ? undefined : navigation?.drafts.get(draftKey(caseId));
+  const currentDraftKey = draftKey(caseId);
+  const savedDraft = navigation?.sessionId ? undefined : navigation?.drafts.get(currentDraftKey);
+  useEffect(() => {
+    if (embedded && navigation?.browse) navigation.drafts.delete(currentDraftKey);
+  }, [embedded, navigation?.browse, navigation?.drafts, currentDraftKey]);
   const [refs, setRefs] = useState<ContextPart[]>(() => savedDraft?.refs ?? []),
     [account, setAccount] = useState(false);
   const [draft, setDraft] = useState<(WorkDraft & { index: number }) | null>(null);
@@ -175,6 +185,12 @@ export default function CaseChat({
   }
   const [historyOpen, setHistoryOpen] = useState(false),
     [voiceActive, setVoiceActive] = useState(false);
+  const historyToggle = useRef<HTMLButtonElement>(null);
+  function closeHistory() {
+    setHistoryOpen(false);
+    historyToggle.current?.focus();
+  }
+  useBackNavigation(closeHistory, 30, embedded && visible && historyOpen);
   const [composerVersion, setComposerVersion] = useState(0);
   const a = useAction(),
     { setError } = a;
@@ -229,15 +245,15 @@ export default function CaseChat({
     collect,
   } = chat;
   useEffect(() => {
-    if (stream.current && (turns.length || pending))
+    if (visible && stream.current && (turns.length || pending))
       stream.current.scrollTop = stream.current.scrollHeight;
-  }, [turns.length, pending]);
+  }, [turns.length, pending, visible]);
   useEffect(() => {
     if (draft)
       stream.current?.querySelector<HTMLElement>('.ca-draft textarea,.ca-draft input')?.focus();
   }, [draft?.id]);
   useEffect(() => {
-    if (!account) return;
+    if (!visible || !account) return;
     const close = (e: PointerEvent) => {
       if (!(e.target as Element).closest('.ca-account,.ca-status')) setAccount(false);
     };
@@ -254,7 +270,7 @@ export default function CaseChat({
       document.removeEventListener('pointerdown', close);
       document.removeEventListener('keydown', key, true);
     };
-  }, [account]);
+  }, [account, visible]);
   function enterCase(id: string | null, text: string, browse = !!id) {
     if (!navigation || a.busy || editing) return;
     const source = draftKey(caseId),
@@ -314,6 +330,7 @@ export default function CaseChat({
       );
   }
   const empty = !turns.length && !pending && !chat.waitingQuestion;
+  const threadTitle = turns[0]?.question || pending || chat.waitingQuestion || '新对话';
   const [snapshot, setSnapshot] = useState('');
   async function getDocument(index: number, name: string) {
     if (!chat.handle) return;
@@ -342,7 +359,7 @@ export default function CaseChat({
     >
       <header className="ca-header">
         <div className="ca-identity">
-          {navigation && (
+          {navigation && !embedded && (
             <button
               ref={workspaceToggle}
               type="button"
@@ -360,7 +377,7 @@ export default function CaseChat({
               <PanelLeft size={18} />
             </button>
           )}
-          {work && navigation?.openCase ? (
+          {work && navigation?.openCase && !embedded ? (
             <button
               type="button"
               className="ca-project-link"
@@ -374,13 +391,15 @@ export default function CaseChat({
           ) : (
             <AssistantMark size={21} />
           )}
-          <strong>{work && caseAgent ? '案件智能体' : '案件助手'}</strong>
-          {work && !navigation?.openCase && (
+          <strong title={embedded ? threadTitle : undefined}>
+            {embedded ? threadTitle : work && caseAgent ? '案件智能体' : '案件助手'}
+          </strong>
+          {work && !embedded && !navigation?.openCase && (
             <span className="ca-case-name" title={work.item.title}>
               {work.item.title}
             </span>
           )}
-          {work && navigation && (
+          {work && navigation && !embedded && (
             <button
               type="button"
               className="ca-icon ca-return"
@@ -400,6 +419,7 @@ export default function CaseChat({
               className="ca-icon"
               title="历史对话"
               aria-label="历史对话"
+              ref={historyToggle}
               aria-expanded={historyOpen}
               disabled={a.busy || editing}
               onClick={() => {
@@ -408,6 +428,7 @@ export default function CaseChat({
               }}
             >
               <History size={17} />
+              {embedded && <span className="ca-history-label">历史</span>}
             </button>
           )}
           {work && !historyOpen && (
@@ -514,9 +535,13 @@ export default function CaseChat({
       {historyOpen && navigation && (
         <ChatHistory
           cases={navigation.cases}
-          openSession={navigation.openSession}
+          openSession={(row) => {
+            if (row.id !== chat.handle) navigation.openSession(row);
+          }}
           caseId={caseId}
-          close={() => setHistoryOpen(false)}
+          caseOnly={embedded}
+          currentId={chat.handle}
+          close={closeHistory}
         />
       )}
       <div className="ca-work-area" hidden={historyOpen}>
@@ -566,7 +591,13 @@ export default function CaseChat({
                 <span className="ca-welcome-mark">
                   <AssistantMark size={30} />
                 </span>
-                <h2>{work ? '今天要推进哪件事？' : '今天想讨论什么？'}</h2>
+                <h2>
+                  {embedded
+                    ? '本案想从哪里着手？'
+                    : work
+                      ? '今天要推进哪件事？'
+                      : '今天想讨论什么？'}
+                </h2>
               </div>
             ) : (
               <div className="ca-messages" role="log" aria-live="polite">
@@ -830,6 +861,7 @@ export default function CaseChat({
             )}
             <ChatComposer
               key={composerVersion}
+              visible={visible}
               pick={archive.pick}
               locked={archive.busy || chat.opening}
               onVoiceActivity={setVoiceActive}
@@ -921,7 +953,7 @@ export default function CaseChat({
               />
             )}
             <CaseInspector
-              openSession={navigation?.openSession}
+              openSession={embedded ? undefined : navigation?.openSession}
               sessionId={chat.handle}
               openCase={navigation?.openCase}
               overlay={!wideScreen}

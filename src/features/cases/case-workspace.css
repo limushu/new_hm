@@ -105,6 +105,64 @@
   height: 16px;
   stroke-width: 1.8;
 }
+
+.case-page.case-redesigned[data-tab='conversations'] {
+  overflow: hidden;
+  padding-bottom: 0;
+}
+.case-page[data-tab='conversations'] .case-toolbar {
+  flex: none;
+}
+.case-page[data-tab='conversations'] .case-toolbar > span {
+  color: var(--text);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.case-page.case-redesigned[data-tab='conversations'] .case-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  max-width: none;
+  padding: 0;
+}
+.case-page.case-redesigned[data-tab='conversations'] .case-properties,
+.case-page .case-title-row[hidden],
+#case-conversation-panel[hidden] {
+  display: none;
+}
+.case-page.case-redesigned[data-tab='conversations'] .case-tabs {
+  flex: none;
+  margin: 0;
+  padding-inline: clamp(12px, 3cqw, 36px);
+  position: relative;
+  top: auto;
+}
+.case-page.case-redesigned .case-tabs #case-tab-conversations[aria-selected='true'] {
+  color: var(--accent-text);
+  border-bottom-color: var(--accent-text);
+}
+#case-conversation-panel,
+.case-research-inline,
+.ca-inline-chat {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+}
+.ca-inline-research {
+  overflow: auto;
+  align-self: center;
+  width: min(100%, 48rem);
+  padding: 18px clamp(14px, 4cqw, 36px) max(20px, var(--safe-bottom));
+}
+.ca-inline-research > button:first-child {
+  display: flex;
+  margin-left: auto;
+}
 @container case-panel (max-width: 600px) {
   .case-page.case-redesigned .case-body {
     padding: 12px 20px 24px;

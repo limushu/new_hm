@@ -52,6 +52,10 @@ export type ContextPart = {
   file?: FileRef;
 };
 export type ComposerDraft = { question: string; refs: ContextPart[] };
+export type CaseChatEntry = Pick<SessionSummary, 'provider' | 'connection'> & {
+  sessionId?: string;
+  browse?: boolean;
+};
 export type AssistantNavigation = {
   cases: { id: string; title: string; detail: string }[];
   drafts: Map<string, ComposerDraft>;

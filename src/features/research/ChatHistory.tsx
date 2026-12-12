@@ -8,6 +8,7 @@ export default function ChatHistory({
   cases,
   openSession,
   caseId,
+  caseOnly = false,
   close,
   busy = false,
   currentId,
@@ -15,6 +16,7 @@ export default function ChatHistory({
   cases: Pick<AssistantNavigation['cases'][number], 'id' | 'title'>[];
   openSession: (row: SessionSummary) => void;
   caseId: string;
+  caseOnly?: boolean;
   close?: () => void;
   busy?: boolean;
   currentId?: string | null;
@@ -28,7 +30,7 @@ export default function ChatHistory({
   const matches = rows.filter(
     (r) =>
       (r.caseId === generalChatId || names.has(r.caseId)) &&
-      (!onlyCase || r.caseId === caseId) &&
+      (!(caseOnly || onlyCase) || r.caseId === caseId) &&
       [r.title, names.get(r.caseId) ?? '独立对话'].some((s) =>
         s.toLocaleLowerCase().includes(needle),
       ),
@@ -36,7 +38,7 @@ export default function ChatHistory({
   return (
     <section
       className={close ? 'ca-history' : 'ca-history ca-case-history'}
-      aria-label={close ? '本机历史对话' : '本案对话'}
+      aria-label={caseOnly ? '本案历史对话' : close ? '本机历史对话' : '本案对话'}
     >
       <header>
         {close && (
@@ -44,7 +46,7 @@ export default function ChatHistory({
             <ChevronLeft size={17} />
           </button>
         )}
-        <h2>{close ? '历史对话' : '本案对话'}</h2>
+        <h2>{caseOnly ? '本案历史对话' : close ? '历史对话' : '本案对话'}</h2>
       </header>
       <div className="ca-history-filters">
         <label>
@@ -52,13 +54,13 @@ export default function ChatHistory({
           <input
             autoFocus={!!close}
             type="search"
-            placeholder={close ? '搜索标题或案名' : '搜索本案对话'}
+            placeholder={close && !caseOnly ? '搜索标题或案名' : '搜索本案对话'}
             aria-label="搜索历史对话"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
         </label>
-        {close && caseId !== generalChatId && (
+        {close && !caseOnly && caseId !== generalChatId && (
           <button type="button" aria-pressed={onlyCase} onClick={() => setOnlyCase(!onlyCase)}>
             {onlyCase ? '仅本案' : '所有案件'}
           </button>
@@ -84,7 +86,7 @@ export default function ChatHistory({
             <span>
               <strong>{row.title}</strong>
               <small>
-                {close
+                {close && !caseOnly
                   ? (names.get(row.caseId) ?? '独立对话')
                   : ({
                       'zhihe-main': '智合',
