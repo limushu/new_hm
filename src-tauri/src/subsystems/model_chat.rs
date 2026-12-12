@@ -47,6 +47,14 @@ pub fn case_assistant_tool(
     case_tools::run(&store, &case_id, tool)
 }
 #[tauri::command(async)]
+pub fn model_context_budget(
+    window: WebviewWindow,
+    draft: context::ContextDraft,
+) -> DriverResult<context::ContextBudget> {
+    local(&window)?;
+    window.state::<ModelChat>().context_budget(draft)
+}
+#[tauri::command(async)]
 pub fn model_pending_turn(
     window: WebviewWindow,
     case_id: String,

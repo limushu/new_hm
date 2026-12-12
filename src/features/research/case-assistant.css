@@ -1351,16 +1351,20 @@
   flex: 1 1 0;
 }
 .ca-inline-chat .ca-header {
-  min-height: 48px;
+  min-height: 42px;
   padding: 2px 0;
   border-bottom: 0;
 }
 .ca-inline-chat :is(.ca-welcome, .ca-messages, .ca-dock) {
-  width: 100%;
+  width: min(100%, 54rem);
+  margin-inline: auto;
   padding-inline: 0;
 }
 .ca-inline-chat .ca-scroll {
   scrollbar-gutter: auto;
+}
+.ca-inline-chat .ca-messages {
+  padding-top: 12px;
 }
 .ca-inline-chat .ca-answer {
   max-width: 48rem;

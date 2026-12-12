@@ -48,6 +48,7 @@ import {
   type Connection,
 } from '../../services/modelChat';
 import ChatComposer from './ChatComposer';
+import { useContextBudget } from './ContextMeter';
 import CaseInspector from './CaseInspector';
 import ChatHistory from './ChatHistory';
 import CaseWorkspaceNav from './CaseWorkspaceNav';
@@ -244,6 +245,16 @@ export default function CaseChat({
     send,
     collect,
   } = chat;
+  const contextBudget = useContextBudget(
+    caseId,
+    service,
+    chat.handle,
+    caseAgent,
+    question,
+    refs,
+    turns.length,
+    !!pending || chat.opening || !visible,
+  );
   useEffect(() => {
     if (visible && stream.current && (turns.length || pending))
       stream.current.scrollTop = stream.current.scrollHeight;
@@ -861,6 +872,7 @@ export default function CaseChat({
             )}
             <ChatComposer
               key={composerVersion}
+              budget={contextBudget}
               visible={visible}
               pick={archive.pick}
               locked={archive.busy || chat.opening}

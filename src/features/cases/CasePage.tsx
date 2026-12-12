@@ -1,4 +1,5 @@
 import Button from '../../components/Button';
+import AssistantMark from '../../components/AssistantMark';
 import { useBackNavigation } from '../../components/useBackNavigation';
 import Dialog from '../../components/Dialog';
 import RetainedView from '../../components/RetainedView';
@@ -48,7 +49,6 @@ import {
   Network,
   Ellipsis,
   Wallet,
-  MessagesSquare,
 } from 'lucide-react';
 import type { CaseFile, CaseInput, SaveAction, Workspace, WorkScope } from '../../domain/types';
 import { createCaseHeaderQueue } from '../../domain/caseHeaderQueue';
@@ -100,11 +100,11 @@ export default function CasePage({
   const tabs = [
     { id: 'overview', label: '脉络', Icon: LayoutDashboard },
     { id: 'materials', label: '材料', Icon: Files },
-    ...(nativeRuntime && !draft
-      ? [{ id: 'conversations', label: '对话', Icon: MessagesSquare }]
-      : []),
     { id: 'relations', label: '人员', Icon: Network },
     { id: 'finance', label: '费用', Icon: Wallet },
+    ...(nativeRuntime && !draft
+      ? [{ id: 'conversations', label: '案件助手', Icon: AssistantMark }]
+      : []),
   ];
   const [materialScope, setMaterialScope] = useState<WorkScope>(caseScope);
   const [financeScope, setFinanceScope] = useState<WorkScope>(caseScope);
@@ -318,26 +318,10 @@ export default function CasePage({
         aria-label="案件详情"
         data-tab={tab}
       >
-        <div className="case-toolbar">
-          <button className="icon-button" title="返回看板" onClick={onClose}>
+        <header className="case-toolbar">
+          <button className="icon-button case-back" title="返回看板" onClick={onClose}>
             <ChevronLeft />
           </button>
-          <span title={item.title}>案件 / {draft ? '新建案件' : item.title}</span>
-          <button className="expand-action" onClick={() => setExpanded(!expanded)}>
-            <Expand />
-            {expanded ? '收起为侧页' : '展开案件'}
-          </button>
-          {saved && (
-            <button
-              className="icon-button case-more-action"
-              aria-label="案件管理"
-              onClick={() => setMoreOpen(true)}
-            >
-              <Ellipsis />
-            </button>
-          )}
-        </div>
-        <div className="case-body">
           <div className="case-title-row">
             <BookOpen className="case-page-icon" aria-hidden="true" />
             <textarea
@@ -428,6 +412,36 @@ export default function CasePage({
               />
             </div>
           </div>
+          <div className="case-heading-actions">
+            <span className="save-state" aria-live="polite">
+              {saving || headerPending
+                ? '保存中…'
+                : saved
+                  ? title.trim() === item.title
+                    ? '已保存'
+                    : '名称待保存'
+                  : '填写名称后保存'}
+            </span>
+            <button
+              className="expand-action icon-button"
+              aria-label={expanded ? '收起为侧页' : '展开案件'}
+              title={expanded ? '收起为侧页' : '展开案件'}
+              onClick={() => setExpanded(!expanded)}
+            >
+              <Expand />
+            </button>
+            {saved && (
+              <button
+                className="icon-button case-more-action"
+                aria-label="案件管理"
+                onClick={() => setMoreOpen(true)}
+              >
+                <Ellipsis />
+              </button>
+            )}
+          </div>
+        </header>
+        <div className="case-body">
           {localError && (
             <p className="error-message" role="alert">
               {localError}
@@ -465,19 +479,10 @@ export default function CasePage({
                   }
                 }}
               >
-                <Icon aria-hidden="true" />
+                <Icon size={17} aria-hidden="true" />
                 {label}
               </button>
             ))}
-            <span className="save-state" aria-live="polite">
-              {saving || headerPending
-                ? '保存中…'
-                : saved
-                  ? title.trim() === item.title
-                    ? '已保存'
-                    : '名称待保存'
-                  : '填写名称后保存'}
-            </span>
           </nav>
           {!saved ? (
             <div className="empty-case">

@@ -1,48 +1,91 @@
 /* Core case layout: one contract for side panels, phones and landscape. */
 .case-page.case-redesigned {
   scrollbar-gutter: stable;
+  --case-gutter: clamp(12px, 2.4cqw, 32px);
 }
 .case-page.case-redesigned .case-toolbar {
-  gap: 8px;
+  display: grid;
+  grid-template-columns: auto minmax(10rem, 1fr) minmax(10rem, auto) auto;
+  grid-template-areas: 'back title properties actions';
+  align-items: center;
+  gap: 0 12px;
+  flex: none;
   border: 0;
-  min-height: 44px;
-  padding: 0 12px;
+  min-height: 52px;
+  padding: 4px var(--case-gutter);
+}
+.case-toolbar .case-back {
+  grid-area: back;
+}
+.case-toolbar .case-title-row {
+  grid-area: title;
+  min-width: 0;
+}
+.case-toolbar .case-properties {
+  grid-area: properties;
+  max-width: min(38cqw, 32rem);
+}
+.case-toolbar .case-name-confirm {
+  grid-column: 2 / -1;
+  grid-row: 2;
+  margin: 0;
+}
+.case-toolbar .case-heading-actions {
+  grid-area: actions;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.case-toolbar .case-heading-actions .expand-action {
+  margin: 0;
+}
+.case-toolbar .case-heading-actions .save-state {
+  padding-inline: 4px;
+}
+.case-toolbar .case-heading-actions svg {
+  width: 16px;
+  height: 16px;
+}
+.case-toolbar .case-title-row:focus-within {
+  box-shadow: 0 1px var(--accent);
 }
 .case-page.case-redesigned .case-more-action {
   margin-left: auto;
   flex: none;
 }
 .case-page.case-redesigned .case-body {
-  max-width: 960px;
+  max-width: none;
   margin: 0 auto;
   width: 100%;
   flex: 1 0 auto;
-  padding: 20px 40px 32px;
+  padding: 0 var(--case-gutter) 24px;
 }
 .case-page.case-redesigned .case-title-row {
-  gap: 10px;
-  align-items: flex-start;
+  gap: 8px;
+  align-items: center;
 }
 .case-page.case-redesigned .case-page-icon {
-  width: 22px;
-  height: 22px;
-  margin-top: 6px;
-  color: var(--muted);
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 0;
+  color: var(--accent-text);
   fill: none;
 }
 .case-page.case-redesigned .page-title-input {
   resize: none;
   overflow: hidden;
-  min-height: 32px;
-  line-height: 1.4;
+  min-height: 26px;
+  font-size: var(--text-heading);
+  line-height: 1.35;
 }
-.case-page.case-redesigned .case-body .case-properties {
+.case-page.case-redesigned .case-toolbar .case-properties {
   display: flex;
   flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 12px;
-  margin: 12px 0 0;
+  margin: 0;
 }
 .case-page.case-redesigned .case-properties > div > span {
   display: none;
@@ -75,7 +118,7 @@
   align-items: center;
   gap: 12px;
   padding: 0;
-  margin: 8px 0 20px;
+  margin: 0 0 10px;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
@@ -107,6 +150,13 @@
   width: 16px;
   height: 16px;
   stroke-width: 1.8;
+}
+.case-page.case-redesigned .case-tabs #case-tab-conversations {
+  margin-inline-start: auto;
+  gap: 6px;
+}
+.case-page .case-tabs .assistant-mark {
+  color: var(--accent-text);
 }
 
 .case-page.case-redesigned[data-tab='conversations'] {
@@ -159,8 +209,20 @@
   margin-left: auto;
 }
 @container case-panel (max-width: 600px) {
+  .case-page.case-redesigned .case-toolbar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'back title actions' 'properties properties properties';
+    gap: 0 6px;
+  }
+  .case-toolbar .case-properties {
+    max-width: 100%;
+  }
+  .case-toolbar .case-name-confirm {
+    grid-row: 3;
+    grid-column: 1 / -1;
+  }
   .case-page.case-redesigned .case-body {
-    padding: 12px 20px 24px;
+    padding: 0 var(--case-gutter) 20px;
   }
   .case-page.case-redesigned .case-body .case-tabs {
     gap: 4px;
@@ -169,7 +231,7 @@
     flex: 1;
     padding-inline: 2px;
   }
-  .case-page.case-redesigned .case-tabs .save-state {
+  .case-page.case-redesigned .case-heading-actions .save-state {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -180,6 +242,9 @@
 @container case-panel (max-width: 360px) {
   .case-tabs > button > svg {
     display: none;
+  }
+  .case-page.case-redesigned .case-body .case-tabs > button {
+    font-size: var(--text-sm);
   }
 }
 

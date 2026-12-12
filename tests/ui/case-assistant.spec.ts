@@ -1,6 +1,29 @@
 import { expect, test } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 const shots = 'docs/design/current';
+test('用量环区分本轮文字与模型回执，中文草稿和窄屏可核对', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const chat = page.getByRole('region', { name: '智合普通对话' });
+  const input = chat.getByLabel('普通对话问题');
+  await input.fill('案'.repeat(5461) + 'x');
+  const toggle = chat.getByRole('button', { name: '上下文用量，本轮文字 50%' });
+  await toggle.click();
+  const panel = page.getByRole('region', { name: '上下文用量明细' });
+  await expect(panel).toContainText('16,384 / 32,768 字节');
+  await expect(panel).toContainText('服务方未提供模型窗口用量');
+  const box = await panel.boundingBox();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+  await page.keyboard.press('Escape');
+  await expect(toggle).toBeFocused();
+  await input.fill('案'.repeat(11000));
+  await chat.getByRole('button', { name: '上下文用量，本轮文字 超额' }).click();
+  await expect(panel).toContainText('超出 232 字节');
+  await input.fill('a');
+  await expect(chat.getByRole('button', { name: '上下文用量，本轮文字 <1%' })).toBeVisible();
+});
 test('案件工作区可以恢复会话和创建新会话，窄屏导航可收起', async ({ page }) => {
   await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: '案件助手', exact: true }).click();

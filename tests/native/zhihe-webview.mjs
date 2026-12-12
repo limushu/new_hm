@@ -227,7 +227,7 @@ export async function verifyWebReply(page, dialog, root) {
     const details = page.getByRole('region', { name: '案件详情', exact: true });
     await details.getByRole('tab', { name: '脉络', exact: true }).click();
     await expect(dialog).not.toBeVisible();
-    await details.getByRole('tab', { name: '对话', exact: true }).click();
+    await details.getByRole('tab', { name: '案件助手', exact: true }).click();
     await expect(chat.getByLabel('继续追问')).toHaveValue('未发送的虚构草稿');
     await expect(chat.locator('.research-turn')).toHaveCount(2);
   } finally {

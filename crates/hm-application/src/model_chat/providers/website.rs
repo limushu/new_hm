@@ -1,6 +1,7 @@
 //! Ordinary conversations on the authenticated page. Device history owns pending
 //! turns. The adapter stores only the visible conversation and message identity.
 use super::error;
+use crate::model_chat::context::WEB_TEXT_BYTES;
 use crate::model_chat::{ChoiceGroup, Decision, Interaction};
 use hm_runtime::platform::DriverResult;
 use serde::{Deserialize, Serialize};
@@ -128,7 +129,7 @@ impl Conversation {
             || !valid_id(&r.round)
             || r.count != d.target().count + 1
             || r.question.trim().is_empty()
-            || r.question.len() > 32768
+            || r.question.len() > WEB_TEXT_BYTES
         {
             return Err(error("main_chat_changed"));
         }
@@ -169,7 +170,10 @@ impl Conversation {
     }
     pub async fn run(page: &impl Page, t: &crate::model_chat::Exchange<'_>) -> DriverResult<Reply> {
         let question = t.input.question.trim();
-        if Uuid::parse_str(t.case_id).is_err() || question.is_empty() || question.len() > 32768 {
+        if Uuid::parse_str(t.case_id).is_err()
+            || question.is_empty()
+            || question.len() > WEB_TEXT_BYTES
+        {
             return Err(error("research_arguments_invalid"));
         }
         let previous = Self::previous(t.cursor, t.case_id)?;

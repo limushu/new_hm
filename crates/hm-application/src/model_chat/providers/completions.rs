@@ -5,6 +5,9 @@ use super::{
     profiles::{self as chat, ModelConfig, ModelProvider},
     LIMIT,
 };
+use crate::model_chat::context::{
+    ModelUsage, API_TEXT_BYTES as MAX_TEXT, ATTACHMENT_BYTES as MAX_WIRE, HISTORY_TURNS,
+};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use hm_core::Store;
 use hm_runtime::platform::{DriverResult, IdentityDriver};
@@ -15,8 +18,6 @@ use std::{collections::HashSet, time::Duration};
 use tokio::sync::watch;
 
 const MAX_FILES: usize = 8;
-const MAX_WIRE: usize = 16 * 1024 * 1024;
-const MAX_TEXT: usize = 128 * 1024;
 
 pub use crate::model_chat::{FileRef, Past, Question};
 #[derive(Serialize)]
@@ -34,6 +35,7 @@ pub struct Request {
 pub struct End {
     pub state: &'static str,
     pub answer: String,
+    pub usage: Option<ModelUsage>,
 }
 
 fn file(
@@ -126,7 +128,7 @@ pub fn build(
     if chat::describe(p, &config)?.connection != connection {
         return Err(error("research_endpoint_expired"));
     }
-    if past.len() > 32 || input.question.trim().is_empty() {
+    if past.len() > HISTORY_TURNS || input.question.trim().is_empty() {
         return Err(error("research_arguments_invalid"));
     }
     let mut messages = vec![json!({"role":"system","content":chat::BRIEF})];
@@ -204,6 +206,7 @@ struct Events {
     finished: bool,
     done: bool,
     length: bool,
+    input_tokens: Option<u64>,
 }
 impl Events {
     fn dispatch(&mut self, emit: &mut impl FnMut(&str) -> DriverResult<()>) -> DriverResult<()> {
@@ -219,6 +222,9 @@ impl Events {
             serde_json::from_str(&payload).map_err(|_| error("research_protocol_invalid"))?;
         if v.get("error").is_some() {
             return Err(error("research_remote_error"));
+        }
+        if let Some(n) = v["usage"]["prompt_tokens"].as_u64() {
+            self.input_tokens = Some(n);
         }
         let choice = &v["choices"][0];
         if let Some(s) = choice["delta"]["content"].as_str() {
@@ -272,9 +278,11 @@ pub async fn stream(
         return Ok(End {
             state: "stopped",
             answer: String::new(),
+            usage: None,
         });
     }
     let mut events = Events::default();
+    let window_tokens = req.config.context_window(req.provider);
     let outcome = tokio::select! {biased;
         _=cancel.changed()=>Ok("stopped"),
         result=async{
@@ -285,7 +293,11 @@ pub async fn stream(
             if chat::local(&base){client=client.no_proxy();}
             let mut request=client.build().map_err(|_|error("research_offline"))?.post(base.join("chat/completions").map_err(|_|error("research_model_endpoint_invalid"))?);
             if !req.config.token.is_empty(){request=request.bearer_auth(&req.config.token);}
-            let mut res=request.json(&json!({"model":req.config.model,"messages":req.messages,"stream":true}))
+            let mut body = json!({"model":req.config.model,"messages":req.messages,"stream":true});
+            if req.provider != ModelProvider::Compatible {
+                body["stream_options"] = json!({"include_usage":true});
+            }
+            let mut res=request.json(&body)
                 .send().await.map_err(|_|error("research_interrupted"))?;
             if !res.status().is_success(){return Err(error(match res.status().as_u16(){401|403=>"research_unauthorized",402|429=>"research_limited",400|404|415=>"research_model_invalid",_=>"research_remote_error"}));}
             if !res.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v|v.to_str().ok()).is_some_and(|v| v.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("text/event-stream")) {return Err(error("research_protocol_invalid"));}
@@ -304,6 +316,10 @@ pub async fn stream(
     Ok(End {
         state: outcome,
         answer: events.answer,
+        usage: events.input_tokens.map(|input_tokens| ModelUsage {
+            input_tokens,
+            window_tokens,
+        }),
     })
 }
 #[cfg(test)]
@@ -447,6 +463,7 @@ mod tests {
                 config: ModelConfig {
                     token: "".into(),
                     endpoint: Some(url),
+                    window_tokens: None,
                     model: "fixture".into(),
                 },
                 messages: vec![],
@@ -498,13 +515,15 @@ mod tests {
             let v: Value = serde_json::from_slice(&raw).unwrap();
             assert_eq!(v["stream"], true);
             assert_eq!(v["messages"][0]["content"], "synthetic content");
-            sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"part1\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"part2\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n").unwrap();
+            assert!(v.get("stream_options").is_none());
+            sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"part1\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"part2\"},\"finish_reason\":\"stop\"}]}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":64,\"total_tokens\":69}}\n\ndata: [DONE]\n\n").unwrap();
         });
         let req = Request {
             provider: ModelProvider::Compatible,
             config: ModelConfig {
                 token: "".into(),
                 endpoint: Some(endpoint),
+                window_tokens: None,
                 model: "fixture".into(),
             },
             messages: vec![json!({"role":"user","content":"synthetic content"})],
@@ -519,6 +538,13 @@ mod tests {
         .unwrap();
         assert_eq!(end.state, "complete");
         assert_eq!(end.answer, "part1part2");
+        assert_eq!(
+            end.usage,
+            Some(ModelUsage {
+                input_tokens: 64,
+                window_tokens: None
+            })
+        );
         assert_eq!(chunks, ["part1", "part2"]);
         server.join().unwrap();
     }

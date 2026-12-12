@@ -133,17 +133,20 @@ export function caseContext({ item, data }: Pick<CaseWork, 'item' | 'data'>): Co
   ];
   return parts.filter((p) => p.text.trim());
 }
-export function messageForAssistant(question: string, parts: readonly ContextPart[]) {
-  const text = question.trim();
-  if (!text) throw Error('请先写下想讨论的问题。');
+export function composeAssistantText(question: string, parts: readonly ContextPart[]) {
   const excerpts = parts.filter((p) => !p.file);
-  if (excerpts.some((p) => !p.text.trim())) throw Error('引用的摘录为空，请补充正文或移除。');
   return [
-    text,
+    question.trim(),
     ...excerpts.map(
       (p) => '以下是我提供的材料摘录，请直接阅读正文。\n【' + p.label + '】\n' + p.text,
     ),
   ].join('\n\n');
+}
+export function messageForAssistant(question: string, parts: readonly ContextPart[]) {
+  if (!question.trim()) throw Error('请先写下想讨论的问题。');
+  if (parts.some((p) => !p.file && !p.text.trim()))
+    throw Error('引用的摘录为空，请补充正文或移除。');
+  return composeAssistantText(question, parts);
 }
 export type WorkDraft = {
   id: string;

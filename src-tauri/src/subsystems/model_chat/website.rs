@@ -120,10 +120,10 @@ async fn resolve(
 ) -> DriverResult<Outcome> {
     tokio::select! {
         biased;
-        _ = cancel.wait_for(|v| *v) => Ok(Outcome { state: Finish::Stopped, answer: String::new(), cursor: None, documents: vec![],interaction:None,suggestions:vec![] }),
+        _ = cancel.wait_for(|v| *v) => Ok(Outcome { state: Finish::Stopped, answer: String::new(), cursor: None, documents: vec![],interaction:None,suggestions:vec![],usage:None }),
         reply = result => {
             let reply = reply?;
-            Ok(Outcome { state: if reply.interaction.is_some(){Finish::Waiting}else{Finish::Complete}, answer: reply.answer, cursor: Some(reply.cursor), documents: reply.documents,interaction:reply.interaction,suggestions:reply.suggestions })
+            Ok(Outcome { state: if reply.interaction.is_some(){Finish::Waiting}else{Finish::Complete}, answer: reply.answer, cursor: Some(reply.cursor), documents: reply.documents,interaction:reply.interaction,suggestions:reply.suggestions,usage:None })
         }
     }
 }

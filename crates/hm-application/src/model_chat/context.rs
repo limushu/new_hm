@@ -1,0 +1,248 @@
+//! The same selection is used for the composer preview and every model call.
+use super::{agent, err, FileRef, HistoryMode, ModelChat, Past, Question, Scope};
+use hm_runtime::platform::DriverResult;
+use serde::{Deserialize, Serialize};
+
+pub const HISTORY_TURNS: usize = 32;
+pub const API_TEXT_BYTES: usize = 128 * 1024;
+pub const WEB_TEXT_BYTES: usize = 32 * 1024;
+pub const ATTACHMENT_BYTES: usize = 16 * 1024 * 1024;
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelUsage {
+    pub input_tokens: u64,
+    pub window_tokens: Option<u64>,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct Size {
+    text: usize,
+    files: usize,
+}
+impl Size {
+    fn add(self, other: Self) -> Self {
+        Self {
+            text: self.text.saturating_add(other.text),
+            files: self.files.saturating_add(other.files),
+        }
+    }
+    pub(super) fn input(text: usize, files: &[FileRef], mode: HistoryMode) -> Self {
+        let mut size = Self { text, files: 0 };
+        if mode == HistoryMode::Messages {
+            for file in files {
+                size.files = size.files.saturating_add(file.size);
+                if file.mime == "text/plain" {
+                    size.text = size
+                        .text
+                        .saturating_add(file.size)
+                        .saturating_add(file.name.len());
+                }
+            }
+        }
+        size
+    }
+    pub(super) fn question(input: &Question, mode: HistoryMode) -> Self {
+        Self::input(input.question.len(), &input.files, mode)
+    }
+    fn turn(turn: &Past) -> Self {
+        let mut size = Self::question(&turn.input, HistoryMode::Messages);
+        size.text = size.text.saturating_add(turn.answer.len());
+        size
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextBudget {
+    pub mode: HistoryMode,
+    pub limit_bytes: usize,
+    pub input_bytes: usize,
+    pub history_bytes: usize,
+    pub included_turns: usize,
+    pub omitted_turns: usize,
+    pub last_model: Option<ModelUsage>,
+    #[serde(skip)]
+    required_file_bytes: usize,
+}
+impl ContextBudget {
+    pub(super) fn check(&self) -> DriverResult<()> {
+        if self.input_bytes > self.limit_bytes {
+            return Err(err("model_context_too_long"));
+        }
+        if self.required_file_bytes > ATTACHMENT_BYTES {
+            return Err(err("research_attachment_large"));
+        }
+        Ok(())
+    }
+}
+
+/// Preserve the whole current task, including its tool exchanges. Add complete
+/// turns from newest to oldest. Never skip an intervening turn to fit an older one.
+pub(super) fn plan(mode: HistoryMode, past: &[Past], tools: &[Past], draft: Size) -> ContextBudget {
+    let web = mode == HistoryMode::ProviderSession;
+    let limit = if web { WEB_TEXT_BYTES } else { API_TEXT_BYTES };
+    let required = if web {
+        draft
+    } else {
+        tools.iter().fold(draft, |sum, t| sum.add(Size::turn(t)))
+    };
+    let mut used = required;
+    let mut kept = 0;
+    if !web {
+        for turn in past
+            .iter()
+            .rev()
+            .take(HISTORY_TURNS.saturating_sub(tools.len()))
+        {
+            let next = used.add(Size::turn(turn));
+            if next.text > limit || next.files > ATTACHMENT_BYTES {
+                break;
+            }
+            used = next;
+            kept += 1;
+        }
+    }
+    ContextBudget {
+        mode,
+        limit_bytes: limit,
+        input_bytes: required.text,
+        history_bytes: used.text - required.text,
+        included_turns: kept,
+        omitted_turns: if web { 0 } else { past.len() - kept },
+        last_model: None,
+        required_file_bytes: required.files,
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextDraft {
+    pub case_id: String,
+    pub provider: String,
+    pub connection: String,
+    pub conversation_id: Option<String>,
+    pub case_agent: bool,
+    pub text_bytes: usize,
+    pub files: Vec<FileRef>,
+}
+impl ModelChat {
+    /// No provider call and no document reads. Only a matching session checkpoint
+    /// can contribute history or a previous model measurement.
+    pub fn context_budget(&self, draft: ContextDraft) -> DriverResult<ContextBudget> {
+        let mode = self.driver(&draft.provider)?.capabilities().history;
+        let scope = Scope {
+            case_id: draft.case_id,
+            provider: draft.provider,
+            connection: draft.connection,
+        };
+        let bytes = draft.text_bytes.saturating_add(if draft.case_agent {
+            agent::PROMPT_PREFIX.len()
+        } else {
+            0
+        });
+        let size = Size::input(bytes, &draft.files, mode);
+        let Some(id) = draft.conversation_id else {
+            return Ok(plan(mode, &[], &[], size));
+        };
+        let measure = |t: &super::Thread| {
+            let mut budget = plan(mode, &t.past, &[], size);
+            if mode == HistoryMode::Messages {
+                budget.omitted_turns += t.earlier_turns.unwrap_or(0);
+            }
+            budget.last_model = t.last_usage.clone();
+            budget
+        };
+        if let Some(t) = self.lock()?.threads.get(&id) {
+            return if t.scope == scope {
+                Ok(measure(t))
+            } else {
+                Err(err("model_thread_changed"))
+            };
+        }
+        self.history()?
+            .checkpoint(&id, &scope)?
+            .as_ref()
+            .map(measure)
+            .ok_or_else(|| err("model_thread_changed"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn turn(question: &str, answer: &str) -> Past {
+        Past {
+            input: Question {
+                question: question.into(),
+                files: vec![],
+            },
+            answer: answer.into(),
+        }
+    }
+
+    #[test]
+    fn protect_current_tool_work_and_keep_only_a_contiguous_recent_history() {
+        let past = [
+            turn("old", "x"),
+            turn(&"卷".repeat(24000), "旧"),
+            turn("new", "答"),
+        ];
+        let tools = [turn("查流水", "read")];
+        let draft = Size::input(72000, &[], HistoryMode::Messages);
+        let budget = plan(HistoryMode::Messages, &past, &tools, draft);
+        assert_eq!((budget.included_turns, budget.omitted_turns), (1, 2));
+        assert_eq!(budget.history_bytes, "new答".len());
+        assert_eq!(budget.input_bytes, 72000 + "查流水read".len());
+        assert!(budget.check().is_ok());
+        let too_large = Size::input(API_TEXT_BYTES, &[], HistoryMode::Messages);
+        assert_eq!(
+            plan(HistoryMode::Messages, &[], &tools, too_large)
+                .check()
+                .unwrap_err()
+                .code,
+            "model_context_too_long"
+        );
+    }
+
+    #[test]
+    fn web_counts_only_this_submission_and_file_sizes_follow_the_api_transport() {
+        let file = FileRef {
+            id: "m".into(),
+            name: "证据.txt".into(),
+            mime: "text/plain".into(),
+            size: 65,
+            digest: "d".into(),
+        };
+        let files = [file];
+        let web = HistoryMode::ProviderSession;
+        let api = HistoryMode::Messages;
+        let recent = [turn("不在网页提交量内", "好")];
+        let web_budget = plan(web, &recent, &[], Size::input(WEB_TEXT_BYTES, &files, web));
+        assert_eq!(
+            (web_budget.input_bytes, web_budget.history_bytes),
+            (WEB_TEXT_BYTES, 0)
+        );
+        assert!(web_budget.check().is_ok());
+        assert!(
+            plan(web, &[], &[], Size::input(WEB_TEXT_BYTES + 1, &[], web))
+                .check()
+                .is_err()
+        );
+        assert_eq!(Size::input(3, &files, api).text, 3 + 65 + "证据.txt".len());
+        let mut image = files[0].clone();
+        image.mime = "image/png".into();
+        image.size = ATTACHMENT_BYTES;
+        let prior = [Past {
+            input: Question {
+                question: "prior".into(),
+                files: files.into(),
+            },
+            answer: "ok".into(),
+        }];
+        let budget = plan(api, &prior, &[], Size::input(3, &[image], api));
+        assert_eq!((budget.input_bytes, budget.omitted_turns), (3, 1));
+        assert!(budget.check().is_ok());
+    }
+}

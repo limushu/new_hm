@@ -1,0 +1,85 @@
+.case-assistant .ca-meter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.case-assistant .ca-meter-toggle:hover,
+.case-assistant .ca-meter-toggle[aria-expanded='true'] {
+  color: var(--text);
+  background: var(--wash);
+}
+.ca-meter-ring {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  border-radius: 50%;
+  background: conic-gradient(
+    var(--meter-ink, var(--accent-text)) var(--fill, 0%),
+    var(--line-strong) 0
+  );
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+}
+.ca-meter-toggle[data-over],
+.ca-meter-panel .ca-meter-over {
+  --meter-ink: var(--amber-text);
+  color: var(--amber-text);
+}
+.ca-meter-panel {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  overflow: auto;
+  margin: 0;
+  padding: 15px 17px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--popup);
+  color: var(--text);
+  box-shadow: var(--sheet-shadow);
+  text-align: start;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.ca-meter-panel > strong {
+  font-size: 14px;
+}
+.ca-meter-stat {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+}
+.ca-meter-stat b {
+  color: var(--accent-text);
+}
+.ca-meter-panel small,
+.ca-meter-panel p {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.ca-meter-panel p {
+  margin: 6px 0 0;
+}
+@container (max-width: 560px) {
+  .ca-meter-kind {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .ca-meter-kind {
+    display: none;
+  }
+  .ca-send-tools {
+    gap: 2px;
+  }
+}

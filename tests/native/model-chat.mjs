@@ -42,7 +42,7 @@ const loopback = createServer(async (req, res) => {
     res.end(
       'data: ' +
         JSON.stringify({ choices: [{ delta: { content: answer } }] }) +
-        '\n\ndata: [DONE]\n\n',
+        '\n\ndata: {"choices":[],"usage":{"prompt_tokens":256,"total_tokens":270}}\n\ndata: [DONE]\n\n',
     );
   } catch {
     res.writeHead(400).end();
@@ -178,7 +178,12 @@ try {
   await generalInput.fill('检查 @借款');
   await general.getByRole('option', { name: /借款合同纠纷/ }).click();
   const casePage = page.getByRole('region', { name: '案件详情' });
-  const dlg = casePage.getByRole('tabpanel', { name: '对话', exact: true });
+  const dlg = casePage.getByRole('tabpanel', { name: '案件助手', exact: true });
+  const tabs = casePage.getByRole('tablist', { name: '案件功能' });
+  await expect(tabs.getByRole('tab').last()).toHaveText('案件助手');
+  await expect(tabs.getByRole('tab').last().locator('.assistant-mark')).toBeVisible();
+  const headingBox = await casePage.locator('.case-toolbar').boundingBox();
+  assert(headingBox && headingBox.height < 90, 'desktop case header should fit a compact row');
   await expect(general).toHaveCount(0);
   await expect(dlg.getByLabel('普通对话问题')).toHaveValue('检查 ');
   await dlg.getByRole('option', { name: /本机摘录.md/ }).click();
@@ -216,7 +221,7 @@ try {
     await casePage.screenshot({ path: join(out, '案件对话-深色.png') });
     await casePage.getByRole('tab', { name: '材料', exact: true }).click();
     await casePage.screenshot({ path: join(out, '案件材料-深色.png') });
-    await casePage.getByRole('tab', { name: '对话', exact: true }).click();
+    await casePage.getByRole('tab', { name: '案件助手', exact: true }).click();
   }
   // Exercise the installed native event listener and the regular SQLite/file import use case.
   const dropFile = join(root, '本机拖入的材料.md');
@@ -266,6 +271,11 @@ try {
   await chat.getByLabel('继续追问').fill('记住的是哪两个字？');
   await chat.getByRole('button', { name: '发送给自定义模型服务' }).click();
   await expect(chat.locator('.ca-answer').last()).toHaveText('青竹', { timeout: 15000 });
+  await chat.getByRole('button', { name: /上下文用量，提交文字/ }).click();
+  const breakdown = chat.getByRole('region', { name: '上下文用量明细' });
+  await expect(breakdown).toContainText('256 tokens · 窗口大小未知');
+  await expect(breakdown).toContainText('带入最近 2 轮');
+  await page.keyboard.press('Escape');
   assert.equal(prompts.length, 2);
   assert.deepEqual(
     prompts[1].map((m) => m.role),
@@ -315,8 +325,8 @@ try {
   await page.getByRole('button', { name: '案件', exact: true }).first().waitFor();
   await page.getByRole('button', { name: '案件', exact: true }).first().click();
   await page.getByText('示例 · 借款合同纠纷', { exact: true }).first().click();
-  await page.getByRole('tab', { name: '对话', exact: true }).click();
-  const reopened = page.getByRole('tabpanel', { name: '对话', exact: true });
+  await page.getByRole('tab', { name: '案件助手', exact: true }).click();
+  const reopened = page.getByRole('tabpanel', { name: '案件助手', exact: true });
   await expect(reopened.locator('.ca-answer')).toHaveCount(2);
   await expect(
     reopened.getByRole('region', {
@@ -363,7 +373,7 @@ try {
     .click();
   const caseDetails = page.getByRole('region', { name: '案件详情', exact: true });
   await expect(caseDetails.locator('.material-row.is-focused')).toContainText('本机摘录.md');
-  await caseDetails.getByRole('tab', { name: '对话', exact: true }).click();
+  await caseDetails.getByRole('tab', { name: '案件助手', exact: true }).click();
   await expect(reopened.locator('.ca-answer').last()).toContainText('山茶七一');
   if (process.env.CASE_ASSISTANT_PREVIEWS) {
     const out = resolve(process.env.CASE_ASSISTANT_PREVIEWS);
@@ -380,7 +390,7 @@ try {
       const mobileHeader = await caseHeaderBounds(caseDetails);
       await caseDetails.getByRole('tab', { name: '材料', exact: true }).click();
       assertSameCaseHeader(mobileHeader, await caseHeaderBounds(caseDetails));
-      await caseDetails.getByRole('tab', { name: '对话', exact: true }).click();
+      await caseDetails.getByRole('tab', { name: '案件助手', exact: true }).click();
       const composer = reopened.locator('.ca-composer');
       await composer.scrollIntoViewIfNeeded();
       const box = await composer.boundingBox();

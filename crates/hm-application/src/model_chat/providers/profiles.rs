@@ -63,6 +63,23 @@ pub struct ModelConfig {
     pub model: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub endpoint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_tokens: Option<u64>,
+}
+impl ModelConfig {
+    pub(super) fn context_window(&self, provider: ModelProvider) -> Option<u64> {
+        self.window_tokens
+            .filter(|n| *n > 0)
+            .or(match (provider, self.model.as_str()) {
+                // Published model specifications also cover profiles saved before window metadata.
+                (ModelProvider::Deepseek, "deepseek-flash" | "deepseek-v4-pro") => Some(1_048_576),
+                (ModelProvider::Openai, "gpt-4.1" | "gpt-4.1-2025-04-14") => Some(1_047_576),
+                (ModelProvider::Openai, "gpt-4o" | "gpt-4o-2024-08-06" | "gpt-4o-2024-11-20") => {
+                    Some(128_000)
+                }
+                _ => None,
+            })
+    }
 }
 #[derive(Serialize)]
 pub struct ModelProfile {
@@ -177,12 +194,18 @@ pub fn models(
     token: &str,
 ) -> DriverResult<Vec<String>> {
     let (base, key) = credentials(d, p, endpoint, token)?;
+    Ok(model_metadata(&base, &key)?
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect())
+}
+fn model_metadata(base: &Url, key: &str) -> DriverResult<Vec<(String, Option<u64>)>> {
     let r = request(
-        client(&base)?.get(
+        client(base)?.get(
             base.join("models")
                 .map_err(|_| error("research_model_endpoint_invalid"))?,
         ),
-        &key,
+        key,
     )
     .send()
     .map_err(|_| error("research_offline"))?;
@@ -196,7 +219,12 @@ pub fn models(
             v["id"]
                 .as_str()
                 .filter(|s| !s.is_empty() && s.len() <= 180)
-                .map(str::to_owned)
+                .map(|id| {
+                    (
+                        id.to_owned(),
+                        v["context_window"].as_u64().filter(|n| *n > 0),
+                    )
+                })
         })
         .take(3000)
         .collect())
@@ -213,12 +241,19 @@ pub fn save_profile(
         return Err(error("research_model_invalid"));
     }
     let (base, token) = credentials(d, p, endpoint, token)?;
-    if p != ModelProvider::Compatible && !models(d, p, None, &token)?.iter().any(|m| m == model) {
-        return Err(error("research_model_invalid"));
-    }
+    let window_tokens = if p == ModelProvider::Compatible {
+        None
+    } else {
+        model_metadata(&base, &token)?
+            .into_iter()
+            .find(|(id, _)| id == model)
+            .ok_or_else(|| error("research_model_invalid"))?
+            .1
+    };
     let config = ModelConfig {
         token,
         model: model.to_owned(),
+        window_tokens,
         endpoint: (p == ModelProvider::Compatible).then(|| base.to_string()),
     };
     d.save(

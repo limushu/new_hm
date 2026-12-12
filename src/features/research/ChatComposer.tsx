@@ -15,11 +15,13 @@ import type { Material } from '../../domain/types';
 import { canCiteMaterial, materialReference } from './materialReference';
 import { VoiceInput } from '../../components/VoiceTextArea';
 import { errorMessage } from '../../services/errors';
-import { runCaseTool, type CaseTool } from '../../services/modelChat';
+import { runCaseTool, type CaseTool, type ContextBudget } from '../../services/modelChat';
+import ContextMeter from './ContextMeter';
 
 import type { AssistantNavigation, ContextPart } from './caseAssistant';
 
 type Props = {
+  budget?: ContextBudget;
   visible: boolean;
   caseId: string;
   cases?: AssistantNavigation['cases'];
@@ -447,6 +449,11 @@ export default function ChatComposer(p: Props) {
           )}
         </div>
         <div className="ca-send-tools">
+          <ContextMeter
+            budget={p.budget}
+            editing={!!p.question.trim() || !!p.refs.length}
+            pending={p.pending}
+          />
           <VoiceInput
             compact
             value={p.question}

@@ -1,6 +1,7 @@
 //! Case- and connection-bound conversation lifecycle. Drivers own provider protocols and secrets.
 pub mod agent;
 pub mod case_tools;
+pub mod context;
 mod contracts;
 pub mod documents;
 pub mod excerpt;
@@ -34,6 +35,10 @@ struct Thread {
     scope: Scope,
     cursor: Option<String>,
     past: Vec<Past>,
+    #[serde(default)]
+    earlier_turns: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_usage: Option<context::ModelUsage>,
     touched: u64,
 }
 struct Pending {
@@ -233,6 +238,8 @@ impl ModelChat {
                     scope: scope.clone(),
                     cursor: None,
                     past: incoming.history.clone(),
+                    earlier_turns: Some(0),
+                    last_usage: None,
                     touched: 0,
                 },
             };
@@ -377,13 +384,17 @@ impl ModelChat {
             .clone();
         let steps = job.agent.map(|r| r.steps).unwrap_or_default();
         thread.cursor = out.cursor;
+        thread.last_usage = out.usage;
         if cap.history == HistoryMode::Messages {
             thread.past.push(Past {
                 input: incoming.input,
                 answer: out.answer.clone(),
             });
-            if thread.past.len() > 32 {
-                thread.past.drain(..thread.past.len() - 32);
+            if thread.past.len() > context::HISTORY_TURNS {
+                let removed = thread.past.len() - context::HISTORY_TURNS;
+                thread.earlier_turns =
+                    Some(thread.earlier_turns.unwrap_or(0).saturating_add(removed));
+                thread.past.drain(..removed);
             }
         }
         let mut s = self.lock()?;
@@ -455,11 +466,13 @@ impl Drop for Changing<'_> {
 fn validate(input: &Input, cap: Capabilities) -> DriverResult<()> {
     if let Some(display) = &input.display {
         if display.question.trim().is_empty()
-            || display.question.len() > 128 * 1024
             || display.refs.len() > 8
             || display.refs.iter().any(|s| s.len() > 2048)
         {
             return Err(err("research_arguments_invalid"));
+        }
+        if display.question.len() > context::API_TEXT_BYTES {
+            return Err(err("model_context_too_long"));
         }
     }
     if !cap.installed {
@@ -480,19 +493,21 @@ fn validate(input: &Input, cap: Capabilities) -> DriverResult<()> {
         || input.connection.is_empty()
         || input.connection.len() > 160
         || input.input.question.trim().is_empty()
-        || input.input.question.len() > 128 * 1024
-        || input.history.len() > 32
+        || input.history.len() > context::HISTORY_TURNS
         || ((input.conversation_id.is_some() || cap.history == HistoryMode::ProviderSession)
             && !input.history.is_empty())
     {
         return Err(err("research_arguments_invalid"));
+    }
+    if input.input.question.len() > context::API_TEXT_BYTES {
+        return Err(err("model_context_too_long"));
     }
     if input
         .history
         .iter()
         .map(|t| t.input.question.len() + t.answer.len())
         .sum::<usize>()
-        > 128 * 1024
+        > context::API_TEXT_BYTES
     {
         return Err(err("research_arguments_invalid"));
     }

@@ -186,8 +186,6 @@ export function useModelConversation({
       return;
     const labels = original?.labels ?? refs.map((p) => p.label);
     const payload = original ? text : messageForAssistant(text, refs);
-    if (!original && website && new TextEncoder().encode(payload).length > 32768)
-      throw Error('本次提问和引用文字较长，请删减或分两次发送。');
     if (!original) beforeSend();
     if (!original) setQuestion('');
     setPending(text);

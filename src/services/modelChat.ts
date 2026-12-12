@@ -7,6 +7,24 @@ export type Access = { status: ModelStatus; connection: string | null; model: st
 export type FileRef = { id: string; name: string; mime: string; size: number; digest: string };
 export type Input = { question: string; files: FileRef[] };
 export type History = Input & { answer: string };
+export type ContextBudget = {
+  mode: 'messages' | 'providerSession';
+  limitBytes: number;
+  inputBytes: number;
+  historyBytes: number;
+  includedTurns: number;
+  omittedTurns: number;
+  lastModel: { inputTokens: number; windowTokens: number | null } | null;
+};
+export type ContextDraft = {
+  caseId: string;
+  provider: string;
+  connection: string;
+  conversationId: string | null;
+  caseAgent: boolean;
+  textBytes: number;
+  files: FileRef[];
+};
 export type Interaction = {
   id: string;
   prompt: string;
@@ -96,6 +114,8 @@ export type Capabilities = {
   collectReply: boolean;
 };
 export const modelChat = {
+  contextBudget: (draft: ContextDraft) =>
+    nativeInvoke<ContextBudget>('model_context_budget', { draft }),
   recoverNext: (caseId: string, provider: string, connection: string, conversationId: string) =>
     nativeInvoke<PendingTurn | null>('model_recover_next', {
       caseId,

@@ -72,6 +72,24 @@ Object.assign(window, {
           : [];
       if (name === 'model_history_open') return savedTurns.slice();
       if (name === 'model_pending_turn') return null;
+      if (name === 'model_context_budget') {
+        const draft = args.draft as {
+          provider: string;
+          conversationId: string | null;
+          textBytes: number;
+        };
+        const web = draft.provider === 'zhihe-main';
+        const previous = !!draft.conversationId && !web;
+        return {
+          mode: web ? 'providerSession' : 'messages',
+          limitBytes: web ? 32768 : 131072,
+          inputBytes: draft.textBytes,
+          historyBytes: previous ? 36 : 0,
+          includedTurns: previous ? 1 : 0,
+          omittedTurns: 0,
+          lastModel: previous ? { inputTokens: 480, windowTokens: 8000 } : null,
+        };
+      }
       if (name === 'case_assistant_tool') {
         calls.push({ name, args });
         return { label: '案卷材料目录', text: '验收条件.docx', total: 1, truncated: false };

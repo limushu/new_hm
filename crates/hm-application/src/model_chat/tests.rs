@@ -85,6 +85,7 @@ impl ModelDriver for Fake {
                 .push((t.cursor.map(str::to_string), t.past.len()));
             if self.id == "agent-forms" {
                 let complete = |answer: &str, cursor: &str| Outcome {
+                    usage: None,
                     state: Finish::Complete,
                     answer: answer.into(),
                     cursor: Some(cursor.into()),
@@ -106,6 +107,7 @@ impl ModelDriver for Fake {
                     if t.decision.is_none() {
                         (t.record)("delivery-one")?;
                         return Ok(Outcome {
+                            usage: None,
                             state: Finish::Waiting,
                             answer: String::new(),
                             cursor: Some("delivery-one".into()),
@@ -133,6 +135,7 @@ impl ModelDriver for Fake {
                 }
                 if t.decision.is_none() {
                     return Ok(Outcome {
+                        usage: None,
                         state: Finish::Waiting,
                         answer: String::new(),
                         cursor: Some("original delivery".into()),
@@ -156,6 +159,7 @@ impl ModelDriver for Fake {
             if t.input.question == "wait" {
                 let _ = cancel.wait_for(|v| *v).await;
                 return Ok(Outcome {
+                    usage: None,
                     interaction: None,
                     suggestions: vec![],
                     documents: vec![],
@@ -166,6 +170,10 @@ impl ModelDriver for Fake {
             }
             emit(Event::Delta("yes".into()))?;
             Ok(Outcome {
+                usage: (self.id == "metered").then_some(context::ModelUsage {
+                    input_tokens: 400,
+                    window_tokens: Some(8000),
+                }),
                 interaction: None,
                 suggestions: vec![],
                 documents: if t.input.question == "请交付示例" {
@@ -269,6 +277,58 @@ async fn pending_interaction_survives_restart_is_scoped_and_does_not_resubmit() 
 }
 fn sink(_: Event) -> DriverResult<()> {
     Ok(())
+}
+
+#[tokio::test]
+async fn next_request_matches_the_budget_after_restart_and_does_not_borrow_another_case() {
+    let dir = tempfile::tempdir().unwrap();
+    let driver = Arc::new(Fake::new("metered", HistoryMode::Messages));
+    let make = || {
+        ModelChat::new([driver.clone() as Arc<dyn ModelDriver>])
+            .with_history(dir.path().join("context.db"))
+    };
+    let long = "案".repeat(24_000);
+    let mut request = req("metered", None, &long);
+    request.display = Some(history::DisplayQuestion {
+        question: "旧问题".into(),
+        refs: vec![],
+    });
+    let session = make()
+        .send(request, &sink)
+        .await
+        .unwrap()
+        .conversation_id
+        .unwrap();
+    let draft = |case_id: &str| context::ContextDraft {
+        case_id: case_id.into(),
+        provider: "metered".into(),
+        connection: "p".into(),
+        conversation_id: Some(session.clone()),
+        case_agent: false,
+        text_bytes: long.len(),
+        files: vec![],
+    };
+    let app = make();
+    let next = app.context_budget(draft(CASE)).unwrap();
+    assert_eq!(
+        (next.input_bytes, next.included_turns, next.omitted_turns),
+        (72000, 0, 1)
+    );
+    assert_eq!(next.last_model.unwrap().input_tokens, 400);
+    assert!(app
+        .context_budget(draft(&Uuid::new_v4().to_string()))
+        .is_err());
+    let mut followup = req("metered", Some(session.clone()), &long);
+    followup.display = Some(history::DisplayQuestion {
+        question: "新问题".into(),
+        refs: vec![],
+    });
+    app.send(followup, &sink).await.unwrap();
+    assert_eq!(driver.seen.lock().unwrap().last().unwrap().1, 0);
+    assert_eq!(app.history().unwrap().turns(&session).unwrap().len(), 2);
+    assert!(app
+        .context_budget(draft(&Uuid::new_v4().to_string()))
+        .is_err());
 }
 
 #[tokio::test]
@@ -447,6 +507,18 @@ async fn long_conversation_keeps_recent_context_available() {
             .conversation_id;
     }
     assert_eq!(d.seen.lock().unwrap().last().unwrap().1, 32);
+    let budget = s
+        .context_budget(context::ContextDraft {
+            case_id: CASE.into(),
+            provider: "a".into(),
+            connection: "p".into(),
+            conversation_id: handle,
+            case_agent: false,
+            text_bytes: 5,
+            files: vec![],
+        })
+        .unwrap();
+    assert_eq!((budget.included_turns, budget.omitted_turns), (32, 6));
 }
 #[tokio::test]
 async fn device_history_survives_restart_without_crossing_case_or_connection() {

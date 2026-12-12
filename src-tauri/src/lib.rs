@@ -318,6 +318,7 @@ pub fn run() {
             subsystems::sync::sync_apply_pending,
             subsystems::sync::sync_resolve,
             subsystems::model_chat::model_catalog,
+            subsystems::model_chat::model_context_budget,
             subsystems::model_chat::model_history_list,
             subsystems::model_chat::model_pending_turn,
             subsystems::model_chat::model_recover_next,

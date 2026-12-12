@@ -141,6 +141,7 @@ pub enum Finish {
     Waiting,
 }
 pub struct Outcome {
+    pub usage: Option<super::context::ModelUsage>,
     pub state: Finish,
     pub answer: String,
     pub cursor: Option<String>,

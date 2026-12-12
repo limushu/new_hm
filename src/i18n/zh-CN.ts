@@ -112,6 +112,7 @@ export const operationMessages: Record<string, string> = {
   model_driver_unavailable: '此设备没有安装所选模型的连接驱动',
   model_thread_changed: '这个话题属于另一个案件或模型连接，或已结束。请开始新话题',
   agent_case_required: '请先进入案件工作区，再使用案卷查阅。',
+  model_context_too_long: '本轮文字超过提交额度，请缩短问题或分批引用材料。',
   model_request_repeated: '这条消息已提交过。请先查看答复，以免重复发送。',
   model_history_unavailable: '本机对话历史暂时无法读写，请检查磁盘空间和权限。',
   model_reply_unavailable: '已结束检查。当前会话没有待接收的答复，可以继续提问。',
