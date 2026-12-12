@@ -305,6 +305,14 @@ try {
   assert.equal(latest.steps[2].source.id, material);
   assert.equal(latest.steps[2].source.offset, 2400);
   assert.equal(latest.question, '查阅本机摘录并核对末尾代号');
+  await trail
+    .getByRole('button', { name: /本机摘录.md/ })
+    .last()
+    .click();
+  const caseDetails = page.getByRole('region', { name: '案件详情', exact: true });
+  await expect(caseDetails.locator('.material-row.is-focused')).toContainText('本机摘录.md');
+  await caseDetails.getByRole('button', { name: '继续对话', exact: true }).click();
+  await expect(reopened.locator('.ca-answer').last()).toContainText('山茶七一');
   console.log(
     'PASS: model-driven file search, two local reading steps, answer and archived source in the same case session.',
   );

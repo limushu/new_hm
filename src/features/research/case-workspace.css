@@ -12,7 +12,7 @@
   background: var(--surface-soft);
 }
 .ca-workspaces button,
-.ca-workspace-search {
+.ca-workspaces .ca-workspace-search {
   width: 100%;
   display: flex;
   align-items: center;
@@ -85,6 +85,23 @@
 }
 .ca-mode span {
   white-space: nowrap;
+}
+.ca-composer-bar > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.case-assistant .ca-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
 }
 .ca-composer-bar .ca-mode[aria-pressed='true'] {
   color: var(--accent-text);
