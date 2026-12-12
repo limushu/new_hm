@@ -860,7 +860,7 @@ export default function CasePage({
             </>
           )}
         </div>
-        {saved && !inChat && (
+        {saved && (
           <CaseQuickActions
             caseId={item.id}
             data={data}

@@ -140,6 +140,21 @@
   position: relative;
   top: auto;
 }
+.case-page[data-tab='conversations'] .case-quick-actions {
+  gap: 4px;
+  padding: 3px 12px max(3px, var(--safe-bottom));
+}
+.case-page.case-redesigned[data-tab='conversations'] .case-quick-actions > button {
+  flex: 0 1 7rem;
+  min-height: 44px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.case-page.case-redesigned[data-tab='conversations'] .case-quick-actions > button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
 .case-page.case-redesigned .case-tabs #case-tab-conversations[aria-selected='true'] {
   color: var(--accent-text);
   border-bottom-color: var(--accent-text);

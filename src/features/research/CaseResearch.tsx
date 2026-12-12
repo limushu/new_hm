@@ -91,7 +91,7 @@ export default function CaseResearch({
   embedded?: boolean;
   entry?: CaseChatEntry;
   drafts?: Map<string, ComposerDraft>;
-  onEnterCase?: (id: string, entry: CaseChatEntry) => void;
+  onEnterCase?: (id: string, entry?: CaseChatEntry) => void;
   onOpenCase?: AssistantNavigation['openCase'];
   visible?: boolean;
   data: Workspace;
@@ -134,6 +134,10 @@ export default function CaseResearch({
     browse: location.browse,
     enter: (id, browse) => {
       if (id && onEnterCase) {
+        if (!browse) {
+          onEnterCase(id);
+          return;
+        }
         const connection = mainDraft ? officialChat.profile : chatConnection;
         if (!connection) throw Error('请先选择模型连接。');
         onEnterCase(id, { provider: mainDraft ? officialChat.id : provider, connection, browse });
