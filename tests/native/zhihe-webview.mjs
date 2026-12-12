@@ -27,7 +27,10 @@ async function localSite(root) {
         const meta = await fetch('http://127.0.0.1:' + port + '/json/version').then((r) =>
           r.json(),
         );
-        const browser = await chromium.connectOverCDP(meta.webSocketDebuggerUrl);
+        // Keep WebView2 in charge of native downloads in its persistent profile.
+        const browser = await chromium.connectOverCDP(meta.webSocketDebuggerUrl, {
+          noDefaults: true,
+        });
         const view = browser
           .contexts()
           .flatMap((c) => c.pages())
