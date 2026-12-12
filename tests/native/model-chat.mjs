@@ -282,9 +282,10 @@ try {
   await chat.getByLabel('继续追问').fill('记住的是哪两个字？');
   await chat.getByRole('button', { name: '发送给自定义模型服务' }).click();
   await expect(chat.locator('.ca-answer').last()).toHaveText('青竹', { timeout: 15000 });
-  await chat.getByRole('button', { name: /上下文用量，提交文字/ }).click();
+  await chat.getByRole('button', { name: /模型上下文，270 tokens/ }).click();
   const breakdown = chat.getByRole('region', { name: '上下文用量明细' });
-  await expect(breakdown).toContainText('256 tokens · 窗口大小未知');
+  await expect(breakdown).toContainText('256 输入 + 14 输出 tokens');
+  await breakdown.getByText('本机发送预算').click();
   await expect(breakdown).toContainText('带入最近 2 轮');
   await page.keyboard.press('Escape');
   assert.equal(prompts.length, 2);

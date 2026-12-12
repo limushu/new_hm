@@ -42,6 +42,11 @@ pub struct SavedTurn {
     pub suggestions: Vec<String>,
     #[serde(rename = "fileIds")]
     pub file_ids: std::collections::BTreeMap<String, String>,
+    #[serde(
+        rename = "fileErrors",
+        skip_serializing_if = "std::collections::BTreeMap::is_empty"
+    )]
+    pub file_errors: std::collections::BTreeMap<String, String>,
 }
 pub struct HistoryStore {
     path: PathBuf,
@@ -64,6 +69,8 @@ impl HistoryStore {
         CREATE TABLE IF NOT EXISTS turn_agent_steps(seq INTEGER PRIMARY KEY REFERENCES turns(seq) ON DELETE CASCADE,steps TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS output_positions(seq INTEGER PRIMARY KEY REFERENCES turns(seq) ON DELETE CASCADE,cursor TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS assistant_jobs(session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE, request_id TEXT UNIQUE NOT NULL, data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS word_drafts(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,digest TEXT NOT NULL,content BLOB NOT NULL,PRIMARY KEY(seq,name));
+        CREATE TABLE IF NOT EXISTS output_errors(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(seq,name));
         CREATE TABLE IF NOT EXISTS archived_outputs(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,material_id TEXT NOT NULL,PRIMARY KEY(seq,name));").map_err(storage)?;
         Ok(db)
     }
@@ -187,7 +194,8 @@ impl HistoryStore {
         let mut query=db.prepare("SELECT question,answer,refs,state,receipts,documents,
             (SELECT json_group_object(a.name,a.material_id) FROM archived_outputs a WHERE a.seq=turns.seq),s.provider,
             (SELECT items FROM turn_suggestions WHERE seq=turns.seq),
-            (SELECT steps FROM turn_agent_steps WHERE seq=turns.seq)
+            (SELECT steps FROM turn_agent_steps WHERE seq=turns.seq),
+            (SELECT json_group_object(e.name,e.code) FROM output_errors e WHERE e.seq=turns.seq)
             FROM turns JOIN sessions s ON s.id=turns.session_id LEFT JOIN turn_outputs USING(seq)
             WHERE session_id=? ORDER BY seq").map_err(storage)?;
         let rows = query
@@ -203,6 +211,7 @@ impl HistoryStore {
                     r.get::<_, String>(7)?,
                     r.get::<_, Option<String>>(8)?,
                     r.get::<_, Option<String>>(9)?,
+                    r.get::<_, String>(10)?,
                 ))
             })
             .map_err(storage)?;
@@ -218,6 +227,7 @@ impl HistoryStore {
                 provider,
                 suggestions,
                 steps,
+                file_errors,
             ) = row.map_err(storage)?;
             let documents = match documents {
                 Some(json) => serde_json::from_str(&json).map_err(storage)?,
@@ -242,6 +252,7 @@ impl HistoryStore {
                     .map_err(storage)?
                     .unwrap_or_default(),
                 file_ids: serde_json::from_str(&files).map_err(storage)?,
+                file_errors: serde_json::from_str(&file_errors).map_err(storage)?,
             })
         })
         .collect()
@@ -253,11 +264,36 @@ impl HistoryStore {
         name: &str,
         id: &str,
     ) -> DriverResult<String> {
-        let count=self.open()?.execute("INSERT INTO archived_outputs(seq,name,material_id) SELECT seq,?1,?2 FROM turns WHERE session_id=?3 ORDER BY seq LIMIT 1 OFFSET ?4 ON CONFLICT(seq,name) DO UPDATE SET material_id=excluded.material_id",params![name,id,session,i64::try_from(turn).map_err(storage)?]).map_err(storage)?;
+        let mut db = self.open()?;
+        let tx = db.transaction().map_err(storage)?;
+        let seq: i64 = tx
+            .query_row(
+                "SELECT seq FROM turns WHERE session_id=? ORDER BY seq LIMIT 1 OFFSET ?",
+                params![session, i64::try_from(turn).map_err(storage)?],
+                |r| r.get(0),
+            )
+            .map_err(storage)?;
+        let count=tx.execute("INSERT INTO archived_outputs(seq,name,material_id) VALUES(?,?,?) ON CONFLICT(seq,name) DO UPDATE SET material_id=excluded.material_id",params![seq,name,id]).map_err(storage)?;
         if count != 1 {
             return Err(err("model_history_unavailable"));
         }
+        tx.execute(
+            "DELETE FROM output_errors WHERE seq=? AND name=?",
+            params![seq, name],
+        )
+        .map_err(storage)?;
+        tx.commit().map_err(storage)?;
         Ok(id.into())
+    }
+    pub(super) fn record_output_error(
+        &self,
+        session: &str,
+        turn: usize,
+        name: &str,
+        code: &str,
+    ) -> DriverResult<()> {
+        self.open()?.execute("INSERT INTO output_errors(seq,name,code) SELECT seq,?2,?3 FROM (SELECT seq FROM turns WHERE session_id=?1 ORDER BY seq LIMIT 1 OFFSET ?4) t WHERE NOT EXISTS(SELECT 1 FROM archived_outputs a WHERE a.seq=t.seq AND a.name=?2) ON CONFLICT(seq,name) DO UPDATE SET code=excluded.code",params![session,name,code,i64::try_from(turn).map_err(storage)?]).map_err(storage)?;
+        Ok(())
     }
     pub(super) fn source(
         &self,
@@ -303,6 +339,59 @@ impl HistoryStore {
             .optional()
             .map_err(storage)?
             .ok_or_else(|| err("model_thread_changed"))
+    }
+    pub fn word_draft(
+        &self,
+        case: &str,
+        id: &str,
+        turn: usize,
+        name: &str,
+    ) -> DriverResult<Option<Vec<u8>>> {
+        self.source(case, id, turn, name)?;
+        self.open()?.query_row("SELECT content FROM word_drafts WHERE name=? AND seq=(SELECT seq FROM turns WHERE session_id=? ORDER BY seq LIMIT 1 OFFSET ?)", params![name,id,i64::try_from(turn).map_err(storage)?],|r|r.get(0)).optional().map_err(storage)
+    }
+    pub fn save_word_draft(
+        &self,
+        case: &str,
+        id: &str,
+        turn: usize,
+        name: &str,
+        expected: Option<&str>,
+        bytes: &[u8],
+    ) -> DriverResult<()> {
+        use sha2::{Digest, Sha256};
+        self.source(case, id, turn, name)?;
+        let db = self.open()?;
+        let ordinal = i64::try_from(turn).map_err(storage)?;
+        let seq: i64 = db
+            .query_row(
+                "SELECT seq FROM turns WHERE session_id=? ORDER BY seq LIMIT 1 OFFSET ?",
+                params![id, ordinal],
+                |r| r.get(0),
+            )
+            .map_err(storage)?;
+        let digest = format!("{:x}", Sha256::digest(bytes));
+        if let Some(expected) = expected {
+            let n = db
+                .execute(
+                    "UPDATE word_drafts SET digest=?,content=? WHERE seq=? AND name=? AND digest=?",
+                    params![digest, bytes, seq, name, expected],
+                )
+                .map_err(storage)?;
+            if n != 1 {
+                return Err(err("word_comment_changed"));
+            }
+        } else {
+            db.execute("INSERT INTO word_drafts(seq,name,digest,content) VALUES(?,?,?,?) ON CONFLICT(seq,name) DO NOTHING",params![seq,name,digest,bytes]).map_err(storage)?;
+        }
+        Ok(())
+    }
+    pub(super) fn record_word_edit(&self, id: &str, turn: usize, digest: &str) -> DriverResult<()> {
+        let count=self.open()?.execute("UPDATE turns SET receipts=json_set(receipts,'$.word_edit',?) WHERE seq=(SELECT seq FROM turns WHERE session_id=? ORDER BY seq LIMIT 1 OFFSET ?)",params![digest,id,i64::try_from(turn).map_err(storage)?]).map_err(storage)?;
+        if count != 1 {
+            return Err(err("model_history_unavailable"));
+        }
+        Ok(())
     }
     pub fn receipt(&self, id: &str, turn: usize, kind: &str) -> DriverResult<()> {
         let (path, label) = match kind {

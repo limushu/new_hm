@@ -157,8 +157,12 @@ impl ModelDriver for Fake {
                 return Err(err("research_interrupted"));
             }
             if self.id == "review-test" {
+                assert!(t.input.files.is_empty());
                 return Ok(Outcome {
-                    answer: if t.input.question.contains("逐条核对") {
+                    answer: if t.input.question.contains("替换原句") {
+                        r#"{"changes":[{"before":"local archive","after":"updated archive"}]}"#
+                            .into()
+                    } else if t.input.question.contains("逐条核对") {
                         r#"{"comments":[{"quote":"Sample for local archive test.","comment":"核实签收日期。"}]}"#.into()
                     } else {
                         "另交付一份意见书。".into()
@@ -187,6 +191,8 @@ impl ModelDriver for Fake {
             Ok(Outcome {
                 usage: (self.id == "metered").then_some(context::ModelUsage {
                     input_tokens: 400,
+                    output_tokens: Some(80),
+                    total_tokens: Some(480),
                     window_tokens: Some(8000),
                 }),
                 interaction: None,
@@ -241,9 +247,65 @@ async fn review_mode_only_reports_success_after_comments_reach_the_selected_case
         );
     }
 }
+#[tokio::test]
+async fn agent_edit_is_scoped_persisted_and_only_applied_after_confirmation() {
+    use sha2::{Digest, Sha256};
+    let temp = tempfile::tempdir().unwrap();
+    let mut store = hm_core::Store::open(&temp.path().join("case.db")).unwrap();
+    store.seed_example(CASE).unwrap();
+    let target = hm_core::MaterialTarget {
+        case_id: CASE.into(),
+        proceeding_id: None,
+        parent_id: None,
+        stage_id: None,
+        record_id: None,
+    };
+    let bytes = include_bytes!("../../../../tests/native/fixtures/sample-report.docx");
+    let id = store
+        .import_reader(&target, "工作原件.docx", &mut &bytes[..])
+        .unwrap();
+    let workspace = crate::workspace::WorkspaceCell::new(store, || {});
+    let chat = ModelChat::new([
+        Arc::new(Fake::new("review-test", HistoryMode::Messages)) as Arc<dyn ModelDriver>
+    ])
+    .with_history(temp.path().join("history.db"));
+    let mut request = req("review-test", None, "替换原句");
+    request.edit_material = Some(id.clone());
+    request.display = Some(history::DisplayQuestion {
+        question: "替换原句".into(),
+        refs: vec!["工作原件.docx".into()],
+    });
+    let result = chat
+        .send_with_reader(request, &sink, Some(&workspace))
+        .await
+        .unwrap();
+    let session = result.conversation_id.unwrap();
+    assert!(result.documents.is_empty());
+    assert!(result.steps.iter().any(|s| s.edit.is_some()));
+    let store = workspace.lock().unwrap();
+    assert_eq!(store.case_word_bytes(CASE, &id).unwrap(), &bytes[..]);
+    assert!(chat
+        .apply_word_edit(&store, &Uuid::new_v4().to_string(), &session, 0)
+        .is_err());
+    assert_eq!(chat.apply_word_edit(&store, CASE, &session, 0).unwrap(), id);
+    let changed = store.case_word_bytes(CASE, &id).unwrap();
+    let expected = format!("{:x}", Sha256::digest(&changed));
+    let saved = chat.history().unwrap().turns(&session).unwrap();
+    assert_eq!(saved[0].receipts["word_edit"], expected);
+    assert_ne!(changed, &bytes[..]);
+    chat.history()
+        .unwrap()
+        .open()
+        .unwrap()
+        .execute("UPDATE turns SET receipts='{}'", [])
+        .unwrap();
+    assert_eq!(chat.apply_word_edit(&store, CASE, &session, 0).unwrap(), id);
+    assert_eq!(store.case_word_bytes(CASE, &id).unwrap(), changed);
+}
 fn req(provider: &str, handle: Option<String>, question: &str) -> Input {
     Input {
         annotate_material: None,
+        edit_material: None,
         case_agent: false,
         decision: None,
         display: None,
@@ -488,6 +550,9 @@ async fn older_history_can_recover_a_verified_original_once_and_save_a_case_snap
         .archive_document(&workspace, CASE, &session, 0, "损坏.docx")
         .await
         .is_err());
+    let failed = &chat.history().unwrap().turns(&session).unwrap()[0];
+    assert_eq!(failed.file_errors["损坏.docx"], "model_document_invalid");
+    assert!(!failed.file_ids.contains_key("损坏.docx"));
     let connection = rusqlite::Connection::open(db).unwrap();
     connection.execute("DELETE FROM turn_outputs", []).unwrap();
     connection

@@ -129,11 +129,20 @@ export interface CaseInput {
   statusId: string;
 }
 export type ProceedingInput = Pick<Proceeding, 'id' | 'stage' | 'caseNumber' | 'court' | 'judge'>;
+export type WordSource =
+  | { kind: 'caseMaterial'; caseId: string; id: string }
+  | { kind: 'chatOutput'; caseId: string; id: string; turn: number; name: string };
 export interface Commands {
+  open_word_document: { args: { source: WordSource }; result: { content: string; digest: string } };
+  save_word_document: {
+    args: { source: WordSource; expected: string; content: string };
+    result: string;
+  };
   export_chat_document: {
     args: { caseId: string; id: string; turn: number; name: string };
     result: boolean;
   };
+  apply_chat_word_edit: { args: { caseId: string; id: string; turn: number }; result: string };
   archive_chat_document: {
     args: { caseId: string; id: string; turn: number; name: string };
     result: string;

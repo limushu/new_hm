@@ -17,6 +17,8 @@ pub struct MainAccount {
     #[cfg(windows)]
     window_lifecycle: tokio::sync::Mutex<()>,
     #[cfg(windows)]
+    document_session: tokio::sync::Mutex<()>,
+    #[cfg(windows)]
     downloads: windows::Downloads,
 }
 pub(super) async fn document(
@@ -27,12 +29,11 @@ pub(super) async fn document(
     #[cfg(windows)]
     {
         let account = window.state::<MainAccount>();
-        let _session = account
-            .session
-            .try_lock()
-            .map_err(|_| failure("research_unavailable"))?;
-        let page =
-            windows::existing(window.app_handle()).ok_or_else(|| failure("main_chat_login"))?;
+        let _document = account.document_session.lock().await;
+        let page = {
+            let _lifecycle = account.window_lifecycle.lock().await;
+            windows::document_view(window.app_handle(), output)?
+        };
         return page.document(output).await;
     }
     #[cfg(not(windows))]
@@ -101,7 +102,9 @@ pub(crate) async fn close_account(window: WebviewWindow) -> DriverResult<()> {
         .map_err(|_| failure("research_unavailable"))?;
     #[cfg(windows)]
     {
+        let _document = account.document_session.lock().await;
         let _lifecycle = account.window_lifecycle.lock().await;
+        windows::close_document_view(window.app_handle())?;
         if let Some(page) = windows::remembered_view(window.app_handle())? {
             page.forget().await?;
         }

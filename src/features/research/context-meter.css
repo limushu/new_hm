@@ -28,6 +28,21 @@
   );
   mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
 }
+.ca-meter-ring[data-unknown] {
+  mask: none;
+  background: transparent;
+  border: 2px dashed var(--muted);
+  box-sizing: border-box;
+}
+.ca-meter-local {
+  margin-top: 12px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+.ca-meter-local summary {
+  cursor: pointer;
+  color: var(--muted);
+}
 .ca-meter-toggle[data-over],
 .ca-meter-panel .ca-meter-over {
   --meter-ink: var(--amber-text);

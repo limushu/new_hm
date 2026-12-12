@@ -22,6 +22,8 @@ import type { AssistantNavigation, ContextPart } from './caseAssistant';
 
 type Props = {
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
+  editId?: string;
+  onEdit: (id?: string) => void;
   reviewId?: string;
   onReview: (id?: string) => void;
   budget?: ContextBudget;
@@ -184,6 +186,7 @@ export default function ChatComposer(p: Props) {
     setMenu(p.caseTitle || general ? matchMention(text, caret) : null);
   }
   function remove(key: string) {
+    if (p.editId && key === 'file:' + p.editId) p.onEdit(undefined);
     if (p.reviewId && key === 'file:' + p.reviewId) p.onReview(undefined);
     p.setRefs((rs) => rs.filter((r) => r.key !== key));
     setPreview('');
@@ -319,9 +322,13 @@ export default function ChatComposer(p: Props) {
             </button>
           </div>
           {part.file ? (
-            <p>
-              原文件 · {Math.ceil(part.file.size / 1024)} KB · 随本条消息上传至{p.service}
-            </p>
+            p.editId === part.key.slice(5) || p.reviewId === part.key.slice(5) ? (
+              <p>在本机读取 Word，只把审阅所需的正文交给模型。</p>
+            ) : (
+              <p>
+                原文件 · {Math.ceil(part.file.size / 1024)} KB · 随本条消息上传至{p.service}
+              </p>
+            )
           ) : (
             <>
               <small>
@@ -360,7 +367,13 @@ export default function ChatComposer(p: Props) {
               >
                 <FileText size={15} />
                 <span>{r.label}</span>
-                <small>{r.file ? '原文件' : '摘录'}</small>
+                <small>
+                  {r.key === 'file:' + p.editId || r.key === 'file:' + p.reviewId
+                    ? '本地原件'
+                    : r.file
+                      ? '原文件'
+                      : '摘录'}
+                </small>
               </button>
               {r.key.startsWith('file:') && /\.docx$/i.test(r.label) && (
                 <button
@@ -373,6 +386,17 @@ export default function ChatComposer(p: Props) {
                   }
                 >
                   批注原件
+                </button>
+              )}
+              {r.key.startsWith('file:') && /\.docx$/i.test(r.label) && (
+                <button
+                  type="button"
+                  className="ca-review-mode"
+                  aria-label={'修改原件：' + r.label}
+                  aria-pressed={p.editId === r.key.slice(5)}
+                  onClick={() => p.onEdit(p.editId === r.key.slice(5) ? undefined : r.key.slice(5))}
+                >
+                  修改原件
                 </button>
               )}
               <button type="button" aria-label={'移除' + r.label} onClick={() => remove(r.key)}>
@@ -466,11 +490,7 @@ export default function ChatComposer(p: Props) {
           )}
         </div>
         <div className="ca-send-tools">
-          <ContextMeter
-            budget={p.budget}
-            editing={!!p.question.trim() || !!p.refs.length}
-            pending={p.pending}
-          />
+          <ContextMeter budget={p.budget} pending={p.pending} />
           <VoiceInput
             compact
             value={p.question}

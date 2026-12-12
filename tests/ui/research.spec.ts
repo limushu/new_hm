@@ -27,9 +27,9 @@ test('普通对话切换模型不会带走前一个服务的内容，中断时�
   await api.getByLabel('普通对话问题').fill('只给第二个模型');
   await api.getByRole('button', { name: '发送给DeepSeek' }).click();
   await expect(api.locator('.ca-answer')).toHaveText('第一段。第二段。');
-  await api.getByRole('button', { name: '上下文用量，上次模型输入 6%' }).click();
+  await api.getByRole('button', { name: '模型上下文，8%' }).click();
   await expect(api.getByRole('region', { name: '上下文用量明细' })).toContainText(
-    '480 / 8,000 tokens',
+    '480 输入 + 160 输出 tokens',
   );
   await page.keyboard.press('Escape');
   await page.evaluate(() => Reflect.set(window, 'researchStreamMode', 'fail'));
@@ -49,7 +49,7 @@ test('普通对话切换模型不会带走前一个服务的内容，中断时�
   expect(requests[1]).toMatchObject({ provider: 'deepseek', conversationId: null, history: [] });
   expect(JSON.stringify(requests.slice(1))).not.toContain('只给智合的代号');
   await choose('智合 · 主站普通对话');
-  await expect(site.getByRole('button', { name: /上下文用量，本轮文字/ })).toBeVisible();
+  await expect(site.getByRole('button', { name: /模型上下文，未提供/ })).toBeVisible();
   await expect(site.locator('.research-turn')).toHaveCount(1);
   await expect(site.locator('.research-turn')).toContainText('只给智合的代号');
 });

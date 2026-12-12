@@ -51,3 +51,110 @@ pub fn import_documents(
     }
     Ok(report)
 }
+
+#[derive(serde::Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum WordSource {
+    CaseMaterial {
+        case_id: String,
+        id: String,
+    },
+    ChatOutput {
+        case_id: String,
+        id: String,
+        turn: usize,
+        name: String,
+    },
+}
+#[derive(Serialize)]
+pub struct WordSnapshot {
+    pub content: String,
+    pub digest: String,
+}
+fn hash(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(bytes))
+}
+fn encode(bytes: &[u8]) -> WordSnapshot {
+    use base64::Engine;
+    WordSnapshot {
+        content: base64::engine::general_purpose::STANDARD.encode(bytes),
+        digest: hash(bytes),
+    }
+}
+fn standalone(case: &str) -> DriverResult<()> {
+    if case != uuid::Uuid::nil().to_string() {
+        return Err(DriverError::invalid_state("model_thread_changed"));
+    }
+    Ok(())
+}
+pub async fn open_word(
+    workspace: &crate::workspace::WorkspaceCell,
+    chat: &crate::model_chat::ModelChat,
+    source: &WordSource,
+) -> DriverResult<WordSnapshot> {
+    use WordSource::*;
+    let bytes = match source {
+        CaseMaterial { case_id, id } => workspace
+            .lock()?
+            .case_word_bytes(case_id, id)
+            .map_err(crate::errors::core_error)?,
+        ChatOutput {
+            case_id,
+            id,
+            turn,
+            name,
+        } => {
+            standalone(case_id)?;
+            let history = chat.history()?;
+            if let Some(bytes) = history.word_draft(case_id, id, *turn, name)? {
+                bytes
+            } else {
+                let original = chat.document_bytes(case_id, id, *turn, name).await?;
+                history.save_word_draft(case_id, id, *turn, name, None, &original)?;
+                history
+                    .word_draft(case_id, id, *turn, name)?
+                    .ok_or_else(|| DriverError::invalid_state("model_document_missing"))?
+            }
+        }
+    };
+    Ok(encode(&bytes))
+}
+pub fn save_word(
+    workspace: &crate::workspace::WorkspaceCell,
+    chat: &crate::model_chat::ModelChat,
+    source: &WordSource,
+    expected: &str,
+    content: &str,
+) -> DriverResult<String> {
+    use base64::Engine;
+    if content.len() > ((32 * 1024 * 1024 + 2) / 3) * 4 {
+        return Err(DriverError::invalid_state("research_attachment_large"));
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(content)
+        .map_err(|_| DriverError::invalid_state("model_document_invalid"))?;
+    Store::validate_word_original(&bytes).map_err(crate::errors::core_error)?;
+    match source {
+        WordSource::CaseMaterial { case_id, id } => workspace
+            .lock()?
+            .update_case_word(case_id, id, expected, |_| Ok(bytes))
+            .map_err(crate::errors::core_error),
+        WordSource::ChatOutput {
+            case_id,
+            id,
+            turn,
+            name,
+        } => {
+            standalone(case_id)?;
+            chat.history()?
+                .save_word_draft(case_id, id, *turn, name, Some(expected), &bytes)?;
+            Ok(hash(&bytes))
+        }
+    }
+}

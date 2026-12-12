@@ -14,7 +14,9 @@ export function isBusinessMutation(name: string) {
   return (
     /^(create_|update_|save_|add_|delete_|trash_|restore_|purge_|toggle_|set_case_|import_|archive_)/.test(
       name,
-    ) || name === 'apply_restore_backup'
+    ) ||
+    name === 'apply_restore_backup' ||
+    name === 'apply_chat_word_edit'
   );
 }
 export function canApplyIncoming(

@@ -266,6 +266,7 @@ export default function Materials({
     const ext = item.name.split('.').pop()?.toLowerCase();
     if (
       [
+        'docx',
         'md',
         'txt',
         'pdf',

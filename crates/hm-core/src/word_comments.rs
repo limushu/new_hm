@@ -225,6 +225,13 @@ pub fn apply(bytes: &[u8], notes: &[WordComment]) -> Result<Vec<u8>> {
     } else {
         changed.insert("[Content_Types].xml".into(),append(&types,TYPES,"Types",&format!("<Override xmlns=\"{TYPES}\" PartName=\"{part}\" ContentType=\"{COMMENT_TYPE}\"/>"))?);
     }
+    write_parts(zip, changed)
+}
+
+fn write_parts(
+    mut zip: ZipArchive<Cursor<&[u8]>>,
+    changed: BTreeMap<String, String>,
+) -> Result<Vec<u8>> {
     for xml in changed.values() {
         parse(xml)?;
     }
@@ -237,7 +244,10 @@ pub fn apply(bytes: &[u8], notes: &[WordComment]) -> Result<Vec<u8>> {
     }
     for (name, data) in changed {
         output
-            .start_file(name, SimpleFileOptions::default())
+            .start_file(
+                name,
+                SimpleFileOptions::default().last_modified_time(zip::DateTime::default()),
+            )
             .map_err(|_| invalid())?;
         output.write_all(data.as_bytes())?;
     }
@@ -246,9 +256,144 @@ pub fn apply(bytes: &[u8], notes: &[WordComment]) -> Result<Vec<u8>> {
     Ok(updated)
 }
 
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Replacement {
+    pub before: String,
+    pub after: String,
+}
+
+/// Replace a unique span of ordinary runs in a single paragraph. Keep run properties,
+/// comment markers and all package parts intact. Refuse fields and revision markup.
+pub fn replace_text(bytes: &[u8], changes: &[Replacement]) -> Result<Vec<u8>> {
+    let fail = || Error::Validation("word_edit_anchor".into());
+    if changes.is_empty() || changes.len() > 32 {
+        return Err(fail());
+    }
+    let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|_| invalid())?;
+    if zip.len() > 4096 || zip.file_names().any(|p| p.starts_with("_xmlsignatures/")) {
+        return Err(invalid());
+    }
+    let main = read_part(&mut zip, "word/document.xml")?;
+    let xml = parse(&main)?;
+    let paragraphs = body_paragraphs(&xml);
+    let mut patches = Vec::new();
+    for c in changes {
+        if c.before.trim().is_empty()
+            || c.before == c.after
+            || c.before.len() > 16384
+            || c.after.len() > 16384
+            || c.before
+                .chars()
+                .chain(c.after.chars())
+                .any(char::is_control)
+        {
+            return Err(fail());
+        }
+        let mut found = None;
+        for (p, text) in &paragraphs {
+            if let Some(start) = text.find(&c.before) {
+                if found.is_some()
+                    || text[start + c.before.chars().next().unwrap().len_utf8()..]
+                        .contains(&c.before)
+                {
+                    return Err(fail());
+                }
+                found = Some((*p, start, start + c.before.len()));
+            }
+        }
+        let (p, start, end) = found.ok_or_else(fail)?;
+        let mut pos = 0;
+        let mut affected = Vec::new();
+        for t in p.descendants().filter(|n| n.has_tag_name((WORD, "t"))) {
+            let body = t.text().unwrap_or("");
+            let next = pos + body.len();
+            if start < next && end > pos && !body.is_empty() {
+                if !t
+                    .parent()
+                    .is_some_and(|r| r.has_tag_name((WORD, "r")) && r.parent() == Some(p))
+                {
+                    return Err(fail());
+                }
+                affected.push((t, start.saturating_sub(pos), (end - pos).min(body.len())));
+            }
+            pos = next;
+        }
+        let first = affected.first().ok_or_else(fail)?.0.range().start;
+        let last = affected.last().ok_or_else(fail)?.0.range().end;
+        if p.descendants().any(|n| {
+            n.is_element()
+                && n.range().start > first
+                && n.range().start < last
+                && matches!(
+                    n.tag_name().name(),
+                    "tab"
+                        | "br"
+                        | "cr"
+                        | "drawing"
+                        | "fldChar"
+                        | "instrText"
+                        | "del"
+                        | "ins"
+                        | "commentRangeStart"
+                        | "commentRangeEnd"
+                        | "bookmarkStart"
+                        | "bookmarkEnd"
+                )
+        }) {
+            return Err(fail());
+        }
+        for (i, (t, from, to)) in affected.into_iter().enumerate() {
+            let n = t
+                .first_child()
+                .filter(|n| n.is_text() && n.next_sibling().is_none())
+                .ok_or_else(fail)?;
+            patches.push((
+                n.range(),
+                from,
+                to,
+                if i == 0 { c.after.as_str() } else { "" },
+                n.text().unwrap_or(""),
+            ));
+        }
+    }
+    patches.sort_by(|a, b| (b.0.start, b.1).cmp(&(a.0.start, a.1)));
+    let mut changed = main.clone();
+    let mut i = 0;
+    while i < patches.len() {
+        let (range, _, _, _, original) = &patches[i];
+        let mut text = original.to_string();
+        let mut last = original.len();
+        while i < patches.len() && patches[i].0 == *range {
+            let (_, start, end, replacement, _) = &patches[i];
+            if *end > last {
+                return Err(fail());
+            }
+            text.replace_range(*start..*end, replacement);
+            last = *start;
+            i += 1;
+        }
+        changed.replace_range(range.clone(), &quick_xml::escape::escape(text.as_str()));
+    }
+    write_parts(zip, BTreeMap::from([("word/document.xml".into(), changed)]))
+}
+
 impl Store {
-    /// Keep the case material identity and the original archive. Publish the new body by
-    /// switching its storage pointer inside one transaction, after the new ZIP has been synced.
+    pub fn case_word_bytes(&self, case: &str, id: &str) -> Result<Vec<u8>> {
+        let item = self.material(id)?;
+        if item.case_id != case
+            || item.kind != "file"
+            || !item.name.to_ascii_lowercase().ends_with(".docx")
+        {
+            return Err(Error::NotFound);
+        }
+        let mut bytes = Vec::new();
+        std::fs::File::open(self.material_path(id)?)?
+            .take(MAX + 1)
+            .read_to_end(&mut bytes)?;
+        Store::validate_word_original(&bytes)?;
+        Ok(bytes)
+    }
     pub fn annotate_case_word(
         &self,
         case: &str,
@@ -256,21 +401,30 @@ impl Store {
         expected_digest: &str,
         notes: &[WordComment],
     ) -> Result<()> {
-        let item = self.material(id)?;
-        if item.case_id != case || !item.name.to_ascii_lowercase().ends_with(".docx") {
-            return Err(Error::NotFound);
-        }
+        self.update_case_word(case, id, expected_digest, |original| apply(original, notes))
+            .map(|_| ())
+    }
+    pub fn update_case_word(
+        &self,
+        case: &str,
+        id: &str,
+        expected_digest: &str,
+        edit: impl FnOnce(&[u8]) -> Result<Vec<u8>>,
+    ) -> Result<String> {
         let tx = self.connection.unchecked_transaction()?;
         let path = self.material_path(id)?;
-        let file = std::fs::File::open(&path)?;
-        let mut bytes = Vec::new();
-        file.take(MAX + 1).read_to_end(&mut bytes)?;
-        if format!("{:x}", Sha256::digest(&bytes)) != expected_digest {
+        let bytes = self.case_word_bytes(case, id)?;
+        if expected_digest != format!("{:x}", Sha256::digest(&bytes)) {
             return Err(Error::Validation("word_comment_changed".into()));
         }
-        let revised = apply(&bytes, notes)?;
+        let revised = edit(&bytes)?;
+        Store::validate_word_original(&revised)?;
         let checksum = format!("{:x}", Sha256::digest(&revised));
-        let stored = format!("批注-{}.docx", &checksum[..32]);
+        let current = format!("{:x}", Sha256::digest(&bytes));
+        if checksum == current {
+            return Ok(current);
+        }
+        let stored = format!("版本-{}.docx", &checksum[..32]);
         let dir = path.parent().ok_or_else(invalid)?;
         let dest = dir.join(&stored);
         if !dest.exists() {
@@ -293,6 +447,6 @@ impl Store {
         if tx.execute("UPDATE materials SET storage_name=?1,size=?2 WHERE id=?3 AND case_id=?4 AND storage_name=?5 AND deleted_at IS NULL",
             rusqlite::params![stored,revised.len() as i64,id,case,old])?!=1 {return Err(Error::Validation("word_comment_changed".into()));}
         tx.commit()?;
-        Ok(())
+        Ok(checksum)
     }
 }

@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   History,
@@ -25,7 +25,6 @@ import {
 import Button from '../../components/Button';
 import { useBackNavigation } from '../../components/useBackNavigation';
 import AssistantMark from '../../components/AssistantMark';
-import { command } from '../../services/repository';
 import { useAction } from '../../components/useAction';
 import { useModelConversation } from './useModelConversation';
 import {
@@ -53,6 +52,11 @@ import CaseInspector from './CaseInspector';
 import ChatHistory from './ChatHistory';
 import CaseWorkspaceNav from './CaseWorkspaceNav';
 import AgentSteps from './AgentSteps';
+import { archiveChatDocument, useChatDocuments } from './chatDocuments';
+import { errorMessage } from '../../services/errors';
+import type { OpenWord } from '../materials/WordWorkspace';
+import AssistantGuide from './AssistantGuide';
+const WordWorkspace = lazy(() => import('../materials/WordWorkspace'));
 import AssistantAnswer from './AssistantAnswer';
 import TurnChoice from './TurnChoice';
 import { useChatMaterials } from './useChatMaterials';
@@ -104,9 +108,13 @@ export default function CaseChat({
   const [workspaceExpanded, setWorkspaceMenu] = useState(
     () => window.matchMedia('(min-width: 1180px)').matches,
   );
-  const workspaceMenu = !embedded && workspaceExpanded;
+  const [word, setWord] = useState<OpenWord | null>(null);
+  const [guide, setGuide] = useState(false);
+  const documentState = useChatDocuments();
+  const workspaceMenu = !word && !embedded && workspaceExpanded;
   const workspaceToggle = useRef<HTMLButtonElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
+  const [editId, setEditId] = useState<string>();
   const [reviewId, setReviewId] = useState<string>();
   const [railWide, setRailWide] = useState(() => window.matchMedia('(min-width: 1180px)').matches);
   useEffect(() => {
@@ -145,7 +153,7 @@ export default function CaseChat({
       }
     }),
     [narrowInspector, setNarrowInspector] = useState(false);
-  const inspector = !!work && (wideScreen ? wideInspector : narrowInspector);
+  const inspector = !word && !!work && (wideScreen ? wideInspector : narrowInspector);
   function toggleInspector(open: boolean) {
     if (!wideScreen) {
       setNarrowInspector(open);
@@ -245,6 +253,8 @@ export default function CaseChat({
   );
   const editing = archive.busy || voiceActive;
   const chat = useModelConversation({
+    wordMaterials: files.filter((f) => /\.docx$/i.test(f.name)),
+    editTarget: refs.some((r) => r.key === 'file:' + editId) ? editId : undefined,
     reviewTarget: refs.some((r) => r.key === 'file:' + reviewId) ? reviewId : undefined,
     caseAgent,
     sessionId: navigation?.sessionId,
@@ -264,6 +274,7 @@ export default function CaseChat({
     afterSend: () => {
       setDraft(null);
       setReviewId(undefined);
+      setEditId(undefined);
     },
     archiveDocument: work
       ? (id, turn, name) => work.save('archive_chat_document', { caseId, id, turn, name })
@@ -334,6 +345,7 @@ export default function CaseChat({
   }
   function clearEditor() {
     setReviewId(undefined);
+    setEditId(undefined);
     setDraft(null);
     archive.clear();
     setComposerVersion((v) => v + 1);
@@ -399,28 +411,11 @@ export default function CaseChat({
     </button>
   );
   const [snapshot, setSnapshot] = useState('');
-  const [retrieving, setRetrieving] = useState('');
-  async function getDocument(index: number, name: string) {
-    if (!chat.handle) return;
-    const turn = turns
-      .slice(0, index)
-      .filter((t) => t.state !== 'stopped' && t.state !== 'interrupted').length;
-    if (!work) {
-      await command('export_chat_document', { caseId, id: chat.handle, turn, name });
-      return;
-    }
-    const id = await work.save('archive_chat_document', { caseId, id: chat.handle, turn, name });
-    chat.replace(
-      turns.map((t, i) => (i === index ? { ...t, fileIds: { ...t.fileIds, [name]: id } } : t)),
-    );
-  }
-  async function retrieve(index: number, name: string) {
-    setRetrieving(name);
-    try {
-      await getDocument(index, name);
-    } finally {
-      setRetrieving('');
-    }
+  function openMaterial(id: string) {
+    const file = files.find((f) => f.id === id);
+    if (file && /\.docx$/i.test(file.name))
+      setWord({ name: file.name, source: { kind: 'caseMaterial', caseId, id } });
+    else navigation?.openCase?.(caseId, 'materials', id);
   }
   return (
     <section
@@ -562,9 +557,18 @@ export default function CaseChat({
             )}
             <p>
               {website
-                ? '本机会记住智合网页登录状态。授权到期后，请在官方页面重新登录。'
-                : '使用本机保存的模型配置和凭据。'}
+                ? '智合托管会话保存在你的智合账号中。本机记住登录状态，案笺单独管理本案材料。'
+                : '案笺直接调用此模型服务，在本机查阅案卷、执行工具和保存文档。'}
             </p>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setAccount(false);
+                setGuide(true);
+              }}
+            >
+              能力与工具
+            </Button>
             {(!website || status !== 'ready') && (
               <Button
                 variant="ghost"
@@ -687,34 +691,111 @@ export default function CaseChat({
                         案件助手
                       </div>
                       <AssistantAnswer text={t.answer} />
-                      <AgentSteps
-                        steps={t.steps}
-                        openMaterial={
-                          navigation?.openCase
-                            ? (id) => navigation.openCase?.(caseId, 'materials', id)
-                            : undefined
-                        }
-                      />
+                      <AgentSteps steps={t.steps} openMaterial={work ? openMaterial : undefined} />
+                      {work &&
+                        chat.handle &&
+                        t.steps
+                          ?.filter((step) => step.edit)
+                          .map((step) => (
+                            <section
+                              className="ca-edit-proposal"
+                              key={step.edit!.material}
+                              aria-label="原件修改建议"
+                            >
+                              <strong>{step.detail}</strong>
+                              {step.edit!.changes.map((c, j) => (
+                                <div key={j}>
+                                  <small>原文</small>
+                                  <del>{c.before}</del>
+                                  <small>建议改为</small>
+                                  <ins>{c.after}</ins>
+                                </div>
+                              ))}
+                              <button
+                                type="button"
+                                disabled={a.busy || !!t.receipts?.word_edit}
+                                onClick={() =>
+                                  void a.run(async () => {
+                                    const turn = turns
+                                      .slice(0, i)
+                                      .filter(
+                                        (x) => x.state !== 'stopped' && x.state !== 'interrupted',
+                                      ).length;
+                                    await work.save('apply_chat_word_edit', {
+                                      caseId,
+                                      id: chat.handle!,
+                                      turn,
+                                    });
+                                    chat.replace(
+                                      turns.map((x, j) =>
+                                        j === i
+                                          ? {
+                                              ...x,
+                                              receipts: { ...x.receipts, word_edit: '已应用' },
+                                            }
+                                          : x,
+                                      ),
+                                    );
+                                  })
+                                }
+                              >
+                                {t.receipts?.word_edit ? '已应用到原件' : '应用到本案原件'}
+                              </button>
+                            </section>
+                          ))}
                       {chat.handle &&
                         (t.state === 'complete' || t.state === 'length') &&
                         (t.documents ?? []).map((name) => {
-                          const id = t.fileIds?.[name];
-                          const filed =
-                            id &&
-                            work?.data.materials.some(
-                              (m) => m.id === id && m.caseId === caseId && !m.deletedAt,
-                            );
+                          const session = chat.handle!;
+                          const ordinal = turns
+                            .slice(0, i)
+                            .filter(
+                              (turn) => turn.state !== 'stopped' && turn.state !== 'interrupted',
+                            ).length;
+                          const progress = documentState(session, ordinal, name);
+                          const id =
+                            t.fileIds?.[name] ??
+                            (progress?.phase === 'filed' ? progress.id : undefined);
+                          const filed = id && files.some((material) => material.id === id);
+                          const loading = progress?.phase === 'retrieving';
+                          const failed =
+                            progress?.phase === 'failed'
+                              ? progress.error
+                              : t.fileErrors?.[name] && errorMessage(t.fileErrors[name]);
                           return (
                             <button
                               key={name}
                               type="button"
                               className="ca-output"
-                              disabled={a.busy}
-                              onClick={() =>
-                                void a.run(() =>
-                                  filed ? command('open_material', { id }) : retrieve(i, name),
-                                )
-                              }
+                              disabled={loading}
+                              title={filed ? '打开本案 Word 原件' : failed || undefined}
+                              onClick={() => {
+                                if (filed) openMaterial(id);
+                                else if (work)
+                                  void archiveChatDocument(
+                                    (session, turn, name) =>
+                                      work.save('archive_chat_document', {
+                                        caseId,
+                                        id: session,
+                                        turn,
+                                        name,
+                                      }),
+                                    session,
+                                    ordinal,
+                                    name,
+                                  );
+                                else
+                                  setWord({
+                                    name,
+                                    source: {
+                                      kind: 'chatOutput',
+                                      caseId,
+                                      id: session,
+                                      turn: ordinal,
+                                      name,
+                                    },
+                                  });
+                              }}
                             >
                               <FileText size={21} />
                               <span>
@@ -722,11 +803,13 @@ export default function CaseChat({
                                 <small>
                                   {filed
                                     ? '已存入本案材料 · 打开 Word'
-                                    : chat.archivingDocument === name || retrieving === name
-                                      ? '正在取回 Word 原件…'
-                                      : work
-                                        ? '从' + service.label + '取回并归档'
-                                        : '保存到本机'}
+                                    : loading
+                                      ? '正在取回 · 可继续对话'
+                                      : failed
+                                        ? '取回失败 · 点击重试'
+                                        : work
+                                          ? '尚未归档 · 点击取回'
+                                          : '打开 Word 文档'}
                                 </small>
                               </span>
                               {filed ? <ArrowUpRight size={15} /> : <FolderDown size={15} />}
@@ -936,9 +1019,17 @@ export default function CaseChat({
               <ChatComposer
                 key={composerVersion}
                 inputRef={composerInput}
+                editId={editId}
+                onEdit={(id) => {
+                  setEditId(id);
+                  setReviewId(undefined);
+                  if (id && !question.trim()) setQuestion('请根据以下要求修改原件：');
+                  requestAnimationFrame(() => composerInput.current?.focus());
+                }}
                 reviewId={reviewId}
                 onReview={(id) => {
                   setReviewId(id);
+                  setEditId(undefined);
                   if (id && !question.trim())
                     setQuestion('请审阅这份文档，在需要修改的段落旁添加批注。');
                   requestAnimationFrame(() => composerInput.current?.focus());
@@ -1026,6 +1117,16 @@ export default function CaseChat({
             )}
           </footer>
         </div>
+        {word && (
+          <Suspense fallback={<p role="status">正在打开 Word…</p>}>
+            <WordWorkspace
+              key={JSON.stringify(word.source)}
+              file={word}
+              save={work?.save}
+              onClose={() => setWord(null)}
+            />
+          </Suspense>
+        )}
         {inspector && work && (
           <>
             {!wideScreen && (
@@ -1037,6 +1138,7 @@ export default function CaseChat({
               />
             )}
             <CaseInspector
+              openWord={openMaterial}
               startWithFiles={embedded}
               openSession={embedded ? undefined : navigation?.openSession}
               sessionId={chat.handle}
@@ -1057,6 +1159,7 @@ export default function CaseChat({
           </>
         )}
       </div>
+      {guide && <AssistantGuide close={() => setGuide(false)} />}
     </section>
   );
 }

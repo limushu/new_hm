@@ -8,6 +8,7 @@ import {
   type ModelStatus,
 } from '../../services/modelChat';
 import { errorMessage, isOperationError } from '../../services/errors';
+import { archiveChatDocument } from './chatDocuments';
 import {
   recentChat,
   forgetChat,
@@ -21,6 +22,8 @@ export function useModelConversation({
   caseId,
   caseAgent = false,
   reviewTarget,
+  editTarget,
+  wordMaterials = [],
   initialQuestion = '',
   sessionId,
   service,
@@ -35,6 +38,8 @@ export function useModelConversation({
   caseId: string;
   caseAgent?: boolean;
   reviewTarget?: string;
+  editTarget?: string;
+  wordMaterials?: { id: string; name: string }[];
   initialQuestion?: string;
   sessionId?: string;
   service: Connection;
@@ -52,7 +57,6 @@ export function useModelConversation({
   const [steps, setSteps] = useState<AgentStep[]>([]);
   const [stopping, setStopping] = useState(false);
   const [connectionError, setConnectionError] = useState('');
-  const [archivingDocument, setArchivingDocument] = useState('');
   const active = useRef<{ id: string; ready: boolean; stopped: boolean } | null>(null);
   const [status, setStatus] = useState<ModelStatus>('closed'),
     [question, setQuestion] = useState(initialQuestion),
@@ -186,6 +190,41 @@ export function useModelConversation({
     const text = original?.text ?? suggestion ?? question.trim();
     if (!text || opening || status !== 'ready' || (!original && uncertain) || active.current)
       return;
+    let annotate = reviewTarget;
+    let edit = editTarget;
+    if (!original && caseId !== '00000000-0000-0000-0000-000000000000' && !edit && !annotate) {
+      const commenting =
+        /(?:添加|加上|插入|挂上?|写入|打上|标上|逐段加|加)(?:[一二三四五六七八九十\d]*条)?(?:Word\s*)?批注|(?:在|给).{0,18}(?:原件|原文档|原文|文档).{0,8}批注|以.{0,5}批注形式.{0,8}(?:落盘|写入)/i.test(
+          text,
+        );
+      const replacing =
+        /(?:直接|就地|本地)修改(?:这份|该|本份)?(?:原件|原文档|文档|原文)|(?:修改|改写)原件|(?:把|将).{1,100}(?:替换为|改为|改成)/s.test(
+          text,
+        );
+      if (
+        (commenting || replacing) &&
+        !/(?:不要|不必|无需|不需要).{0,6}(?:批注|修改|改写)|(?:是否|能否|如何|怎么).{0,12}(?:批注|修改)/.test(
+          text,
+        )
+      ) {
+        const cited = refs.filter((p) => p.key.startsWith('file:') && /\.docx$/i.test(p.label));
+        const target =
+          cited.length === 1
+            ? cited[0].key.slice(5)
+            : !cited.length && caseAgent && wordMaterials.length === 1
+              ? wordMaterials[0].id
+              : null;
+        if (!target) throw Error('请用 @ 选中要写入的一份 Word 原件，再发送这条要求。');
+        if (commenting) annotate = target;
+        else edit = target;
+      }
+    }
+    if (
+      !original &&
+      (edit || annotate) &&
+      refs.some((p) => p.key.startsWith('file:') && p.key !== 'file:' + (edit ?? annotate))
+    )
+      throw Error('写回原件时请只引用目标 Word 文件。');
     const labels = original?.labels ?? refs.map((p) => p.label);
     const payload = original ? text : messageForAssistant(text, refs);
     if (!original) beforeSend();
@@ -214,7 +253,8 @@ export function useModelConversation({
       const r = await modelChat.send(
         {
           caseId,
-          ...(!original && reviewTarget ? { annotateMaterial: reviewTarget } : {}),
+          ...(!original && annotate ? { annotateMaterial: annotate } : {}),
+          ...(!original && edit ? { editMaterial: edit } : {}),
           ...(caseAgent ? { caseAgent: true } : {}),
           provider: service.id,
           connection: service.profile,
@@ -224,7 +264,8 @@ export function useModelConversation({
           decision,
           input: {
             question: payload,
-            files: original ? [] : refs.flatMap((p) => (p.file ? [p.file] : [])),
+            files:
+              original || annotate || edit ? [] : refs.flatMap((p) => (p.file ? [p.file] : [])),
           },
           display: { question: text, refs: labels },
           history: [],
@@ -294,20 +335,9 @@ export function useModelConversation({
           const ordinal = turns.filter(
             (t) => t.state !== 'stopped' && t.state !== 'interrupted',
           ).length;
-          let failure = '';
-          const fileIds: Record<string, string> = {};
           for (const name of completed.documents) {
-            setArchivingDocument(name);
-            try {
-              fileIds[name] = await archiveDocument(r.conversationId, ordinal, name);
-              const latest = [...turns, { ...completed, fileIds: { ...fileIds } }];
-              setTurns(latest);
-              rememberChat(scope, r.conversationId, latest);
-            } catch (error) {
-              failure += (failure ? '\n' : '') + name + '：' + errorMessage(error);
-            }
+            void archiveChatDocument(archiveDocument, r.conversationId, ordinal, name);
           }
-          if (failure) setError(failure);
         }
       }
     } catch (e) {
@@ -352,7 +382,6 @@ export function useModelConversation({
       throw e;
     } finally {
       setPending('');
-      setArchivingDocument('');
       active.current = null;
       setStopping(false);
       onBusy?.(false);
@@ -385,7 +414,6 @@ export function useModelConversation({
   }
   return {
     steps,
-    archivingDocument,
     status,
     opening,
     handle,

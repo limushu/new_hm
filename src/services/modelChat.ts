@@ -14,7 +14,12 @@ export type ContextBudget = {
   historyBytes: number;
   includedTurns: number;
   omittedTurns: number;
-  lastModel: { inputTokens: number; windowTokens: number | null } | null;
+  lastModel: {
+    inputTokens: number;
+    outputTokens?: number | null;
+    totalTokens?: number | null;
+    windowTokens: number | null;
+  } | null;
 };
 export type ContextDraft = {
   caseId: string;
@@ -34,6 +39,7 @@ export type Interaction = {
 };
 export type Decision = { id: string; selected: number[] };
 export type AgentStep = {
+  edit?: { material: string; digest: string; changes: { before: string; after: string }[] };
   label: string;
   detail: string;
   source: { id: string; name: string; offset: number; quote: string } | null;
@@ -69,6 +75,7 @@ export type Event =
   | { type: 'delta'; text: string };
 export type Request = {
   annotateMaterial?: string;
+  editMaterial?: string;
   caseAgent?: boolean;
   display?: { question: string; refs: string[] };
   provider: string;
@@ -94,11 +101,12 @@ export type SessionTurn = {
   suggestions?: string[];
   documents?: string[];
   fileIds?: Record<string, string>;
+  fileErrors?: Record<string, string>;
   question: string;
   answer: string;
   refs: string[];
   state?: 'complete' | 'length' | 'stopped' | 'interrupted';
-  receipts?: Partial<Record<'task' | 'record', string>>;
+  receipts?: Partial<Record<'task' | 'record' | 'word_edit', string>>;
 };
 export const modelHistory = {
   list: () => nativeInvoke<SessionSummary[]>('model_history_list'),

@@ -195,10 +195,15 @@ impl ModelChat {
         } else if incoming.decision.is_some() {
             return Err(err("model_choice_changed"));
         }
+        if incoming.edit_material.is_some() && incoming.annotate_material.is_some() {
+            return Err(err("word_comment_target"));
+        }
         let review = if existing_job.is_none() {
             incoming
-                .annotate_material
-                .as_deref()
+                .edit_material
+                .as_ref()
+                .or(incoming.annotate_material.as_ref())
+                .map(String::as_str)
                 .map(|id| {
                     reader
                         .ok_or_else(|| err("agent_case_required"))?
@@ -209,20 +214,25 @@ impl ModelChat {
             None
         };
         let review = if let Some((file, body)) = review {
-            if cap.originals {
-                if !incoming.input.files.iter().any(|f| f == &file) {
-                    return Err(err("word_comment_changed"));
-                }
-            } else {
-                let instruction = incoming
-                    .display
-                    .as_ref()
-                    .map_or(incoming.input.question.as_str(), |d| d.question.as_str());
-                incoming.input.question = format!(
-                    "{instruction}\n\n本轮指定批注的原件《{}》正文\n{body}",
-                    file.name
-                );
+            if incoming
+                .input
+                .files
+                .iter()
+                .any(|f| f.id == file.id && f.digest != file.digest)
+            {
+                return Err(err("word_comment_changed"));
             }
+            // A local write operation only shares the text needed by the model.
+            if incoming.input.files.iter().any(|f| f.id != file.id) {
+                return Err(err("word_edit_single_target"));
+            }
+            incoming.input.files.clear();
+            let instruction = incoming
+                .display
+                .as_ref()
+                .map_or(incoming.input.question.as_str(), |d| d.question.as_str());
+            incoming.input.question =
+                format!("{instruction}\n\n本机读取《{}》正文\n{body}", file.name);
             Some(file)
         } else {
             None
@@ -320,7 +330,13 @@ impl ModelChat {
             .unwrap_or(&incoming.request_id);
         let mut job = existing_job.unwrap_or_else(|| jobs::Job {
             agent: agent_enabled.then(|| {
-                agent::Run::start(request, thread.cursor.clone(), &incoming.input, review)
+                agent::Run::start(
+                    request,
+                    thread.cursor.clone(),
+                    &incoming.input,
+                    review,
+                    incoming.edit_material.is_some(),
+                )
             }),
             view: PendingTurn {
                 request_id: request.clone(),

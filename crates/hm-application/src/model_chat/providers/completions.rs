@@ -207,6 +207,8 @@ struct Events {
     done: bool,
     length: bool,
     input_tokens: Option<u64>,
+    output_tokens: Option<u64>,
+    total_tokens: Option<u64>,
 }
 impl Events {
     fn dispatch(&mut self, emit: &mut impl FnMut(&str) -> DriverResult<()>) -> DriverResult<()> {
@@ -225,6 +227,14 @@ impl Events {
         }
         if let Some(n) = v["usage"]["prompt_tokens"].as_u64() {
             self.input_tokens = Some(n);
+            self.output_tokens = v["usage"]["completion_tokens"].as_u64();
+            self.total_tokens = v["usage"]["total_tokens"]
+                .as_u64()
+                .filter(|t| *t >= n)
+                .or_else(|| self.output_tokens.and_then(|out| n.checked_add(out)));
+            self.output_tokens = self
+                .output_tokens
+                .or_else(|| self.total_tokens.map(|t| t - n));
         }
         let choice = &v["choices"][0];
         if let Some(s) = choice["delta"]["content"].as_str() {
@@ -318,6 +328,8 @@ pub async fn stream(
         answer: events.answer,
         usage: events.input_tokens.map(|input_tokens| ModelUsage {
             input_tokens,
+            output_tokens: events.output_tokens,
+            total_tokens: events.total_tokens,
             window_tokens,
         }),
     })
@@ -542,6 +554,8 @@ mod tests {
             end.usage,
             Some(ModelUsage {
                 input_tokens: 64,
+                output_tokens: Some(5),
+                total_tokens: Some(69),
                 window_tokens: None
             })
         );

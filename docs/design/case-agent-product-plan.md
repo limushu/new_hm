@@ -22,6 +22,18 @@
 
 DSH 的公开参照包括执行核心、token 计量、历史压缩、会话查询和技能加载。案笺采取这些可验证的运行机制，产品优先级由律师任务决定。[开源仓库](https://github.com/deepseek-ai/deepseek-harness) · [核心](https://deepseek-harness.github.io/deepseek-harness/en/reference/subsystems/core) · [计量](https://deepseek-harness.github.io/deepseek-harness/en/reference/subsystems/token-meter) · [压缩](https://deepseek-harness.github.io/deepseek-harness/en/reference/subsystems/compaction) · [会话查询](https://deepseek-harness.github.io/deepseek-harness/en/reference/subsystems/session-query) · [技能](https://deepseek-harness.github.io/deepseek-harness/en/reference/subsystems/skills)
 
+### 当前周期的架构决策与验收
+
+Windows 1.10.13 将服务端对话、模型调用和本地写入分别验收。普通消息接口可由案笺控制工具循环，智合主站会话继续使用智合账号内的远程任务。主站的模型直连接口仍缺可独立验证的授权和推理回执。智合公开材料描述的数字员工授权属于另一个服务。提供器接入要通过普通消息、多轮连续、账号退出、同案工具调用和用量来源五项实测，原件的写入位置以本机案件材料记录为准。[智合主站帮助](https://zhihe.com/help) · [智合工作台指南](https://skill.zhiexa.com/user-guide)
+
+| 优先级与负责人 | 可演示的交付物 | 放行条件 |
+| --- | --- | --- |
+| 本周期 · 文档与桌面 | 对照答复打开 Word，编辑同一材料。助手从正文提议批注或改写，写入前校验目标版本并记录回执 | 下载失败不会生成本地成果；等待下载时可完成下一问；重复写入或重试不增加材料条目；原件版本冲突明确可见 |
+| 下周期第一项 · 提供器与可靠性 | 单独验证智合第三方普通对话与基础模型推理的能力及授权。记录每个驱动的会话归属、文件交付方式和实际用量来源 | 在受支持的接口上重启、续问并运行本地工具。记录测试账号类型与限制；未取得访问方式的能力继续标记待验证 |
+| 下周期第二项 · 检索与客户端 | 从新会话找回另一次同案讨论的决定，跳回材料原段并标注一个原件；记录下载、校验、归档三个阶段的耗时 | 用下文的脱敏样案检验同案召回、跨案隔离和交付恢复，失败必须能定位到具体步骤 |
+
+本机 HDS 安装包的 agent-loop、tool-fs、tool-str-replace-editor、tool-executor-native 和 tool-office 将工具声明与本地执行分开。案笺借用这一分工，将写入范围落到当前案件的归档材料，Word 改写采用完整版本和原文校验。公开的模型用量字段描述一次请求的输入、输出和合计，窗口容量单独确认。[DeepSeek 对话接口](https://api-docs.deepseek.com/api/create-chat-completion/)
+
 ## 一次办案任务怎么运行
 
 1. **确定范围。** 应用解析当前用户、案件、会话、选中的文件及授权的工具。用户偏好、案件事实和本轮草稿使用不同的作用域。本机连接凭据只留在驱动层。

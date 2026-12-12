@@ -9,6 +9,7 @@ use tauri::{
 use tokio::time::{sleep, timeout, Duration, Instant};
 
 const LABEL: &str = "zhihe-workspace";
+const DOCUMENT_LABEL: &str = "zhihe-document-preview";
 const BRIDGE: &str = include_str!("page.js");
 pub struct OfficialPage(WebviewWindow, Vec<super::OriginalFile>);
 #[derive(Default)]
@@ -155,7 +156,35 @@ pub(super) fn remembered_view(app: &AppHandle) -> DriverResult<Option<OfficialPa
     {
         return Ok(None);
     }
-    build(app, dir, false).map(Some)
+    build(app, dir, false, LABEL, Url::parse(WEB_HOME).unwrap()).map(Some)
+}
+
+pub(super) fn document_view(
+    app: &AppHandle,
+    source: &hm_application::model_chat::documents::Source,
+) -> DriverResult<OfficialPage> {
+    let (cid, _, _) =
+        hm_application::model_chat::providers::website::Conversation::document_target(source)?;
+    let dir = profile_dir(app)?;
+    if !dir
+        .join(REMEMBERED)
+        .try_exists()
+        .map_err(|_| failure("main_chat_profile"))?
+    {
+        return Err(failure("main_chat_login"));
+    }
+    if let Some(view) = app.get_webview_window(DOCUMENT_LABEL) {
+        return Ok(OfficialPage(view, Vec::new()));
+    }
+    let mut url = Url::parse("https://www.zhiexa.com/agents/agent").unwrap();
+    url.query_pairs_mut().append_pair("cid", &cid);
+    build(app, dir, false, DOCUMENT_LABEL, url)
+}
+pub(super) fn close_document_view(app: &AppHandle) -> DriverResult<()> {
+    if let Some(view) = app.get_webview_window(DOCUMENT_LABEL) {
+        view.destroy().map_err(|_| failure("main_chat_window"))?;
+    }
+    Ok(())
 }
 
 pub(super) fn open(app: &AppHandle) -> DriverResult<OfficialPage> {
@@ -168,7 +197,7 @@ pub(super) fn open(app: &AppHandle) -> DriverResult<OfficialPage> {
             page.0.set_focus().map_err(failed)?;
             page
         }
-        None => build(app, dir.clone(), true)?,
+        None => build(app, dir.clone(), true, LABEL, Url::parse(WEB_HOME).unwrap())?,
     };
     remember(&dir)?;
     app.state::<super::MainAccount>()
@@ -177,9 +206,14 @@ pub(super) fn open(app: &AppHandle) -> DriverResult<OfficialPage> {
     Ok(page)
 }
 
-fn build(app: &AppHandle, dir: PathBuf, visible: bool) -> DriverResult<OfficialPage> {
-    let url = Url::parse(WEB_HOME).expect("fixed official URL");
-    let view = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(url))
+fn build(
+    app: &AppHandle,
+    dir: PathBuf,
+    visible: bool,
+    label: &'static str,
+    url: Url,
+) -> DriverResult<OfficialPage> {
+    let view = WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
         .title("案笺 · 智合账号授权（www.zhiexa.com）")
         .inner_size(1100.0, 760.0)
         .visible(visible)
@@ -190,13 +224,17 @@ fn build(app: &AppHandle, dir: PathBuf, visible: bool) -> DriverResult<OfficialP
         .on_new_window({
             let app = app.clone();
             move |url, _| {
-                app.state::<super::MainAccount>()
-                    .downloads
-                    .download_window(url);
+                if label == DOCUMENT_LABEL {
+                    app.state::<super::MainAccount>()
+                        .downloads
+                        .download_window(url);
+                }
                 NewWindowResponse::Deny
             }
         })
-        .on_download(|view, event| view.state::<super::MainAccount>().downloads.event(event))
+        .on_download(move |view, event| {
+            label == DOCUMENT_LABEL && view.state::<super::MainAccount>().downloads.event(event)
+        })
         .build()
         .map_err(|_| failure("main_chat_window"))?;
     Ok(OfficialPage(view, Vec::new()))
@@ -217,8 +255,17 @@ impl OfficialPage {
     ) -> DriverResult<Vec<u8>> {
         use hm_application::model_chat::providers::website::Conversation;
         use std::io::Read;
-        if self.status().await? != "ready" {
-            return Err(failure("main_chat_login"));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            match self.status().await {
+                Ok("ready") => break,
+                Ok("login") => return Err(failure("main_chat_login")),
+                Err(e) if e.code != "main_chat_window" && e.code != "main_chat_layout" => {
+                    return Err(e)
+                }
+                _ if Instant::now() >= deadline => return Err(failure("main_chat_window")),
+                _ => sleep(Duration::from_millis(200)).await,
+            }
         }
         let (cid, ordinal, question) = Conversation::document_target(source)?;
         let target = Target {
@@ -287,7 +334,7 @@ impl OfficialPage {
         }
         tokio::select! {
             Ok(url) = link_rx => return download_link(url).await,
-            Ok(true) = rx => (),
+            result = rx => if !matches!(result, Ok(true)) { return Err(failure("model_document_download")); },
             _ = sleep(Duration::from_secs(60)) => return Err(failure("model_document_download")),
         }
         let file = std::fs::File::open(path).map_err(|_| failure("model_document_download"))?;

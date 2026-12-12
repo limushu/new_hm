@@ -11,6 +11,14 @@ pub trait CaseReader: Send + Sync {
         target: &super::super::FileRef,
         notes: &[hm_core::word_comments::WordComment],
     ) -> DriverResult<()>;
+    fn validate_changes(
+        &self,
+        _case: &str,
+        _file: &super::super::FileRef,
+        _changes: &[hm_core::word_comments::Replacement],
+    ) -> DriverResult<String> {
+        Err(super::super::err("word_edit_anchor"))
+    }
     fn check_case(&self, case: &str) -> DriverResult<()>;
     fn observe(&self, case: &str, tool: &Tool, known: &[Material]) -> DriverResult<Observation>;
 }
@@ -35,6 +43,24 @@ impl CaseReader for WorkspaceCell {
     ) -> DriverResult<()> {
         self.lock()?
             .annotate_case_word(case, &target.id, &target.digest, notes)
+            .map_err(core_error)
+    }
+    fn validate_changes(
+        &self,
+        case: &str,
+        file: &super::super::FileRef,
+        changes: &[hm_core::word_comments::Replacement],
+    ) -> DriverResult<String> {
+        use sha2::{Digest, Sha256};
+        let bytes = self
+            .lock()?
+            .case_word_bytes(case, &file.id)
+            .map_err(core_error)?;
+        if format!("{:x}", Sha256::digest(&bytes)) != file.digest {
+            return Err(super::super::err("word_comment_changed"));
+        }
+        hm_core::word_comments::replace_text(&bytes, changes)
+            .map(|result| format!("{:x}", Sha256::digest(result)))
             .map_err(core_error)
     }
     fn check_case(&self, case: &str) -> DriverResult<()> {

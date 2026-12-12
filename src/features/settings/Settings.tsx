@@ -10,8 +10,7 @@ import Dialog from '../../components/Dialog';
 import UpdateDialog from '../../components/UpdateDialog';
 import Welcome from '../../components/Welcome';
 import PrivacyPolicy from './PrivacyPolicy';
-import AssistantAnswer from '../research/AssistantAnswer';
-import caseGuide from '../../../docs/case-assistant-guide.md?raw';
+import AssistantGuide from '../research/AssistantGuide';
 import BackupFiles from './BackupFiles';
 import AccountSettings from './AccountSettings';
 import ResearchSettings from '../research/ResearchSettings';
@@ -388,17 +387,7 @@ export default function Settings({
         </button>
       </section>
       {privacy && <PrivacyPolicy onClose={() => setPrivacy(false)} />}
-      {guide && (
-        <Dialog
-          title="功能地图与使用指南"
-          onClose={() => setGuide(false)}
-          className="privacy-dialog"
-        >
-          <article className="privacy-policy" tabIndex={0}>
-            <AssistantAnswer text={caseGuide.slice(caseGuide.indexOf('\n') + 1)} />
-          </article>
-        </Dialog>
-      )}
+      {guide && <AssistantGuide close={() => setGuide(false)} />}
       {restore && (
         <Dialog
           title="恢复工作区备份"

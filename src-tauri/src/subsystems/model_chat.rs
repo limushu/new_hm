@@ -113,6 +113,20 @@ pub async fn archive_chat_document(
         .await
 }
 #[tauri::command(async)]
+pub fn apply_chat_word_edit(
+    window: WebviewWindow,
+    case_id: String,
+    id: String,
+    turn: usize,
+) -> DriverResult<String> {
+    local(&window)?;
+    let app = window.state::<crate::AppState>();
+    let store = app.0.lock()?;
+    window
+        .state::<ModelChat>()
+        .apply_word_edit(&store, &case_id, &id, turn)
+}
+#[tauri::command(async)]
 pub fn archive_chat_transcript(
     window: WebviewWindow,
     case_id: String,
@@ -137,7 +151,11 @@ pub async fn export_chat_document(
     use hm_runtime::Capability;
     local(&window)?;
     let model = window.state::<ModelChat>();
-    let bytes = model.document_bytes(&case_id, &id, turn, &name).await?;
+    let saved = model.history()?.word_draft(&case_id, &id, turn, &name)?;
+    let bytes = match saved {
+        Some(b) => b,
+        None => model.document_bytes(&case_id, &id, turn, &name).await?,
+    };
     let app = window.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let platform = app.state::<NativeDrivers>();

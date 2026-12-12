@@ -87,7 +87,9 @@ Object.assign(window, {
           historyBytes: previous ? 36 : 0,
           includedTurns: previous ? 1 : 0,
           omittedTurns: 0,
-          lastModel: previous ? { inputTokens: 480, windowTokens: 8000 } : null,
+          lastModel: previous
+            ? { inputTokens: 480, outputTokens: 160, totalTokens: 640, windowTokens: 8000 }
+            : null,
         };
       }
       if (name === 'case_assistant_tool') {
@@ -189,7 +191,11 @@ Object.assign(window, {
         );
         const display = request.display as { question: string; refs: string[] };
         savedTurns.push({ ...display, answer });
-        return { state: 'complete', conversationId: 'fixture-main', answer };
+        const docs =
+          Reflect.get(window, 'fixtureDelivery') && savedTurns.length === 1
+            ? ['验收条件.docx']
+            : [];
+        return { state: 'complete', conversationId: 'fixture-main', answer, documents: docs };
       }
       if (name === 'research_status') return { installed: true, configured: true };
       if (name === 'research_thread') return null;
@@ -290,6 +296,14 @@ createRoot(document.getElementById('root')!).render(
       }}
       save={async (name, args) => {
         calls.push({ name, args });
+        if (name === 'archive_chat_document') {
+          await new Promise<void>((resolve, reject) =>
+            Reflect.set(window, 'finishDelivery', (ok: boolean) =>
+              ok ? resolve() : reject({ code: 'model_document_download' }),
+            ),
+          );
+          return 'file-a' as never;
+        }
         return undefined as never;
       }}
     />

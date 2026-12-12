@@ -3,11 +3,41 @@ use crate::{access, AppState};
 #[cfg(desktop)]
 use hm_application::documents::ImportIssue;
 use hm_application::documents::ImportReport;
+use hm_application::{
+    documents::{open_word, save_word, WordSnapshot, WordSource},
+    model_chat::ModelChat,
+};
 use hm_core::MaterialTarget;
 use hm_runtime::platform::DriverError;
 use hm_runtime::Capability;
 use std::path::PathBuf;
 use tauri::{Manager, State};
+#[tauri::command]
+pub async fn open_word_document(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    chat: State<'_, ModelChat>,
+    source: WordSource,
+) -> Result<WordSnapshot, DriverError> {
+    if window.label() != "main" {
+        return Err(DriverError::invalid_state("permission_denied"));
+    }
+    open_word(&state.0, &chat, &source).await
+}
+#[tauri::command(async)]
+pub fn save_word_document(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    chat: State<'_, ModelChat>,
+    source: WordSource,
+    expected: String,
+    content: String,
+) -> Result<String, DriverError> {
+    if window.label() != "main" {
+        return Err(DriverError::invalid_state("permission_denied"));
+    }
+    save_word(&state.0, &chat, &source, &expected, &content)
+}
 #[tauri::command(async)]
 pub fn create_text_document(
     state: State<'_, AppState>,

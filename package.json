@@ -1,7 +1,7 @@
 {
   "name": "hm-workspace",
   "private": true,
-  "version": "1.10.12",
+  "version": "1.10.13",
   "type": "module",
   "scripts": {
     "tauri": "tauri",
@@ -38,6 +38,9 @@
     "release:verify": "node scripts/verify-release.mjs"
   },
   "dependencies": {
+    "@docx-editor.dev/core": "2.44.0",
+    "@docx-editor.dev/i18n": "2.44.0",
+    "@docx-editor.dev/react": "2.44.0",
     "@tauri-apps/api": "^2.12.4",
     "lucide-react": "^1.58.0",
     "pdfjs-dist": "6.4.299",

@@ -83,6 +83,40 @@ fn existing(store: &Store, case: &str, id: &str) -> DriverResult<bool> {
     }
 }
 impl ModelChat {
+    pub fn apply_word_edit(
+        &self,
+        store: &Store,
+        case: &str,
+        id: &str,
+        turn: usize,
+    ) -> DriverResult<String> {
+        use sha2::{Digest, Sha256};
+        let h = self.history()?;
+        h.case_session(case, id)?;
+        let turns = h.turns(id)?;
+        let step = turns
+            .get(turn)
+            .and_then(|t| t.steps.iter().find_map(|s| s.edit.as_ref()))
+            .ok_or_else(|| err("word_edit_anchor"))?;
+        let current = store
+            .case_word_bytes(case, &step.material)
+            .map_err(core_error)?;
+        let digest = format!("{:x}", Sha256::digest(&current));
+        if turns[turn].receipts.contains_key("word_edit") {
+            return Ok(step.material.clone());
+        }
+        if digest == step.result_digest {
+            h.record_word_edit(id, turn, &digest)?;
+            return Ok(step.material.clone());
+        }
+        let result = store
+            .update_case_word(case, &step.material, &step.digest, |bytes| {
+                hm_core::word_comments::replace_text(bytes, &step.changes)
+            })
+            .map_err(core_error)?;
+        h.record_word_edit(id, turn, &result)?;
+        Ok(step.material.clone())
+    }
     pub async fn archive_document(
         &self,
         workspace: &WorkspaceCell,
@@ -102,9 +136,18 @@ impl ModelChat {
                 return self.history()?.record_output(session, turn, name, &id);
             }
         }
-        let bytes = self.document_bytes(case, session, turn, name).await?;
-        let store = workspace.lock()?;
-        self.archive_received_document(&store, case, session, turn, name, &bytes)
+        let result = async {
+            let bytes = self.document_bytes(case, session, turn, name).await?;
+            let store = workspace.lock()?;
+            self.archive_received_document(&store, case, session, turn, name, &bytes)
+        }
+        .await;
+        if let Err(error) = &result {
+            let _ = self
+                .history()?
+                .record_output_error(session, turn, name, &error.code);
+        }
+        result
     }
     /// Bind downloaded originals to the verified file card before importing or retrying.
     pub fn archive_received_document(
@@ -138,15 +181,9 @@ impl ModelChat {
         }
         let (thread, source) = self.history()?.source(case, session, turn, name)?;
         let provider = &thread.scope.provider;
-        {
-            let mut state = self.lock()?;
-            if state.calls.values().any(|p| p.scope.provider == *provider)
-                || !state.changing.insert(provider.clone())
-            {
-                return Err(err("research_unavailable"));
-            }
+        if self.lock()?.changing.contains(provider) {
+            return Err(err("research_unavailable"));
         }
-        let _active = super::Changing(self, provider);
         let bytes = self.driver(provider)?.document(&source).await?;
         Store::validate_word_original(&bytes).map_err(|_| err("model_document_invalid"))?;
         Ok(bytes)

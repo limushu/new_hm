@@ -106,15 +106,34 @@ function zhihePage(
     const group = rows.slice(rows.indexOf(row), next ? rows.indexOf(next) : undefined);
     const matches = cardsFor(group).filter((card) => cardName(card) === documentName);
     if (matches.length !== 1) return result('missing');
-    const direct = all('button,[role=button],a', matches[0]).filter(
+    // The official card can reveal its own actions on hover. The button remains
+    // attached to this verified card while its action bar is visually collapsed.
+    const direct = Array.from(matches[0].querySelectorAll('button,[role=button],a')).filter(
       (el) =>
         [el.innerText, el.getAttribute('aria-label'), el.title].some((s) => s?.trim() === '下载') &&
         !el.matches(':disabled,[aria-disabled=true]'),
     );
     if (direct.length === 1) {
       if (operation === 'openDocument') return result('opened');
+      if (
+        operation === 'downloadDocument' &&
+        direct[0].getAttribute('aria-haspopup') === 'menu' &&
+        direct[0].getAttribute('aria-expanded') === 'true'
+      ) {
+        const menu = document.getElementById(direct[0].getAttribute('aria-controls') || '');
+        const formats = menu
+          ? all('button,[role=menuitem]', menu).filter(
+              (item) =>
+                /\bWord\b|\bDOCX\b/i.test(item.innerText) &&
+                !item.matches(':disabled,[aria-disabled=true]'),
+            )
+          : [];
+        if (formats.length !== 1) return result('waiting');
+        formats[0].click();
+        return result('downloading');
+      }
       direct[0].click();
-      return result('downloading');
+      return result(direct[0].getAttribute('aria-haspopup') === 'menu' ? 'waiting' : 'downloading');
     }
     if (operation === 'openDocument') {
       if (

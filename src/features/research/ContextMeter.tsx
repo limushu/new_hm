@@ -49,63 +49,69 @@ export function useContextBudget(
       clearTimeout(timer);
     };
   }, [draft, paused, turnCount]);
-  return !paused && result?.draft === draft && result.turnCount === turnCount
-    ? result.budget
-    : undefined;
+  const previous = result?.draft;
+  if (
+    !previous ||
+    previous.caseId !== caseId ||
+    previous.provider !== service.id ||
+    previous.connection !== service.profile ||
+    previous.conversationId !== conversationId
+  )
+    return undefined;
+  return result?.budget;
 }
 
 const number = new Intl.NumberFormat('zh-CN');
 function share(used: number, limit: number) {
-  if (!used) return '0%';
-  if (used < limit / 100) return '<1%';
-  if (used > limit) return '超额';
-  return Math.floor((used / limit) * 100) + '%';
-}
-function ring(used: number, limit: number) {
-  return { '--fill': Math.min(100, (used / limit) * 100) + '%' } as CSSProperties;
+  if (used > 0 && used < limit / 100) return '<1%';
+  return Math.round((used / limit) * 100) + '%';
 }
 export default function ContextMeter({
   budget,
-  editing,
   pending,
 }: {
   budget?: ContextBudget;
-  editing: boolean;
   pending: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
-  const { anchor, popup } = usePopover(open, close, 294);
+  const { anchor, popup } = usePopover(open, close, 310);
   const id = useId();
   const web = budget?.mode === 'providerSession';
-  const model = budget?.lastModel;
-  const modelPrimary = !editing && model?.windowTokens;
+  const model = web ? null : budget?.lastModel;
+  const used = model?.totalTokens;
+  const limit = model?.windowTokens;
+  const measured = used != null && !!limit && limit > 0;
+  const label = measured
+    ? share(used, limit)
+    : model
+      ? number.format(used ?? model.inputTokens) + ' tokens'
+      : web
+        ? '未提供'
+        : '待回执';
   const local = (budget?.inputBytes ?? 0) + (budget?.historyBytes ?? 0);
-  const used = modelPrimary ? model.inputTokens : local;
-  const limit = (modelPrimary ? model.windowTokens : budget?.limitBytes) ?? 0;
-  const title = modelPrimary ? '上次模型输入' : web ? '本轮文字' : '提交文字';
-  const label = budget && limit ? share(used, limit) : '—';
-  const over = !!budget && local > budget.limitBytes;
   return (
     <div className="ca-meter" ref={anchor}>
       <button
         type="button"
         className="ca-meter-toggle"
-        aria-label={
-          '上下文用量，' + (budget ? title + ' ' + label : pending ? '正在处理' : '暂无读数')
-        }
-        title="查看上下文用量"
+        aria-label={'模型上下文，' + label}
+        title="查看模型上下文"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        data-over={over || undefined}
         onClick={() => setOpen(!open)}
       >
         <span
           className="ca-meter-ring"
-          style={limit ? ring(used, limit) : undefined}
+          data-unknown={!measured || undefined}
+          style={
+            measured
+              ? ({ '--fill': Math.min(100, (used / limit) * 100) + '%' } as CSSProperties)
+              : undefined
+          }
           aria-hidden="true"
         />
-        <span className="ca-meter-kind">{budget ? title : '用量'}</span>
+        <span className="ca-meter-kind">上下文</span>
         <span>{label}</span>
       </button>
       {open && (
@@ -117,51 +123,50 @@ export default function ContextMeter({
           role="region"
           aria-label="上下文用量明细"
         >
-          <strong>上下文用量</strong>
-          {budget ? (
+          <strong>模型上下文</strong>
+          {model ? (
             <>
               <div className="ca-meter-stat">
-                <span>{web ? '本轮提交文字' : '下一次提交文字'}</span>
-                <b>{share(local, budget.limitBytes)}</b>
+                <span>最近一次模型调用</span>
+                <b>{label}</b>
               </div>
               <small>
-                {number.format(local)} / {number.format(budget.limitBytes)} 字节
+                {number.format(model.inputTokens)} 输入
+                {model.outputTokens != null && ' + ' + number.format(model.outputTokens) + ' 输出'}{' '}
+                tokens
               </small>
-              {web ? (
-                <p>计入问题、摘录和本轮指令。原文件单独上传，服务方未提供模型窗口用量。</p>
-              ) : (
-                <>
-                  <p>
-                    本轮 {number.format(budget.inputBytes)} 字节，带入最近 {budget.includedTurns}{' '}
-                    轮，共 {number.format(budget.historyBytes)} 字节。
-                  </p>
-                  {budget.omittedTurns > 0 && (
-                    <p>另有 {budget.omittedTurns} 轮超出本次预算，仍可在历史对话中查看。</p>
-                  )}
-                  <div className="ca-meter-stat">
-                    <span>上次模型输入</span>
-                    <b>
-                      {model?.windowTokens ? share(model.inputTokens, model.windowTokens) : '—'}
-                    </b>
-                  </div>
-                  <small>
-                    {model
-                      ? number.format(model.inputTokens) +
-                        (model.windowTokens
-                          ? ' / ' + number.format(model.windowTokens) + ' tokens'
-                          : ' tokens · 窗口大小未知')
-                      : '尚无服务方用量回执'}
-                  </small>
-                </>
+              <p>
+                {limit ? '窗口容量 ' + number.format(limit) + ' tokens' : '窗口容量未知'}
+                {measured && ' · 当时剩余 ' + number.format(Math.max(0, limit - used)) + ' tokens'}
+              </p>
+              <p>来自服务方回执。当前草稿和下一次调用将带入的材料尚未计入。</p>
+            </>
+          ) : (
+            <p>
+              {web
+                ? '智合网页连接未提供模型 token 用量或窗口容量。'
+                : '收到服务方的用量回执后显示。'}
+            </p>
+          )}
+          {pending && <p>本轮处理中，完成后更新读数。</p>}
+          {budget && (
+            <details className="ca-meter-local">
+              <summary>本机发送预算</summary>
+              <p>
+                {number.format(local)} / {number.format(budget.limitBytes)} 字节
+              </p>
+              {!web && (
+                <p>
+                  带入最近 {budget.includedTurns} 轮
+                  {budget.omittedTurns > 0 && '，另有 ' + budget.omittedTurns + ' 轮保留在历史中'}。
+                </p>
               )}
-              {over && (
+              {local > budget.limitBytes && (
                 <p className="ca-meter-over">
                   超出 {number.format(local - budget.limitBytes)} 字节，请缩短问题或摘录。
                 </p>
               )}
-            </>
-          ) : (
-            <p>{pending ? '正在处理本轮请求，完成后更新用量。' : '当前用量暂不可用。'}</p>
+            </details>
           )}
         </div>
       )}

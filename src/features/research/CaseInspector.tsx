@@ -19,6 +19,7 @@ type Props = {
   overlay: boolean;
   add: (part: ContextPart) => void;
   close: () => void;
+  openWord: (id: string) => void;
   openCase?: AssistantNavigation['openCase'];
   openSession?: AssistantNavigation['openSession'];
   sessionId?: string | null;
@@ -35,6 +36,7 @@ export default function CaseInspector({
   close,
   overlay,
   openCase,
+  openWord,
   openSession,
   sessionId,
   startWithFiles,
@@ -238,6 +240,11 @@ export default function CaseInspector({
                 onClick={() => openCase(work.item.id, 'materials', picked.id)}
               >
                 <FolderOpen size={15} /> 在案卷中打开
+              </button>
+            )}
+            {/\.docx$/i.test(picked.name) && (
+              <button className="inspector-back" type="button" onClick={() => openWord(picked.id)}>
+                打开 Word 文档
               </button>
             )}
             {textPreview ? (

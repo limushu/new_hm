@@ -68,19 +68,34 @@ export async function verifyWebReply(page, dialog, root) {
   const { browser, view } = await localSite(root);
   try {
     const home = 'https://www.zhiexa.com/agents/home';
-    await view.route('**/*', (route) =>
-      route.request().url() === home
-        ? route.fulfill({
-            contentType: 'text/html; charset=utf-8',
-            body: '<div class="user-info"><span class="sidebar-user-thumb">虚构用户</span></div><main class="home-page"><textarea class="main-input-area-input-textarea"></textarea><div class="file-select-dropdown"><input type="file" multiple accept=".md,.txt"></div><div class="file-input-area"></div><div class="send-btn-wrap"><button class="send-btn is-ready">发送</button></div></main>',
-          })
-        : route.abort(),
-    );
+    const word = readFileSync(new URL('./fixtures/sample-report.docx', import.meta.url));
+    await view.context().route('**/*', async (route) => {
+      if (route.request().url() === 'https://www.zhiexa.com/agents/agent?cid=synthetic') {
+        const body = await view.locator('body').innerHTML();
+        return route.fulfill({
+          contentType: 'text/html; charset=utf-8',
+          body:
+            body +
+            `<script>
+          const card = document.querySelector('.report-file-card');
+          const download = document.createElement('button');
+          download.textContent='下载';
+          download.onclick=()=>{const link=document.createElement('a');link.download='虚构检索报告.docx';link.href=URL.createObjectURL(new Blob([Uint8Array.from(atob('${word.toString('base64')}'),ch=>ch.charCodeAt(0))]));link.click();};
+          card.append(download);
+          </script>`,
+        });
+      }
+      if (route.request().url() === home)
+        return route.fulfill({
+          contentType: 'text/html; charset=utf-8',
+          body: '<div class="user-info"><span class="sidebar-user-thumb">虚构用户</span></div><main class="home-page"><textarea class="main-input-area-input-textarea"></textarea><div class="file-select-dropdown"><input type="file" multiple accept=".md,.txt"></div><div class="file-input-area"></div><div class="send-btn-wrap"><button class="send-btn is-ready">发送</button></div></main>',
+        });
+      return route.abort();
+    });
     await openFixtureHome(view, home);
     // A harmless preference written by the fixture origin. The app never
     // receives the value. WebView2 alone must retain and later clear it.
     await view.evaluate(() => localStorage.setItem('anjian-fixture-theme', 'mint'));
-    const word = readFileSync(new URL('./fixtures/sample-report.docx', import.meta.url));
     await view.evaluate((base64) => {
       const turns = [];
       let sent = 0;
@@ -192,6 +207,30 @@ export async function verifyWebReply(page, dialog, root) {
       readFileSync(join(root, 'data', 'materials', session.caseId, filed, target.name)),
       word,
     );
+    const reportCard = chat.getByRole('button', { name: /虚构检索报告.*已存入本案材料/ });
+    await reportCard.click();
+    const panel = page.getByRole('dialog', { name: 'Word 文档 · 虚构检索报告.docx' });
+    await expect(panel.getByRole('button', { name: '编辑', exact: true })).toBeEnabled({
+      timeout: 30000,
+    });
+    await panel.getByRole('button', { name: '编辑', exact: true }).click();
+    const body = panel
+      .locator('[contenteditable=true]')
+      .filter({ hasText: 'Sample for local archive test.' })
+      .first();
+    await body.click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.insertText(' 已在案笺保存。');
+    await panel.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(panel.getByRole('button', { name: '编辑', exact: true })).toBeEnabled();
+    await panel.getByRole('button', { name: '关闭 Word 文档' }).click();
+    await reportCard.click();
+    await expect(panel.getByText(/已在案笺保存。/).first()).toBeAttached({ timeout: 15000 });
+    await panel.getByRole('button', { name: '关闭 Word 文档' }).click();
+    const afterEdit = await invoke('open_word_document', {
+      source: { kind: 'caseMaterial', caseId: session.caseId, id: filed },
+    });
+    assert.notEqual(afterEdit.content, word.toString('base64'));
     await assert.rejects(() =>
       invoke('archive_chat_document', { ...target, name: '别轮的文件.docx' }),
     );
