@@ -193,9 +193,29 @@
   display: none;
 }
 
-.case-redesigned .case-quick-actions > button:nth-child(2) {
-  background: var(--primary);
-  color: var(--on-primary);
+.case-page.case-redesigned .case-quick-actions {
+  gap: 6px;
+  padding: 0 var(--case-gutter) var(--safe-bottom);
+  background: var(--surface-raised);
+}
+.case-page.case-redesigned .case-quick-actions > button {
+  flex: 0 1 112px;
+  min-height: 44px;
+  gap: 7px;
+  font-size: var(--text-sm);
+  color: var(--muted);
+  background: transparent;
+}
+.case-page.case-redesigned .case-quick-actions > button:nth-child(2) {
+  color: var(--accent-text);
+  font-weight: var(--weight-strong);
+}
+.case-page.case-redesigned .case-quick-actions > button:enabled:hover {
+  background: var(--hover);
+}
+.case-quick-actions > button > svg {
+  width: 16px;
+  height: 16px;
 }
 @media (max-width: 760px) {
   .case-redesigned .material-search {

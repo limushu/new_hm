@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   History,
@@ -53,6 +53,7 @@ import CaseInspector from './CaseInspector';
 import ChatHistory from './ChatHistory';
 import CaseWorkspaceNav from './CaseWorkspaceNav';
 import AgentSteps from './AgentSteps';
+import AssistantAnswer from './AssistantAnswer';
 import TurnChoice from './TurnChoice';
 import { useChatMaterials } from './useChatMaterials';
 import WorkDraftEditor from './WorkDraftEditor';
@@ -60,6 +61,9 @@ import './case-assistant.css';
 import './case-workspace.css';
 
 const actions = [ListTree, ScanLine, ListChecks];
+function isOpeningTitle(question: string, turn: number) {
+  return turn === 0 && question.length <= 90 && !question.includes('\n');
+}
 const statusText: Record<ModelStatus, string> = {
   ready: '已连接',
   closed: '未连接',
@@ -367,7 +371,26 @@ export default function CaseChat({
       );
   }
   const empty = !turns.length && !pending && !chat.waitingQuestion;
-  const threadTitle = turns[0]?.question || pending || chat.waitingQuestion || '新对话';
+  const activeQuestion = pending || chat.waitingQuestion || '';
+  const streamingAnswer = useDeferredValue(partial);
+  const historyButton = navigation && (
+    <button
+      type="button"
+      className="ca-icon ca-history-toggle"
+      title="历史对话"
+      aria-label="历史对话"
+      ref={historyToggle}
+      aria-expanded={historyOpen}
+      disabled={a.busy || editing}
+      onClick={() => {
+        setHistoryOpen(!historyOpen);
+        setAccount(false);
+      }}
+    >
+      <History size={16} />
+      {embedded && <span>历史对话</span>}
+    </button>
+  );
   const [snapshot, setSnapshot] = useState('');
   async function getDocument(index: number, name: string) {
     if (!chat.handle) return;
@@ -429,11 +452,9 @@ export default function CaseChat({
           ) : !embedded ? (
             <AssistantMark size={21} />
           ) : (
-            <History size={16} aria-hidden="true" />
+            historyButton
           )}
-          <strong title={embedded ? threadTitle : undefined}>
-            {embedded ? threadTitle : work && caseAgent ? '案件智能体' : '案件助手'}
-          </strong>
+          {!embedded && <strong>{work && caseAgent ? '案件智能体' : '案件助手'}</strong>}
           {work && !embedded && !navigation?.openCase && (
             <span className="ca-case-name" title={work.item.title}>
               {work.item.title}
@@ -453,24 +474,7 @@ export default function CaseChat({
           )}
         </div>
         <div className="ca-head-tools">
-          {navigation && (
-            <button
-              type="button"
-              className="ca-icon"
-              title="历史对话"
-              aria-label="历史对话"
-              ref={historyToggle}
-              aria-expanded={historyOpen}
-              disabled={a.busy || editing}
-              onClick={() => {
-                setHistoryOpen(!historyOpen);
-                setAccount(false);
-              }}
-            >
-              <History size={17} />
-              {embedded && <span className="ca-history-label">历史</span>}
-            </button>
-          )}
+          {!embedded && historyButton}
           {work && !historyOpen && (
             <button
               ref={inspectorToggle}
@@ -482,7 +486,7 @@ export default function CaseChat({
               onClick={() => toggleInspector(!inspector)}
             >
               <PanelRight size={17} />
-              <span>案情</span>
+              <span>案卷</span>
             </button>
           )}
           <button
@@ -506,7 +510,8 @@ export default function CaseChat({
               disabled={a.busy || editing || chat.opening}
               onClick={() => void a.run(newSession)}
             >
-              <SquarePen size={18} />
+              <SquarePen size={16} />
+              {embedded && <span className="ca-new-label">新对话</span>}
             </button>
           )}
           {onClose && (
@@ -647,7 +652,10 @@ export default function CaseChat({
                     className="ca-turn research-turn"
                     aria-label={'第 ' + (i + 1) + ' 轮'}
                   >
-                    <div className="ca-question">
+                    <div
+                      className="ca-question"
+                      data-opening={isOpeningTitle(t.question, i) || undefined}
+                    >
                       <span className="ca-sr">我问</span>
                       {t.question}
                       {t.refs.length > 0 && (
@@ -662,11 +670,7 @@ export default function CaseChat({
                         <AssistantMark size={17} />
                         案件助手
                       </div>
-                      <div className="ca-answer">
-                        {t.answer.split(/\n\s*\n/).map((p, j) => (
-                          <p key={j}>{p}</p>
-                        ))}
-                      </div>
+                      <AssistantAnswer text={t.answer} />
                       <AgentSteps
                         steps={t.steps}
                         openMaterial={
@@ -753,6 +757,7 @@ export default function CaseChat({
                           onClick={() => void a.run(() => copyAnswer(t.answer, i))}
                         >
                           {copied === i ? <Check size={15} /> : <Copy size={15} />}
+                          <span>{copied === i ? '已复制' : '复制'}</span>
                         </button>
                         {work && t.state !== 'stopped' && t.state !== 'interrupted' && (
                           <>
@@ -796,15 +801,16 @@ export default function CaseChat({
                     </div>
                   </article>
                 ))}
-                {(pending || chat.waitingQuestion) && (
+                {activeQuestion && (
                   <div className="ca-live">
-                    <div className="ca-question">{pending || chat.waitingQuestion}</div>
+                    <div
+                      className="ca-question"
+                      data-opening={isOpeningTitle(activeQuestion, turns.length) || undefined}
+                    >
+                      {activeQuestion}
+                    </div>
                     <AgentSteps steps={chat.steps} />
-                    {partial && (
-                      <div className="ca-answer">
-                        <p>{partial}</p>
-                      </div>
-                    )}
+                    {streamingAnswer && <AssistantAnswer text={streamingAnswer} />}
                     {pending && (
                       <span>
                         <LoaderCircle size={15} />

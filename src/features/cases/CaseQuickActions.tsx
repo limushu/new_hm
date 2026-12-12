@@ -17,7 +17,7 @@ import DateField from '../../components/DateField';
 import Select from '../../components/Select';
 import Recorder from '../materials/Recorder';
 import TextDocument from '../materials/TextDocument';
-import { materialIcon, fileSize } from '../materials/Materials';
+import { materialIcon, fileSize } from '../materials/materialPresentation';
 import { RecordForm } from './Records';
 import { WorkTaskEditor } from './WorkTasks';
 import { useSubsystems } from '../../platform/SubsystemProvider';

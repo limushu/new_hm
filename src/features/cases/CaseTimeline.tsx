@@ -1,5 +1,5 @@
 import ObjectInspector from './ObjectInspector';
-import { materialIcon } from '../materials/Materials';
+import { materialIcon } from '../materials/materialPresentation';
 import { useState } from 'react';
 import {
   CalendarDays,

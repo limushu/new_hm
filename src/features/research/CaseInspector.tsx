@@ -3,6 +3,7 @@ import { Check, ChevronLeft, FileText, FolderOpen, Plus, Search, X } from 'lucid
 import type { Material } from '../../domain/types';
 import { readCaseMaterialExcerpt, supportsExcerpt } from '../../services/caseMaterialExcerpt';
 import { errorMessage } from '../../services/errors';
+import { fileSize, materialIcon } from '../materials/materialPresentation';
 const MaterialContent = lazy(() => import('../materials/MaterialContent'));
 import type { AssistantNavigation, CaseWork, ContextPart } from './caseAssistant';
 import { canCiteMaterial, materialReference } from './materialReference';
@@ -266,8 +267,13 @@ export default function CaseInspector({
                   aria-label={'查看' + f.name}
                   onClick={() => setSelected(f.id)}
                 >
-                  <FileText size={15} />
-                  <span>{f.name}</span>
+                  <span className="inspector-file-icon" aria-hidden="true">
+                    {materialIcon(f)}
+                  </span>
+                  <span className="inspector-file-info">
+                    <span>{f.name}</span>
+                    <small>{fileSize(f.size)}</small>
+                  </span>
                 </button>
                 {citeButton(
                   'file:' + f.id,
