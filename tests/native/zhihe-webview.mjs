@@ -66,12 +66,17 @@ export async function verifyWebReply(page, dialog, root) {
   const chat = dialog.getByRole('region', { name: '智合普通对话' });
   await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
   const { browser, view } = await localSite(root);
+  let deliverFile;
+  const fileReady = new Promise((resolve) => {
+    deliverFile = resolve;
+  });
   try {
     const home = 'https://www.zhiexa.com/agents/home';
     const word = readFileSync(new URL('./fixtures/sample-report.docx', import.meta.url));
     await view.context().route('**/*', async (route) => {
       if (route.request().url() === 'https://www.zhiexa.com/agents/agent?cid=synthetic') {
         const body = await view.locator('body').innerHTML();
+        await fileReady;
         return route.fulfill({
           contentType: 'text/html; charset=utf-8',
           body:
@@ -183,6 +188,17 @@ export async function verifyWebReply(page, dialog, root) {
 
     await chat.getByRole('button', { name: '发送给智合' }).click();
     await expect(chat.locator('.ca-answer')).toHaveText('山茶七一', { timeout: 25000 });
+    await expect(chat.getByText('正在取回 · 可继续对话')).toBeVisible();
+    await chat.getByLabel('继续追问').fill('是哪两个字？');
+    await chat.getByRole('button', { name: '发送给智合' }).click();
+    await expect.poll(() => view.locator('html').getAttribute('data-clicks')).toBe('2');
+    await chat.getByRole('button', { name: '停止接收' }).click();
+    await expect(chat.getByRole('button', { name: '取回上次答复' })).toBeVisible();
+    await chat.getByRole('button', { name: '取回上次答复' }).click();
+    await expect(chat.locator('.ca-answer').last()).toHaveText('青竹', { timeout: 25000 });
+    assert.equal(await view.locator('html').getAttribute('data-clicks'), '2');
+    await expect(chat.locator('.research-turn')).toHaveCount(2);
+    deliverFile();
     await expect(chat.getByRole('button', { name: /虚构检索报告.*已存入本案材料/ })).toBeVisible({
       timeout: 80000,
     });
@@ -253,15 +269,6 @@ export async function verifyWebReply(page, dialog, root) {
       readFileSync(join(root, 'data', 'materials', session.caseId, snap, note.name), 'utf8'),
       /山茶七一/,
     );
-    await chat.getByLabel('继续追问').fill('是哪两个字？');
-    await chat.getByRole('button', { name: '发送给智合' }).click();
-    await expect.poll(() => view.locator('html').getAttribute('data-clicks')).toBe('2');
-    await chat.getByRole('button', { name: '停止接收' }).click();
-    await expect(chat.getByRole('button', { name: '取回上次答复' })).toBeVisible();
-    await chat.getByRole('button', { name: '取回上次答复' }).click();
-    await expect(chat.locator('.ca-answer').last()).toHaveText('青竹', { timeout: 25000 });
-    assert.equal(await view.locator('html').getAttribute('data-clicks'), '2');
-    await expect(chat.locator('.research-turn')).toHaveCount(2);
     await chat.getByLabel('继续追问').fill('未发送的虚构草稿');
     const details = page.getByRole('region', { name: '案件详情', exact: true });
     await details.getByRole('tab', { name: '脉络', exact: true }).click();
@@ -270,6 +277,7 @@ export async function verifyWebReply(page, dialog, root) {
     await expect(chat.getByLabel('继续追问')).toHaveValue('未发送的虚构草稿');
     await expect(chat.locator('.research-turn')).toHaveCount(2);
   } finally {
+    deliverFile();
     await browser.close();
   }
 }

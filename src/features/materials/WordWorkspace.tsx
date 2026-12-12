@@ -11,6 +11,7 @@ import '@docx-editor.dev/react/styles.css';
 import './word-workspace.css';
 
 export type OpenWord = { name: string; source: WordSource };
+const browserFonts = [] as const;
 
 function encode(buffer: ArrayBuffer) {
   const bytes = new Uint8Array(buffer);
@@ -191,8 +192,10 @@ export default function WordWorkspace({
           <DocxEditor
             ref={editor}
             document={snapshot.bytes}
+            title={file.name}
             mode={editing ? 'edit' : 'view'}
-            localFonts="off"
+            fonts={browserFonts}
+            localFonts="detect"
             locale="zh-CN"
             i18n={zhCN}
             rulers={false}

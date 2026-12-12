@@ -31,6 +31,8 @@ Object.assign(window, {
     transformCallback: () => 1,
     unregisterCallback: () => {},
     invoke: async (name: string, args: Record<string, unknown>) => {
+      if (name === 'open_word_document' && (args.source as { id: string }).id === 'file-a')
+        return Reflect.get(window, 'wordSnapshot');
       if (name === 'subsystem_manifest')
         return {
           version: 1,
@@ -296,6 +298,13 @@ createRoot(document.getElementById('root')!).render(
       }}
       save={async (name, args) => {
         calls.push({ name, args });
+        if (name === 'save_word_document') {
+          const data = args as { expected: string; content: string };
+          if (data.expected !== Reflect.get(window, 'wordSnapshot').digest)
+            throw { code: 'word_comment_changed' };
+          Reflect.set(window, 'wordSnapshot', { content: data.content, digest: 'edited' });
+          return 'edited' as never;
+        }
         if (name === 'archive_chat_document') {
           await new Promise<void>((resolve, reject) =>
             Reflect.set(window, 'finishDelivery', (ok: boolean) =>

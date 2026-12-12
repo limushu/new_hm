@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 const shots = 'docs/design/current';
 test('用量环区分本轮文字与模型回执，中文草稿和窄屏可核对', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -451,4 +451,39 @@ test('文件没有落盘时显示失败，归档与重试期间均可追问', as
   await page.evaluate(() => Reflect.get(window, 'finishDelivery')(true));
   await expect(card).toContainText('已存入本案材料');
   await expect(chat.locator('.ca-answer')).toHaveCount(2);
+});
+
+test('在案件助手打开真实 DOCX，在同一文件保存修改并重新打开', async ({ page }) => {
+  test.setTimeout(120000);
+  const sample = readFileSync('tests/native/fixtures/sample-report.docx').toString('base64');
+  await page.goto('/tests/ui/fixtures/research.html');
+  await page.evaluate((content) => {
+    Reflect.set(window, 'fixtureDelivery', true);
+    Reflect.set(window, 'wordSnapshot', { content, digest: 'original' });
+  }, sample);
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const chat = page.getByRole('region', { name: '智合普通对话' });
+  await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
+  await chat.getByLabel('普通对话问题').fill('给我文档');
+  await chat.getByRole('button', { name: '发送给智合' }).click();
+  await expect(chat.getByText('正在取回 · 可继续对话')).toBeVisible();
+  await page.evaluate(() => Reflect.get(window, 'finishDelivery')(true));
+  const card = chat.getByRole('button', { name: /验收条件.docx.*已存入本案材料/ });
+  await card.click();
+  const document = page.getByRole('dialog', { name: 'Word 文档 · 验收条件.docx' });
+  await document.getByRole('button', { name: '编辑', exact: true }).click();
+  const body = document
+    .locator('[contenteditable=true]')
+    .filter({ hasText: 'Sample for local archive test.' })
+    .first();
+  await body.click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.insertText(' 已核对。');
+  await document.getByRole('button', { name: '关闭 Word 文档' }).click();
+  await document.getByRole('button', { name: '继续编辑' }).click();
+  await document.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(document.getByRole('button', { name: '编辑', exact: true })).toBeEnabled();
+  await document.getByRole('button', { name: '关闭 Word 文档' }).click();
+  await card.click();
+  await expect(document.getByText(/已核对。/).first()).toBeAttached();
 });
