@@ -1,6 +1,8 @@
 #[cfg(windows)]
 use hm_application::model_chat::providers::website::{Conversation, Reply};
 use hm_runtime::platform::{DriverError, DriverResult};
+#[cfg(windows)]
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{Manager, WebviewWindow};
 
 #[cfg(windows)]
@@ -10,7 +12,10 @@ pub struct MainAccount {
     session: tokio::sync::Mutex<()>,
     #[cfg(windows)]
     last_request: std::sync::Mutex<Option<String>>,
-    fold_after_login: std::sync::atomic::AtomicBool,
+    #[cfg(windows)]
+    fold_after_login: AtomicBool,
+    #[cfg(windows)]
+    window_lifecycle: tokio::sync::Mutex<()>,
     #[cfg(windows)]
     downloads: windows::Downloads,
 }
@@ -52,9 +57,6 @@ fn check(window: &WebviewWindow) -> DriverResult<()> {
     }
     Ok(())
 }
-#[cfg(all(windows, debug_assertions))]
-pub(crate) use windows::open;
-
 pub(crate) async fn open_account(window: WebviewWindow) -> DriverResult<()> {
     check(&window)?;
     #[cfg(windows)]
@@ -64,13 +66,8 @@ pub(crate) async fn open_account(window: WebviewWindow) -> DriverResult<()> {
             .session
             .try_lock()
             .map_err(|_| failure("research_unavailable"))?;
-        let existing = windows::existing(window.app_handle()).is_some();
-        let page = windows::open(window.app_handle())?;
-        if existing && matches!(page.status().await, Ok("login")) {
-            account
-                .fold_after_login
-                .store(true, std::sync::atomic::Ordering::SeqCst);
-        }
+        let _lifecycle = account.window_lifecycle.lock().await;
+        windows::open(window.app_handle())?;
         Ok(())
     }
     #[cfg(not(windows))]
@@ -79,20 +76,18 @@ pub(crate) async fn open_account(window: WebviewWindow) -> DriverResult<()> {
 pub(crate) async fn status(window: WebviewWindow) -> DriverResult<&'static str> {
     check(&window)?;
     #[cfg(windows)]
-    if let Some(page) = windows::existing(window.app_handle()) {
+    {
+        let account = window.state::<MainAccount>();
+        let _lifecycle = account.window_lifecycle.lock().await;
+        let Some(page) = windows::remembered_view(window.app_handle())? else {
+            return Ok("closed");
+        };
         let state = page.status().await?;
-        if state == "ready"
-            && window
-                .state::<MainAccount>()
-                .fold_after_login
-                .swap(false, std::sync::atomic::Ordering::SeqCst)
-        {
+        if state == "ready" && account.fold_after_login.swap(false, Ordering::SeqCst) {
             // A focus or hide failure does not invalidate a working authenticated page.
             let _ = page.fold(&window);
         }
         Ok(state)
-    } else {
-        Ok("closed")
     }
     #[cfg(not(windows))]
     Ok("unsupported")
@@ -105,11 +100,12 @@ pub(crate) async fn close_account(window: WebviewWindow) -> DriverResult<()> {
         .try_lock()
         .map_err(|_| failure("research_unavailable"))?;
     #[cfg(windows)]
-    if let Some(page) = windows::existing(window.app_handle()) {
-        page.close()?;
-    }
-    #[cfg(windows)]
     {
+        let _lifecycle = account.window_lifecycle.lock().await;
+        if let Some(page) = windows::remembered_view(window.app_handle())? {
+            page.forget().await?;
+        }
+        account.fold_after_login.store(false, Ordering::SeqCst);
         *account
             .last_request
             .lock()

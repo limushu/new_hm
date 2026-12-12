@@ -44,6 +44,8 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
 
 [target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"
 tauri-plugin-hm-cloudkit = { path = "../crates/tauri-plugin-hm-cloudkit" }
 sha2 = "0.10"
 base64 = "0.22"

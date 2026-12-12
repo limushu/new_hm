@@ -1,6 +1,7 @@
 use super::failure;
 use hm_application::model_chat::providers::website::{Page, Readout, Target, WEB_HOME};
 use hm_runtime::platform::DriverResult;
+use std::path::{Path, PathBuf};
 use tauri::{
     webview::{DownloadEvent, NewWindowResponse},
     AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
@@ -73,34 +74,70 @@ pub fn existing(app: &AppHandle) -> Option<OfficialPage> {
     app.get_webview_window(LABEL)
         .map(|w| OfficialPage(w, Vec::new()))
 }
-pub(crate) fn open(app: &AppHandle) -> DriverResult<OfficialPage> {
-    let failed = |_| failure("main_chat_window");
-    if let Some(page) = existing(app) {
-        page.0.show().map_err(failed)?;
-        page.0.unminimize().map_err(failed)?;
-        page.0.set_focus().map_err(failed)?;
-        return Ok(page);
-    }
-    let url = Url::parse(WEB_HOME).expect("fixed official URL");
-    let dir = app
-        .path()
+// This is the application's WebView2 profile, isolated from Edge, the case
+// database, backups and the main window. The marker contains no site data.
+fn profile_dir(app: &AppHandle) -> DriverResult<PathBuf> {
+    app.path()
         .app_local_data_dir()
-        .map_err(failed)?
-        .join("zhihe-webview");
+        .map(|dir| dir.join("zhihe-webview"))
+        .map_err(|_| failure("main_chat_profile"))
+}
+const REMEMBERED: &str = "remember-login";
+
+fn remember(dir: &Path) -> DriverResult<()> {
+    std::fs::File::create(dir.join(REMEMBERED))
+        .map(|_| ())
+        .map_err(|_| failure("main_chat_profile"))
+}
+
+pub(super) fn remembered_view(app: &AppHandle) -> DriverResult<Option<OfficialPage>> {
+    if let Some(page) = existing(app) {
+        return Ok(Some(page));
+    }
+    let dir = profile_dir(app)?;
+    if !dir
+        .join(REMEMBERED)
+        .try_exists()
+        .map_err(|_| failure("main_chat_profile"))?
+    {
+        return Ok(None);
+    }
+    build(app, dir, false).map(Some)
+}
+
+pub(super) fn open(app: &AppHandle) -> DriverResult<OfficialPage> {
+    let failed = |_| failure("main_chat_window");
+    let dir = profile_dir(app)?;
+    let page = match existing(app) {
+        Some(page) => {
+            page.0.show().map_err(failed)?;
+            page.0.unminimize().map_err(failed)?;
+            page.0.set_focus().map_err(failed)?;
+            page
+        }
+        None => build(app, dir.clone(), true)?,
+    };
+    remember(&dir)?;
+    app.state::<super::MainAccount>()
+        .fold_after_login
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    Ok(page)
+}
+
+fn build(app: &AppHandle, dir: PathBuf, visible: bool) -> DriverResult<OfficialPage> {
+    let url = Url::parse(WEB_HOME).expect("fixed official URL");
     let view = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(url))
         .title("案笺 · 智合账号授权（www.zhiexa.com）")
         .inner_size(1100.0, 760.0)
+        .visible(visible)
+        .focused(visible)
         .data_directory(dir)
-        .incognito(true)
         .devtools(false)
         .on_navigation(official)
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .on_download(|view, event| view.state::<super::MainAccount>().downloads.event(event))
         .build()
-        .map_err(failed)?;
-    app.state::<super::MainAccount>()
-        .fold_after_login
-        .store(true, std::sync::atomic::Ordering::SeqCst);
+        .map_err(|_| failure("main_chat_window"))?;
     Ok(OfficialPage(view, Vec::new()))
 }
 impl OfficialPage {
@@ -227,7 +264,45 @@ impl OfficialPage {
         }
         Ok(())
     }
-    pub fn close(self) -> DriverResult<()> {
+    pub(super) async fn forget(self) -> DriverResult<()> {
+        use webview2_com::{
+            ClearBrowsingDataCompletedHandler,
+            Microsoft::Web::WebView2::Win32::{ICoreWebView2Profile2, ICoreWebView2_13},
+        };
+        use windows_core::Interface;
+
+        let dir = profile_dir(self.0.app_handle())?;
+        let (done, result) = tokio::sync::oneshot::channel::<bool>();
+        // Tauri's clear_all_browsing_data returns when the request is queued.
+        // Keep this isolated profile alive until WebView2 confirms completion.
+        self.0
+            .with_webview(move |view| {
+                let profile = unsafe {
+                    view.controller()
+                        .CoreWebView2()
+                        .and_then(|view| view.cast::<ICoreWebView2_13>())
+                        .and_then(|view| view.Profile())
+                        .and_then(|profile| profile.cast::<ICoreWebView2Profile2>())
+                };
+                if let Ok(profile) = profile {
+                    let callback =
+                        ClearBrowsingDataCompletedHandler::create(Box::new(move |status| {
+                            let _ = done.send(status.is_ok());
+                            Ok(())
+                        }));
+                    // An immediate COM error drops the callback and closes the channel.
+                    let _ = unsafe { profile.ClearBrowsingDataAll(&callback) };
+                }
+            })
+            .map_err(|_| failure("main_chat_forget"))?;
+        if !matches!(timeout(Duration::from_secs(30), result).await, Ok(Ok(true))) {
+            return Err(failure("main_chat_forget"));
+        }
+        match std::fs::remove_file(dir.join(REMEMBERED)) {
+            Ok(()) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(_) => return Err(failure("main_chat_forget")),
+        }
         self.0.destroy().map_err(|_| failure("main_chat_window"))
     }
     async fn inspect(&self, op: &str, target: Option<&Target<'_>>) -> DriverResult<Readout> {

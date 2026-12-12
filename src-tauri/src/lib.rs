@@ -191,7 +191,9 @@ pub fn run() {
             if std::env::args().any(|a| a == "--zhihe-login-test") {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
-                    let _ = subsystems::model_chat::official::open(&handle);
+                    if let Some(main) = handle.get_webview_window("main") {
+                        let _ = subsystems::model_chat::official::open_account(main).await;
+                    }
                 });
             }
             Ok(())

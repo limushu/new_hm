@@ -322,9 +322,7 @@ export default function CasePage({
           <button className="icon-button" title="返回看板" onClick={onClose}>
             <ChevronLeft />
           </button>
-          <span title={item.title}>
-            {inChat ? item.title : '案件 / ' + (draft ? '新建案件' : item.title)}
-          </span>
+          <span title={item.title}>案件 / {draft ? '新建案件' : item.title}</span>
           <button className="expand-action" onClick={() => setExpanded(!expanded)}>
             <Expand />
             {expanded ? '收起为侧页' : '展开案件'}
@@ -340,7 +338,7 @@ export default function CasePage({
           )}
         </div>
         <div className="case-body">
-          <div className="case-title-row" hidden={inChat && title.trim() === item.title}>
+          <div className="case-title-row">
             <BookOpen className="case-page-icon" aria-hidden="true" />
             <textarea
               ref={titleInput}

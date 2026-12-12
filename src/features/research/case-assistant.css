@@ -1347,14 +1347,24 @@
 
 .ca-inline-chat .case-assistant {
   --ca-paper: var(--surface);
-  --ca-width: 46rem;
-  --ca-gutter: clamp(12px, 3cqw, 32px);
+  width: 100%;
   flex: 1 1 0;
 }
 .ca-inline-chat .ca-header {
   min-height: 48px;
-  padding: 2px var(--ca-gutter);
+  padding: 2px 0;
   border-bottom: 0;
+}
+.ca-inline-chat :is(.ca-welcome, .ca-messages, .ca-dock) {
+  width: 100%;
+  padding-inline: 0;
+}
+.ca-inline-chat .ca-scroll {
+  scrollbar-gutter: auto;
+}
+.ca-inline-chat .ca-answer {
+  max-width: 48rem;
+  font-size: var(--text-body);
 }
 .ca-inline-chat .ca-identity > strong {
   overflow: hidden;

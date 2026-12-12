@@ -74,6 +74,9 @@ export async function verifyWebReply(page, dialog, root) {
         : route.abort(),
     );
     await openFixtureHome(view, home);
+    // A harmless preference written by the fixture origin. The app never
+    // receives the value. WebView2 alone must retain and later clear it.
+    await view.evaluate(() => localStorage.setItem('anjian-fixture-theme', 'mint'));
     const word = readFileSync(new URL('./fixtures/sample-report.docx', import.meta.url));
     await view.evaluate((base64) => {
       const turns = [];
@@ -236,7 +239,6 @@ export async function verifyWebsiteResume(dialog, root) {
   const chat = dialog.getByRole('region', { name: '智合普通对话' });
   await expect(chat.locator('.ca-answer')).toHaveCount(2);
   await expect(chat.getByRole('button', { name: /虚构检索报告.*已存入本案材料/ })).toBeVisible();
-  await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
   const { browser, view } = await localSite(root);
   const site = 'https://www.zhiexa.com',
     home = site + '/agents/home',
@@ -257,7 +259,13 @@ export async function verifyWebsiteResume(dialog, root) {
       if (route.request().url() === home)
         return route.fulfill({
           contentType: 'text/html; charset=utf-8',
-          body: '<div class="user-info"><span class="sidebar-user-thumb">虚构用户</span></div><div class="home-page"><textarea class="main-input-area-input-textarea"></textarea></div>',
+          body: `<main class="home-page"><button class="login-btn">测试登录</button></main>
+            <script>
+              if (localStorage.getItem('anjian-fixture-theme') === 'mint') {
+                document.querySelector('main').innerHTML =
+                  '<div class="user-info"><span class="sidebar-user-thumb">虚构用户</span></div><textarea class="main-input-area-input-textarea"></textarea>';
+              }
+            </script>`,
         });
       if (route.request().url() !== original) return route.abort();
       restored++;
@@ -273,6 +281,9 @@ export async function verifyWebsiteResume(dialog, root) {
       });
     });
     await openFixtureHome(view, home);
+    await expect(chat.getByRole('button', { name: '智合连接 · 已连接' })).toBeVisible({
+      timeout: 12000,
+    });
     await chat.getByLabel('继续追问').fill('重新打开后继续本话题');
     await chat.getByRole('button', { name: '发送给智合' }).click();
     await expect(chat.locator('.ca-answer').last()).toHaveText('原网页话题已续接', {
@@ -345,10 +356,47 @@ export async function verifyWebsiteResume(dialog, root) {
         .getByRole('button', { name: /本机摘录.md/ }),
     ).toBeVisible();
     assert.equal(await view.locator('.user-message__bubble').count(), 7);
+    // A site-side expiry must immediately overrule the remembered profile.
+    await view.evaluate(() => {
+      const button = document.createElement('button');
+      button.className = 'login-btn';
+      button.textContent = '测试登录';
+      document.body.append(button);
+    });
+    await chat.getByRole('button', { name: '智合连接 · 等待登录' }).click({ timeout: 12000 });
+    await chat.getByRole('button', { name: '退出并清除本机登录' }).click();
+    await expect(chat.getByRole('button', { name: '智合连接 · 未连接' })).toBeVisible({
+      timeout: 30000,
+    });
     console.log(
       'PASS: after process restart the web driver navigated to the saved test thread, checked its prior turn, and sent exactly one follow-up.',
     );
   } finally {
     await browser.close();
+  }
+  await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
+  const fresh = await localSite(root);
+  try {
+    await fresh.view.route('**/*', (route) =>
+      route.request().url() === home
+        ? route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: '<div class="home-page"><button class="login-btn">测试登录</button></div>',
+          })
+        : route.abort(),
+    );
+    await openFixtureHome(fresh.view, home);
+    assert.equal(
+      await fresh.view.evaluate(() => localStorage.getItem('anjian-fixture-theme')),
+      null,
+    );
+    await expect(chat.getByRole('button', { name: '智合连接 · 等待登录' })).toBeVisible({
+      timeout: 12000,
+    });
+    console.log(
+      'PASS: a dedicated WebView2 profile resumed without a login click, honored expiry and cleared site data on explicit logout.',
+    );
+  } finally {
+    await fresh.browser.close();
   }
 }

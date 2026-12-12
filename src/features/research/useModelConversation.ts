@@ -117,8 +117,12 @@ export function useModelConversation({
           setStatus(s);
           if (s === 'ready') setConnectionError('');
         }
-      } catch {
-        if (live) setStatus('loading');
+      } catch (error) {
+        if (live) {
+          setStatus('loading');
+          if (isOperationError(error) && error.code === 'main_chat_profile')
+            setConnectionError(errorMessage(error));
+        }
       }
       checking = false;
       if (live && website) timer = setTimeout(poll, 2000);

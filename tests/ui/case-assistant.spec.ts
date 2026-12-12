@@ -89,7 +89,7 @@ test('智合仅在已连接时显示绿色，切换主题及强调色保留状�
   });
   await expect(dot).toHaveCSS('background-color', 'rgb(73, 148, 107)');
   await badge.click();
-  await chat.getByRole('button', { name: '断开本机连接' }).click();
+  await chat.getByRole('button', { name: '退出并清除本机登录' }).click();
   await expect(badge).toHaveAttribute('title', '未连接');
   await page.evaluate(() => {
     document.documentElement.dataset.theme = 'dark';

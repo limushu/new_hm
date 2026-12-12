@@ -501,7 +501,7 @@ export default function CaseChat({
             )}
             <p>
               {website
-                ? '登录在智合官方窗口完成。额度以主站提示为准。'
+                ? '本机会记住智合网页登录状态。授权到期后，请在官方页面重新登录。'
                 : '使用本机保存的模型配置和凭据。'}
             </p>
             {(!website || status !== 'ready') && (
@@ -514,7 +514,7 @@ export default function CaseChat({
                 {status === 'ready' ? detailsLabel : openLabel}
               </Button>
             )}
-            {website && status === 'ready' && (
+            {website && (status === 'ready' || status === 'login' || status === 'loading') && (
               <Button
                 variant="ghost"
                 disabled={a.busy}
@@ -526,7 +526,7 @@ export default function CaseChat({
                   })
                 }
               >
-                断开本机连接
+                退出并清除本机登录
               </Button>
             )}
           </div>

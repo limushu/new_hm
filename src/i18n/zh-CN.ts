@@ -101,6 +101,8 @@ export const operationMessages: Record<string, string> = {
   research_attachment_changed: '案件材料已更改，请重新选择并预览。历史材料有变化时请开始新对话',
   research_not_configured: '请先在研究服务中配置本机凭据',
   main_chat_window: '暂时无法连接模型服务。请检查账号连接后重试。',
+  main_chat_profile: '无法访问本机智合登录资料。请检查当前用户的数据目录是否可写。',
+  main_chat_forget: '本机登录资料尚未清除，请重试。',
   main_chat_upload: '附件上传未完成，问题未发送。草稿和引用已保留，可以重试。',
   model_document_missing: '这轮对话尚未提供可下载的 Word 文件。可以继续追问，要求交付原件。',
   model_document_invalid: '收到的文件无法验证为完整的 Word 文档。请重新取回。',

@@ -1,4 +1,7 @@
 /* Core case layout: one contract for side panels, phones and landscape. */
+.case-page.case-redesigned {
+  scrollbar-gutter: stable;
+}
 .case-page.case-redesigned .case-toolbar {
   gap: 8px;
   border: 0;
@@ -95,7 +98,7 @@
   white-space: nowrap;
 }
 .case-page.case-redesigned .case-body .case-tabs > button.active {
-  color: var(--text);
+  color: var(--accent-text);
   border-bottom-color: var(--accent);
   background: transparent;
   box-shadow: none;
@@ -110,54 +113,18 @@
   overflow: hidden;
   padding-bottom: 0;
 }
-.case-page[data-tab='conversations'] .case-toolbar {
-  flex: none;
-}
-.case-page[data-tab='conversations'] .case-toolbar > span {
-  color: var(--text);
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .case-page.case-redesigned[data-tab='conversations'] .case-body {
   display: flex;
   flex-direction: column;
   flex: 1 1 0;
   min-height: 0;
-  max-width: none;
-  padding: 0;
+  padding-block-end: 0;
 }
-.case-page.case-redesigned[data-tab='conversations'] .case-properties,
-.case-page .case-title-row[hidden],
 #case-conversation-panel[hidden] {
   display: none;
 }
-.case-page.case-redesigned[data-tab='conversations'] .case-tabs {
+.case-page[data-tab='conversations'] :is(.case-title-row, .case-properties, .case-tabs) {
   flex: none;
-  margin: 0;
-  padding-inline: clamp(12px, 3cqw, 36px);
-  position: relative;
-  top: auto;
-}
-.case-page[data-tab='conversations'] .case-quick-actions {
-  gap: 4px;
-  padding: 3px 12px max(3px, var(--safe-bottom));
-}
-.case-page.case-redesigned[data-tab='conversations'] .case-quick-actions > button {
-  flex: 0 1 7rem;
-  min-height: 44px;
-  background: transparent;
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-.case-page.case-redesigned[data-tab='conversations'] .case-quick-actions > button:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-.case-page.case-redesigned .case-tabs #case-tab-conversations[aria-selected='true'] {
-  color: var(--accent-text);
-  border-bottom-color: var(--accent-text);
 }
 #case-conversation-panel,
 .case-research-inline,
@@ -167,6 +134,19 @@
   flex: 1 1 0;
   min-height: 0;
   min-width: 0;
+}
+/* On short windows or a case with many tags, the case header can scroll away
+   so the editor and the case actions remain reachable. */
+@media (max-height: 650px) {
+  .case-page.case-redesigned[data-tab='conversations'] {
+    overflow-y: auto;
+  }
+  .case-page.case-redesigned[data-tab='conversations'] .case-body {
+    flex: 1 0 auto;
+  }
+  #case-conversation-panel {
+    flex: 1 0 max(20rem, 66dvh);
+  }
 }
 .ca-inline-research {
   overflow: auto;

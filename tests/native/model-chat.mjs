@@ -62,6 +62,26 @@ let pid, browser, page;
 function invoke(name, args = {}) {
   return page.evaluate(([n, a]) => window.__TAURI_INTERNALS__.invoke(n, a), [name, args]);
 }
+async function caseHeaderBounds(casePage) {
+  const selectors = ['.case-title-row', '.case-properties', '.case-tabs', '.case-quick-actions'];
+  const bounds = [];
+  for (const selector of selectors) {
+    const element = casePage.locator(selector);
+    await expect(element).toBeVisible();
+    const box = await element.boundingBox();
+    assert(box && box.width > 0 && box.height > 0);
+    bounds.push([box.x, box.y, box.width, box.height]);
+  }
+  return bounds;
+}
+function assertSameCaseHeader(before, after) {
+  for (const [i, box] of before.entries()) {
+    assert(
+      box.every((value, j) => Math.abs(value - after[i][j]) <= 2),
+      JSON.stringify({ before, after }),
+    );
+  }
+}
 try {
   async function launch() {
     const started = spawnSync(
@@ -163,9 +183,11 @@ try {
   await expect(dlg.getByLabel('普通对话问题')).toHaveValue('检查 ');
   await dlg.getByRole('option', { name: /本机摘录.md/ }).click();
   await expect(dlg.getByRole('button', { name: '移除本机摘录.md' })).toBeVisible();
+  const chatHeader = await caseHeaderBounds(casePage);
   await casePage.getByRole('tab', { name: '材料', exact: true }).click();
   await expect(dlg).not.toBeVisible();
   await expect(casePage).toHaveClass(/expanded/);
+  assertSameCaseHeader(chatHeader, await caseHeaderBounds(casePage));
   const coverage = await casePage.evaluate((el) => ({
     left: el.getBoundingClientRect().left,
     right: el.getBoundingClientRect().right,
@@ -192,6 +214,9 @@ try {
     const out = resolve(process.env.CASE_ASSISTANT_PREVIEWS);
     mkdirSync(out, { recursive: true });
     await casePage.screenshot({ path: join(out, '案件对话-深色.png') });
+    await casePage.getByRole('tab', { name: '材料', exact: true }).click();
+    await casePage.screenshot({ path: join(out, '案件材料-深色.png') });
+    await casePage.getByRole('tab', { name: '对话', exact: true }).click();
   }
   // Exercise the installed native event listener and the regular SQLite/file import use case.
   const dropFile = join(root, '本机拖入的材料.md');
@@ -352,6 +377,10 @@ try {
       mobile: false,
     });
     try {
+      const mobileHeader = await caseHeaderBounds(caseDetails);
+      await caseDetails.getByRole('tab', { name: '材料', exact: true }).click();
+      assertSameCaseHeader(mobileHeader, await caseHeaderBounds(caseDetails));
+      await caseDetails.getByRole('tab', { name: '对话', exact: true }).click();
       const composer = reopened.locator('.ca-composer');
       await composer.scrollIntoViewIfNeeded();
       const box = await composer.boundingBox();
