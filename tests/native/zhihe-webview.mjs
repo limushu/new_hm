@@ -267,7 +267,7 @@ export async function verifyWebsiteResume(dialog, root) {
           row('history-1', '是哪两个字？', '青竹') +
           '</main>' +
           composer +
-          '<script>document.querySelector("button").onclick=()=>{const q=document.querySelector("textarea").value;const row=document.querySelector("section").cloneNode(true);row.dataset.roundId="r3";row.querySelector(".user-message__bubble").textContent=q;row.querySelector(".assistant-message__text").textContent="原网页话题已续接";document.querySelector("main").append(row);}</script>',
+          '<script>document.querySelector("button").onclick=()=>{const editor=document.querySelector("textarea");const q=editor.value;editor.value="";const row=document.querySelector("section").cloneNode(true);row.dataset.roundId="r3";row.querySelector(".user-message__bubble").textContent=q;row.querySelector(".assistant-message__text").textContent="原网页话题已续接";document.querySelector("main").append(row);}</script>',
       });
     });
     await openFixtureHome(view, home);
