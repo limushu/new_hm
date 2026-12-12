@@ -1,3 +1,4 @@
+#[cfg(windows)]
 use hm_application::model_chat::providers::website::{Conversation, Reply};
 use hm_runtime::platform::{DriverError, DriverResult};
 use tauri::{Manager, WebviewWindow};
@@ -38,6 +39,7 @@ pub(super) async fn document(
 fn failure(code: &str) -> DriverError {
     DriverError::invalid_state(code)
 }
+#[cfg(windows)]
 #[derive(serde::Serialize)]
 pub(super) struct OriginalFile {
     pub name: String,
@@ -115,6 +117,7 @@ pub(crate) async fn close_account(window: WebviewWindow) -> DriverResult<()> {
     }
     Ok(())
 }
+#[cfg(windows)]
 pub(super) async fn submit(
     window: WebviewWindow,
     turn: &hm_application::model_chat::Exchange<'_>,

@@ -52,6 +52,16 @@ impl ModelDriver for Website {
     fn document<'a>(&'a self, output: &'a documents::Source) -> Async<'a, Vec<u8>> {
         Box::pin(async move { web::document(self.window()?, output).await })
     }
+    #[cfg(not(windows))]
+    fn run<'a>(
+        &'a self,
+        _: Exchange<'a>,
+        _: watch::Receiver<bool>,
+        _: &'a Sink<'a>,
+    ) -> Async<'a, Outcome> {
+        Box::pin(async { Err(error("model_driver_unavailable")) })
+    }
+    #[cfg(windows)]
     fn run<'a>(
         &'a self,
         t: Exchange<'a>,
@@ -101,6 +111,7 @@ impl ModelDriver for Website {
         })
     }
 }
+#[cfg(windows)]
 async fn resolve(
     result: impl std::future::Future<
         Output = DriverResult<hm_application::model_chat::providers::website::Reply>,
