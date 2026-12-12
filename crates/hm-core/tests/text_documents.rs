@@ -208,3 +208,67 @@ fn comment_review_preserves_the_original_material_and_rejects_stale_or_ambiguous
     assert_eq!(std::fs::read(&path).unwrap(), original);
     assert_eq!(db.material(&id).unwrap().name, "原件.docx");
 }
+
+#[test]
+fn replace_word_spans_preserves_existing_comments_and_rejects_overlapping_edits() {
+    use hm_core::word_comments::{apply, replace_text, Replacement, WordComment};
+    use std::io::{Cursor, Read, Write};
+    let main = r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>甲方收到</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>货款后付款</w:t></w:r></w:p><w:p><w:r><w:t>另须付款</w:t></w:r></w:p></w:body></w:document>"#;
+    let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, data) in [
+        ("word/document.xml", main),
+        (
+            "[Content_Types].xml",
+            r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>"#,
+        ),
+    ] {
+        writer
+            .start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(data.as_bytes()).unwrap();
+    }
+    let original = writer.finish().unwrap().into_inner();
+    let reviewed = apply(
+        &original,
+        &[WordComment {
+            quote: "甲方收到".into(),
+            comment: "核对收款日期".into(),
+        }],
+    )
+    .unwrap();
+    let change = |before: &str, after: &str| Replacement {
+        before: before.into(),
+        after: after.into(),
+    };
+    assert!(replace_text(&reviewed, &[change("付款", "交付")]).is_err());
+    assert!(replace_text(
+        &reviewed,
+        &[change("收到货款", "核对"), change("货款", "费用")]
+    )
+    .is_err());
+    let changed = replace_text(
+        &reviewed,
+        &[change("收到货款", "核对金额 & 凭证"), change("另须", "")],
+    )
+    .unwrap();
+    let read = |bytes: &[u8], name: &str| {
+        let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        let mut text = String::new();
+        zip.by_name(name)
+            .unwrap()
+            .read_to_string(&mut text)
+            .unwrap();
+        text
+    };
+    assert_eq!(
+        read(&reviewed, "word/comments.xml"),
+        read(&changed, "word/comments.xml")
+    );
+    let rendered = read(&changed, "word/document.xml");
+    assert!(
+        rendered.contains("核对金额 &amp; 凭证")
+            && rendered.contains("<w:b/>")
+            && rendered.contains("commentRangeStart")
+    );
+    assert!(!rendered.contains("另须") && !rendered.contains("货款"));
+}
