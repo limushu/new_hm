@@ -73,14 +73,18 @@ impl HistoryStore {
         let Some(value) = value else { return Ok(None) };
         let mut thread: Thread = serde_json::from_str(&value).map_err(storage)?;
         if thread.earlier_turns.is_none() && thread.past.len() == super::context::HISTORY_TURNS {
-            let count: usize = db
+            let count: i64 = db
                 .query_row(
                     "SELECT count(*) FROM turns WHERE session_id=?",
                     [id],
                     |row| row.get(0),
                 )
                 .map_err(storage)?;
-            thread.earlier_turns = Some(count.saturating_sub(thread.past.len()));
+            thread.earlier_turns = Some(
+                usize::try_from(count)
+                    .map_err(storage)?
+                    .saturating_sub(thread.past.len()),
+            );
         }
         Ok(Some(thread))
     }
