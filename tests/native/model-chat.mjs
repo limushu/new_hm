@@ -170,10 +170,11 @@ try {
     left: el.getBoundingClientRect().left,
     right: el.getBoundingClientRect().right,
     edge: document.querySelector('.sidebar').getBoundingClientRect().right,
-    width: innerWidth,
+    width: document.documentElement.clientWidth,
   }));
   assert(
     Math.abs(coverage.left - coverage.edge) <= 2 && Math.abs(coverage.right - coverage.width) <= 2,
+    JSON.stringify(coverage),
   );
   await page
     .locator('.sidebar-bottom')
