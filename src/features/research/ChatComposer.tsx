@@ -184,6 +184,7 @@ export default function ChatComposer(p: Props) {
     setMenu(p.caseTitle || general ? matchMention(text, caret) : null);
   }
   function remove(key: string) {
+    if (p.reviewId && key === 'file:' + p.reviewId) p.onReview(undefined);
     p.setRefs((rs) => rs.filter((r) => r.key !== key));
     setPreview('');
   }

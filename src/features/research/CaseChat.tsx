@@ -261,7 +261,10 @@ export default function CaseChat({
       setAccount(false);
     },
     restore: setRefs,
-    afterSend: () => setDraft(null),
+    afterSend: () => {
+      setDraft(null);
+      setReviewId(undefined);
+    },
     archiveDocument: work
       ? (id, turn, name) => work.save('archive_chat_document', { caseId, id, turn, name })
       : undefined,

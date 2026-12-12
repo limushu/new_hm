@@ -248,8 +248,14 @@ test('原件批注由所选本案文件指定，只有发送才交给智能体',
   const input = chat.getByLabel('普通对话问题');
   await input.fill('@验收');
   await chat.getByRole('option', { name: /验收条件.docx/ }).click();
-  await chat.getByRole('button', { name: '批注原件：验收条件.docx' }).click();
+  const review = chat.getByRole('button', { name: '批注原件：验收条件.docx' });
+  await review.click();
   await expect(input).toHaveValue(/添加批注/);
+  await chat.getByRole('button', { name: '移除验收条件.docx' }).click();
+  await input.fill('@验收');
+  await chat.getByRole('option', { name: /验收条件.docx/ }).click();
+  await expect(review).toHaveAttribute('aria-pressed', 'false');
+  await review.click();
   await expect(chat.locator('.ca-answer')).toHaveCount(0);
   await chat.getByRole('button', { name: '发送给智合' }).click();
   await expect(chat.locator('.ca-answer')).toHaveCount(1);
@@ -261,6 +267,9 @@ test('原件批注由所选本案文件指定，只有发送才交给智能体',
           .at(-1).args,
     ),
   ).toMatchObject({ annotateMaterial: 'file-a', input: { files: [{ id: 'file-a' }] } });
+  await input.fill('@验收');
+  await chat.getByRole('option', { name: /验收条件.docx/ }).click();
+  await expect(review).toHaveAttribute('aria-pressed', 'false');
 });
 test('网页完成登录后清除上一条连接错误', async ({ page }) => {
   await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
