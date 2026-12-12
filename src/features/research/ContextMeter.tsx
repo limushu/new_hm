@@ -132,7 +132,8 @@ export default function ContextMeter({
               </div>
               <small>
                 {number.format(model.inputTokens)} 输入
-                {model.outputTokens != null && ' + ' + number.format(model.outputTokens) + ' 输出'}{' '}
+                {model.outputTokens != null &&
+                  ' + ' + number.format(model.outputTokens) + ' 输出'}{' '}
                 tokens
               </small>
               <p>
