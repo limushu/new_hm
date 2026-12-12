@@ -106,6 +106,16 @@ function zhihePage(
     const group = rows.slice(rows.indexOf(row), next ? rows.indexOf(next) : undefined);
     const matches = cardsFor(group).filter((card) => cardName(card) === documentName);
     if (matches.length !== 1) return result('missing');
+    const direct = all('button,[role=button],a', matches[0]).filter(
+      (el) =>
+        [el.innerText, el.getAttribute('aria-label'), el.title].some((s) => s?.trim() === '下载') &&
+        !el.matches(':disabled,[aria-disabled=true]'),
+    );
+    if (direct.length === 1) {
+      if (operation === 'openDocument') return result('opened');
+      direct[0].click();
+      return result('downloading');
+    }
     if (operation === 'openDocument') {
       if (
         !matches[0].classList.contains('is-selected') ||
@@ -127,7 +137,8 @@ function zhihePage(
     buttons[0].click();
     return result('downloading');
   }
-  if (['reply', 'anchor', 'choose', 'resume'].includes(operation)) {
+  const choosing = operation === 'prepareChoice' || operation === 'choose';
+  if (['reply', 'anchor', 'resume'].includes(operation) || choosing) {
     if (!agent || !cid) return result('waiting');
     if (target.cid && target.cid !== cid) return result('changed');
     if (turns.length <= target.count) {
@@ -147,7 +158,7 @@ function zhihePage(
       return result(blocked ? 'blocked' : 'waiting');
     }
     const newer = turns[target.count + 1];
-    if (newer && (!target.cid || operation === 'choose')) return result('changed');
+    if (newer && (!target.cid || choosing)) return result('changed');
     last = turns[target.count];
     id = last.getAttribute('data-round-id') || '';
     // Reloading replaces live round ids with history ids. The original thread, ordinal,
@@ -183,24 +194,30 @@ function zhihePage(
       const actions = all('.ask-user-panel__actions', panel);
       if (actions.length !== 1) return result('blocked');
       const buttons = all('button,[role=button],.submit-btn:not(.is-submitted)', actions[0]);
-      const inputs = Array.from(
-        panel.querySelectorAll(
-          'input[type=radio],input[type=checkbox],[role=radio],[role=checkbox]',
-        ),
-      ).filter((el) => visible(el) || visible(el.labels?.[0]));
+      const inputSelector = 'input[type=radio],input[type=checkbox],[role=radio],[role=checkbox]';
       const confirm = buttons.filter(
         (el) =>
           el.matches('.submit-btn') ||
-          /^(确定|确认|提交|继续|提交选择|确认选择|下一步)$/.test(strip(el)),
+          /^(确定|确认|提交|继续|提交选择|确认选择|提交回答|下一步)$/.test(strip(el)),
       );
-      const tiles = all(
-        '.selection-card,.ask-user-panel__option,.ask-user-panel__option-item,[role=option]',
-        panel,
+      const tileSelector =
+        '.selection-card,.ask-user-panel__option,.ask-user-panel__option-item,[role=option],button[aria-pressed],[role=button][aria-pressed]';
+      // Keep one control per option, including forms mixing native inputs and custom cards.
+      const candidates = Array.from(
+        panel.querySelectorAll(inputSelector + ',' + tileSelector),
+      ).filter((el) => !actions[0].contains(el) && (visible(el) || visible(el.labels?.[0])));
+      const fields = candidates.filter(
+        (el) => !candidates.some((child) => child !== el && el.contains(child)),
       );
-      const controls = inputs.length ? inputs : tiles.length ? tiles : buttons;
+      const immediate = !fields.length;
+      const controls = immediate ? buttons : fields;
       const labels = controls.map((el) =>
         strip(
-          el.querySelector('.selection-card__body') || el.labels?.[0] || el.closest('label') || el,
+          el.closest(tileSelector)?.querySelector('.selection-card__body') ||
+            el.labels?.[0] ||
+            el.closest('label') ||
+            el.closest(tileSelector) ||
+            el,
         ),
       );
       const prompt = strip(
@@ -208,6 +225,24 @@ function zhihePage(
           '.ask-user-panel__question,.ask-user-panel__title,.ask-user-panel__header,legend,[role=heading]',
         ),
       );
+      const allowsMultiple = (root, set) => {
+        if (set.some((el) => el.matches('input[type=checkbox],[role=checkbox]'))) return true;
+        if (set.some((el) => el.matches('input[type=radio],[role=radio]'))) return false;
+        const owner = set[0]?.closest('[aria-multiselectable],[role=radiogroup]');
+        if (owner && root.contains(owner))
+          return owner.getAttribute('aria-multiselectable') === 'true';
+        if (root.hasAttribute('aria-multiselectable'))
+          return root.getAttribute('aria-multiselectable') === 'true';
+        const hints = all(
+          '.form-section-header__hint,.form-section-header__badge,.form-section-header__question,.ask-user-panel__question,.ask-user-panel__hint,.ask-user-panel__title,.ask-user-panel__header,legend,[role=heading]',
+          root,
+        ).map(strip);
+        return hints.some((hint) =>
+          /多[选選]|(?:可|可以|支持)(?:[选選](?:择|擇)?)?(?:多个|多[项項])|select\s+(?:all that apply|multiple)/i.test(
+            hint,
+          ),
+        );
+      };
       const groups = [];
       let start = 0;
       for (const section of all('.ask-user-section', panel)) {
@@ -216,34 +251,26 @@ function zhihePage(
         const title = strip(
           section.querySelector('.form-section-header__question,legend,[role=heading]'),
         );
-        const hint = strip(
-          section.querySelector('.form-section-header__hint,.form-section-header__badge'),
-        );
         groups.push({
           prompt: title,
           start,
           count: set.length,
-          multiple:
-            set.some((el) => el.matches('input[type=checkbox],[role=checkbox]')) ||
-            /多选|多个|多项/.test(hint) ||
-            section.getAttribute('aria-multiselectable') === 'true',
+          multiple: allowsMultiple(section, set),
         });
         start += set.length;
       }
-      const multiple =
-        groups.length > 1 ||
-        groups.some((g) => g.multiple) ||
-        inputs.some((el) => el.matches('input[type=checkbox],[role=checkbox]')) ||
-        panel.getAttribute('aria-multiselectable') === 'true';
+      const multiple = groups.length
+        ? groups.length > 1 || groups.some((g) => g.multiple)
+        : !immediate && allowsMultiple(panel, controls);
       if (
         !controls.length ||
         controls.length > 24 ||
         labels.some((label) => !label || label.length > 512) ||
         (groups.length ? start !== labels.length : new Set(labels).size !== labels.length) ||
-        ((inputs.length || tiles.length) && confirm.length !== 1)
+        (!immediate && confirm.length !== 1)
       )
         return result('blocked');
-      if (operation !== 'choose')
+      if (!choosing)
         return { state: 'choice', ...identity, prompt, options: labels, multiple, groups };
       if (
         !choice ||
@@ -256,6 +283,7 @@ function zhihePage(
         JSON.stringify(choice.options) !== JSON.stringify(labels) ||
         !Array.isArray(choice.selected) ||
         !choice.selected.length ||
+        new Set(choice.selected).size !== choice.selected.length ||
         (!multiple && choice.selected.length !== 1) ||
         groups.some((g) => {
           const n = choice.selected.filter((i) => i >= g.start && i < g.start + g.count).length;
@@ -270,31 +298,42 @@ function zhihePage(
         )
       )
         return result('changedChoice');
-      if (!inputs.length && !tiles.length) {
-        controls[choice.selected[0]].click();
-        return result('chosen');
-      }
-      const selected = (el) =>
-        el.checked === true ||
-        el.matches('[aria-checked=true],[aria-selected=true],.is-selected,.is-active');
-      controls.forEach((el, i) => {
-        const wanted = choice.selected.includes(i);
-        const canToggle =
-          groups.find((g) => i >= g.start && i < g.start + g.count)?.multiple ?? multiple;
-        if ((canToggle || wanted) && selected(el) !== wanted) el.click();
-      });
-      // Submit only after the rendered selection matches the user's explicit selection.
-      if (
-        !controls.every((el, i) => selected(el) === choice.selected.includes(i)) ||
-        confirm[0].matches(
-          ':disabled,[aria-disabled=true],.submit-btn:not(.is-ready),.is-submitted',
+      if (!immediate) {
+        const active = (el) =>
+          el.checked === true ||
+          el.matches(
+            '[aria-checked=true],[aria-selected=true],[aria-pressed=true],.is-selected,.is-active',
+          );
+        const mismatch = controls.map((el, i) => active(el) !== choice.selected.includes(i));
+        const waiting = choice.awaitingIndex;
+        if (operation === 'prepareChoice' && waiting != null && mismatch[waiting])
+          return { state: 'selected', pendingIndex: waiting };
+        // Remove unwanted checks first (some forms limit the number of selections).
+        const next = mismatch.findIndex(
+          (diff, i) =>
+            diff &&
+            !choice.selected.includes(i) &&
+            (groups.find((g) => i >= g.start && i < g.start + g.count)?.multiple ?? multiple),
+        );
+        const index =
+          next >= 0 ? next : mismatch.findIndex((diff, i) => diff && choice.selected.includes(i));
+        if (index >= 0 && operation === 'prepareChoice') {
+          controls[index].click();
+          return { state: 'selected', pendingIndex: index };
+        }
+        if (
+          mismatch.some(Boolean) ||
+          confirm[0].matches(
+            ':disabled,[aria-disabled=true],.is-disabled,.submit-btn:not(.is-ready),.is-submitted',
+          )
         )
-      )
-        return result('selected');
-      confirm[0].click();
+          return result(operation === 'prepareChoice' ? 'selected' : 'changedChoice');
+      }
+      if (operation === 'prepareChoice') return result('readyChoice');
+      (immediate ? controls[choice.selected[0]] : confirm[0]).click();
       return result('chosen');
     }
-    if (operation === 'choose') return result('changedChoice');
+    if (choosing) return result('changedChoice');
     if (
       inTurn(
         '.assistant-error-block,.dialogue-round-toolbar__complete.is-fail,.dialogue-round-toolbar__stopped-row',

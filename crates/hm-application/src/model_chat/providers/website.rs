@@ -50,6 +50,7 @@ pub struct Readout {
     pub options: Vec<String>,
     pub multiple: bool,
     pub groups: Vec<ChoiceGroup>,
+    pub pending_index: Option<usize>,
     pub question: String,
 }
 #[derive(Clone, Serialize)]
@@ -69,6 +70,12 @@ pub trait Page {
     async fn anchor(&self, t: &Target<'_>) -> DriverResult<Readout>;
     async fn resume(&self, t: &Target<'_>) -> DriverResult<()>;
     async fn receive(&self, t: &Target<'_>) -> DriverResult<Readout>;
+    async fn prepare_choice(
+        &self,
+        t: &Target<'_>,
+        interaction: &Interaction,
+        decision: &Decision,
+    ) -> DriverResult<()>;
     async fn choose(
         &self,
         t: &Target<'_>,
@@ -240,10 +247,22 @@ impl Conversation {
                 if !interaction.accepts(&decision.selected) {
                     return Err(error("model_choice_changed"));
                 }
+                // Editing the visible form is retryable. Only the final submit can send an answer.
+                page.prepare_choice(&delivery.target(), &interaction, decision)
+                    .await?;
                 delivery.decision_sent = Some(decision.id.clone());
                 (t.record)(&delivery.encode()?)?;
-                page.choose(&delivery.target(), &interaction, decision)
-                    .await?;
+                if let Err(e) = page
+                    .choose(&delivery.target(), &interaction, decision)
+                    .await
+                {
+                    if e.code == "model_choice_changed" {
+                        // The page explicitly reported that it did not click submit.
+                        delivery.decision_sent = None;
+                        (t.record)(&delivery.encode()?)?;
+                    }
+                    return Err(e);
+                }
                 r = page.receive(&delivery.target()).await?;
                 if r.state == "choice" {
                     interaction = Self::interaction(&delivery, &r)?;
@@ -350,6 +369,9 @@ mod tests {
     #[derive(Default)]
     struct Site {
         clicks: AtomicUsize,
+        offer_choices: bool,
+        preparations: AtomicUsize,
+        confirmations: AtomicUsize,
     }
     impl Page for Site {
         fn owns_unanchored(&self, _: &str) -> bool {
@@ -375,6 +397,14 @@ mod tests {
             Ok(())
         }
         async fn receive(&self, t: &Target<'_>) -> DriverResult<Readout> {
+            if self.offer_choices {
+                return Ok(Readout {
+                    state: "choice".into(),
+                    options: vec!["合同".into(), "收据".into()],
+                    multiple: true,
+                    ..self.anchor(t).await?
+                });
+            }
             Ok(Readout {
                 state: "done".into(),
                 answer: t.question.into(),
@@ -388,9 +418,76 @@ mod tests {
                 ..self.anchor(t).await?
             })
         }
-        async fn choose(&self, _: &Target<'_>, _: &Interaction, _: &Decision) -> DriverResult<()> {
-            unreachable!()
+        async fn prepare_choice(
+            &self,
+            _: &Target<'_>,
+            _: &Interaction,
+            _: &Decision,
+        ) -> DriverResult<()> {
+            assert!(self.offer_choices);
+            if self.preparations.fetch_add(1, Ordering::SeqCst) == 0 {
+                return Err(error("model_choice_not_ready"));
+            }
+            Ok(())
         }
+        async fn choose(&self, _: &Target<'_>, _: &Interaction, _: &Decision) -> DriverResult<()> {
+            assert!(self.offer_choices);
+            self.confirmations.fetch_add(1, Ordering::SeqCst);
+            Err(error("main_chat_window")) // The submit callback was lost.
+        }
+    }
+    #[tokio::test]
+    async fn editing_choices_can_retry_but_a_lost_submit_callback_cannot_repeat_delivery() {
+        let site = Site {
+            offer_choices: true,
+            ..Default::default()
+        };
+        let saved = Mutex::new(String::new());
+        let record = |cursor: &str| {
+            *saved.lock().unwrap() = cursor.into();
+            Ok(())
+        };
+        let question = Question {
+            question: "检索".into(),
+            files: vec![],
+        };
+        let start = Exchange {
+            request_id: "choice-test",
+            case_id: "8d87d04e-ceba-471f-a107-44d0c72c2109",
+            connection: "test",
+            input: &question,
+            past: &[],
+            cursor: None,
+            checkpoint: None,
+            record: &record,
+            decision: None,
+        };
+        let question = Conversation::run(&site, &start)
+            .await
+            .unwrap()
+            .interaction
+            .unwrap();
+        let decision = Decision {
+            id: question.id,
+            selected: vec![0, 1],
+        };
+        for expected in [
+            "model_choice_not_ready",
+            "main_chat_window",
+            "model_choice_processing",
+        ] {
+            let checkpoint = saved.lock().unwrap().clone();
+            let exchange = Exchange {
+                checkpoint: Some(&checkpoint),
+                decision: Some(&decision),
+                ..start
+            };
+            assert!(
+                matches!(Conversation::run(&site, &exchange).await, Err(e) if e.code == expected)
+            );
+        }
+        assert_eq!(site.confirmations.load(Ordering::SeqCst), 1);
+        assert_eq!(site.clicks.load(Ordering::SeqCst), 1);
     }
     #[tokio::test]
     async fn observed_successor_and_late_delivery_never_send_again_or_cross_cases() {

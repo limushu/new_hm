@@ -104,9 +104,24 @@ impl ModelChat {
         }
         let bytes = self.document_bytes(case, session, turn, name).await?;
         let store = workspace.lock()?;
-        if !existing(&store, case, &id)? {
+        self.archive_received_document(&store, case, session, turn, name, &bytes)
+    }
+    /// Bind downloaded originals to the verified file card before importing or retrying.
+    pub fn archive_received_document(
+        &self,
+        store: &Store,
+        case: &str,
+        session: &str,
+        turn: usize,
+        name: &str,
+        bytes: &[u8],
+    ) -> DriverResult<String> {
+        self.history()?.source(case, session, turn, name)?;
+        let id = material_id(case, session, &format!("output/{turn}/{name}"))?;
+        Store::validate_word_original(bytes).map_err(|_| err("model_document_invalid"))?;
+        if !existing(store, case, &id)? {
             store
-                .import_reader_with_id(&target(case), name, &mut bytes.as_slice(), &id)
+                .import_reader_with_id(&target(case), name, &mut &*bytes, &id)
                 .map_err(core_error)?;
         }
         self.history()?.record_output(session, turn, name, &id)

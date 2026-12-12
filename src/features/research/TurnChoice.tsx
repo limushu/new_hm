@@ -1,93 +1,138 @@
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { ArrowRight, Check, ChevronLeft, Square } from 'lucide-react';
+import Button from '../../components/Button';
 import type { Decision, Interaction } from '../../services/modelChat';
 
 export default function TurnChoice({
   choice,
   busy,
+  submitting,
+  stopping,
+  stop,
   respond,
 }: {
   choice: Interaction;
   busy: boolean;
+  submitting: boolean;
+  stopping: boolean;
+  stop: () => void;
   respond: (decision: Decision) => void;
 }) {
   const [selected, setSelected] = useState<number[]>([]);
-  const groups = choice.groups ?? [];
-  if (groups.length)
-    return (
-      <fieldset className="ca-turn-choice" disabled={busy}>
-        <legend>{choice.prompt || '请选择下一步'}</legend>
-        {groups.map((g) => (
-          <fieldset key={g.start} className="ca-choice-group">
-            <legend>
-              {g.prompt || '选择一项'}
-              {g.multiple && <small>　可多选</small>}
-            </legend>
-            <div className="ca-choice-options">
-              {choice.options.slice(g.start, g.start + g.count).map((label, index) => {
-                const i = g.start + index;
-                return (
-                  <label key={i}>
-                    <input
-                      type={g.multiple ? 'checkbox' : 'radio'}
-                      name={choice.id + '-' + g.start}
-                      checked={selected.includes(i)}
-                      onChange={(e) => {
-                        const kept = selected.filter((n) =>
-                          g.multiple ? n !== i : n < g.start || n >= g.start + g.count,
-                        );
-                        setSelected(e.target.checked ? [...kept, i] : kept);
-                      }}
-                    />
-                    {label}
-                  </label>
-                );
-              })}
-            </div>
-          </fieldset>
-        ))}
-        <button
-          type="button"
-          disabled={groups.some(
-            (g) => !selected.some((i) => i >= g.start && i < g.start + g.count),
-          )}
-          onClick={() => respond({ id: choice.id, selected })}
-        >
-          确认选择
-        </button>
-      </fieldset>
-    );
+  const [page, setPage] = useState(0);
+  const groupId = useId();
+  const title = useRef<HTMLHeadingElement>(null);
+  const groups = choice.groups?.length
+    ? choice.groups
+    : [
+        {
+          prompt: choice.prompt,
+          start: 0,
+          count: choice.options.length,
+          multiple: choice.multiple,
+        },
+      ];
+  const group = groups[page];
+  const inGroup = (index: number) => index >= group.start && index < group.start + group.count;
+  const count = selected.filter(inGroup).length;
+  const prompt = group.prompt || choice.prompt || '请选择下一步';
+  const context = choice.prompt !== prompt ? choice.prompt : '';
+  const last = page === groups.length - 1;
+  const disabled = busy || submitting;
+
+  useEffect(() => {
+    title.current?.focus({ preventScroll: true });
+  }, [page]);
+
+  function toggle(index: number) {
+    setSelected((previous) => {
+      if (!group.multiple) return [...previous.filter((n) => !inGroup(n)), index];
+      return previous.includes(index) ? previous.filter((n) => n !== index) : [...previous, index];
+    });
+  }
+
   return (
-    <fieldset className="ca-turn-choice" disabled={busy}>
-      <legend>{choice.prompt || '请选择下一步'}</legend>
-      <div className="ca-choice-options">
-        {choice.options.map((label, i) =>
-          choice.multiple ? (
-            <label key={i}>
-              <input
-                type="checkbox"
-                checked={selected.includes(i)}
-                onChange={(e) =>
-                  setSelected(e.target.checked ? [...selected, i] : selected.filter((n) => n !== i))
-                }
-              />
-              {label}
-            </label>
-          ) : (
-            <button type="button" key={i} onClick={() => respond({ id: choice.id, selected: [i] })}>
-              {label}
-            </button>
-          ),
+    <section className="ca-turn-choice" aria-labelledby={groupId} aria-busy={submitting}>
+      <div className="ca-choice-content">
+        <header className="ca-choice-heading">
+          {(context || groups.length > 1) && (
+            <div className="ca-choice-meta">
+              {context && <span>{context}</span>}
+              {groups.length > 1 && (
+                <span className="ca-choice-progress">
+                  第 {page + 1} / {groups.length} 题
+                </span>
+              )}
+            </div>
+          )}
+          <div className="ca-choice-title">
+            <h3 key={page} ref={title} id={groupId} tabIndex={-1}>
+              {prompt}
+            </h3>
+            <span>{group.multiple ? '可多选' : '单选'}</span>
+          </div>
+        </header>
+        <div
+          className="ca-choice-list"
+          role={group.multiple ? 'group' : 'radiogroup'}
+          aria-labelledby={groupId}
+        >
+          {choice.options.slice(group.start, group.start + group.count).map((label, offset) => {
+            const index = group.start + offset;
+            const checked = selected.includes(index);
+            return (
+              <label className="ca-choice-row" key={index} data-selected={checked || undefined}>
+                <input
+                  type={group.multiple ? 'checkbox' : 'radio'}
+                  name={groupId}
+                  checked={checked}
+                  disabled={disabled}
+                  onChange={() => toggle(index)}
+                />
+                <span>{label}</span>
+              </label>
+            );
+          })}
+        </div>
+      </div>
+      <div className="ca-choice-footer">
+        <span role="status">
+          {submitting
+            ? '正在提交…'
+            : count
+              ? `已选 ${count} 项`
+              : group.multiple
+                ? '至少选一项'
+                : '请选择一项'}
+        </span>
+        {page > 0 && !submitting && (
+          <Button
+            variant="ghost"
+            icon={ChevronLeft}
+            disabled={disabled}
+            onClick={() => setPage(page - 1)}
+          >
+            上一题
+          </Button>
+        )}
+        {submitting ? (
+          <Button variant="ghost" icon={Square} disabled={stopping} onClick={stop}>
+            停止接收
+          </Button>
+        ) : (
+          <Button
+            variant="primary"
+            icon={last ? Check : ArrowRight}
+            disabled={disabled || !count}
+            onClick={() => {
+              if (last) respond({ id: choice.id, selected: [...selected].sort((a, b) => a - b) });
+              else setPage(page + 1);
+            }}
+          >
+            {last ? '提交选择' : '下一题'}
+          </Button>
         )}
       </div>
-      {choice.multiple && (
-        <button
-          type="button"
-          disabled={!selected.length}
-          onClick={() => respond({ id: choice.id, selected })}
-        >
-          确认选择
-        </button>
-      )}
-    </fieldset>
+    </section>
   );
 }

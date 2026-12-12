@@ -129,3 +129,82 @@ fn research_word_body_is_case_scoped_and_ignores_external_content() {
         .unwrap();
     assert!(store.read_case_attachment(&a.case_id, &invalid).is_err());
 }
+
+#[test]
+fn comment_review_preserves_the_original_material_and_rejects_stale_or_ambiguous_edits() {
+    use hm_core::word_comments::WordComment;
+    use sha2::{Digest, Sha256};
+    use std::io::{Cursor, Write};
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Store::open(&dir.path().join("workspace.sqlite3")).unwrap();
+    let case = target(&mut db);
+    let other = target(&mut db);
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, data) in [
+        (
+            "[Content_Types].xml",
+            r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>"#,
+        ),
+        (
+            "word/document.xml",
+            r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr/><w:r><w:t>共同、签收日期</w:t></w:r></w:p><w:p><w:r><w:t>共同、合同付款</w:t></w:r></w:p></w:body></w:document>"#,
+        ),
+        ("word/styles.xml", "unchanged"),
+    ] {
+        out.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        out.write_all(data.as_bytes()).unwrap();
+    }
+    let original = out.finish().unwrap().into_inner();
+    let digest = format!("{:x}", Sha256::digest(&original));
+    let id = db
+        .import_reader(&case, "原件.docx", &mut Cursor::new(&original))
+        .unwrap();
+    let path = db.material_path(&id).unwrap();
+    let note = |quote: &str| WordComment {
+        quote: quote.into(),
+        comment: "核实凭据 <时间> & 日期".into(),
+    };
+    assert!(db
+        .annotate_case_word(&other.case_id, &id, &digest, &[note("签收日期")])
+        .is_err());
+    assert!(db
+        .annotate_case_word(
+            &case.case_id,
+            &id,
+            &digest,
+            &[note("签收日期"), note("共同")]
+        )
+        .is_err());
+    assert_eq!(db.material_path(&id).unwrap(), path);
+    db.annotate_case_word(&case.case_id, &id, &digest, &[note("签收日期")])
+        .unwrap();
+    let first = std::fs::read(db.material_path(&id).unwrap()).unwrap();
+    assert!(db
+        .annotate_case_word(&case.case_id, &id, &digest, &[note("合同付款")])
+        .is_err());
+    db.annotate_case_word(
+        &case.case_id,
+        &id,
+        &format!("{:x}", Sha256::digest(&first)),
+        &[note("合同付款")],
+    )
+    .unwrap();
+    let final_bytes = std::fs::read(db.material_path(&id).unwrap()).unwrap();
+    let mut zip = zip::ZipArchive::new(Cursor::new(final_bytes)).unwrap();
+    use std::io::Read;
+    let mut comments = String::new();
+    zip.by_name("word/comments.xml")
+        .unwrap()
+        .read_to_string(&mut comments)
+        .unwrap();
+    let xml = roxmltree::Document::parse(&comments).unwrap();
+    assert_eq!(
+        xml.descendants()
+            .filter(|n| n.tag_name().name() == "comment")
+            .count(),
+        2
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    assert_eq!(db.material(&id).unwrap().name, "原件.docx");
+}

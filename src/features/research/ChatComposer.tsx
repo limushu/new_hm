@@ -21,6 +21,9 @@ import ContextMeter from './ContextMeter';
 import type { AssistantNavigation, ContextPart } from './caseAssistant';
 
 type Props = {
+  inputRef: React.RefObject<HTMLTextAreaElement | null>;
+  reviewId?: string;
+  onReview: (id?: string) => void;
   budget?: ContextBudget;
   visible: boolean;
   caseId: string;
@@ -74,7 +77,7 @@ export default function ChatComposer(p: Props) {
     [reading, setReading] = useState(false);
   const [preview, setPreview] = useState(''),
     [issue, setIssue] = useState('');
-  const area = useRef<HTMLTextAreaElement>(null),
+  const area = p.inputRef,
     scope = useRef<HTMLDivElement>(null),
     seq = useRef(0),
     list = useId();
@@ -358,6 +361,19 @@ export default function ChatComposer(p: Props) {
                 <span>{r.label}</span>
                 <small>{r.file ? '原文件' : '摘录'}</small>
               </button>
+              {r.key.startsWith('file:') && /\.docx$/i.test(r.label) && (
+                <button
+                  type="button"
+                  className="ca-review-mode"
+                  aria-label={'批注原件：' + r.label}
+                  aria-pressed={p.reviewId === r.key.slice(5)}
+                  onClick={() =>
+                    p.onReview(p.reviewId === r.key.slice(5) ? undefined : r.key.slice(5))
+                  }
+                >
+                  批注原件
+                </button>
+              )}
               <button type="button" aria-label={'移除' + r.label} onClick={() => remove(r.key)}>
                 <X size={13} />
               </button>

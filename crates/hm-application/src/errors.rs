@@ -8,6 +8,9 @@ pub fn core_error(error: hm_core::Error) -> DriverError {
         hm_core::Error::Validation(detail) if detail == "sync_local_changed" => {
             DriverError::invalid_state("sync_local_changed")
         }
+        hm_core::Error::Validation(detail) if detail.starts_with("word_comment_") => {
+            DriverError::invalid_state(&detail)
+        }
         hm_core::Error::Validation(detail) => detail.into(),
         hm_core::Error::Database(_) => DriverError::invalid_state("storage_unavailable"),
         hm_core::Error::Json(_) => DriverError::invalid_state("data_invalid"),

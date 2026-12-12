@@ -19,9 +19,23 @@ struct Transfer {
     path: std::path::PathBuf,
     expected: String,
     started: Option<Url>,
+    link: Option<tokio::sync::oneshot::Sender<Url>>,
     finished: Option<tokio::sync::oneshot::Sender<bool>>,
 }
 impl Downloads {
+    fn download_window(&self, url: Url) {
+        if !document_host(&url) {
+            return;
+        }
+        if let Ok(mut lock) = self.slot.lock() {
+            if let Some(t) = lock.as_mut().filter(|t| t.started.is_none()) {
+                if let Some(tx) = t.link.take() {
+                    t.started = Some(url.clone());
+                    let _ = tx.send(url);
+                }
+            }
+        }
+    }
     fn event(&self, event: DownloadEvent<'_>) -> bool {
         let Ok(mut lock) = self.slot.lock() else {
             return false;
@@ -54,6 +68,45 @@ impl Downloads {
             _ => false,
         }
     }
+}
+fn document_host(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && matches!(
+            url.host_str(),
+            Some(
+                "share-file.zhiexa.com"
+                    | "zhiheai-document-private-sh.oss-cn-shanghai.aliyuncs.com"
+            )
+        )
+}
+
+async fn download_link(url: Url) -> DriverResult<Vec<u8>> {
+    // Use the link issued by this file card without carrying account credentials.
+    let failed = |_| failure("model_document_download");
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(45))
+        .build()
+        .map_err(failed)?;
+    let mut response = client
+        .get(url)
+        .header(reqwest::header::REFERER, "https://www.zhiexa.com/")
+        .send()
+        .await
+        .map_err(failed)?
+        .error_for_status()
+        .map_err(failed)?;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(failed)? {
+        if bytes.len() + chunk.len() > 32 * 1024 * 1024 {
+            return Err(failure("research_attachment_large"));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
 }
 struct ArmedDownload<'a>(&'a Downloads);
 impl Drop for ArmedDownload<'_> {
@@ -134,13 +187,30 @@ fn build(app: &AppHandle, dir: PathBuf, visible: bool) -> DriverResult<OfficialP
         .data_directory(dir)
         .devtools(false)
         .on_navigation(official)
-        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .on_new_window({
+            let app = app.clone();
+            move |url, _| {
+                app.state::<super::MainAccount>()
+                    .downloads
+                    .download_window(url);
+                NewWindowResponse::Deny
+            }
+        })
         .on_download(|view, event| view.state::<super::MainAccount>().downloads.event(event))
         .build()
         .map_err(|_| failure("main_chat_window"))?;
     Ok(OfficialPage(view, Vec::new()))
 }
 impl OfficialPage {
+    fn choice_payload(
+        interaction: &hm_application::model_chat::Interaction,
+        decision: &hm_application::model_chat::Decision,
+    ) -> serde_json::Value {
+        serde_json::json!({
+            "prompt": interaction.prompt, "options": interaction.options, "multiple": interaction.multiple,
+            "groups": interaction.groups, "selected": decision.selected
+        })
+    }
     pub(super) async fn document(
         &self,
         source: &hm_application::model_chat::documents::Source,
@@ -184,6 +254,7 @@ impl OfficialPage {
         let path = dir.path().join("download.docx");
         let account = self.0.state::<super::MainAccount>();
         let (tx, rx) = tokio::sync::oneshot::channel();
+        let (link_tx, link_rx) = tokio::sync::oneshot::channel();
         {
             let mut slot = account
                 .downloads
@@ -197,6 +268,7 @@ impl OfficialPage {
                 path: path.clone(),
                 expected: source.name.clone(),
                 started: None,
+                link: Some(link_tx),
                 finished: Some(tx),
             });
         }
@@ -213,13 +285,10 @@ impl OfficialPage {
             }
             sleep(Duration::from_millis(250)).await;
         }
-        if timeout(Duration::from_secs(60), rx)
-            .await
-            .ok()
-            .and_then(Result::ok)
-            != Some(true)
-        {
-            return Err(failure("model_document_download"));
+        tokio::select! {
+            Ok(url) = link_rx => return download_link(url).await,
+            Ok(true) = rx => (),
+            _ = sleep(Duration::from_secs(60)) => return Err(failure("model_document_download")),
         }
         let file = std::fs::File::open(path).map_err(|_| failure("model_document_download"))?;
         let limit = 32 * 1024 * 1024;
@@ -515,26 +584,46 @@ impl Page for OfficialPage {
         }
         self.wait("resume", t, 20, "anchored").await.map(|_| ())
     }
+    async fn prepare_choice(
+        &self,
+        t: &Target<'_>,
+        interaction: &hm_application::model_chat::Interaction,
+        decision: &hm_application::model_chat::Decision,
+    ) -> DriverResult<()> {
+        let mut payload = Self::choice_payload(interaction, decision);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            let r = self
+                .inspect_controls("prepareChoice", Some(t), None, Some(&payload))
+                .await?;
+            match r.state.as_str() {
+                "readyChoice" => return Ok(()),
+                "selected" => {
+                    payload["awaitingIndex"] = r.pending_index.into();
+                    sleep(Duration::from_millis(100)).await;
+                }
+                "login" => return Err(failure("main_chat_login")),
+                _ => return Err(failure("model_choice_changed")),
+            }
+        }
+        Err(failure("model_choice_not_ready"))
+    }
     async fn choose(
         &self,
         t: &Target<'_>,
         interaction: &hm_application::model_chat::Interaction,
         decision: &hm_application::model_chat::Decision,
     ) -> DriverResult<()> {
-        let payload = serde_json::json!({"options":interaction.options,"prompt":interaction.prompt,"multiple":interaction.multiple,"selected":decision.selected,"groups":interaction.groups});
-        for _ in 0..3 {
-            match self
-                .inspect_controls("choose", Some(t), None, Some(&payload))
-                .await?
-                .state
-                .as_str()
-            {
-                "chosen" | "changedChoice" => return Ok(()),
-                "selected" => sleep(Duration::from_millis(180)).await,
-                _ => return Err(failure("main_chat_action")),
-            }
+        let payload = Self::choice_payload(interaction, decision);
+        match self
+            .inspect_controls("choose", Some(t), None, Some(&payload))
+            .await?
+            .state
+            .as_str()
+        {
+            "chosen" => Ok(()),
+            _ => Err(failure("model_choice_changed")),
         }
-        Err(failure("model_choice_changed"))
     }
     async fn receive(&self, t: &Target<'_>) -> DriverResult<Readout> {
         self.wait("reply", t, 180, "done").await

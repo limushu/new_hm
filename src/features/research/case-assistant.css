@@ -546,24 +546,122 @@
   flex: none;
   color: var(--muted);
 }
-.ca-turn-choice {
-  margin: 0 0 8px;
-  padding: 10px 14px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
+.case-assistant .ca-turn-choice {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: min(32rem, 56dvh);
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--surface);
 }
-.ca-turn-choice legend {
-  padding: 0 4px;
-  font-weight: 600;
+.ca-choice-content {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px clamp(14px, 3%, 24px) 10px;
 }
-.ca-turn-choice .ca-choice-group {
-  min-inline-size: 0;
-  border: 0;
-  padding: 6px 0;
+.ca-choice-heading {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 10px;
+  overflow-wrap: anywhere;
 }
-.ca-choice-group legend small {
-  font-weight: normal;
+.ca-choice-meta,
+.ca-choice-footer [role='status'] {
+  font-size: var(--text-xs);
   color: var(--muted);
+}
+.ca-choice-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.ca-choice-progress {
+  margin-inline-start: auto;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.ca-choice-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.ca-choice-title > span {
+  font-size: var(--text-xs);
+  color: var(--accent-text);
+}
+.case-assistant .ca-choice-heading h3 {
+  margin: 0;
+  font-size: var(--text-heading);
+  font-weight: 600;
+  line-height: 1.45;
+  outline: none;
+}
+.ca-choice-list {
+  display: grid;
+  gap: 3px;
+}
+.case-assistant .ca-choice-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+  min-height: var(--button-height);
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--button-radius);
+  font-size: var(--text-body);
+  line-height: 1.55;
+  color: var(--text);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.case-assistant .ca-choice-row input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  position: relative;
+  top: 2px;
+  accent-color: var(--accent-text);
+}
+.ca-choice-row:has(input:focus-visible) {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .ca-choice-row:has(input:enabled):hover {
+    background: var(--hover);
+  }
+}
+.case-assistant .ca-choice-row[data-selected] {
+  border-color: var(--accent-line);
+  background: var(--accent-faint);
+}
+.ca-choice-footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--line);
+}
+.ca-choice-footer [role='status'] {
+  margin-inline: 4px auto;
+}
+.ca-choice-footer button.ui-button {
+  min-height: var(--button-height);
+  padding-inline: 10px;
+  font-size: var(--text-sm);
+}
+.case-assistant .ca-choice-footer .ui-button--primary:not(:disabled):hover {
+  color: var(--on-primary);
+  background: var(--primary-hover);
 }
 .ca-history-list button[aria-current='page'] {
   background: var(--hover);
@@ -579,10 +677,21 @@
 }
 .ca-suggestions {
   margin-bottom: 8px;
+  align-items: center;
 }
-.ca-choice-options button,
-.ca-choice-options label,
-.ca-turn-choice > button {
+.ca-suggestions-label {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.case-assistant .ca-chip .ca-review-mode {
+  color: var(--accent-text);
+  padding-inline: 8px;
+}
+.case-assistant .ca-chip .ca-review-mode[aria-pressed='true'] {
+  background: var(--accent-soft);
+}
+.ca-suggestions button {
   padding: 6px 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -594,13 +703,8 @@
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.ca-choice-options button:hover,
-.ca-choice-options label:hover,
-.ca-turn-choice > button:hover {
+.ca-suggestions button:hover {
   background: var(--hover);
-}
-.ca-turn-choice > button {
-  margin-top: 8px;
 }
 .ca-project-link + strong {
   border-left: 1px solid var(--line);

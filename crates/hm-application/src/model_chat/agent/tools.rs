@@ -4,10 +4,39 @@ use hm_core::Store;
 use hm_runtime::platform::DriverResult;
 
 pub trait CaseReader: Send + Sync {
+    fn review_target(&self, case: &str, id: &str) -> DriverResult<(super::super::FileRef, String)>;
+    fn write_comments(
+        &self,
+        case: &str,
+        target: &super::super::FileRef,
+        notes: &[hm_core::word_comments::WordComment],
+    ) -> DriverResult<()>;
     fn check_case(&self, case: &str) -> DriverResult<()>;
     fn observe(&self, case: &str, tool: &Tool, known: &[Material]) -> DriverResult<Observation>;
 }
 impl CaseReader for WorkspaceCell {
+    fn review_target(&self, case: &str, id: &str) -> DriverResult<(super::super::FileRef, String)> {
+        let store = self.lock()?;
+        let (target, _) = super::super::originals::read(&store, case, id)?;
+        if !target.name.to_ascii_lowercase().ends_with(".docx") {
+            return Err(super::super::err("word_comment_target"));
+        }
+        let (_, _, body) = store.read_case_attachment(case, id).map_err(core_error)?;
+        Ok((
+            target,
+            String::from_utf8(body).map_err(|_| super::super::err("word_comment_format"))?,
+        ))
+    }
+    fn write_comments(
+        &self,
+        case: &str,
+        target: &super::super::FileRef,
+        notes: &[hm_core::word_comments::WordComment],
+    ) -> DriverResult<()> {
+        self.lock()?
+            .annotate_case_word(case, &target.id, &target.digest, notes)
+            .map_err(core_error)
+    }
     fn check_case(&self, case: &str) -> DriverResult<()> {
         self.lock()?
             .case_header(case)

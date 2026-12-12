@@ -20,6 +20,7 @@ import {
 export function useModelConversation({
   caseId,
   caseAgent = false,
+  reviewTarget,
   initialQuestion = '',
   sessionId,
   service,
@@ -33,6 +34,7 @@ export function useModelConversation({
 }: {
   caseId: string;
   caseAgent?: boolean;
+  reviewTarget?: string;
   initialQuestion?: string;
   sessionId?: string;
   service: Connection;
@@ -212,6 +214,7 @@ export function useModelConversation({
       const r = await modelChat.send(
         {
           caseId,
+          ...(!original && reviewTarget ? { annotateMaterial: reviewTarget } : {}),
           ...(caseAgent ? { caseAgent: true } : {}),
           provider: service.id,
           connection: service.profile,
@@ -297,13 +300,13 @@ export function useModelConversation({
             setArchivingDocument(name);
             try {
               fileIds[name] = await archiveDocument(r.conversationId, ordinal, name);
+              const latest = [...turns, { ...completed, fileIds: { ...fileIds } }];
+              setTurns(latest);
+              rememberChat(scope, r.conversationId, latest);
             } catch (error) {
-              failure = errorMessage(error);
+              failure += (failure ? '\n' : '') + name + '：' + errorMessage(error);
             }
           }
-          const archived = [...turns, { ...completed, fileIds }];
-          rememberChat(scope, r.conversationId, archived);
-          setTurns(archived);
           if (failure) setError(failure);
         }
       }
@@ -338,7 +341,10 @@ export function useModelConversation({
           forgetChat(scope);
         } else rememberChat(scope, handle, turns);
       } else if (website && accepted) {
-        if (isOperationError(e) && e.code === 'model_choice_processing')
+        if (
+          isOperationError(e) &&
+          ['model_choice_processing', 'model_choice_changed'].includes(e.code)
+        )
           receipt = { ...receipt, interaction: null };
         keepReceipt();
       }

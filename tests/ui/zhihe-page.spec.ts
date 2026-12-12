@@ -8,6 +8,24 @@ async function inspect(page: Page, op: string, target: unknown = null, file: str
   return page.evaluate('(' + bridge + ')(...' + JSON.stringify([op, target, [], null, file]) + ')');
 }
 const signed = '<div class="user-info"><span class="sidebar-user-thumb">账户</span></div>';
+async function actOnChoice(page: Page, op: string, target: unknown, choice: unknown) {
+  return page.evaluate(
+    '(' + bridge + ')(...' + JSON.stringify([op, target, [], null, null, choice]) + ')',
+  );
+}
+async function submitChoice(page: Page, target: unknown, choice: object, selected: number[]) {
+  const data = { ...choice, selected };
+  let awaitingIndex: number | undefined;
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const state = await actOnChoice(page, 'prepareChoice', target, { ...data, awaitingIndex });
+    if (state.state !== 'selected') {
+      if (state.state !== 'readyChoice') return state;
+      return actOnChoice(page, 'choose', target, data);
+    }
+    awaitingIndex = state.pendingIndex;
+  }
+  throw Error('选择没有稳定');
+}
 test('旧案卷只接收紧随本案检查点的轮次，选择与建议限定到原提问', async ({ page }) => {
   await page.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: '' }));
   await page.goto(origin + '/agents/agent?cid=test-cid');
@@ -62,7 +80,7 @@ test('旧案卷只接收紧随本案检查点的轮次，选择与建议限定�
   expect((await select({ ...decision, options: ['另案'], selected: [0] })).state).toBe(
     'changedChoice',
   );
-  expect((await select({ ...decision, selected: [1] })).state).toBe('chosen');
+  expect((await submitChoice(page, query, decision, [1])).state).toBe('chosen');
   await expect(page.locator('[data-picked]')).toHaveAttribute('data-picked', '乙');
   await page.locator('.ask-user-panel').evaluate((e) => e.remove());
   await page
@@ -121,17 +139,97 @@ test('案件对话逐组选择，已处理的历史选择不会再次阻塞', as
     { prompt: '顺序', start: 0, count: 2, multiple: false },
     { prompt: '材料范围', start: 2, count: 2, multiple: true },
   ]);
-  const choose = (selected: number[]) =>
-    page.evaluate(
-      '(' +
-        bridge +
-        ')(...' +
-        JSON.stringify(['choose', t1, [], null, null, { ...decision, selected }]) +
-        ')',
-    );
+  const choose = (selected: number[]) => submitChoice(page, t1, decision, selected);
   expect((await choose([0, 1, 2])).state).toBe('changedChoice');
   expect((await choose([1, 2, 3])).state).toBe('chosen');
   expect((await inspect(page, 'reply', t1)).state).toBe('done');
+});
+test('没有分组的多选卡在重新渲染后仍按最终勾选提交一次', async ({ page }) => {
+  await page.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: '' }));
+  await page.goto(origin + '/agents/agent?cid=test-cid');
+  await page.setContent(
+    '<main class="message-list__inner">' +
+      row('r1', t1.question, '', false) +
+      '<section class="ask-user-panel"><h3 class="ask-user-panel__question">需要核对哪些材料？（可多选）</h3>' +
+      '<div class="ask-user-panel__options"></div><div class="ask-user-panel__actions"><button>提交回答</button></div></section></main>' +
+      chat,
+  );
+  const panel = page.locator('.ask-user-panel');
+  await panel.evaluate((el) => {
+    const picks = new Set([1]);
+    const list = el.querySelector('.ask-user-panel__options')!;
+    function render() {
+      list.replaceChildren(
+        ...['合同', '收据', '验收单'].map((label, i) => {
+          const option = document.createElement('button');
+          option.className = 'selection-card';
+          option.setAttribute('aria-pressed', String(picks.has(i)));
+          option.textContent = label;
+          option.onclick = () => {
+            if (picks.has(i)) picks.delete(i);
+            else picks.add(i);
+            render();
+          };
+          return option;
+        }),
+      );
+    }
+    render();
+    el.querySelector<HTMLButtonElement>('.ask-user-panel__actions button')!.onclick = () => {
+      el.setAttribute('data-delivered', [...picks].sort().join(','));
+      el.setAttribute('data-count', String(Number(el.getAttribute('data-count')) + 1));
+      el.classList.add('is-dismissed');
+    };
+  });
+  const question = await inspect(page, 'reply', t1);
+  expect(question).toMatchObject({
+    state: 'choice',
+    multiple: true,
+    options: ['合同', '收据', '验收单'],
+  });
+  expect((await actOnChoice(page, 'choose', t1, { ...question, selected: [0, 2] })).state).toBe(
+    'changedChoice',
+  );
+  expect((await submitChoice(page, t1, question, [0, 2])).state).toBe('chosen');
+  expect((await actOnChoice(page, 'choose', t1, { ...question, selected: [0, 2] })).state).toBe(
+    'changedChoice',
+  );
+  await expect(panel).toHaveAttribute('data-delivered', '0,2');
+  await expect(panel).toHaveAttribute('data-count', '1');
+});
+test('原生单选与嵌套多选列表共存时，每一题按自己的规则提交', async ({ page }) => {
+  await page.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: '' }));
+  await page.goto(origin + '/agents/agent?cid=test-cid');
+  await page.setContent(
+    '<main class="message-list__inner">' +
+      row('r1', t1.question, '', false) +
+      '<section class="ask-user-panel"><h3 class="ask-user-panel__question">核对材料</h3>' +
+      '<div class="ask-user-section"><h4 class="form-section-header__question">选择顺序</h4>' +
+      '<label><input type="radio" name="order">按合同</label><label><input type="radio" name="order">按日期</label></div>' +
+      '<div class="ask-user-section"><h4 class="form-section-header__question">选择材料</h4><div role="listbox" aria-multiselectable="true">' +
+      '<button role="option" aria-selected="false">合同</button><button role="option" aria-selected="false">收据</button></div></div>' +
+      '<div class="ask-user-panel__actions"><button>确认</button></div></section></main>' +
+      chat,
+  );
+  const panel = page.locator('.ask-user-panel');
+  await panel.evaluate((el) => {
+    for (const opt of el.querySelectorAll<HTMLButtonElement>('[role=option]'))
+      opt.onclick = () =>
+        opt.setAttribute('aria-selected', String(opt.getAttribute('aria-selected') !== 'true'));
+    el.querySelector<HTMLButtonElement>('.ask-user-panel__actions button')!.onclick = () => {
+      el.setAttribute('data-count', String(Number(el.getAttribute('data-count')) + 1));
+    };
+  });
+  const choice = await inspect(page, 'reply', t1);
+  expect(choice.groups).toEqual([
+    { prompt: '选择顺序', start: 0, count: 2, multiple: false },
+    { prompt: '选择材料', start: 2, count: 2, multiple: true },
+  ]);
+  expect((await submitChoice(page, t1, choice, [0, 1, 2])).state).toBe('changedChoice');
+  expect((await submitChoice(page, t1, choice, [0, 2, 3])).state).toBe('chosen');
+  await expect(panel.getByRole('radio', { name: '按合同' })).toBeChecked();
+  await expect(panel.locator('[aria-selected=true]')).toHaveCount(2);
+  await expect(panel).toHaveAttribute('data-count', '1');
 });
 test('取回旧报告只操作原轮次的文件卡，并核对右栏的预览标题', async ({ page }) => {
   const card = (name: string) =>
@@ -165,6 +263,38 @@ test('取回旧报告只操作原轮次的文件卡，并核对右栏的预览�
     .evaluate((e) => e.addEventListener('click', () => e.setAttribute('data-clicked', 'yes')));
   expect((await inspect(page, 'downloadDocument', first, '第一份.docx')).state).toBe('downloading');
   await expect(page.locator('.draft-doc-topbar button')).toHaveAttribute('data-clicked', 'yes');
+});
+test('Word 卡的下载与打开分开，选中某一份时只调用它的下载', async ({ page }) => {
+  await page.route('**/*', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
+  await page.goto(origin + '/agents/agent?cid=test-cid');
+  const card = (name: string) =>
+    '<div class="report-file-card is-docx is-ready"><span class="report-file-card__title">' +
+    name +
+    '</span><button>下载</button><button>打开</button></div>';
+  await page.setContent(
+    '<main class="message-list__inner">' +
+      row('r1', t1.question, '已完成', true) +
+      card('意见书') +
+      card('审查报告') +
+      '</main>' +
+      chat,
+  );
+  await page
+    .locator('button')
+    .evaluateAll((nodes) =>
+      nodes.forEach((el) => (el.onclick = () => el.setAttribute('data-used', 'yes'))),
+    );
+  const where = { ...t1, cid: 'test-cid' };
+  expect((await inspect(page, 'openDocument', where, '审查报告.docx')).state).toBe('opened');
+  expect(await page.locator('[data-used]').count()).toBe(0);
+  expect((await inspect(page, 'downloadDocument', where, '审查报告.docx')).state).toBe(
+    'downloading',
+  );
+  await expect(page.locator('.report-file-card').last().getByText('下载')).toHaveAttribute(
+    'data-used',
+    'yes',
+  );
+  expect(await page.locator('[data-used]').count()).toBe(1);
 });
 const row = (id: string, question: string, answer: string, end: boolean) =>
   '<section class="message-list__round" data-round-id="' +

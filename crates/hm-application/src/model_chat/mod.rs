@@ -195,9 +195,43 @@ impl ModelChat {
         } else if incoming.decision.is_some() {
             return Err(err("model_choice_changed"));
         }
+        let review = if existing_job.is_none() {
+            incoming
+                .annotate_material
+                .as_deref()
+                .map(|id| {
+                    reader
+                        .ok_or_else(|| err("agent_case_required"))?
+                        .review_target(&incoming.case_id, id)
+                })
+                .transpose()?
+        } else {
+            None
+        };
+        let review = if let Some((file, body)) = review {
+            if cap.originals {
+                if !incoming.input.files.iter().any(|f| f == &file) {
+                    return Err(err("word_comment_changed"));
+                }
+            } else {
+                let instruction = incoming
+                    .display
+                    .as_ref()
+                    .map_or(incoming.input.question.as_str(), |d| d.question.as_str());
+                incoming.input.question = format!(
+                    "{instruction}\n\n本轮指定批注的原件《{}》正文\n{body}",
+                    file.name
+                );
+            }
+            Some(file)
+        } else {
+            None
+        };
         let agent_enabled = existing_job
             .as_ref()
-            .map_or(incoming.case_agent, |j| j.agent.is_some());
+            .map_or(incoming.case_agent || review.is_some(), |j| {
+                j.agent.is_some()
+            });
         if agent_enabled {
             reader
                 .ok_or_else(|| err("agent_case_required"))?
@@ -285,8 +319,9 @@ impl ModelChat {
             .as_ref()
             .unwrap_or(&incoming.request_id);
         let mut job = existing_job.unwrap_or_else(|| jobs::Job {
-            agent: agent_enabled
-                .then(|| agent::Run::start(request, thread.cursor.clone(), &incoming.input)),
+            agent: agent_enabled.then(|| {
+                agent::Run::start(request, thread.cursor.clone(), &incoming.input, review)
+            }),
             view: PendingTurn {
                 request_id: request.clone(),
                 conversation_id: id.clone(),

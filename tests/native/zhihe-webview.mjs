@@ -301,28 +301,54 @@ export async function verifyWebsiteResume(dialog, root) {
         round.className = 'message-list__round';
         round.dataset.roundId = 'choice-4';
         round.innerHTML =
-          '<span class="user-message__bubble"></span><section class="ask-user-panel"><h3 class="ask-user-panel__question">选择检索顺序</h3><div class="ask-user-panel__actions"><button>按日期</button><button>按类型</button></div></section>';
+          '<span class="user-message__bubble"></span><section class="ask-user-panel"><h3 class="ask-user-panel__question">需要核对哪些材料？</h3><div role="listbox" aria-multiselectable="true"></div><div class="ask-user-panel__actions"><button>提交回答</button></div></section>';
         round.querySelector('span').textContent = document.querySelector('textarea').value;
-        round.querySelectorAll('button').forEach((el) => {
-          el.onclick = () => {
-            main.dataset.decisions = String(Number(main.dataset.decisions || '0') + 1);
-            round.querySelector('section').remove();
-            round.insertAdjacentHTML(
-              'beforeend',
-              '<div class="assistant-message"><span class="assistant-message__text">已按日期整理</span></div><span class="dialogue-round-toolbar__complete">完成</span><button class="follow-up-chips__item">核对时间线</button>',
-            );
-          };
-        });
+        const labels = ['合同', '收据', '验收单'];
+        const picked = new Set([1]);
+        const list = round.querySelector('[role=listbox]');
+        const render = () =>
+          list.replaceChildren(
+            ...labels.map((label, i) => {
+              const option = document.createElement('button');
+              option.setAttribute('role', 'option');
+              option.setAttribute('aria-selected', String(picked.has(i)));
+              option.textContent = label;
+              option.onclick = () =>
+                setTimeout(() => {
+                  if (picked.has(i)) picked.delete(i);
+                  else picked.add(i);
+                  main.dataset.toggles = String(Number(main.dataset.toggles || '0') + 1);
+                  render();
+                }, 230);
+              return option;
+            }),
+          );
+        render();
+        round.querySelector('.ask-user-panel__actions button').onclick = () => {
+          main.dataset.decisions = String(Number(main.dataset.decisions || '0') + 1);
+          const names = labels.filter((_, i) => picked.has(i)).join('和');
+          round.querySelector('section').remove();
+          round.insertAdjacentHTML(
+            'beforeend',
+            '<div class="assistant-message"><span class="assistant-message__text">已核对' +
+              names +
+              '</span></div><span class="dialogue-round-toolbar__complete">完成</span><button class="follow-up-chips__item">核对时间线</button>',
+          );
+        };
         main.append(round);
         document.querySelector('textarea').value = '';
       };
     });
     await chat.getByLabel('继续追问').fill('请我选择');
     await chat.getByRole('button', { name: '发送给智合' }).click();
-    await chat.getByRole('button', { name: '按日期', exact: true }).click({ timeout: 30000 });
-    await expect(chat.locator('.ca-answer').last()).toHaveText('已按日期整理');
+    await chat.getByRole('checkbox', { name: '合同', exact: true }).check({ timeout: 30000 });
+    await chat.getByRole('checkbox', { name: '验收单', exact: true }).check();
+    assert.equal(await view.locator('main').getAttribute('data-decisions'), null);
+    await chat.getByRole('button', { name: '提交选择' }).click();
+    await expect(chat.locator('.ca-answer').last()).toHaveText('已核对合同和验收单');
     await expect(chat.getByRole('button', { name: '核对时间线', exact: true })).toBeVisible();
     assert.equal(await view.locator('main').getAttribute('data-decisions'), '1');
+    assert.equal(await view.locator('main').getAttribute('data-toggles'), '3');
     assert.equal(await view.locator('.user-message__bubble').count(), 4);
     // This local page behaves as a tool-requesting model on the same conversation.
     await view.locator('.tools-submit button').evaluate((button) => {

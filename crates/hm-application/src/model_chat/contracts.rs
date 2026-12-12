@@ -59,6 +59,8 @@ impl Access {
 #[serde(rename_all = "camelCase")]
 pub struct Input {
     #[serde(default)]
+    pub annotate_material: Option<String>,
+    #[serde(default)]
     pub case_agent: bool,
     pub provider: String,
     pub connection: String,

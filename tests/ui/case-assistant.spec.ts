@@ -59,10 +59,17 @@ test('同一会话内完成选择、继续追问并从失效的旧回执恢复',
   await page.evaluate(() => Reflect.set(window, 'offerChoice', true));
   await chat.getByLabel('普通对话问题').fill('请我选择');
   await chat.getByRole('button', { name: '发送给智合' }).click();
-  await chat.getByRole('button', { name: '按类型', exact: true }).click();
+  await chat.getByRole('radio', { name: '按类型', exact: true }).check();
+  await chat.getByRole('button', { name: '提交选择' }).click();
   await expect(chat.locator('.ca-answer').last()).toHaveText('稍后完成的原答复');
   await page.evaluate(() => Reflect.set(window, 'offerChoice', false));
   await chat.getByRole('button', { name: '继续核对' }).click();
+  const composer = chat.getByLabel('继续追问');
+  await expect(composer).toHaveValue('继续核对');
+  await expect(composer).toBeFocused();
+  await expect(chat.locator('.ca-answer')).toHaveCount(1);
+  await composer.fill('继续核对合同');
+  await chat.getByRole('button', { name: '发送给智合' }).click();
   await expect(chat.locator('.ca-answer')).toHaveCount(2);
   await page.evaluate(() => Reflect.set(window, 'mainInterrupted', true));
   await chat.getByLabel('继续追问').fill('旧回执');
@@ -82,6 +89,85 @@ test('同一会话内完成选择、继续追问并从失效的旧回执恢复',
     decision: { id: 'test-choice', selected: [1] },
   });
   expect(requests[2].input.question).toBe('继续核对');
+});
+test('多题在案内逐题作答，勾选可以修改，提交失败可原样重试', async ({ page }, testInfo) => {
+  await page.goto('/tests/ui/fixtures/research.html');
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const chat = page.getByRole('region', { name: '智合普通对话' });
+  await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
+  const question = {
+    id: 'mixed-choice',
+    prompt: '补充检索条件',
+    options: ['按时间', '按材料类型', '购销合同', '付款凭证', '双方签字的验收单与补充交付记录'],
+    groups: [
+      { prompt: '按什么顺序梳理？', start: 0, count: 2, multiple: false },
+      { prompt: '需要核对哪些材料？', start: 2, count: 3, multiple: true },
+    ],
+    multiple: true,
+  };
+  await page.evaluate((choice) => Reflect.set(window, 'offerChoice', choice), question);
+  await chat.getByLabel('普通对话问题').fill('帮我梳理证据');
+  await chat.getByRole('button', { name: '发送给智合' }).click();
+  const next = chat.getByRole('button', { name: '下一题' });
+  await expect(next).toBeDisabled();
+  await chat.getByLabel('按时间', { exact: true }).check();
+  await chat.getByLabel('按材料类型', { exact: true }).check();
+  await expect(chat.getByLabel('按时间', { exact: true })).not.toBeChecked();
+  await next.click();
+  const submit = chat.getByRole('button', { name: '提交选择' });
+  await expect(submit).toBeDisabled();
+  const contract = chat.getByRole('checkbox', { name: '购销合同' });
+  const receipt = chat.getByRole('checkbox', { name: '付款凭证' });
+  const delivery = chat.getByRole('checkbox', { name: /验收单/ });
+  await contract.check();
+  await receipt.check();
+  await delivery.focus();
+  await page.keyboard.press('Space');
+  await receipt.uncheck();
+  await chat.getByRole('button', { name: '上一题' }).click();
+  await expect(chat.getByLabel('按材料类型', { exact: true })).toBeChecked();
+  await next.click();
+  await expect(contract).toBeChecked();
+  await expect(delivery).toBeChecked();
+  await expect(receipt).not.toBeChecked();
+  const card = chat.getByRole('region', { name: '需要核对哪些材料？' });
+  const decisions = () =>
+    page.evaluate(() =>
+      Reflect.get(window, 'researchCalls')
+        .filter((c: { args?: { decision?: unknown } }) => c.args?.decision)
+        .map((c: { args: { decision: unknown } }) => c.args.decision),
+    );
+  for (const [width, theme] of [
+    [1100, 'light'],
+    [320, 'dark'],
+  ] as const) {
+    await page.setViewportSize({ width, height: width === 320 ? 590 : 800 });
+    await page.evaluate((t) => {
+      document.documentElement.dataset.theme = t;
+    }, theme);
+    await expect(card.getByRole('status')).toHaveText('已选 2 项');
+    await expect(chat.locator('.ca-composer')).toHaveCount(0);
+    const bounds = await submit.boundingBox();
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+    expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(width === 320 ? 590 : 800);
+    expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await card.screenshot({ path: testInfo.outputPath('choice-' + theme + '.png') });
+  }
+  expect(await decisions()).toEqual([]);
+  await page.evaluate(() => Reflect.set(window, 'choiceUnready', true));
+  await submit.click();
+  await expect(chat.getByRole('alert')).toContainText('已保留你的勾选');
+  await expect(contract).toBeChecked();
+  await expect(delivery).toBeChecked();
+  await page.evaluate(() => {
+    Reflect.set(window, 'choiceUnready', false);
+    Reflect.set(window, 'slowWebsiteReply', true);
+  });
+  await submit.click();
+  await expect(card.getByRole('button', { name: '停止接收' })).toBeVisible();
+  await expect(card).toHaveCount(0);
+  await expect(chat.getByLabel('继续追问')).toBeVisible();
+  expect(await decisions()).toEqual(Array(2).fill({ id: 'mixed-choice', selected: [1, 2, 4] }));
 });
 test('智合仅在已连接时显示绿色，切换主题及强调色保留状态语义', async ({ page }) => {
   await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
@@ -153,6 +239,28 @@ test('@ 选择原文件，问句立即归入消息；错误可恢复草稿，答
   await chat.getByRole('button', { name: '复制回答' }).click();
   await expect(chat.getByRole('button', { name: '已复制' })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('收到');
+});
+test('原件批注由所选本案文件指定，只有发送才交给智能体', async ({ page }) => {
+  await page.goto('/tests/ui/fixtures/research.html');
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const chat = page.getByRole('region', { name: '智合普通对话' });
+  await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
+  const input = chat.getByLabel('普通对话问题');
+  await input.fill('@验收');
+  await chat.getByRole('option', { name: /验收条件.docx/ }).click();
+  await chat.getByRole('button', { name: '批注原件：验收条件.docx' }).click();
+  await expect(input).toHaveValue(/添加批注/);
+  await expect(chat.locator('.ca-answer')).toHaveCount(0);
+  await chat.getByRole('button', { name: '发送给智合' }).click();
+  await expect(chat.locator('.ca-answer')).toHaveCount(1);
+  expect(
+    await page.evaluate(
+      () =>
+        Reflect.get(window, 'researchCalls')
+          .filter((c: { name: string }) => c.name === 'model_send')
+          .at(-1).args,
+    ),
+  ).toMatchObject({ annotateMaterial: 'file-a', input: { files: [{ id: 'file-a' }] } });
 });
 test('网页完成登录后清除上一条连接错误', async ({ page }) => {
   await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });

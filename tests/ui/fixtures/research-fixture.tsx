@@ -157,18 +157,24 @@ Object.assign(window, {
         });
         if (request.collectRequestId && Reflect.get(window, 'missingReceipt'))
           throw { code: 'model_reply_unavailable' };
-        if (Reflect.get(window, 'offerChoice') && !request.decision)
+        const offered = Reflect.get(window, 'offerChoice');
+        if (offered && !request.decision)
           return {
             state: 'waiting',
             conversationId: 'fixture-main',
             answer: '',
-            interaction: {
-              id: 'test-choice',
-              options: ['按时间', '按类型'],
-              prompt: '如何整理？',
-              multiple: false,
-            },
+            interaction:
+              typeof offered === 'object'
+                ? offered
+                : {
+                    id: 'test-choice',
+                    options: ['按时间', '按类型'],
+                    prompt: '如何整理？',
+                    multiple: false,
+                  },
           };
+        if (request.decision && Reflect.get(window, 'choiceUnready'))
+          throw { code: 'model_choice_not_ready' };
         if (request.collectRequestId)
           return {
             state: 'complete',

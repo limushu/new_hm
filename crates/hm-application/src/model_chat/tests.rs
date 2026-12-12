@@ -156,6 +156,21 @@ impl ModelDriver for Fake {
             if t.input.question == "fail" {
                 return Err(err("research_interrupted"));
             }
+            if self.id == "review-test" {
+                return Ok(Outcome {
+                    answer: if t.input.question.contains("逐条核对") {
+                        r#"{"comments":[{"quote":"Sample for local archive test.","comment":"核实签收日期。"}]}"#.into()
+                    } else {
+                        "另交付一份意见书。".into()
+                    },
+                    documents: vec!["另存意见书.docx".into()],
+                    usage: None,
+                    interaction: None,
+                    suggestions: vec![],
+                    state: Finish::Complete,
+                    cursor: None,
+                });
+            }
             if t.input.question == "wait" {
                 let _ = cancel.wait_for(|v| *v).await;
                 return Ok(Outcome {
@@ -189,8 +204,46 @@ impl ModelDriver for Fake {
         })
     }
 }
+
+#[tokio::test]
+async fn review_mode_only_reports_success_after_comments_reach_the_selected_case_file() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut store = hm_core::Store::open(&temp.path().join("workspace.sqlite3")).unwrap();
+    store.seed_example(CASE).unwrap();
+    let target = hm_core::MaterialTarget {
+        case_id: CASE.into(),
+        proceeding_id: None,
+        parent_id: None,
+        stage_id: None,
+        record_id: None,
+    };
+    let bytes = include_bytes!("../../../../tests/native/fixtures/sample-report.docx");
+    let id = store
+        .import_reader(&target, "原件.docx", &mut &bytes[..])
+        .unwrap();
+    let old_path = store.material_path(&id).unwrap();
+    let workspace = crate::workspace::WorkspaceCell::new(store, || {});
+    let chat = ModelChat::new([
+        Arc::new(Fake::new("review-test", HistoryMode::Messages)) as Arc<dyn ModelDriver>
+    ]);
+    for (q, ok) in [("在原件上写批注", false), ("逐条核对", true)] {
+        let mut r = req("review-test", None, q);
+        r.annotate_material = Some(id.clone());
+        let reply = chat
+            .send_with_reader(r, &sink, Some(&workspace))
+            .await
+            .unwrap();
+        assert!(reply.documents.is_empty());
+        assert_eq!(reply.answer.contains("写入 1 条"), ok);
+        assert_eq!(
+            workspace.lock().unwrap().material_path(&id).unwrap() != old_path,
+            ok
+        );
+    }
+}
 fn req(provider: &str, handle: Option<String>, question: &str) -> Input {
     Input {
+        annotate_material: None,
         case_agent: false,
         decision: None,
         display: None,

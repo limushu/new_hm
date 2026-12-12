@@ -106,6 +106,8 @@ export default function CaseChat({
   );
   const workspaceMenu = !embedded && workspaceExpanded;
   const workspaceToggle = useRef<HTMLButtonElement>(null);
+  const composerInput = useRef<HTMLTextAreaElement>(null);
+  const [reviewId, setReviewId] = useState<string>();
   const [railWide, setRailWide] = useState(() => window.matchMedia('(min-width: 1180px)').matches);
   useEffect(() => {
     const media = window.matchMedia('(min-width: 1180px)');
@@ -243,6 +245,7 @@ export default function CaseChat({
   );
   const editing = archive.busy || voiceActive;
   const chat = useModelConversation({
+    reviewTarget: refs.some((r) => r.key === 'file:' + reviewId) ? reviewId : undefined,
     caseAgent,
     sessionId: navigation?.sessionId,
     caseId,
@@ -327,6 +330,7 @@ export default function CaseChat({
     navigation.enter(id, browse);
   }
   function clearEditor() {
+    setReviewId(undefined);
     setDraft(null);
     archive.clear();
     setComposerVersion((v) => v + 1);
@@ -392,6 +396,7 @@ export default function CaseChat({
     </button>
   );
   const [snapshot, setSnapshot] = useState('');
+  const [retrieving, setRetrieving] = useState('');
   async function getDocument(index: number, name: string) {
     if (!chat.handle) return;
     const turn = turns
@@ -405,6 +410,14 @@ export default function CaseChat({
     chat.replace(
       turns.map((t, i) => (i === index ? { ...t, fileIds: { ...t.fileIds, [name]: id } } : t)),
     );
+  }
+  async function retrieve(index: number, name: string) {
+    setRetrieving(name);
+    try {
+      await getDocument(index, name);
+    } finally {
+      setRetrieving('');
+    }
   }
   return (
     <section
@@ -696,7 +709,7 @@ export default function CaseChat({
                               disabled={a.busy}
                               onClick={() =>
                                 void a.run(() =>
-                                  filed ? command('open_material', { id }) : getDocument(i, name),
+                                  filed ? command('open_material', { id }) : retrieve(i, name),
                                 )
                               }
                             >
@@ -706,7 +719,7 @@ export default function CaseChat({
                                 <small>
                                   {filed
                                     ? '已存入本案材料 · 打开 Word'
-                                    : chat.archivingDocument === name
+                                    : chat.archivingDocument === name || retrieving === name
                                       ? '正在取回 Word 原件…'
                                       : work
                                         ? '从' + service.label + '取回并归档'
@@ -827,22 +840,33 @@ export default function CaseChat({
             )}
           </div>
           <footer className="ca-dock">
-            {chat.interaction && !pending && (
+            {chat.interaction && (
               <TurnChoice
                 key={chat.interaction.id}
                 choice={chat.interaction}
                 busy={a.busy || status !== 'ready'}
+                submitting={!!pending}
+                stopping={stopping}
+                stop={chat.stop}
                 respond={(choice) => void a.run(() => chat.respond(choice))}
               />
             )}
             {!pending && !uncertain && !question && !!turns.at(-1)?.suggestions?.length && (
-              <div className="ca-choice-options ca-suggestions" aria-label="继续讨论">
+              <div className="ca-choice-options ca-suggestions" role="group" aria-label="建议追问">
+                <span className="ca-suggestions-label">建议追问</span>
                 {turns.at(-1)?.suggestions?.map((text) => (
                   <button
                     key={text}
                     type="button"
-                    disabled={a.busy || status !== 'ready' || editing}
-                    onClick={() => void a.run(() => send(text))}
+                    disabled={editing || chat.opening}
+                    title="填入输入框，可编辑后发送"
+                    onClick={() => {
+                      setQuestion(text);
+                      requestAnimationFrame(() => {
+                        composerInput.current?.focus();
+                        composerInput.current?.setSelectionRange(text.length, text.length);
+                      });
+                    }}
                   >
                     {text}
                   </button>
@@ -905,50 +929,60 @@ export default function CaseChat({
                 )}
               </div>
             )}
-            <ChatComposer
-              key={composerVersion}
-              budget={contextBudget}
-              visible={visible}
-              pick={archive.pick}
-              locked={archive.busy || chat.opening}
-              onVoiceActivity={setVoiceActive}
-              caseId={caseId}
-              cases={navigation?.cases}
-              onEnterCase={navigation ? (id, text) => enterCase(id, text) : undefined}
-              browseMaterials={!!navigation?.browse}
-              materials={files}
-              add={addReference}
-              options={options}
-              website={website}
-              service={service.label}
-              caseAgent={caseAgent}
-              onMode={
-                work
-                  ? () => {
-                      rememberCaseFileAccess(caseId, !caseAgent);
-                      setCaseAgent(!caseAgent);
-                    }
-                  : undefined
-              }
-              refs={refs}
-              setRefs={setRefs}
-              question={question}
-              setQuestion={setQuestion}
-              followup={!!turns.length}
-              pending={!!pending}
-              stopping={stopping}
-              canSend={
-                status === 'ready' &&
-                !uncertain &&
-                !a.busy &&
-                !editing &&
-                !chat.opening &&
-                !!question.trim()
-              }
-              send={() => void a.run(send)}
-              stop={chat.stop}
-              caseTitle={work?.item.title}
-            />
+            {!chat.interaction && (
+              <ChatComposer
+                key={composerVersion}
+                inputRef={composerInput}
+                reviewId={reviewId}
+                onReview={(id) => {
+                  setReviewId(id);
+                  if (id && !question.trim())
+                    setQuestion('请审阅这份文档，在需要修改的段落旁添加批注。');
+                  requestAnimationFrame(() => composerInput.current?.focus());
+                }}
+                budget={contextBudget}
+                visible={visible}
+                pick={archive.pick}
+                locked={archive.busy || chat.opening}
+                onVoiceActivity={setVoiceActive}
+                caseId={caseId}
+                cases={navigation?.cases}
+                onEnterCase={navigation ? (id, text) => enterCase(id, text) : undefined}
+                browseMaterials={!!navigation?.browse}
+                materials={files}
+                add={addReference}
+                options={options}
+                website={website}
+                service={service.label}
+                caseAgent={caseAgent}
+                onMode={
+                  work
+                    ? () => {
+                        rememberCaseFileAccess(caseId, !caseAgent);
+                        setCaseAgent(!caseAgent);
+                      }
+                    : undefined
+                }
+                refs={refs}
+                setRefs={setRefs}
+                question={question}
+                setQuestion={setQuestion}
+                followup={!!turns.length}
+                pending={!!pending}
+                stopping={stopping}
+                canSend={
+                  status === 'ready' &&
+                  !uncertain &&
+                  !a.busy &&
+                  !editing &&
+                  !chat.opening &&
+                  !!question.trim()
+                }
+                send={() => void a.run(send)}
+                stop={chat.stop}
+                caseTitle={work?.item.title}
+              />
+            )}
             {empty && (
               <div className="ca-starters">
                 {starters.map((s, i) => {

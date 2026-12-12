@@ -25,7 +25,7 @@ export default function AgentSteps({
             ) : (
               <span>{step.detail}</span>
             )}
-            {step.source && <blockquote>{step.source.quote}</blockquote>}
+            {step.source?.quote && <blockquote>{step.source.quote}</blockquote>}
           </li>
         ))}
       </ol>

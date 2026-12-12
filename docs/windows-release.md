@@ -1,10 +1,10 @@
-# Windows 1.10.11 稳定版
+# Windows 1.10.12 稳定版
 
-本版将最新共用案件功能带到 Windows x64。程序不要求账号，业务数据保存在本机；[本次改动](windows-release-notes.md)与 [iOS 版本](app-store/README.md)共用对象、属性、关系和界面代码。系统能力仍通过[平台驱动](design/platform-driver-map.md)装配。旧版安装用户可在应用内检查更新，也可从 [1.10.11 发布页](https://github.com/limushu/new_hm/releases/tag/v1.10.11)下载安装。
+本版将最新共用案件功能带到 Windows x64。程序不要求账号，业务数据保存在本机；[本次改动](windows-release-notes.md)与 [iOS 版本](app-store/README.md)共用对象、属性、关系和界面代码。系统能力仍通过[平台驱动](design/platform-driver-map.md)装配。旧版安装用户可在应用内检查更新，也可从 [1.10.12 发布页](https://github.com/limushu/new_hm/releases/tag/v1.10.12)下载安装。
 
 ## 安装与升级
 
-运行 `hm-workspace_1.10.11_windows-x64-setup.exe`，安装到当前 Windows 用户。需要 Microsoft Edge WebView2；缺少时安装器会引导安装，首次安装可能需要联网。无需 Node、Rust 或源码。
+运行 `hm-workspace_1.10.12_windows-x64-setup.exe`，安装到当前 Windows 用户。需要 Microsoft Edge WebView2；缺少时安装器会引导安装，首次安装可能需要联网。无需 Node、Rust 或源码。
 
 旧安装版可覆盖安装，准确数据位置见“设置 → 本地数据”，通常为 `%LOCALAPPDATA%\com.limushu.hm\`。升级前建议在旧版设置中创建完整备份。1.4.3 的 schema 7 会升级到 schema 9，程序会先在 `migration-backups/` 保存原数据库，再事务迁移。保留案件、流程、人员、待办、收支和材料，升级后不要用旧版打开新版数据库。
 

@@ -10,6 +10,8 @@ import Dialog from '../../components/Dialog';
 import UpdateDialog from '../../components/UpdateDialog';
 import Welcome from '../../components/Welcome';
 import PrivacyPolicy from './PrivacyPolicy';
+import AssistantAnswer from '../research/AssistantAnswer';
+import caseGuide from '../../../docs/case-assistant-guide.md?raw';
 import BackupFiles from './BackupFiles';
 import AccountSettings from './AccountSettings';
 import ResearchSettings from '../research/ResearchSettings';
@@ -48,6 +50,7 @@ export default function Settings({
   const [checked, setChecked] = useState(false);
   const [welcome, setWelcome] = useState(false);
   const [privacy, setPrivacy] = useState(false);
+  const [guide, setGuide] = useState(false);
   const [endpoint, setEndpoint] = useState('');
   const { busy, error, run } = useAction();
   const { theme, setTheme } = useTheme();
@@ -141,6 +144,9 @@ export default function Settings({
           ))}
         </div>
         <div className="feature-toolbar">
+          <button type="button" onClick={() => setGuide(true)}>
+            功能地图与使用指南
+          </button>
           <button onClick={() => setWelcome(true)}>
             <RotateCcw />
             重播欢迎动画
@@ -382,6 +388,17 @@ export default function Settings({
         </button>
       </section>
       {privacy && <PrivacyPolicy onClose={() => setPrivacy(false)} />}
+      {guide && (
+        <Dialog
+          title="功能地图与使用指南"
+          onClose={() => setGuide(false)}
+          className="privacy-dialog"
+        >
+          <article className="privacy-policy" tabIndex={0}>
+            <AssistantAnswer text={caseGuide.slice(caseGuide.indexOf('\n') + 1)} />
+          </article>
+        </Dialog>
+      )}
       {restore && (
         <Dialog
           title="恢复工作区备份"

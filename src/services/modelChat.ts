@@ -68,6 +68,7 @@ export type Event =
   | { type: 'step'; text: AgentStep }
   | { type: 'delta'; text: string };
 export type Request = {
+  annotateMaterial?: string;
   caseAgent?: boolean;
   display?: { question: string; refs: string[] };
   provider: string;
