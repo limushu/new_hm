@@ -209,12 +209,19 @@ try {
     .click();
   await expect(dlg.getByLabel('普通对话问题')).toHaveValue('检查 ');
   await dlg.getByRole('button', { name: '移除本机摘录.md' }).click();
-  await expect(dlg.locator('.ca-workspaces, .ca-inspector')).toHaveCount(0);
-  await dlg.getByRole('button', { name: '查看案件概览' }).click();
+  await expect(dlg.locator('.ca-workspaces')).toHaveCount(0);
+  await expect(dlg.getByRole('complementary', { name: '本案资料栏' })).toContainText('本机摘录.md');
+  await dlg
+    .getByRole('complementary', { name: '本案资料栏' })
+    .getByRole('button', { name: '概览', exact: true })
+    .click();
   await expect(dlg.getByRole('complementary', { name: '本案资料栏' })).toContainText(
     '示例 · 借款合同纠纷',
   );
   await dlg.getByRole('button', { name: '收起案情栏' }).click();
+  await expect(dlg.locator('.ca-inspector')).toHaveCount(0);
+  await dlg.getByRole('button', { name: '查看案件概览' }).click();
+  await expect(dlg.getByRole('complementary', { name: '本案资料栏' })).toContainText('本机摘录.md');
   if (process.env.CASE_ASSISTANT_PREVIEWS) {
     const out = resolve(process.env.CASE_ASSISTANT_PREVIEWS);
     mkdirSync(out, { recursive: true });

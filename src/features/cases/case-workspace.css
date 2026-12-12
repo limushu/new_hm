@@ -5,8 +5,8 @@
 }
 .case-page.case-redesigned .case-toolbar {
   display: grid;
-  grid-template-columns: auto minmax(10rem, 1fr) minmax(10rem, auto) auto;
-  grid-template-areas: 'back title properties actions';
+  grid-template-columns: auto minmax(0, max-content) minmax(0, max-content) 1fr auto;
+  grid-template-areas: 'back title properties . actions';
   align-items: center;
   gap: 0 12px;
   flex: none;
@@ -20,6 +20,26 @@
 .case-toolbar .case-title-row {
   grid-area: title;
   min-width: 0;
+  max-width: 48cqw;
+}
+.case-title-field {
+  position: relative;
+  min-width: 5ch;
+  max-width: 100%;
+}
+.case-title-field > span {
+  display: block;
+  visibility: hidden;
+  font-weight: 600;
+  font-size: var(--text-title);
+  line-height: 1.35;
+  letter-spacing: -0.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.case-title-field .page-title-input {
+  position: absolute;
+  inset: 0;
 }
 .case-toolbar .case-properties {
   grid-area: properties;
@@ -116,8 +136,8 @@
   z-index: 5;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0;
+  gap: 4px;
+  padding: 2px 0 5px;
   margin: 0 0 10px;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
@@ -130,20 +150,18 @@
   color: var(--muted);
   background: transparent;
   min-height: 44px;
-  padding: 10px 6px;
+  padding: 8px 11px;
   font-size: var(--text-base);
   font-weight: var(--weight-medium);
   line-height: 1.4;
   border: 0;
-  border-radius: 0;
-  border-bottom: 2px solid transparent;
+  border-radius: 8px;
   box-shadow: none;
   white-space: nowrap;
 }
 .case-page.case-redesigned .case-body .case-tabs > button.active {
   color: var(--accent-text);
-  border-bottom-color: var(--accent);
-  background: transparent;
+  background: var(--accent-faint);
   box-shadow: none;
 }
 .case-tabs > button > svg {
@@ -152,8 +170,17 @@
   stroke-width: 1.8;
 }
 .case-page.case-redesigned .case-tabs #case-tab-conversations {
-  margin-inline-start: auto;
+  position: relative;
+  margin-inline-start: 12px;
   gap: 6px;
+}
+.case-tabs #case-tab-conversations::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: -8px;
+  width: 1px;
+  height: 16px;
+  background: var(--line);
 }
 .case-page .case-tabs .assistant-mark {
   color: var(--accent-text);
@@ -216,6 +243,15 @@
   }
   .case-toolbar .case-properties {
     max-width: 100%;
+  }
+  .case-toolbar .case-title-row {
+    max-width: 100%;
+  }
+  .case-page.case-redesigned .case-tabs #case-tab-conversations {
+    margin-inline-start: 0;
+  }
+  .case-tabs #case-tab-conversations::before {
+    display: none;
   }
   .case-toolbar .case-name-confirm {
     grid-row: 3;

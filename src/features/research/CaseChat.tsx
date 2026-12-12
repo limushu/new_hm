@@ -128,23 +128,49 @@ export default function CaseChat({
     document.addEventListener('keydown', key, true);
     return () => document.removeEventListener('keydown', key, true);
   }, [workspaceMenu, railWide]);
-  const wide = '(min-width: 900px)';
-  const [wideScreen, setWideScreen] = useState(() => window.matchMedia(wide).matches);
-  const [wideInspector, setWideInspector] = useState(!embedded),
+  const chatSurface = useRef<HTMLElement>(null);
+  const [wideScreen, setWideScreen] = useState(false);
+  const [wideInspector, setWideInspector] = useState(() => {
+      if (!embedded) return true;
+      try {
+        return localStorage.getItem('anjian.caseInspector.open') !== 'false';
+      } catch {
+        return true;
+      }
+    }),
     [narrowInspector, setNarrowInspector] = useState(false);
   const inspector = !!work && (wideScreen ? wideInspector : narrowInspector);
-  const toggleInspector = (value: boolean) =>
-    wideScreen ? setWideInspector(value) : setNarrowInspector(value);
+  function toggleInspector(open: boolean) {
+    if (!wideScreen) {
+      setNarrowInspector(open);
+      return;
+    }
+    setWideInspector(open);
+    if (embedded) {
+      try {
+        localStorage.setItem('anjian.caseInspector.open', String(open));
+      } catch {
+        /* Storage may be unavailable. */
+      }
+    }
+  }
   const inspectorToggle = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    const query = window.matchMedia(wide);
-    const resize = () => {
-      setWideScreen(query.matches);
+    const surface = chatSurface.current;
+    if (!surface) return;
+    let lastWide: boolean | undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      if (!width) return;
+      const next = width >= (embedded ? 960 : 740);
+      if (next === lastWide) return;
+      lastWide = next;
+      setWideScreen(next);
       setNarrowInspector(false);
-    };
-    query.addEventListener('change', resize);
-    return () => query.removeEventListener('change', resize);
-  }, []);
+    });
+    observer.observe(surface);
+    return () => observer.disconnect();
+  }, [embedded]);
   useEffect(() => {
     if (!visible || !narrowInspector || wideScreen) return;
     const escape = (e: KeyboardEvent) => {
@@ -359,6 +385,7 @@ export default function CaseChat({
   }
   return (
     <section
+      ref={chatSurface}
       className={
         'case-assistant' +
         (standalone ? ' ca-standalone' : '') +
@@ -399,8 +426,10 @@ export default function CaseChat({
               <FolderOpen size={17} />
               <span>{work.item.title}</span>
             </button>
-          ) : (
+          ) : !embedded ? (
             <AssistantMark size={21} />
+          ) : (
+            <History size={16} aria-hidden="true" />
           )}
           <strong title={embedded ? threadTitle : undefined}>
             {embedded ? threadTitle : work && caseAgent ? '案件智能体' : '案件助手'}
@@ -631,7 +660,7 @@ export default function CaseChat({
                     <div className="ca-reply">
                       <div className="ca-byline">
                         <AssistantMark size={17} />
-                        {t.steps?.length ? '案笺' : service.label}
+                        案件助手
                       </div>
                       <div className="ca-answer">
                         {t.answer.split(/\n\s*\n/).map((p, j) => (
@@ -965,6 +994,7 @@ export default function CaseChat({
               />
             )}
             <CaseInspector
+              startWithFiles={embedded}
               openSession={embedded ? undefined : navigation?.openSession}
               sessionId={chat.handle}
               openCase={navigation?.openCase}

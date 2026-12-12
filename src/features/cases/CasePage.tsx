@@ -324,22 +324,25 @@ export default function CasePage({
           </button>
           <div className="case-title-row">
             <BookOpen className="case-page-icon" aria-hidden="true" />
-            <textarea
-              ref={titleInput}
-              rows={1}
-              aria-label="案件名称"
-              className="page-title-input"
-              placeholder="新建案件"
-              value={title}
-              maxLength={120}
-              onChange={(e) => setTitle(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  void commit();
-                }
-              }}
-            />
+            <div className="case-title-field">
+              <span aria-hidden="true">{title || '新建案件'}</span>
+              <textarea
+                ref={titleInput}
+                rows={1}
+                aria-label="案件名称"
+                className="page-title-input"
+                placeholder="新建案件"
+                value={title}
+                maxLength={120}
+                onChange={(e) => setTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    void commit();
+                  }
+                }}
+              />
+            </div>
           </div>
           {(title.trim() !== item.title || !saved) && (
             <div className="case-name-confirm">

@@ -1125,15 +1125,15 @@
 .workspace-assistant-trigger svg {
   flex: none;
 }
+.ca-inspector.is-overlay {
+  position: absolute;
+  z-index: 6;
+  inset: 0 0 0 auto;
+  width: min(320px, 90%);
+  background: var(--surface);
+  box-shadow: var(--sheet-shadow);
+}
 @media (max-width: 899px) {
-  .ca-inspector {
-    position: absolute;
-    z-index: 6;
-    inset: 0 0 0 auto;
-    width: min(320px, 90%);
-    background: var(--surface);
-    box-shadow: var(--sheet-shadow);
-  }
   .ca-head-tools .ca-inspect-toggle span {
     display: none;
   }
@@ -1351,12 +1351,12 @@
   flex: 1 1 0;
 }
 .ca-inline-chat .ca-header {
-  min-height: 42px;
-  padding: 2px 0;
+  min-height: 44px;
+  padding: 2px 8px;
   border-bottom: 0;
 }
 .ca-inline-chat :is(.ca-welcome, .ca-messages, .ca-dock) {
-  width: min(100%, 54rem);
+  width: min(100%, 50rem);
   margin-inline: auto;
   padding-inline: 0;
 }
@@ -1365,6 +1365,40 @@
 }
 .ca-inline-chat .ca-messages {
   padding-top: 12px;
+}
+.ca-inline-chat .ca-with-inspector .ca-chat-column {
+  padding-inline: clamp(12px, 2cqw, 26px);
+}
+.ca-inline-chat .ca-inspector:not(.is-overlay) {
+  width: clamp(220px, 23%, 278px);
+  margin: 2px 0 14px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+.ca-inline-chat .ca-inspector header {
+  min-height: 40px;
+}
+.ca-inline-chat .inspector-tabs button[aria-pressed='true'] {
+  background: var(--accent-faint);
+  color: var(--accent-text);
+}
+.ca-inline-chat .ca-head-tools {
+  gap: 4px;
+}
+.ca-inline-chat .ca-status {
+  max-width: 12rem;
+}
+.ca-inline-chat .ca-status > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ca-inline-chat .ca-empty .ca-welcome-mark {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 13px;
+  background: var(--accent-faint);
 }
 .ca-inline-chat .ca-answer {
   max-width: 48rem;
@@ -1410,6 +1444,16 @@
 @container case-panel (max-width: 450px) {
   .ca-inline-chat .ca-header {
     gap: 6px;
+    padding-inline: 0;
+  }
+  .ca-inline-chat .ca-head-tools {
+    gap: 0;
+  }
+  .ca-inline-chat .ca-status {
+    max-width: 7rem;
+  }
+  .ca-inline-chat .ca-with-inspector .ca-chat-column {
+    padding-inline: 0;
   }
   .ca-inline-chat .ca-history-label {
     display: none;

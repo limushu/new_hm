@@ -376,7 +376,7 @@ export default function ChatComposer(p: Props) {
         value={p.question}
         placeholder={
           p.caseTitle
-            ? '提问，或输入 @ 引用本案文件…'
+            ? '问案件助手，输入 @ 引用材料…'
             : general
               ? '提问，或输入 @ 查找案件和材料…'
               : '有什么想讨论的？'

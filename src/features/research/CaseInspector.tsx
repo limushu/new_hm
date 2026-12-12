@@ -21,6 +21,7 @@ type Props = {
   openCase?: AssistantNavigation['openCase'];
   openSession?: AssistantNavigation['openSession'];
   sessionId?: string | null;
+  startWithFiles?: boolean;
 };
 export default function CaseInspector({
   work,
@@ -35,8 +36,11 @@ export default function CaseInspector({
   openCase,
   openSession,
   sessionId,
+  startWithFiles,
 }: Props) {
-  const [tab, setTab] = useState<'case' | 'files' | 'sessions'>('case'),
+  const [tab, setTab] = useState<'case' | 'files' | 'sessions'>(
+      startWithFiles && files.length ? 'files' : 'case',
+    ),
     [query, setQuery] = useState(''),
     [selected, setSelected] = useState('');
   const [excerpt, setExcerpt] = useState(''),
@@ -114,7 +118,7 @@ export default function CaseInspector({
     f.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
   );
   return (
-    <aside className="ca-inspector" aria-label="本案资料栏">
+    <aside className={'ca-inspector' + (overlay ? ' is-overlay' : '')} aria-label="本案资料栏">
       <header>
         <span>
           <FolderOpen size={17} /> 案卷
