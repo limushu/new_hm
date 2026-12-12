@@ -185,6 +185,7 @@ test('主站在一次登录后用同一个会话追问，只发当前文字', as
   await page.getByRole('button', { name: '案件助手', exact: true }).click();
 
   const chat = page.getByRole('region', { name: '智合普通对话' });
+  await chat.getByRole('button', { name: '允许智能体查阅本案材料' }).click();
   await chat.getByLabel('普通对话问题').fill('记住青竹');
   await expect(chat.getByRole('button', { name: '发送给智合' })).toBeDisabled();
   await chat.getByRole('button', { name: '打开智合官方登录页' }).click();

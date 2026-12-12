@@ -25,7 +25,16 @@ const loopback = createServer(async (req, res) => {
     for await (const chunk of req) body += chunk;
     const payload = JSON.parse(body);
     prompts.push(payload.messages);
-    const answer = prompts.length === 1 ? '收到青竹' : '青竹';
+    const last = payload.messages.at(-1).content;
+    let answer = prompts.length === 1 ? '收到青竹' : '青竹';
+    if (last.includes('查阅本机摘录并核对末尾代号')) {
+      if (last.includes('文件末尾验收代号-山茶七一')) answer = '本案材料末尾的代号是山茶七一。';
+      else if (last.includes('下一段 offset=2400'))
+        answer = JSON.stringify({ tool: 'read', material: 'M1', offset: 2400 });
+      else if (last.includes('M1  本机摘录.md'))
+        answer = JSON.stringify({ tool: 'read', material: 'M1' });
+      else answer = JSON.stringify({ tool: 'materials', query: '本机摘录' });
+    }
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     res.end(
       'data: ' +
@@ -276,6 +285,28 @@ try {
   assert.deepEqual(
     prompts.at(-1).map((m) => m.role),
     ['system', 'user', 'assistant', 'user', 'assistant', 'user'],
+  );
+  await reopened.getByLabel('继续追问').fill('查阅本机摘录并核对末尾代号');
+  await reopened.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await expect(reopened.locator('.ca-answer').last()).toHaveText('本案材料末尾的代号是山茶七一。', {
+    timeout: 20000,
+  });
+  const trail = reopened.locator('.ca-agent-steps').last();
+  await trail.locator('summary').click();
+  await expect(trail.getByRole('button', { name: /本机摘录.md/ })).toHaveCount(2);
+  const agentSession = (await invoke('model_history_list')).find(
+    (s) => s.caseId === id && s.title === '请记住青竹',
+  );
+  const latest = (await invoke('model_history_open', { id: agentSession.id })).at(-1);
+  assert.deepEqual(
+    latest.steps.map((s) => s.label),
+    ['查找本案文件', '阅读材料', '阅读材料'],
+  );
+  assert.equal(latest.steps[2].source.id, material);
+  assert.equal(latest.steps[2].source.offset, 2400);
+  assert.equal(latest.question, '查阅本机摘录并核对末尾代号');
+  console.log(
+    'PASS: model-driven file search, two local reading steps, answer and archived source in the same case session.',
   );
   if (process.argv.includes('--website')) await verifyWebsiteResume(reopened, root);
   console.log(

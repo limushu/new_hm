@@ -4,6 +4,7 @@ import {
   modelHistory,
   type Connection,
   type Decision,
+  type AgentStep,
   type ModelStatus,
 } from '../../services/modelChat';
 import { errorMessage, isOperationError } from '../../services/errors';
@@ -18,6 +19,7 @@ import {
 } from './caseAssistant';
 export function useModelConversation({
   caseId,
+  caseAgent = false,
   initialQuestion = '',
   sessionId,
   service,
@@ -30,6 +32,7 @@ export function useModelConversation({
   archiveDocument,
 }: {
   caseId: string;
+  caseAgent?: boolean;
   initialQuestion?: string;
   sessionId?: string;
   service: Connection;
@@ -44,6 +47,7 @@ export function useModelConversation({
   const scope = JSON.stringify([caseId, service.id, service.profile]);
   const website = service.login === 'website';
   const [partial, setPartial] = useState('');
+  const [steps, setSteps] = useState<AgentStep[]>([]);
   const [stopping, setStopping] = useState(false);
   const [connectionError, setConnectionError] = useState('');
   const [archivingDocument, setArchivingDocument] = useState('');
@@ -155,6 +159,7 @@ export function useModelConversation({
   async function reset() {
     await modelChat.reset(caseId, service.id, service.profile);
     clear();
+    rememberChat(scope, null, []);
   }
   async function connect() {
     setConnectionError('');
@@ -183,6 +188,7 @@ export function useModelConversation({
     if (!original) setQuestion('');
     setPending(text);
     setPartial('');
+    setSteps([]);
     setStopping(false);
     const rref = { id: crypto.randomUUID(), ready: false, stopped: false };
     let received = '';
@@ -204,6 +210,7 @@ export function useModelConversation({
       const r = await modelChat.send(
         {
           caseId,
+          ...(caseAgent ? { caseAgent: true } : {}),
           provider: service.id,
           connection: service.profile,
           conversationId: original?.conversationId ?? handle,
@@ -226,6 +233,8 @@ export function useModelConversation({
             receipt = { ...receipt, conversationId: event.text };
             setHandle(event.text);
             keepReceipt();
+          } else if (event.type === 'step') {
+            setSteps((prior) => [...prior, event.text]);
           } else {
             received += event.text;
             setPartial(received);
@@ -245,6 +254,7 @@ export function useModelConversation({
         return;
       }
       if (r.state === 'waiting' && r.interaction && r.conversationId) {
+        setSteps(r.steps ?? []);
         receipt = { ...receipt, conversationId: r.conversationId, interaction: r.interaction };
         setHandle(r.conversationId);
         keepReceipt();
@@ -257,6 +267,7 @@ export function useModelConversation({
       if (!r.conversationId || !r.answer.trim()) throw Error('未取得完整答复，请检查模型连接。');
       const completed = {
         ...turn(r.answer, r.state),
+        steps: r.steps,
         documents: r.documents ?? [],
         suggestions: r.suggestions ?? [],
         fileIds: {} as Record<string, string>,
@@ -365,6 +376,7 @@ export function useModelConversation({
       });
   }
   return {
+    steps,
     archivingDocument,
     status,
     opening,

@@ -43,6 +43,7 @@ export type AssistantNavigation = {
   enter: (id: string | null, browse: boolean) => void;
   browse: boolean;
   openSession: (session: SessionSummary) => void;
+  newSession: () => void;
   openCase?: (id: string, tab?: 'overview' | 'materials', materialId?: string) => void;
   sessionId?: string;
 };

@@ -28,7 +28,7 @@ impl ModelDriver for Fake {
             text_files: false,
             originals: false,
             streaming: self.mode == HistoryMode::Messages,
-            collect_reply: self.id == "interactive",
+            collect_reply: matches!(self.id, "interactive" | "agent-forms"),
         }
     }
     fn access(&self) -> Async<'_, Access> {
@@ -83,6 +83,50 @@ impl ModelDriver for Fake {
                 .lock()
                 .unwrap()
                 .push((t.cursor.map(str::to_string), t.past.len()));
+            if self.id == "agent-forms" {
+                let complete = |answer: &str, cursor: &str| Outcome {
+                    state: Finish::Complete,
+                    answer: answer.into(),
+                    cursor: Some(cursor.into()),
+                    documents: vec![],
+                    interaction: None,
+                    suggestions: vec![],
+                };
+                if t.cursor.is_none() {
+                    assert!(t.input.question.contains("用户问题"));
+                    (t.record)("delivery-zero")?;
+                    return Ok(complete(
+                        r#"{"tool":"materials","query":"测试依据"}"#,
+                        "turn-zero",
+                    ));
+                }
+                if t.cursor == Some("turn-zero") {
+                    assert!(t.input.question.contains("M1  测试依据.md"));
+                    assert!(!t.input.question.contains("不属于本案"));
+                    if t.decision.is_none() {
+                        (t.record)("delivery-one")?;
+                        return Ok(Outcome {
+                            state: Finish::Waiting,
+                            answer: String::new(),
+                            cursor: Some("delivery-one".into()),
+                            documents: vec![],
+                            suggestions: vec![],
+                            interaction: Some(Interaction {
+                                id: "ask".into(),
+                                prompt: "查正文吗？".into(),
+                                options: vec!["查阅".into()],
+                                multiple: false,
+                                groups: vec![],
+                            }),
+                        });
+                    }
+                    assert_eq!(t.checkpoint, Some("delivery-one"));
+                    return Ok(complete(r#"{"tool":"read","material":"M1"}"#, "turn-one"));
+                }
+                assert_eq!(t.cursor, Some("turn-one"));
+                assert!(t.input.question.contains("本案回执是青竹"));
+                return Ok(complete("已核对，回执是青竹。", "turn-two"));
+            }
             if self.id == "interactive" && t.input.question == "choose" {
                 if t.checkpoint.is_none() {
                     (t.record)("original delivery")?;
@@ -139,6 +183,7 @@ impl ModelDriver for Fake {
 }
 fn req(provider: &str, handle: Option<String>, question: &str) -> Input {
     Input {
+        case_agent: false,
         decision: None,
         display: None,
         provider: provider.into(),
@@ -224,6 +269,87 @@ async fn pending_interaction_survives_restart_is_scoped_and_does_not_resubmit() 
 }
 fn sink(_: Event) -> DriverResult<()> {
     Ok(())
+}
+
+#[tokio::test]
+async fn agent_resumes_inside_tool_loop_after_restart_and_archives_only_its_own_case() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = temp.path().join("agent.sqlite3");
+    let mut store = hm_core::Store::open(&temp.path().join("workspace.sqlite3")).unwrap();
+    let other = Uuid::new_v4().to_string();
+    store.seed_example(CASE).unwrap();
+    store.seed_example(&other).unwrap();
+    let doc = |case: &str, name: &str, body: &str| {
+        store
+            .create_text_document(
+                hm_core::MaterialTarget {
+                    case_id: case.into(),
+                    parent_id: None,
+                    proceeding_id: None,
+                    stage_id: None,
+                    record_id: None,
+                },
+                name,
+                body,
+            )
+            .unwrap()
+    };
+    let id = doc(CASE, "测试依据.md", "本案回执是青竹。");
+    doc(&other, "测试依据-不属于本案.md", "外案");
+    let workspace = crate::workspace::WorkspaceCell::new(store, || {});
+    let make = || {
+        ModelChat::new([
+            Arc::new(Fake::new("agent-forms", HistoryMode::ProviderSession))
+                as Arc<dyn ModelDriver>,
+        ])
+        .with_history(db.clone())
+    };
+    let mut input = req("agent-forms", None, "请核对回执");
+    input.case_agent = true;
+    input.display = Some(history::DisplayQuestion {
+        question: "请核对回执".into(),
+        refs: vec![],
+    });
+    let session = {
+        let app = make();
+        let first = app
+            .send_with_reader(input.clone(), &sink, Some(&workspace))
+            .await
+            .unwrap();
+        assert_eq!(first.state, Finish::Waiting);
+        assert_eq!(first.steps.len(), 1);
+        first.conversation_id.unwrap()
+    };
+    let app = make();
+    input.conversation_id = Some(session.clone());
+    input.collect_request_id = Some(input.request_id.clone());
+    input.request_id = Uuid::new_v4().to_string();
+    input.case_agent = false; // A restored turn uses the original read scope.
+    input.decision = Some(Decision {
+        id: "ask".into(),
+        selected: vec![0],
+    });
+    let reply = app
+        .send_with_reader(input, &sink, Some(&workspace))
+        .await
+        .unwrap();
+    assert_eq!(reply.state, Finish::Complete);
+    assert_eq!(reply.steps[1].source.as_ref().unwrap().id, id);
+    let stored = make();
+    let turns = stored.history().unwrap().turns(&session).unwrap();
+    assert_eq!(turns.len(), 1);
+    assert_eq!(turns[0].question, "请核对回执");
+    assert_eq!(
+        turns[0].steps[1].source.as_ref().unwrap().quote,
+        "本案回执是青竹。"
+    );
+    let store = workspace.lock().unwrap();
+    let transcript = stored.archive_transcript(&store, CASE, &session).unwrap();
+    assert!(store
+        .read_text_document(&transcript)
+        .unwrap()
+        .contains("测试依据.md"));
+    assert!(stored.archive_transcript(&store, &other, &session).is_err());
 }
 #[tokio::test]
 async fn older_history_can_recover_a_verified_original_once_and_save_a_case_snapshot() {

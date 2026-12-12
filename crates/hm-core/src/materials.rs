@@ -48,6 +48,12 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Material> {
 }
 const COLUMNS:&str="id,case_id,proceeding_id,parent_id,name,kind,size,notes,record_id,created_at,deleted_at,trash_group";
 impl Store {
+    /// Only active files in the requested case, in stable order for paged readers.
+    pub fn case_files(&self, case_id: &str) -> Result<Vec<Material>> {
+        self.active_case(case_id)?;
+        Ok(self.connection.prepare(&format!("SELECT {COLUMNS} FROM materials WHERE case_id=? AND kind='file' AND deleted_at IS NULL ORDER BY name COLLATE NOCASE,id"))?
+            .query_map([case_id], row)?.collect::<rusqlite::Result<_>>()?)
+    }
     pub(crate) fn data_directory(&self) -> Result<&Path> {
         self.directory
             .as_deref()

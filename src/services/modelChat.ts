@@ -15,6 +15,11 @@ export type Interaction = {
   groups?: { prompt: string; start: number; count: number; multiple: boolean }[];
 };
 export type Decision = { id: string; selected: number[] };
+export type AgentStep = {
+  label: string;
+  detail: string;
+  source: { id: string; name: string; offset: number; quote: string } | null;
+};
 export type PendingTurn = {
   requestId: string;
   conversationId: string;
@@ -30,6 +35,7 @@ export function runCaseTool(caseId: string, tool: CaseTool) {
   );
 }
 export type Reply = {
+  steps?: AgentStep[];
   documents?: string[];
   historySaved?: boolean;
   state: 'complete' | 'length' | 'stopped' | 'waiting';
@@ -41,8 +47,10 @@ export type Reply = {
 export type Event =
   | { type: 'ready' }
   | { type: 'submitted'; text: string }
+  | { type: 'step'; text: AgentStep }
   | { type: 'delta'; text: string };
 export type Request = {
+  caseAgent?: boolean;
   display?: { question: string; refs: string[] };
   provider: string;
   connection: string;
@@ -63,6 +71,7 @@ export type SessionSummary = {
   updated: number;
 };
 export type SessionTurn = {
+  steps?: AgentStep[];
   suggestions?: string[];
   documents?: string[];
   fileIds?: Record<string, string>;

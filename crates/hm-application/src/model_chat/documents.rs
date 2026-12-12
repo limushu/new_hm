@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 /// Provider-owned locator. Neither an arbitrary URL nor a filesystem path comes from the renderer.
 pub struct Source {
+    pub pinned: bool,
     pub case_id: String,
     pub cursor: String,
     pub ordinal: usize,
@@ -164,6 +165,16 @@ impl ModelChat {
                 body.push_str(&format!("\n引用材料：{}\n", t.refs.join("、")));
             }
             body.push_str(&format!("\n### 回复\n\n{}\n", t.answer));
+            if !t.steps.is_empty() {
+                body.push_str("\n### 案卷查阅记录\n");
+                for step in &t.steps {
+                    body.push_str(&format!("\n- {} · {}", step.label, step.detail));
+                    if let Some(source) = &step.source {
+                        body.push_str(&format!("\n  > {}", source.quote.replace('\n', "\n  > ")));
+                    }
+                }
+                body.push('\n');
+            }
             for name in &t.documents {
                 body.push_str(&format!("\n交付文件：{name}\n"));
             }

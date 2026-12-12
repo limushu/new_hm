@@ -201,11 +201,16 @@ pub async fn model_send(
 ) -> DriverResult<Reply> {
     local(&window)?;
     let state = window.state::<ModelChat>();
+    let workspace = window.state::<crate::AppState>();
     state
-        .send(request, &move |event| {
-            on_text
-                .send(event)
-                .map_err(|_| error("research_interrupted"))
-        })
+        .send_with_reader(
+            request,
+            &move |event| {
+                on_text
+                    .send(event)
+                    .map_err(|_| error("research_interrupted"))
+            },
+            Some(&workspace.0),
+        )
         .await
 }

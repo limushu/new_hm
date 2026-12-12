@@ -17,6 +17,7 @@ pub(super) struct CompletedTurn<'a> {
     pub submitted: &'a str,
     pub documents: &'a [String],
     pub suggestions: &'a [String],
+    pub steps: &'a [super::agent::Step],
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,6 +31,8 @@ pub struct Session {
 }
 #[derive(Serialize)]
 pub struct SavedTurn {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<super::agent::Step>,
     pub question: String,
     pub answer: String,
     pub refs: Vec<String>,
@@ -58,6 +61,8 @@ impl HistoryStore {
         CREATE INDEX IF NOT EXISTS session_turns ON turns(session_id,seq);
         CREATE TABLE IF NOT EXISTS turn_outputs(seq INTEGER PRIMARY KEY REFERENCES turns(seq) ON DELETE CASCADE,submitted TEXT NOT NULL,documents TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS turn_suggestions(seq INTEGER PRIMARY KEY REFERENCES turns(seq) ON DELETE CASCADE,items TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS turn_agent_steps(seq INTEGER PRIMARY KEY REFERENCES turns(seq) ON DELETE CASCADE,steps TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS output_positions(seq INTEGER PRIMARY KEY REFERENCES turns(seq) ON DELETE CASCADE,cursor TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS assistant_jobs(session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE, request_id TEXT UNIQUE NOT NULL, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS archived_outputs(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,material_id TEXT NOT NULL,PRIMARY KEY(seq,name));").map_err(storage)?;
         Ok(db)
@@ -91,6 +96,7 @@ impl HistoryStore {
             submitted,
             documents,
             suggestions,
+            steps,
         } = turn;
         let mut db = self.open()?;
         let tx = db.transaction().map_err(storage)?;
@@ -107,6 +113,20 @@ impl HistoryStore {
           params![id,thread.scope.case_id,thread.scope.provider,thread.scope.connection,title,when,serde_json::to_string(thread).map_err(storage)?]).map_err(storage)?;
         tx.execute("INSERT INTO turns(session_id,request_id,question,answer,refs,state) VALUES(?,?,?,?,?,?)",params![id,request,display.question,answer,serde_json::to_string(&display.refs).map_err(storage)?,if state==Finish::Length{"length"}else{"complete"}]).map_err(storage)?;
         let seq = tx.last_insert_rowid();
+        if !steps.is_empty() {
+            tx.execute(
+                "INSERT INTO turn_agent_steps(seq,steps) VALUES(?,?)",
+                params![seq, serde_json::to_string(steps).map_err(storage)?],
+            )
+            .map_err(storage)?;
+        }
+        if let Some(cursor) = thread.cursor.as_deref().filter(|_| !documents.is_empty()) {
+            tx.execute(
+                "INSERT INTO output_positions(seq,cursor) VALUES(?,?)",
+                params![seq, cursor],
+            )
+            .map_err(storage)?;
+        }
         if !suggestions.is_empty() {
             tx.execute(
                 "INSERT INTO turn_suggestions(seq,items) VALUES(?,?)",
@@ -151,7 +171,8 @@ impl HistoryStore {
         let db = self.open()?;
         let mut query=db.prepare("SELECT question,answer,refs,state,receipts,documents,
             (SELECT json_group_object(a.name,a.material_id) FROM archived_outputs a WHERE a.seq=turns.seq),s.provider,
-            (SELECT items FROM turn_suggestions WHERE seq=turns.seq)
+            (SELECT items FROM turn_suggestions WHERE seq=turns.seq),
+            (SELECT steps FROM turn_agent_steps WHERE seq=turns.seq)
             FROM turns JOIN sessions s ON s.id=turns.session_id LEFT JOIN turn_outputs USING(seq)
             WHERE session_id=? ORDER BY seq").map_err(storage)?;
         let rows = query
@@ -166,18 +187,34 @@ impl HistoryStore {
                     r.get::<_, String>(6)?,
                     r.get::<_, String>(7)?,
                     r.get::<_, Option<String>>(8)?,
+                    r.get::<_, Option<String>>(9)?,
                 ))
             })
             .map_err(storage)?;
         rows.map(|row| {
-            let (question, answer, refs, state, receipts, documents, files, provider, suggestions) =
-                row.map_err(storage)?;
+            let (
+                question,
+                answer,
+                refs,
+                state,
+                receipts,
+                documents,
+                files,
+                provider,
+                suggestions,
+                steps,
+            ) = row.map_err(storage)?;
             let documents = match documents {
                 Some(json) => serde_json::from_str(&json).map_err(storage)?,
                 None if provider == "zhihe-main" => super::documents::legacy_names(&answer),
                 None => vec![],
             };
             Ok(SavedTurn {
+                steps: steps
+                    .map(|s| serde_json::from_str(&s))
+                    .transpose()
+                    .map_err(storage)?
+                    .unwrap_or_default(),
                 question,
                 answer,
                 refs: serde_json::from_str(&refs).map_err(storage)?,
@@ -215,7 +252,7 @@ impl HistoryStore {
         name: &str,
     ) -> DriverResult<(super::Thread, super::documents::Source)> {
         let db = self.open()?;
-        let row = db.query_row("SELECT s.checkpoint,coalesce(o.submitted,t.question),t.answer,o.documents FROM turns t JOIN sessions s ON s.id=t.session_id LEFT JOIN turn_outputs o ON o.seq=t.seq WHERE s.id=? AND s.case_id=? ORDER BY t.seq LIMIT 1 OFFSET ?",params![id,case,i64::try_from(ordinal).map_err(storage)?], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,Option<String>>(3)?))).optional().map_err(storage)?.ok_or_else(||err("model_thread_changed"))?;
+        let row = db.query_row("SELECT s.checkpoint,coalesce(o.submitted,t.question),t.answer,o.documents,p.cursor FROM turns t JOIN sessions s ON s.id=t.session_id LEFT JOIN turn_outputs o ON o.seq=t.seq LEFT JOIN output_positions p ON p.seq=t.seq WHERE s.id=? AND s.case_id=? ORDER BY t.seq LIMIT 1 OFFSET ?",params![id,case,i64::try_from(ordinal).map_err(storage)?], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,Option<String>>(3)?,r.get::<_,Option<String>>(4)?))).optional().map_err(storage)?.ok_or_else(||err("model_thread_changed"))?;
         let thread: super::Thread = serde_json::from_str(&row.0).map_err(storage)?;
         // Old releases kept the answer but lost the file cards. The driver will additionally
         // verify the card in the original turn before allowing the download.
@@ -233,7 +270,8 @@ impl HistoryStore {
         }
         let source = super::documents::Source {
             case_id: case.into(),
-            cursor: thread.cursor.clone().unwrap_or_default(),
+            pinned: row.4.is_some(),
+            cursor: row.4.or_else(|| thread.cursor.clone()).unwrap_or_default(),
             question: row.1,
             ordinal,
             name: name.into(),

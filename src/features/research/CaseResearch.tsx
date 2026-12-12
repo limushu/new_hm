@@ -51,6 +51,7 @@ export default function CaseResearch({
     browse: boolean;
     sessionId?: string;
     historicalConnection?: string;
+    revision?: number;
   }>({
     id: initialCase?.id ?? null,
     browse: false,
@@ -82,6 +83,13 @@ export default function CaseResearch({
     browse: location.browse,
     enter: (id, browse) => setLocation({ id, browse }),
     sessionId: location.sessionId,
+    newSession: () =>
+      setLocation((prev) => ({
+        id: prev.id,
+        browse: false,
+        revision: (prev.revision ?? 0) + 1,
+        historicalConnection: prev.historicalConnection,
+      })),
     openSession: (s) => {
       if (s.caseId !== generalChatId && !data.cases.some((c) => c.id === s.caseId && !c.deletedAt))
         throw Error('这个案件目前不在工作区。');
@@ -372,7 +380,7 @@ export default function CaseResearch({
           )}
           {mainDraft ? (
             <CaseChat
-              key={scopeId + (location.sessionId ?? '')}
+              key={scopeId + (location.sessionId ?? '') + (location.revision ?? '')}
               caseId={scopeId}
               work={item ? { item, data, save } : undefined}
               onClose={closeAssistant}
@@ -399,7 +407,13 @@ export default function CaseResearch({
                 />
               ) : (
                 <CaseChat
-                  key={scopeId + provider + chatConnection + (location.sessionId ?? '')}
+                  key={
+                    scopeId +
+                    provider +
+                    chatConnection +
+                    (location.sessionId ?? '') +
+                    (location.revision ?? '')
+                  }
                   caseId={scopeId}
                   work={item ? { item, data, save } : undefined}
                   onClose={closeAssistant}

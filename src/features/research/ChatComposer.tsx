@@ -7,6 +7,7 @@ import {
   FileText,
   LoaderCircle,
   Paperclip,
+  BookOpen,
   Square,
   X,
 } from 'lucide-react';
@@ -30,6 +31,8 @@ type Props = {
   options: ContextPart[];
   website: boolean;
   service: string;
+  caseAgent?: boolean;
+  onMode?: () => void;
   refs: ContextPart[];
   add: (part: ContextPart) => void;
   setRefs: React.Dispatch<React.SetStateAction<ContextPart[]>>;
@@ -421,6 +424,24 @@ export default function ChatComposer(p: Props) {
             >
               <Paperclip size={17} />
               <span>{general ? '引用案件文件' : '添加资料'}</span>
+            </button>
+          )}
+          {p.onMode && (
+            <button
+              type="button"
+              className="ca-mode"
+              aria-label="允许智能体查阅本案材料"
+              aria-pressed={p.caseAgent}
+              title={
+                p.caseAgent
+                  ? '允许按需向当前模型提供本案文件摘录和节点。点击改为仅发送选中引用。'
+                  : '仅发送本次输入和选中的引用。点击允许智能体查阅本案。'
+              }
+              disabled={p.pending || p.locked || reading || voiceActive}
+              onClick={p.onMode}
+            >
+              <BookOpen size={15} />
+              <span>{p.caseAgent ? '可查阅本案' : '仅选中引用'}</span>
             </button>
           )}
         </div>

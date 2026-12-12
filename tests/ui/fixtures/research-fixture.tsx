@@ -57,7 +57,19 @@ Object.assign(window, {
         };
       if (name === 'dictation_state') return { capture: 'recording', speech: null };
       if (name === 'discard_dictation' || name === 'model_history_receipt') return;
-      if (name === 'model_history_list') return [];
+      if (name === 'model_history_list')
+        return savedTurns.length
+          ? [
+              {
+                id: 'fixture-main',
+                provider: 'zhihe-main',
+                connection: 'official-web',
+                caseId: 'case-fixture',
+                title: savedTurns[0].question,
+                updated: Date.now(),
+              },
+            ]
+          : [];
       if (name === 'model_history_open') return savedTurns.slice();
       if (name === 'model_pending_turn') return null;
       if (name === 'case_assistant_tool') {

@@ -153,6 +153,9 @@ export async function verifyWebReply(page, dialog, root) {
       }
       document.querySelector('button').addEventListener('click', send);
     }, word.toString('base64'));
+    // Exercise explicit-reference mode and verify its original questions across a restart.
+    const access = chat.getByRole('button', { name: '允许智能体查阅本案材料' });
+    if ((await access.getAttribute('aria-pressed')) === 'true') await access.click();
     await chat.getByLabel('普通对话问题').fill('@本机摘录');
     await chat.getByRole('option', { name: /本机摘录/ }).click();
     await chat.getByLabel('普通对话问题').fill('请读附件末尾的验收代号');

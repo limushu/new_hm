@@ -58,6 +58,8 @@ impl Access {
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Input {
+    #[serde(default)]
+    pub case_agent: bool,
     pub provider: String,
     pub connection: String,
     pub case_id: String,
@@ -149,6 +151,8 @@ pub struct Outcome {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Reply {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<super::agent::Step>,
     pub state: Finish,
     pub answer: String,
     pub documents: Vec<String>,
@@ -164,6 +168,7 @@ pub enum Event {
     Ready,
     Submitted(String),
     Delta(String),
+    Step(super::agent::Step),
 }
 pub type Sink<'a> = dyn Fn(Event) -> DriverResult<()> + Send + Sync + 'a;
 pub type Async<'a, T> = Pin<Box<dyn Future<Output = DriverResult<T>> + Send + 'a>>;

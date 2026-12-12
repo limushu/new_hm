@@ -17,6 +17,8 @@ pub struct PendingTurn {
 // checkpoint and the exact approved input stay in the device's history store.
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Job {
+    #[serde(default)]
+    pub agent: Option<super::agent::Run>,
     pub view: PendingTurn,
     pub scope: Scope,
     pub input: Question,
@@ -73,6 +75,7 @@ impl ModelChat {
             return Ok(None);
         };
         let job = Job {
+            agent: None,
             view: PendingTurn {
                 request_id: request.clone(),
                 conversation_id: id.into(),

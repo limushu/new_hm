@@ -1,4 +1,5 @@
 //! Case- and connection-bound conversation lifecycle. Drivers own provider protocols and secrets.
+pub mod agent;
 pub mod case_tools;
 mod contracts;
 pub mod documents;
@@ -140,7 +141,15 @@ impl ModelChat {
         self.lock()?.threads.retain(|_, t| t.scope != scope);
         Ok(())
     }
-    pub async fn send(&self, mut incoming: Input, events: &Sink<'_>) -> DriverResult<Reply> {
+    pub async fn send(&self, incoming: Input, events: &Sink<'_>) -> DriverResult<Reply> {
+        self.send_with_reader(incoming, events, None).await
+    }
+    pub async fn send_with_reader(
+        &self,
+        mut incoming: Input,
+        events: &Sink<'_>,
+        reader: Option<&dyn agent::CaseReader>,
+    ) -> DriverResult<Reply> {
         let driver = self.driver(&incoming.provider)?;
         let cap = driver.capabilities();
         validate(&incoming, cap)?;
@@ -180,6 +189,14 @@ impl ModelChat {
             return Err(err("model_turn_pending"));
         } else if incoming.decision.is_some() {
             return Err(err("model_choice_changed"));
+        }
+        let agent_enabled = existing_job
+            .as_ref()
+            .map_or(incoming.case_agent, |j| j.agent.is_some());
+        if agent_enabled {
+            reader
+                .ok_or_else(|| err("agent_case_required"))?
+                .check_case(&incoming.case_id)?;
         }
         let (tx, rx) = watch::channel(false);
         let (id, mut thread) = {
@@ -238,6 +255,7 @@ impl ModelChat {
         events(Event::Ready)?;
         if *rx.borrow() {
             return Ok(Reply {
+                steps: vec![],
                 state: Finish::Stopped,
                 answer: String::new(),
                 conversation_id: None,
@@ -259,7 +277,9 @@ impl ModelChat {
             .collect_request_id
             .as_ref()
             .unwrap_or(&incoming.request_id);
-        let mut job = existing_job.clone().unwrap_or_else(|| jobs::Job {
+        let mut job = existing_job.unwrap_or_else(|| jobs::Job {
+            agent: agent_enabled
+                .then(|| agent::Run::start(request, thread.cursor.clone(), &incoming.input)),
             view: PendingTurn {
                 request_id: request.clone(),
                 conversation_id: id.clone(),
@@ -279,24 +299,15 @@ impl ModelChat {
             input: incoming.input.clone(),
             checkpoint: String::new(),
         });
-        let record = |checkpoint: &str| {
-            let mut accepted = job.clone();
-            accepted.checkpoint = checkpoint.to_owned();
-            self.record_job(&thread, &accepted, incoming.display.is_some())?;
-            events(Event::Submitted(id.clone()))
+        let runner = agent::TurnRunner {
+            chat: self,
+            driver,
+            thread: &thread,
+            durable: incoming.display.is_some(),
+            events,
+            reader,
         };
-        let exchange = Exchange {
-            request_id: request,
-            case_id: &incoming.case_id,
-            connection: &incoming.connection,
-            cursor: thread.cursor.as_deref(),
-            input: &incoming.input,
-            past: &thread.past,
-            checkpoint: existing_job.as_ref().map(|j| j.checkpoint.as_str()),
-            decision: incoming.decision.as_ref(),
-            record: &record,
-        };
-        let result = driver.run(exchange, rx, events).await;
+        let result = runner.drive(&mut job, incoming.decision.as_ref(), rx).await;
         let out = match result {
             Ok(o) => o,
             Err(e) => {
@@ -318,6 +329,7 @@ impl ModelChat {
                 self.lock()?.threads.remove(&id);
             }
             return Ok(Reply {
+                steps: vec![],
                 state: Finish::Stopped,
                 answer: out.answer,
                 conversation_id: None,
@@ -335,6 +347,11 @@ impl ModelChat {
             job.view.interaction = Some(interaction.clone());
             self.record_job(&thread, &job, incoming.display.is_some())?;
             return Ok(Reply {
+                steps: job
+                    .agent
+                    .as_ref()
+                    .map(|r| r.steps.clone())
+                    .unwrap_or_default(),
                 state: Finish::Waiting,
                 answer: String::new(),
                 conversation_id: Some(id),
@@ -352,7 +369,13 @@ impl ModelChat {
             return Err(err("research_protocol_invalid"));
         }
         let documents = documents::names(out.documents);
-        let submitted = incoming.input.question.clone();
+        let submitted = job
+            .agent
+            .as_ref()
+            .map_or(&incoming.input, |r| &r.input)
+            .question
+            .clone();
+        let steps = job.agent.map(|r| r.steps).unwrap_or_default();
         thread.cursor = out.cursor;
         if cap.history == HistoryMode::Messages {
             thread.past.push(Past {
@@ -391,6 +414,7 @@ impl ModelChat {
                             submitted: &submitted,
                             documents: &documents,
                             suggestions: &out.suggestions,
+                            steps: &steps,
                         },
                     )
                 })
@@ -401,6 +425,7 @@ impl ModelChat {
             s.jobs.remove(&id);
         }
         Ok(Reply {
+            steps,
             state: out.state,
             answer: out.answer,
             conversation_id: Some(id),

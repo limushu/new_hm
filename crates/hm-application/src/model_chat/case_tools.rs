@@ -28,10 +28,9 @@ pub fn run(store: &Store, case: &str, tool: CaseTool) -> DriverResult<CaseToolRe
     let (label, rows) = match tool {
         CaseTool::MaterialIndex => {
             let rows = store
-                .materials()
+                .case_files(&case.id)
                 .map_err(crate::errors::core_error)?
                 .into_iter()
-                .filter(|m| m.case_id == case.id && m.kind == "file" && m.deleted_at.is_none())
                 .map(|m| m.name)
                 .collect::<Vec<_>>();
             ("案卷材料目录", rows)

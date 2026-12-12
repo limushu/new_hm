@@ -17,6 +17,7 @@ import {
   NotebookPen,
   PanelTopOpen,
   PanelRight,
+  PanelLeft,
   ScanLine,
   SquarePen,
   X,
@@ -46,10 +47,13 @@ import {
 import ChatComposer from './ChatComposer';
 import CaseInspector from './CaseInspector';
 import ChatHistory from './ChatHistory';
+import CaseWorkspaceNav from './CaseWorkspaceNav';
+import AgentSteps from './AgentSteps';
 import TurnChoice from './TurnChoice';
 import { useChatMaterials } from './useChatMaterials';
 import WorkDraftEditor from './WorkDraftEditor';
 import './case-assistant.css';
+import './case-workspace.css';
 
 const actions = [ListTree, ScanLine, ListChecks];
 const statusText: Record<ModelStatus, string> = {
@@ -84,6 +88,37 @@ export default function CaseChat({
   const website = service.login === 'website',
     openLabel = website ? '打开智合官方登录页' : '配置模型连接',
     detailsLabel = website ? '继续登录' : '查看模型连接';
+  const [caseAgent, setCaseAgent] = useState(!!work);
+  const [workspaceMenu, setWorkspaceMenu] = useState(
+    () => window.matchMedia('(min-width: 1180px)').matches,
+  );
+  const workspaceToggle = useRef<HTMLButtonElement>(null);
+  const [railWide, setRailWide] = useState(() => window.matchMedia('(min-width: 1180px)').matches);
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 1180px)');
+    const resize = () => {
+      setRailWide(media.matches);
+      setWorkspaceMenu(media.matches);
+    };
+    media.addEventListener('change', resize);
+    return () => media.removeEventListener('change', resize);
+  }, []);
+  function closeWorkspace() {
+    setWorkspaceMenu(false);
+    workspaceToggle.current?.focus();
+  }
+  useEffect(() => {
+    if (!workspaceMenu || railWide) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeWorkspace();
+      }
+    };
+    document.addEventListener('keydown', key, true);
+    return () => document.removeEventListener('keydown', key, true);
+  }, [workspaceMenu, railWide]);
   const wide = '(min-width: 900px)';
   const [wideScreen, setWideScreen] = useState(() => window.matchMedia(wide).matches);
   const [wideInspector, setWideInspector] = useState(true),
@@ -159,6 +194,7 @@ export default function CaseChat({
   );
   const editing = archive.busy || voiceActive;
   const chat = useModelConversation({
+    caseAgent,
     sessionId: navigation?.sessionId,
     caseId,
     initialQuestion: savedDraft?.question,
@@ -217,11 +253,11 @@ export default function CaseChat({
       document.removeEventListener('keydown', key, true);
     };
   }, [account]);
-  function enterCase(id: string | null, text: string) {
+  function enterCase(id: string | null, text: string, browse = !!id) {
     if (!navigation || a.busy || editing) return;
     const source = draftKey(caseId),
       dest = draftKey(id ?? generalChatId);
-    if (!work && id && text.trim()) {
+    if (browse && !work && id && text.trim()) {
       const previous = navigation.drafts.get(dest);
       navigation.drafts.set(dest, {
         question: [previous?.question, text].filter(Boolean).join('\n\n'),
@@ -229,7 +265,7 @@ export default function CaseChat({
       });
       navigation.drafts.delete(source);
     } else navigation.drafts.set(source, { question: text, refs });
-    navigation.enter(id, !!id);
+    navigation.enter(id, browse);
   }
   function clearEditor() {
     setDraft(null);
@@ -241,6 +277,14 @@ export default function CaseChat({
     if (website) await chat.connect();
     else onConfigure?.();
     setAccount(false);
+  }
+  async function newSession() {
+    await chat.reset();
+    navigation?.drafts.delete(draftKey(caseId));
+    clearEditor();
+    setHistoryOpen(false);
+    if (!railWide) closeWorkspace();
+    navigation?.newSession();
   }
   async function saveDraft() {
     if (!draft || !work) return;
@@ -289,12 +333,31 @@ export default function CaseChat({
         'case-assistant' +
         (standalone ? ' ca-standalone' : '') +
         (empty ? ' ca-empty' : '') +
+        (navigation && workspaceMenu && railWide ? ' ca-with-workspaces' : '') +
         (inspector ? ' ca-with-inspector' : '')
       }
       aria-label={service.label + '普通对话'}
     >
       <header className="ca-header">
         <div className="ca-identity">
+          {navigation && (
+            <button
+              ref={workspaceToggle}
+              type="button"
+              className="ca-icon"
+              aria-label={workspaceMenu ? '收起工作区' : '展开工作区'}
+              title="工作区"
+              aria-expanded={workspaceMenu}
+              onClick={() => {
+                setWorkspaceMenu(!workspaceMenu);
+                setHistoryOpen(false);
+                setNarrowInspector(false);
+                setAccount(false);
+              }}
+            >
+              <PanelLeft size={18} />
+            </button>
+          )}
           {work && navigation?.openCase ? (
             <button
               type="button"
@@ -309,7 +372,7 @@ export default function CaseChat({
           ) : (
             <AssistantMark size={21} />
           )}
-          <strong>{work && navigation?.openCase ? '案件对话' : '案件助手'}</strong>
+          <strong>{work && caseAgent ? '案件智能体' : '案件助手'}</strong>
           {work && !navigation?.openCase && (
             <span className="ca-case-name" title={work.item.title}>
               {work.item.title}
@@ -371,20 +434,14 @@ export default function CaseChat({
             <span>{service.label}</span>
             <ChevronDown size={13} />
           </button>
-          {(turns.length > 0 || uncertain) && (
+          {(!workspaceMenu || !navigation) && (turns.length > 0 || uncertain) && (
             <button
               type="button"
               className="ca-icon"
               title="开始新话题"
               aria-label="开始新话题"
               disabled={a.busy || editing || chat.opening}
-              onClick={() =>
-                void a.run(async () => {
-                  await chat.reset();
-                  clearEditor();
-                  setHistoryOpen(false);
-                })
-              }
+              onClick={() => void a.run(newSession)}
             >
               <SquarePen size={18} />
             </button>
@@ -461,7 +518,39 @@ export default function CaseChat({
         />
       )}
       <div className="ca-work-area" hidden={historyOpen}>
-        <div ref={archive.surface} className="ca-chat-column" inert={inspector && !wideScreen}>
+        {navigation && workspaceMenu && (
+          <>
+            <CaseWorkspaceNav
+              drawer={!railWide}
+              cases={navigation.cases}
+              current={caseId}
+              session={chat.handle}
+              busy={a.busy || editing || chat.opening}
+              fresh={() => void a.run(newSession)}
+              enter={(id) => {
+                if (!railWide) closeWorkspace();
+                if ((id ?? generalChatId) !== caseId) enterCase(id, question, false);
+              }}
+              resume={(s) => {
+                if (!railWide) closeWorkspace();
+                if (s.id !== chat.handle) navigation.openSession(s);
+              }}
+            />
+            {!railWide && (
+              <button
+                type="button"
+                className="ca-workspace-scrim"
+                aria-label="关闭工作区导航"
+                onClick={closeWorkspace}
+              />
+            )}
+          </>
+        )}
+        <div
+          ref={archive.surface}
+          className="ca-chat-column"
+          inert={(inspector && !wideScreen) || (!!navigation && workspaceMenu && !railWide)}
+        >
           {archive.over && (
             <div className="ca-drop-overlay">
               <FolderDown size={26} />
@@ -475,7 +564,7 @@ export default function CaseChat({
                 <span className="ca-welcome-mark">
                   <AssistantMark size={30} />
                 </span>
-                <h2>{work ? '这个案件，想从哪里开始？' : '今天想讨论什么？'}</h2>
+                <h2>{work ? '今天要推进哪件事？' : '今天想讨论什么？'}</h2>
               </div>
             ) : (
               <div className="ca-messages" role="log" aria-live="polite">
@@ -498,13 +587,21 @@ export default function CaseChat({
                     <div className="ca-reply">
                       <div className="ca-byline">
                         <AssistantMark size={17} />
-                        {service.label}
+                        {t.steps?.length ? '案笺' : service.label}
                       </div>
                       <div className="ca-answer">
                         {t.answer.split(/\n\s*\n/).map((p, j) => (
                           <p key={j}>{p}</p>
                         ))}
                       </div>
+                      <AgentSteps
+                        steps={t.steps}
+                        openMaterial={
+                          navigation?.openCase
+                            ? (id) => navigation.openCase?.(caseId, 'materials', id)
+                            : undefined
+                        }
+                      />
                       {chat.handle &&
                         (t.state === 'complete' || t.state === 'length') &&
                         (t.documents ?? []).map((name) => {
@@ -629,6 +726,7 @@ export default function CaseChat({
                 {(pending || chat.waitingQuestion) && (
                   <div className="ca-live">
                     <div className="ca-question">{pending || chat.waitingQuestion}</div>
+                    <AgentSteps steps={chat.steps} />
                     {partial && (
                       <div className="ca-answer">
                         <p>{partial}</p>
@@ -637,7 +735,11 @@ export default function CaseChat({
                     {pending && (
                       <span>
                         <LoaderCircle size={15} />
-                        {service.label}正在回答…
+                        {caseAgent
+                          ? chat.steps.length
+                            ? '正在整理查阅结果…'
+                            : '正在分析问题…'
+                          : service.label + '正在回答…'}
                       </span>
                     )}
                   </div>
@@ -738,6 +840,8 @@ export default function CaseChat({
               options={options}
               website={website}
               service={service.label}
+              caseAgent={caseAgent}
+              onMode={work ? () => setCaseAgent(!caseAgent) : undefined}
               refs={refs}
               setRefs={setRefs}
               question={question}

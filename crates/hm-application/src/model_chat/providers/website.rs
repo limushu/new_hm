@@ -155,9 +155,17 @@ impl Conversation {
         source: &super::super::documents::Source,
     ) -> DriverResult<(String, usize, &str)> {
         let p = Self::previous(Some(&source.cursor), &source.case_id)?
-            .filter(|p| source.ordinal < p.count)
+            .filter(|p| p.count > 0 && (source.pinned || source.ordinal < p.count))
             .ok_or_else(|| error("main_chat_changed"))?;
-        Ok((p.remote, source.ordinal, &source.question))
+        Ok((
+            p.remote,
+            if source.pinned {
+                p.count - 1
+            } else {
+                source.ordinal
+            },
+            &source.question,
+        ))
     }
     pub async fn run(page: &impl Page, t: &crate::model_chat::Exchange<'_>) -> DriverResult<Reply> {
         let question = t.input.question.trim();

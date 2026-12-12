@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ChevronLeft, MessageSquare, Search } from 'lucide-react';
-import { modelHistory, type SessionSummary } from '../../services/modelChat';
+import type { SessionSummary } from '../../services/modelChat';
+import { useChatSessions } from './useChatSessions';
 import { errorMessage } from '../../services/errors';
 import { generalChatId, type AssistantNavigation } from './caseAssistant';
 export default function ChatHistory({
@@ -18,32 +19,10 @@ export default function ChatHistory({
   busy?: boolean;
   currentId?: string | null;
 }) {
-  const [rows, setRows] = useState<SessionSummary[]>([]),
-    [loading, setLoading] = useState(true),
-    [error, setError] = useState('');
+  const { rows, loading, error: loadError } = useChatSessions();
+  const [error, setError] = useState('');
   const [query, setQuery] = useState(''),
     [onlyCase, setOnlyCase] = useState(caseId !== generalChatId);
-  useEffect(() => {
-    let live = true;
-    const refresh = () =>
-      void modelHistory
-        .list()
-        .then((v) => {
-          if (live) setRows(v);
-        })
-        .catch((e) => {
-          if (live) setError(errorMessage(e));
-        })
-        .finally(() => {
-          if (live) setLoading(false);
-        });
-    refresh();
-    window.addEventListener('anjian:chat-history-changed', refresh);
-    return () => {
-      live = false;
-      window.removeEventListener('anjian:chat-history-changed', refresh);
-    };
-  }, [caseId]);
   const names = new Map(cases.map((c) => [c.id, c.title]));
   const needle = query.trim().toLocaleLowerCase();
   const matches = rows.filter(
@@ -118,8 +97,8 @@ export default function ChatHistory({
             <time>{new Date(row.updated).toLocaleDateString()}</time>
           </button>
         ))}
-        {error && <p role="alert">{error}</p>}
-        {!error && !matches.length && (
+        {(error || loadError) && <p role="alert">{error || loadError}</p>}
+        {!error && !loadError && !matches.length && (
           <p>
             {loading ? '正在读取历史对话…' : query ? '没有匹配的对话。' : '本案还没有会话记录。'}
           </p>

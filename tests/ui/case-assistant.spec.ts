@@ -1,8 +1,35 @@
 import { expect, test } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 const shots = 'docs/design/current';
+test('案件工作区可以恢复会话和创建新会话，窄屏导航可收起', async ({ page }) => {
+  await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const nav = page.getByRole('navigation', { name: '案件工作区' });
+  const chat = page.getByRole('region', { name: '智合普通对话' });
+  await expect(nav).toBeVisible();
+  await expect(chat.getByRole('button', { name: '允许智能体查阅本案材料' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
+  await chat.getByLabel('普通对话问题').fill('核对本案材料');
+  await chat.getByRole('button', { name: '发送给智合' }).click();
+  await expect(nav.getByRole('button', { name: '核对本案材料' })).toBeVisible();
+  await nav.getByRole('button', { name: '新会话', exact: true }).click();
+  await expect(chat.locator('.ca-answer')).toHaveCount(0);
+  await nav.getByLabel('搜索案件或会话').fill('核对');
+  await nav.getByRole('button', { name: '核对本案材料' }).click();
+  await expect(chat.locator('.ca-answer')).toHaveText('收到');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(nav).toHaveCount(0);
+  await chat.getByRole('button', { name: '展开工作区' }).click();
+  await expect(nav.getByLabel('搜索案件或会话')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(nav).toHaveCount(0);
+  await expect(chat.getByLabel('继续追问')).toBeVisible();
+});
 test('同一会话内完成选择、继续追问并从失效的旧回执恢复', async ({ page }) => {
-  await page.goto('/tests/ui/fixtures/research.html');
+  await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: '案件助手', exact: true }).click();
   const chat = page.getByRole('region', { name: '智合普通对话' });
   await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
