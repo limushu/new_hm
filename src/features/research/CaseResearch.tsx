@@ -35,10 +35,14 @@ export default function CaseResearch({
   save,
   onDismiss,
   initialSession,
+  onOpenCase,
+  visible = true,
 }: {
   item?: CaseFile;
   onDismiss?: () => void;
   initialSession?: SessionSummary;
+  onOpenCase?: AssistantNavigation['openCase'];
+  visible?: boolean;
   data: Workspace;
   save: SaveAction;
 }) {
@@ -74,6 +78,7 @@ export default function CaseResearch({
         return { id: c.id, title: c.title, detail };
       }),
     drafts: drafts.current,
+    openCase: onOpenCase,
     browse: location.browse,
     enter: (id, browse) => setLocation({ id, browse }),
     sessionId: location.sessionId,
@@ -270,6 +275,7 @@ export default function CaseResearch({
       {open && (
         <Dialog
           title="案件助手"
+          visible={visible}
           className={'case-research-dialog' + (normalChat ? ' ca-dialog' : '')}
           headerActions={
             !normalChat && (

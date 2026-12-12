@@ -64,6 +64,8 @@ interface Props {
   initialTab?: string;
   focusMaterialId?: string;
   onConversation?: (session: SessionSummary) => void;
+  onAssistant?: () => void;
+  returnToChat?: boolean;
 }
 export default function CasePage({
   item,
@@ -76,6 +78,8 @@ export default function CasePage({
   initialTab = 'overview',
   focusMaterialId,
   onConversation,
+  onAssistant,
+  returnToChat = false,
 }: Props) {
   const [title, setTitle] = useState(item.title);
   const caseType = item.caseType;
@@ -309,10 +313,20 @@ export default function CasePage({
         data-tab={tab}
       >
         <div className="case-toolbar">
-          <button className="icon-button" title="返回看板" onClick={onClose}>
+          <button
+            className="icon-button"
+            title={returnToChat ? '返回当前对话' : '返回看板'}
+            onClick={onClose}
+          >
             <ChevronLeft />
           </button>
           <span>案件 / {draft ? '新建案件' : item.title}</span>
+          {saved && onAssistant && (
+            <button type="button" className="case-chat-entry" onClick={onAssistant}>
+              <MessagesSquare size={16} />
+              {returnToChat ? '继续对话' : '案件对话'}
+            </button>
+          )}
           <button className="expand-action" onClick={() => setExpanded(!expanded)}>
             <Expand />
             {expanded ? '收起为侧页' : '展开案件'}

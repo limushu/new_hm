@@ -14,6 +14,7 @@ import type { Material } from '../../domain/types';
 import { canCiteMaterial, materialReference } from './materialReference';
 import { VoiceInput } from '../../components/VoiceTextArea';
 import { errorMessage } from '../../services/errors';
+import { runCaseTool, type CaseTool } from '../../services/modelChat';
 
 import type { AssistantNavigation, ContextPart } from './caseAssistant';
 
@@ -79,6 +80,7 @@ export default function ChatComposer(p: Props) {
     material?: Material;
     info?: ContextPart;
     caseId?: string;
+    tool?: CaseTool;
   };
   const entries: Choice[] = general
     ? (p.cases ?? []).map((c) => ({
@@ -88,6 +90,22 @@ export default function ChatComposer(p: Props) {
         description: c.detail || '案件',
       }))
     : [
+        ...(menu?.kind === 'all'
+          ? [
+              {
+                key: 'tool:materialIndex',
+                label: '案卷材料目录',
+                description: '读取本案文件清单',
+                tool: 'materialIndex' as const,
+              },
+              {
+                key: 'tool:timeline',
+                label: '案件时间线',
+                description: '读取本案时间节点',
+                tool: 'timeline' as const,
+              },
+            ]
+          : []),
         ...p.materials.map((material) => ({
           key: 'file:' + material.id,
           label: material.name,
@@ -175,9 +193,13 @@ export default function ChatComposer(p: Props) {
     setIssue('');
     try {
       const existing = p.refs.find((r) => r.key === c.key);
+      const result = c.tool && !existing ? await runCaseTool(p.caseId, c.tool) : undefined;
       const next =
         existing ??
         c.info ??
+        (result
+          ? { key: c.key, label: result.label, text: result.text, truncated: result.truncated }
+          : undefined) ??
         (c.material ? await materialReference(p.caseId, c.material, p.website) : null);
       if (ticket !== seq.current || !next) return;
       p.add(next);
@@ -191,7 +213,7 @@ export default function ChatComposer(p: Props) {
         });
       } else requestAnimationFrame(() => area.current?.focus());
       setMenu(null);
-      setPreview(c.info || (!p.website && c.material) ? c.key : '');
+      setPreview(c.info || c.tool || (!p.website && c.material) ? c.key : '');
     } catch (e) {
       if (ticket === seq.current) setIssue(errorMessage(e));
     } finally {

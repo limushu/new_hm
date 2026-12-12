@@ -4,7 +4,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct DisplayQuestion {
     pub question: String,
     pub refs: Vec<String>,
@@ -16,6 +16,7 @@ pub(super) struct CompletedTurn<'a> {
     pub state: Finish,
     pub submitted: &'a str,
     pub documents: &'a [String],
+    pub suggestions: &'a [String],
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,6 +36,7 @@ pub struct SavedTurn {
     pub state: String,
     pub receipts: std::collections::BTreeMap<String, String>,
     pub documents: Vec<String>,
+    pub suggestions: Vec<String>,
     #[serde(rename = "fileIds")]
     pub file_ids: std::collections::BTreeMap<String, String>,
 }
@@ -48,13 +50,15 @@ impl HistoryStore {
     pub fn new(path: PathBuf) -> Self {
         Self { path }
     }
-    fn open(&self) -> DriverResult<Connection> {
+    pub(super) fn open(&self) -> DriverResult<Connection> {
         let db = Connection::open(&self.path).map_err(storage)?;
         db.execute_batch("PRAGMA foreign_keys=ON;
         CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,case_id TEXT NOT NULL,provider TEXT NOT NULL,connection TEXT NOT NULL,title TEXT NOT NULL,updated INTEGER NOT NULL,checkpoint TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS turns(seq INTEGER PRIMARY KEY,session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,request_id TEXT NOT NULL UNIQUE,question TEXT NOT NULL,answer TEXT NOT NULL,refs TEXT NOT NULL,state TEXT NOT NULL,receipts TEXT NOT NULL DEFAULT '{}');
         CREATE INDEX IF NOT EXISTS session_turns ON turns(session_id,seq);
         CREATE TABLE IF NOT EXISTS turn_outputs(seq INTEGER PRIMARY KEY REFERENCES turns(seq) ON DELETE CASCADE,submitted TEXT NOT NULL,documents TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS turn_suggestions(seq INTEGER PRIMARY KEY REFERENCES turns(seq) ON DELETE CASCADE,items TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS assistant_jobs(session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE, request_id TEXT UNIQUE NOT NULL, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS archived_outputs(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,material_id TEXT NOT NULL,PRIMARY KEY(seq,name));").map_err(storage)?;
         Ok(db)
     }
@@ -86,6 +90,7 @@ impl HistoryStore {
             state,
             submitted,
             documents,
+            suggestions,
         } = turn;
         let mut db = self.open()?;
         let tx = db.transaction().map_err(storage)?;
@@ -101,13 +106,26 @@ impl HistoryStore {
         tx.execute("INSERT INTO sessions(id,case_id,provider,connection,title,updated,checkpoint) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET updated=excluded.updated,checkpoint=excluded.checkpoint",
           params![id,thread.scope.case_id,thread.scope.provider,thread.scope.connection,title,when,serde_json::to_string(thread).map_err(storage)?]).map_err(storage)?;
         tx.execute("INSERT INTO turns(session_id,request_id,question,answer,refs,state) VALUES(?,?,?,?,?,?)",params![id,request,display.question,answer,serde_json::to_string(&display.refs).map_err(storage)?,if state==Finish::Length{"length"}else{"complete"}]).map_err(storage)?;
+        let seq = tx.last_insert_rowid();
+        if !suggestions.is_empty() {
+            tx.execute(
+                "INSERT INTO turn_suggestions(seq,items) VALUES(?,?)",
+                params![seq, serde_json::to_string(suggestions).map_err(storage)?],
+            )
+            .map_err(storage)?;
+        }
         tx.execute(
             "INSERT INTO turn_outputs(seq,submitted,documents) VALUES(?,?,?)",
             params![
-                tx.last_insert_rowid(),
+                seq,
                 submitted,
                 serde_json::to_string(documents).map_err(storage)?
             ],
+        )
+        .map_err(storage)?;
+        tx.execute(
+            "DELETE FROM assistant_jobs WHERE session_id=? AND request_id=?",
+            params![id, request],
         )
         .map_err(storage)?;
         tx.commit().map_err(storage)
@@ -132,7 +150,8 @@ impl HistoryStore {
     pub fn turns(&self, id: &str) -> DriverResult<Vec<SavedTurn>> {
         let db = self.open()?;
         let mut query=db.prepare("SELECT question,answer,refs,state,receipts,documents,
-            (SELECT json_group_object(a.name,a.material_id) FROM archived_outputs a WHERE a.seq=turns.seq),s.provider
+            (SELECT json_group_object(a.name,a.material_id) FROM archived_outputs a WHERE a.seq=turns.seq),s.provider,
+            (SELECT items FROM turn_suggestions WHERE seq=turns.seq)
             FROM turns JOIN sessions s ON s.id=turns.session_id LEFT JOIN turn_outputs USING(seq)
             WHERE session_id=? ORDER BY seq").map_err(storage)?;
         let rows = query
@@ -146,11 +165,12 @@ impl HistoryStore {
                     r.get::<_, Option<String>>(5)?,
                     r.get::<_, String>(6)?,
                     r.get::<_, String>(7)?,
+                    r.get::<_, Option<String>>(8)?,
                 ))
             })
             .map_err(storage)?;
         rows.map(|row| {
-            let (question, answer, refs, state, receipts, documents, files, provider) =
+            let (question, answer, refs, state, receipts, documents, files, provider, suggestions) =
                 row.map_err(storage)?;
             let documents = match documents {
                 Some(json) => serde_json::from_str(&json).map_err(storage)?,
@@ -164,6 +184,11 @@ impl HistoryStore {
                 state,
                 receipts: serde_json::from_str(&receipts).map_err(storage)?,
                 documents,
+                suggestions: suggestions
+                    .map(|v| serde_json::from_str(&v))
+                    .transpose()
+                    .map_err(storage)?
+                    .unwrap_or_default(),
                 file_ids: serde_json::from_str(&files).map_err(storage)?,
             })
         })

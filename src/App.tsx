@@ -62,9 +62,16 @@ export default function App() {
   const [assistant, setAssistant] = useState<{ caseId?: string; session?: SessionSummary } | null>(
     null,
   );
+  const [viewingCase, setViewingCase] = useState<string | null>(null);
   const openAssistant = useCallback(() => {
-    if (nativeRuntime) setAssistant((prev) => prev ?? { caseId: opened ?? undefined });
-  }, [opened]);
+    if (!nativeRuntime) return;
+    setAssistant((prev) =>
+      viewingCase && viewingCase !== opened
+        ? { caseId: opened ?? undefined }
+        : (prev ?? { caseId: opened ?? undefined }),
+    );
+    setViewingCase(null);
+  }, [opened, viewingCase]);
   useEffect(() => {
     const hotkey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'j') {
@@ -184,6 +191,12 @@ export default function App() {
     ? data.cases.find((c) => c.id === opened && !c.deletedAt) ||
       (draft?.id === opened ? draft : null)
     : null;
+  useEffect(() => {
+    if (viewingCase && !activeCases.some((c) => c.id === viewingCase)) {
+      setAssistant(null);
+      setViewingCase(null);
+    }
+  }, [activeCases, viewingCase]);
   function navigateCase(id: string, tab = 'overview', materialId?: string) {
     setFocusMaterialId(materialId);
     setInitialTab(tab);
@@ -364,9 +377,14 @@ export default function App() {
       {welcome && <Welcome onDone={() => setWelcome(false)} />}
       {openItem && (
         <CasePage
+          onAssistant={nativeRuntime ? openAssistant : undefined}
+          returnToChat={viewingCase === openItem.id}
           onConversation={
             nativeRuntime
-              ? (session) => setAssistant({ caseId: session.caseId, session })
+              ? (session) => {
+                  setViewingCase(null);
+                  setAssistant({ caseId: session.caseId, session });
+                }
               : undefined
           }
           key={syncGeneration + openItem.id + initialTab + (focusMaterialId ?? '')}
@@ -378,6 +396,10 @@ export default function App() {
           draft={!data.cases.some((c) => c.id === openItem.id)}
           save={save}
           close={() => {
+            if (viewingCase === openItem.id) {
+              setViewingCase(null);
+              return;
+            }
             setOpened(null);
             setDraft(null);
           }}
@@ -415,10 +437,19 @@ export default function App() {
         <CaseResearch
           key={assistant.session?.id ?? assistant.caseId ?? 'general'}
           initialSession={assistant.session}
+          visible={viewingCase === null}
+          onOpenCase={(id, tab = 'overview', material) => {
+            if (!activeCases.some((c) => c.id === id)) return;
+            navigateCase(id, tab, material);
+            setViewingCase(id);
+          }}
           item={activeCases.find((c) => c.id === assistant.caseId)}
           data={data}
           save={save}
-          onDismiss={() => setAssistant(null)}
+          onDismiss={() => {
+            setAssistant(null);
+            setViewingCase(null);
+          }}
         />
       )}
     </div>

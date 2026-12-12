@@ -64,6 +64,8 @@ pub struct Input {
     pub request_id: String,
     /// Collect an earlier request without a second provider submission.
     pub collect_request_id: Option<String>,
+    #[serde(default)]
+    pub decision: Option<Decision>,
     pub conversation_id: Option<String>,
     pub input: Question,
     #[serde(default)]
@@ -72,6 +74,51 @@ pub struct Input {
     #[serde(default)]
     pub history: Vec<Past>,
 }
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Interaction {
+    pub id: String,
+    pub prompt: String,
+    pub options: Vec<String>,
+    #[serde(default)]
+    pub multiple: bool,
+    #[serde(default)]
+    pub groups: Vec<ChoiceGroup>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ChoiceGroup {
+    pub prompt: String,
+    pub start: usize,
+    pub count: usize,
+    pub multiple: bool,
+}
+impl Interaction {
+    pub fn accepts(&self, selected: &[usize]) -> bool {
+        !selected.is_empty()
+            && selected.iter().all(|&n| n < self.options.len())
+            && selected
+                .iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len()
+                == selected.len()
+            && if self.groups.is_empty() {
+                self.multiple || selected.len() == 1
+            } else {
+                self.groups.iter().all(|g| {
+                    let n = selected
+                        .iter()
+                        .filter(|&&i| i >= g.start && i - g.start < g.count)
+                        .count();
+                    n >= 1 && (g.multiple || n == 1)
+                })
+            }
+    }
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Decision {
+    pub id: String,
+    pub selected: Vec<usize>,
+}
+pub type CheckpointSink<'a> = dyn Fn(&str) -> DriverResult<()> + Send + Sync + 'a;
 pub struct Exchange<'a> {
     pub request_id: &'a str,
     pub case_id: &'a str,
@@ -79,6 +126,9 @@ pub struct Exchange<'a> {
     pub cursor: Option<&'a str>,
     pub input: &'a Question,
     pub past: &'a [Past],
+    pub checkpoint: Option<&'a str>,
+    pub record: &'a CheckpointSink<'a>,
+    pub decision: Option<&'a Decision>,
 }
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -86,12 +136,15 @@ pub enum Finish {
     Complete,
     Length,
     Stopped,
+    Waiting,
 }
 pub struct Outcome {
     pub state: Finish,
     pub answer: String,
     pub cursor: Option<String>,
     pub documents: Vec<String>,
+    pub interaction: Option<Interaction>,
+    pub suggestions: Vec<String>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -102,11 +155,14 @@ pub struct Reply {
     pub conversation_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub history_saved: Option<bool>,
+    pub interaction: Option<Interaction>,
+    pub suggestions: Vec<String>,
 }
 #[derive(Clone, Serialize)]
 #[serde(tag = "type", content = "text", rename_all = "lowercase")]
 pub enum Event {
     Ready,
+    Submitted(String),
     Delta(String),
 }
 pub type Sink<'a> = dyn Fn(Event) -> DriverResult<()> + Send + Sync + 'a;
@@ -123,17 +179,13 @@ pub trait ModelDriver: Send + Sync {
     fn reset(&self) -> Async<'_, ()> {
         Box::pin(async { Ok(()) })
     }
-    fn collect<'a>(
+    fn next<'a>(
         &'a self,
-        _case_id: &'a str,
-        _request_id: &'a str,
-        _cancel: watch::Receiver<bool>,
-    ) -> Async<'a, Outcome> {
-        Box::pin(async {
-            Err(hm_runtime::platform::DriverError::invalid_state(
-                "model_reply_unavailable",
-            ))
-        })
+        _case: &'a str,
+        _cursor: &'a str,
+        _request: &'a str,
+    ) -> Async<'a, Option<(Question, String)>> {
+        Box::pin(async { Ok(None) })
     }
     fn run<'a>(
         &'a self,

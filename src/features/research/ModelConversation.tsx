@@ -169,7 +169,11 @@ export default function ModelConversation({
             if (r.stop) void chatDriver.stop(id).catch(() => {});
             return;
           }
-          if (!items.current.some((t) => t.id === id && t.state === 'pending')) return;
+          if (
+            event.type !== 'delta' ||
+            !items.current.some((t) => t.id === id && t.state === 'pending')
+          )
+            return;
           partial += event.text;
           const next = updateLast(id, { answer: partial });
           if (Date.now() - savedAt.current > 600) {
@@ -178,6 +182,7 @@ export default function ModelConversation({
           }
         },
       );
+      if (end.state === 'waiting') throw Error('此材料研究模式无法处理交互选项。');
       await persist(updateLast(id, { answer: end.answer, state: end.state }));
     } catch (e) {
       // Never mark a server-completed answer failed just because its local checkpoint failed.

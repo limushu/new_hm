@@ -88,7 +88,7 @@ pub(crate) fn open(app: &AppHandle) -> DriverResult<OfficialPage> {
         .map_err(failed)?
         .join("zhihe-webview");
     let view = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(url))
-        .title("案笺 · 智合官方工作台（www.zhiexa.com）")
+        .title("案笺 · 智合账号授权（www.zhiexa.com）")
         .inner_size(1100.0, 760.0)
         .data_directory(dir)
         .incognito(true)
@@ -239,12 +239,21 @@ impl OfficialPage {
         target: Option<&Target<'_>>,
         document: Option<&str>,
     ) -> DriverResult<Readout> {
+        self.inspect_controls(op, target, document, None).await
+    }
+    async fn inspect_controls(
+        &self,
+        op: &str,
+        target: Option<&Target<'_>>,
+        document: Option<&str>,
+        choice: Option<&serde_json::Value>,
+    ) -> DriverResult<Readout> {
         if !official(&self.0.url().map_err(|_| failure("main_chat_window"))?) {
             return Err(failure("main_chat_window"));
         }
         let names: Vec<_> = self.1.iter().map(|f| &f.name).collect();
         let files = if op == "attach" { Some(&self.1) } else { None };
-        let args = serde_json::to_string(&(op, target, names, files, document))
+        let args = serde_json::to_string(&(op, target, names, files, document, choice))
             .map_err(|_| failure("research_arguments_invalid"))?;
         let js = format!("({BRIDGE})(...{args})");
         let (tx, rx) = tokio::sync::oneshot::channel();
@@ -289,7 +298,7 @@ impl OfficialPage {
             if Instant::now() >= end {
                 return Err(failure(if op == "uploads" {
                     "main_chat_upload"
-                } else if op == "reply" {
+                } else if matches!(op, "reply" | "anchor" | "resume") {
                     "main_chat_uncertain"
                 } else {
                     "main_chat_layout"
@@ -298,7 +307,7 @@ impl OfficialPage {
             let mut r = match self.inspect(op, Some(target)).await {
                 Ok(r) => r,
                 Err(e)
-                    if op == "reply"
+                    if matches!(op, "reply" | "anchor" | "resume")
                         && (e.code == "main_chat_window" || e.code == "main_chat_layout") =>
                 {
                     stable = None;
@@ -307,11 +316,20 @@ impl OfficialPage {
                 }
                 Err(e) => return Err(e),
             };
-            if r.state != "settling" {
+            if r.state != "settling" && r.state != "absent" {
                 stable = None;
             }
             match r.state.as_str() {
                 s if s == wanted => return Ok(r),
+                "choice" if op == "reply" => return Ok(r),
+                "current" if op == "next" => return Ok(r),
+                "absent" if op == "resume" => {
+                    if stable.is_some() {
+                        return Err(failure("model_delivery_absent"));
+                    }
+                    stable = Some((r, Instant::now()));
+                    sleep(Duration::from_millis(1200)).await;
+                }
                 "settling" if op == "reply" => {
                     match &stable {
                         Some((old, since))
@@ -333,7 +351,7 @@ impl OfficialPage {
                 "login" => return Err(failure("main_chat_login")),
                 "changed" => return Err(failure("main_chat_changed")),
                 "blocked" => return Err(failure("main_chat_action")),
-                "failed" => return Err(failure("research_remote_error")),
+                "failed" => return Err(failure("model_turn_ended")),
                 "oversize" => return Err(failure("research_protocol_invalid")),
                 "dirty" => return Err(failure("main_chat_dirty")),
                 "uploadFailed" => return Err(failure("main_chat_upload")),
@@ -351,6 +369,18 @@ impl OfficialPage {
     }
 }
 impl Page for OfficialPage {
+    fn owns_unanchored(&self, request: &str) -> bool {
+        self.0
+            .state::<super::MainAccount>()
+            .last_request
+            .lock()
+            .is_ok_and(|r| r.as_deref() == Some(request))
+    }
+    async fn next(&self, t: &Target<'_>) -> DriverResult<Readout> {
+        self.visit_thread(t.cid.ok_or_else(|| failure("main_chat_changed"))?, t)
+            .await?;
+        self.wait("next", t, 12, "next").await
+    }
     async fn prepare(&self, t: &Target<'_>) -> DriverResult<()> {
         if self.status().await? != "ready" {
             return Err(failure("main_chat_login"));
@@ -397,9 +427,39 @@ impl Page for OfficialPage {
             Ok(r) if r.state == "sent" => Ok(()),
             // The click may already have navigated to the answer. Observe it without clicking again.
             Err(e) if e.code == "main_chat_window" || e.code == "main_chat_layout" => Ok(()),
-            Ok(_) => Err(failure("main_chat_uncertain")),
+            Ok(_) => Err(failure("model_delivery_absent")),
             Err(e) => Err(e),
         }
+    }
+    async fn anchor(&self, t: &Target<'_>) -> DriverResult<Readout> {
+        self.wait("anchor", t, 30, "anchored").await
+    }
+    async fn resume(&self, t: &Target<'_>) -> DriverResult<()> {
+        if let Some(cid) = t.cid {
+            self.visit_thread(cid, t).await?;
+        }
+        self.wait("resume", t, 20, "anchored").await.map(|_| ())
+    }
+    async fn choose(
+        &self,
+        t: &Target<'_>,
+        interaction: &hm_application::model_chat::Interaction,
+        decision: &hm_application::model_chat::Decision,
+    ) -> DriverResult<()> {
+        let payload = serde_json::json!({"options":interaction.options,"prompt":interaction.prompt,"multiple":interaction.multiple,"selected":decision.selected,"groups":interaction.groups});
+        for _ in 0..3 {
+            match self
+                .inspect_controls("choose", Some(t), None, Some(&payload))
+                .await?
+                .state
+                .as_str()
+            {
+                "chosen" | "changedChoice" => return Ok(()),
+                "selected" => sleep(Duration::from_millis(180)).await,
+                _ => return Err(failure("main_chat_action")),
+            }
+        }
+        Err(failure("model_choice_changed"))
     }
     async fn receive(&self, t: &Target<'_>) -> DriverResult<Readout> {
         self.wait("reply", t, 180, "done").await

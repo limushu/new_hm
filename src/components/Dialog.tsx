@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import Button from './Button';
@@ -16,6 +16,7 @@ export default function Dialog({
   showFooter = true,
   cancelAction,
   submitDisabled = false,
+  visible = true,
 }: {
   title: string;
   children: ReactNode;
@@ -26,6 +27,7 @@ export default function Dialog({
   showFooter?: boolean;
   cancelAction?: () => void;
   submitDisabled?: boolean;
+  visible?: boolean;
   submitLabel?: string;
   danger?: boolean;
   className?: string;
@@ -35,9 +37,13 @@ export default function Dialog({
   const inflight = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  useBackNavigation(() => {
-    if (!inflight.current) (cancelAction ?? onClose)();
-  }, 100);
+  useBackNavigation(
+    () => {
+      if (!inflight.current) (cancelAction ?? onClose)();
+    },
+    100,
+    visible,
+  );
   async function commit(action: () => Promise<void | false>) {
     if (inflight.current) return;
     inflight.current = true;
@@ -52,13 +58,15 @@ export default function Dialog({
       setBusy(false);
     }
   }
-  useEffect(() => {
-    dialog.current?.showModal();
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!visible || !element) return;
+    element.showModal();
     // Native dialogs otherwise focus the first button (close), drawing a
     // keyboard ring around it even when the sheet was opened with a finger.
     heading.current?.focus({ preventScroll: true });
-    return () => dialog.current?.close();
-  }, []);
+    return () => element.close();
+  }, [visible]);
   // Modal forms must be siblings in the DOM: a dialog opened from another
   // dialog must not become a nested HTML form (which can navigate on submit).
   return createPortal(

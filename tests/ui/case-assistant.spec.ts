@@ -1,6 +1,38 @@
 import { expect, test } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 const shots = 'docs/design/current';
+test('同一会话内完成选择、继续追问并从失效的旧回执恢复', async ({ page }) => {
+  await page.goto('/tests/ui/fixtures/research.html');
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const chat = page.getByRole('region', { name: '智合普通对话' });
+  await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
+  await page.evaluate(() => Reflect.set(window, 'offerChoice', true));
+  await chat.getByLabel('普通对话问题').fill('请我选择');
+  await chat.getByRole('button', { name: '发送给智合' }).click();
+  await chat.getByRole('button', { name: '按类型', exact: true }).click();
+  await expect(chat.locator('.ca-answer').last()).toHaveText('稍后完成的原答复');
+  await page.evaluate(() => Reflect.set(window, 'offerChoice', false));
+  await chat.getByRole('button', { name: '继续核对' }).click();
+  await expect(chat.locator('.ca-answer')).toHaveCount(2);
+  await page.evaluate(() => Reflect.set(window, 'mainInterrupted', true));
+  await chat.getByLabel('继续追问').fill('旧回执');
+  await chat.getByRole('button', { name: '发送给智合' }).click();
+  await page.evaluate(() => Reflect.set(window, 'missingReceipt', true));
+  await chat.getByRole('button', { name: '取回上次答复' }).click();
+  await chat.getByLabel('继续追问').fill('继续工作');
+  await expect(chat.getByRole('button', { name: '发送给智合' })).toBeEnabled();
+  await expect(chat.getByText('查看智合工作台')).toHaveCount(0);
+  const requests = await page.evaluate(() =>
+    Reflect.get(window, 'researchCalls')
+      .filter((c: { name: string }) => c.name === 'model_send')
+      .map((c: { args: unknown }) => c.args),
+  );
+  expect(requests[1]).toMatchObject({
+    collectRequestId: requests[0].requestId,
+    decision: { id: 'test-choice', selected: [1] },
+  });
+  expect(requests[2].input.question).toBe('继续核对');
+});
 test('智合仅在已连接时显示绿色，切换主题及强调色保留状态语义', async ({ page }) => {
   await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: '案件助手', exact: true }).click();
@@ -78,7 +110,7 @@ test('网页完成登录后清除上一条连接错误', async ({ page }) => {
   const chat = page.getByRole('region', { name: '智合普通对话' });
   await page.evaluate(() => Reflect.set(window, 'connectWindowTransition', true));
   await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
-  const banner = chat.getByText(/无法连接智合窗口/);
+  const banner = chat.getByText(/暂时无法连接模型服务/);
   await expect(banner).toBeVisible();
   await expect(banner).toHaveCount(0);
   await chat.getByLabel('普通对话问题').fill('恢复连接');

@@ -8,11 +8,15 @@ export default function ChatHistory({
   openSession,
   caseId,
   close,
+  busy = false,
+  currentId,
 }: {
   cases: Pick<AssistantNavigation['cases'][number], 'id' | 'title'>[];
   openSession: (row: SessionSummary) => void;
   caseId: string;
   close?: () => void;
+  busy?: boolean;
+  currentId?: string | null;
 }) {
   const [rows, setRows] = useState<SessionSummary[]>([]),
     [loading, setLoading] = useState(true),
@@ -86,6 +90,8 @@ export default function ChatHistory({
           <button
             type="button"
             key={row.id}
+            disabled={busy}
+            aria-current={row.id === currentId ? 'page' : undefined}
             onClick={() => {
               try {
                 openSession(row);
@@ -115,7 +121,7 @@ export default function ChatHistory({
         {error && <p role="alert">{error}</p>}
         {!error && !matches.length && (
           <p>
-            {loading ? '正在读取历史对话…' : query ? '没有匹配的对话。' : '还没有已完成的对话。'}
+            {loading ? '正在读取历史对话…' : query ? '没有匹配的对话。' : '本案还没有会话记录。'}
           </p>
         )}
       </div>

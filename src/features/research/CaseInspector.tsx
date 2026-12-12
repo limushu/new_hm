@@ -4,8 +4,9 @@ import type { Material } from '../../domain/types';
 import { readCaseMaterialExcerpt, supportsExcerpt } from '../../services/caseMaterialExcerpt';
 import { errorMessage } from '../../services/errors';
 const MaterialContent = lazy(() => import('../materials/MaterialContent'));
-import type { CaseWork, ContextPart } from './caseAssistant';
+import type { AssistantNavigation, CaseWork, ContextPart } from './caseAssistant';
 import { canCiteMaterial, materialReference } from './materialReference';
+import ChatHistory from './ChatHistory';
 
 type Props = {
   work: CaseWork;
@@ -17,6 +18,9 @@ type Props = {
   overlay: boolean;
   add: (part: ContextPart) => void;
   close: () => void;
+  openCase?: AssistantNavigation['openCase'];
+  openSession?: AssistantNavigation['openSession'];
+  sessionId?: string | null;
 };
 export default function CaseInspector({
   work,
@@ -28,8 +32,11 @@ export default function CaseInspector({
   add,
   close,
   overlay,
+  openCase,
+  openSession,
+  sessionId,
 }: Props) {
-  const [tab, setTab] = useState<'case' | 'files'>('case'),
+  const [tab, setTab] = useState<'case' | 'files' | 'sessions'>('case'),
     [query, setQuery] = useState(''),
     [selected, setSelected] = useState('');
   const [excerpt, setExcerpt] = useState(''),
@@ -129,11 +136,40 @@ export default function CaseInspector({
         <button type="button" aria-pressed={tab === 'files'} onClick={() => setTab('files')}>
           材料 <small>{files.length}</small>
         </button>
+        {openSession && (
+          <button
+            type="button"
+            aria-pressed={tab === 'sessions'}
+            onClick={() => setTab('sessions')}
+          >
+            会话
+          </button>
+        )}
       </div>
       <div className="inspector-content">
-        {tab === 'case' ? (
+        {tab === 'sessions' && openSession ? (
+          <ChatHistory
+            caseId={work.item.id}
+            cases={[work.item]}
+            currentId={sessionId}
+            busy={busy}
+            openSession={(s) => {
+              if (s.id !== sessionId) openSession(s);
+              if (overlay) close();
+            }}
+          />
+        ) : tab === 'case' ? (
           <>
             <h3>{work.item.title}</h3>
+            {openCase && (
+              <button
+                className="inspector-back"
+                type="button"
+                onClick={() => openCase(work.item.id)}
+              >
+                <FolderOpen size={15} /> 打开案件详情
+              </button>
+            )}
             {status && <span className="inspector-status">{status.name}</span>}
             {current && (
               <dl>
@@ -190,6 +226,15 @@ export default function CaseInspector({
                 !canCiteMaterial(picked.name, website),
               )}
             </div>
+            {openCase && (
+              <button
+                className="inspector-back"
+                type="button"
+                onClick={() => openCase(work.item.id, 'materials', picked.id)}
+              >
+                <FolderOpen size={15} /> 在案卷中打开
+              </button>
+            )}
             {textPreview ? (
               <p className="inspector-text">{excerpt || (!error ? '正在读取正文…' : '')}</p>
             ) : (

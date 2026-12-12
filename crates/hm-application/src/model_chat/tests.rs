@@ -28,7 +28,7 @@ impl ModelDriver for Fake {
             text_files: false,
             originals: false,
             streaming: self.mode == HistoryMode::Messages,
-            collect_reply: false,
+            collect_reply: self.id == "interactive",
         }
     }
     fn access(&self) -> Async<'_, Access> {
@@ -83,12 +83,37 @@ impl ModelDriver for Fake {
                 .lock()
                 .unwrap()
                 .push((t.cursor.map(str::to_string), t.past.len()));
+            if self.id == "interactive" && t.input.question == "choose" {
+                if t.checkpoint.is_none() {
+                    (t.record)("original delivery")?;
+                }
+                if t.decision.is_none() {
+                    return Ok(Outcome {
+                        state: Finish::Waiting,
+                        answer: String::new(),
+                        cursor: Some("original delivery".into()),
+                        documents: vec![],
+                        suggestions: vec![],
+                        interaction: Some(Interaction {
+                            id: "form".into(),
+                            prompt: "选择顺序".into(),
+                            options: vec!["时间".into(), "类别".into()],
+                            multiple: false,
+                            groups: vec![],
+                        }),
+                    });
+                }
+                assert_eq!(t.checkpoint, Some("original delivery"));
+                assert_eq!(t.decision.unwrap().selected, vec![1]);
+            }
             if t.input.question == "fail" {
                 return Err(err("research_interrupted"));
             }
             if t.input.question == "wait" {
                 let _ = cancel.wait_for(|v| *v).await;
                 return Ok(Outcome {
+                    interaction: None,
+                    suggestions: vec![],
                     documents: vec![],
                     state: Finish::Stopped,
                     answer: "partial".into(),
@@ -97,6 +122,8 @@ impl ModelDriver for Fake {
             }
             emit(Event::Delta("yes".into()))?;
             Ok(Outcome {
+                interaction: None,
+                suggestions: vec![],
                 documents: if t.input.question == "请交付示例" {
                     vec!["样例.docx".into(), "损坏.docx".into()]
                 } else {
@@ -112,6 +139,7 @@ impl ModelDriver for Fake {
 }
 fn req(provider: &str, handle: Option<String>, question: &str) -> Input {
     Input {
+        decision: None,
         display: None,
         provider: provider.into(),
         case_id: CASE.into(),
@@ -125,6 +153,74 @@ fn req(provider: &str, handle: Option<String>, question: &str) -> Input {
         },
         history: vec![],
     }
+}
+#[tokio::test]
+async fn pending_interaction_survives_restart_is_scoped_and_does_not_resubmit() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Fake::new("interactive", HistoryMode::ProviderSession));
+    let make = || {
+        ModelChat::new([fake.clone() as Arc<dyn ModelDriver>])
+            .with_history(dir.path().join("thread.db"))
+    };
+    let mut input = req("interactive", None, "choose");
+    input.display = Some(history::DisplayQuestion {
+        question: "我的提问".into(),
+        refs: vec!["案卷".into()],
+    });
+    let waiting = make().send(input.clone(), &sink).await.unwrap();
+    let id = waiting.conversation_id.unwrap();
+    assert_eq!(waiting.state, Finish::Waiting);
+    let app = make();
+    let pending = app
+        .pending_turn(CASE.into(), "interactive".into(), "p".into(), Some(&id))
+        .unwrap()
+        .unwrap();
+    assert_eq!(pending.text, "我的提问");
+    assert!(app
+        .pending_turn(
+            uuid::Uuid::new_v4().to_string(),
+            "interactive".into(),
+            "p".into(),
+            Some(&id)
+        )
+        .unwrap()
+        .is_none());
+    let mut alternate = req("interactive", Some(id.clone()), "second submission");
+    alternate.display = input.display.clone();
+    assert!(
+        matches!(app.send(alternate.clone(),&sink).await,Err(e) if e.code=="model_turn_pending")
+    );
+    let mut unrelated = alternate.clone();
+    unrelated.request_id = Uuid::new_v4().to_string();
+    unrelated.conversation_id = None;
+    assert!(app.send(unrelated, &sink).await.is_ok());
+    alternate.collect_request_id = Some(pending.request_id.clone());
+    alternate.decision = Some(Decision {
+        id: "expired".into(),
+        selected: vec![0],
+    });
+    assert!(
+        matches!(app.send(alternate.clone(),&sink).await,Err(e) if e.code=="model_choice_changed")
+    );
+    alternate.decision = Some(Decision {
+        id: "form".into(),
+        selected: vec![1],
+    });
+    let answer = app.send(alternate.clone(), &sink).await.unwrap();
+    assert_eq!(answer.state, Finish::Complete);
+    let saved = app.history().unwrap().turns(&id).unwrap();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].question, "我的提问");
+    assert_eq!(saved[0].refs, ["案卷"]);
+    alternate.request_id = Uuid::new_v4().to_string();
+    assert!(
+        matches!(make().send(alternate,&sink).await,Err(e) if e.code=="model_reply_unavailable")
+    );
+    assert!(make()
+        .pending_turn(CASE.into(), "interactive".into(), "p".into(), Some(&id))
+        .unwrap()
+        .is_none());
+    assert!(matches!(make().send(input,&sink).await,Err(e) if e.code=="model_request_repeated"));
 }
 fn sink(_: Event) -> DriverResult<()> {
     Ok(())

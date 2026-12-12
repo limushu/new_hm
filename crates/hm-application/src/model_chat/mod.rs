@@ -1,8 +1,11 @@
 //! Case- and connection-bound conversation lifecycle. Drivers own provider protocols and secrets.
+pub mod case_tools;
 mod contracts;
 pub mod documents;
 pub mod excerpt;
 pub mod history;
+mod jobs;
+pub use jobs::PendingTurn;
 pub mod originals;
 pub mod providers;
 #[cfg(test)]
@@ -38,6 +41,7 @@ struct Pending {
 }
 #[derive(Default)]
 struct State {
+    jobs: HashMap<String, jobs::Job>,
     threads: HashMap<String, Thread>,
     calls: HashMap<String, Pending>,
     dispatched: VecDeque<String>,
@@ -136,7 +140,7 @@ impl ModelChat {
         self.lock()?.threads.retain(|_, t| t.scope != scope);
         Ok(())
     }
-    pub async fn send(&self, incoming: Input, events: &Sink<'_>) -> DriverResult<Reply> {
+    pub async fn send(&self, mut incoming: Input, events: &Sink<'_>) -> DriverResult<Reply> {
         let driver = self.driver(&incoming.provider)?;
         let cap = driver.capabilities();
         validate(&incoming, cap)?;
@@ -145,6 +149,38 @@ impl ModelChat {
             provider: incoming.provider.clone(),
             connection: incoming.connection.clone(),
         };
+        let existing_job = if cap.collect_reply
+            && (incoming.conversation_id.is_some() || incoming.collect_request_id.is_some())
+        {
+            self.job(&scope, incoming.conversation_id.as_deref())?
+        } else {
+            None
+        };
+        if let Some(original) = &incoming.collect_request_id {
+            let job = existing_job
+                .as_ref()
+                .filter(|j| &j.view.request_id == original)
+                .ok_or_else(|| err("model_reply_unavailable"))?;
+            if let Some(choice) = &incoming.decision {
+                let valid = job
+                    .view
+                    .interaction
+                    .as_ref()
+                    .is_some_and(|i| i.id == choice.id && i.accepts(&choice.selected));
+                if !valid {
+                    return Err(err("model_choice_changed"));
+                }
+            }
+            incoming.conversation_id = Some(job.view.conversation_id.clone());
+            incoming.input = job.input.clone();
+            if incoming.display.is_some() {
+                incoming.display = Some(job.display());
+            }
+        } else if existing_job.is_some() {
+            return Err(err("model_turn_pending"));
+        } else if incoming.decision.is_some() {
+            return Err(err("model_choice_changed"));
+        }
         let (tx, rx) = watch::channel(false);
         let (id, mut thread) = {
             let mut s = self.lock()?;
@@ -207,6 +243,8 @@ impl ModelChat {
                 conversation_id: None,
                 history_saved: None,
                 documents: vec![],
+                interaction: None,
+                suggestions: vec![],
             });
         }
         // An interrupted acknowledgement does not make replaying the provider call safe.
@@ -217,23 +255,58 @@ impl ModelChat {
             }
             s.dispatched.push_back(incoming.request_id.clone());
         }
-        let result = match &incoming.collect_request_id {
-            Some(original) => driver.collect(&incoming.case_id, original, rx).await,
-            None => {
-                let exchange = Exchange {
-                    request_id: &incoming.request_id,
-                    case_id: &incoming.case_id,
-                    connection: &incoming.connection,
-                    cursor: thread.cursor.as_deref(),
-                    input: &incoming.input,
-                    past: &thread.past,
-                };
-                driver.run(exchange, rx, events).await
-            }
+        let request = incoming
+            .collect_request_id
+            .as_ref()
+            .unwrap_or(&incoming.request_id);
+        let mut job = existing_job.clone().unwrap_or_else(|| jobs::Job {
+            view: PendingTurn {
+                request_id: request.clone(),
+                conversation_id: id.clone(),
+                text: incoming
+                    .display
+                    .as_ref()
+                    .map_or(&incoming.input.question, |v| &v.question)
+                    .clone(),
+                labels: incoming
+                    .display
+                    .as_ref()
+                    .map(|v| v.refs.clone())
+                    .unwrap_or_default(),
+                interaction: None,
+            },
+            scope: thread.scope.clone(),
+            input: incoming.input.clone(),
+            checkpoint: String::new(),
+        });
+        let record = |checkpoint: &str| {
+            let mut accepted = job.clone();
+            accepted.checkpoint = checkpoint.to_owned();
+            self.record_job(&thread, &accepted, incoming.display.is_some())?;
+            events(Event::Submitted(id.clone()))
         };
+        let exchange = Exchange {
+            request_id: request,
+            case_id: &incoming.case_id,
+            connection: &incoming.connection,
+            cursor: thread.cursor.as_deref(),
+            input: &incoming.input,
+            past: &thread.past,
+            checkpoint: existing_job.as_ref().map(|j| j.checkpoint.as_str()),
+            decision: incoming.decision.as_ref(),
+            record: &record,
+        };
+        let result = driver.run(exchange, rx, events).await;
         let out = match result {
             Ok(o) => o,
             Err(e) => {
+                if matches!(
+                    e.code.as_str(),
+                    "model_delivery_absent" | "model_turn_ended"
+                ) || (cap.collect_reply && e.code == "main_chat_action")
+                {
+                    self.finish_job(&id, request)?;
+                }
                 if cap.history == HistoryMode::ProviderSession && !cap.collect_reply {
                     self.lock()?.threads.remove(&id);
                 }
@@ -249,6 +322,25 @@ impl ModelChat {
                 answer: out.answer,
                 conversation_id: None,
                 history_saved: None,
+                documents: vec![],
+                interaction: None,
+                suggestions: vec![],
+            });
+        }
+        if out.state == Finish::Waiting {
+            job.checkpoint = out.cursor.ok_or_else(|| err("research_protocol_invalid"))?;
+            let interaction = out
+                .interaction
+                .ok_or_else(|| err("research_protocol_invalid"))?;
+            job.view.interaction = Some(interaction.clone());
+            self.record_job(&thread, &job, incoming.display.is_some())?;
+            return Ok(Reply {
+                state: Finish::Waiting,
+                answer: String::new(),
+                conversation_id: Some(id),
+                history_saved: None,
+                interaction: Some(interaction),
+                suggestions: vec![],
                 documents: vec![],
             });
         }
@@ -292,24 +384,30 @@ impl ModelChat {
                         &id,
                         &thread,
                         history::CompletedTurn {
-                            request: &incoming.request_id,
+                            request,
                             display,
                             answer: &out.answer,
                             state: out.state,
                             submitted: &submitted,
                             documents: &documents,
+                            suggestions: &out.suggestions,
                         },
                     )
                 })
                 .is_ok()
         });
         s.threads.insert(id.clone(), thread);
+        if history_saved != Some(false) {
+            s.jobs.remove(&id);
+        }
         Ok(Reply {
             state: out.state,
             answer: out.answer,
             conversation_id: Some(id),
             history_saved,
             documents,
+            interaction: None,
+            suggestions: out.suggestions,
         })
     }
 }

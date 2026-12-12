@@ -36,6 +36,47 @@ pub(crate) fn setup(app: &AppHandle) {
     app.manage(ModelChat::new(drivers).with_history(path));
 }
 #[tauri::command(async)]
+pub fn case_assistant_tool(
+    window: WebviewWindow,
+    case_id: String,
+    tool: case_tools::CaseTool,
+) -> DriverResult<case_tools::CaseToolResult> {
+    local(&window)?;
+    let app = window.state::<crate::AppState>();
+    let store = app.0.lock()?;
+    case_tools::run(&store, &case_id, tool)
+}
+#[tauri::command(async)]
+pub fn model_pending_turn(
+    window: WebviewWindow,
+    case_id: String,
+    provider: String,
+    connection: String,
+    conversation_id: Option<String>,
+) -> DriverResult<Option<PendingTurn>> {
+    local(&window)?;
+    window.state::<ModelChat>().pending_turn(
+        case_id,
+        provider,
+        connection,
+        conversation_id.as_deref(),
+    )
+}
+#[tauri::command]
+pub async fn model_recover_next(
+    window: WebviewWindow,
+    case_id: String,
+    provider: String,
+    connection: String,
+    conversation_id: String,
+) -> DriverResult<Option<PendingTurn>> {
+    local(&window)?;
+    window
+        .state::<ModelChat>()
+        .recover_next(&case_id, &provider, &connection, &conversation_id)
+        .await
+}
+#[tauri::command(async)]
 pub fn model_history_list(window: WebviewWindow) -> DriverResult<Vec<history::Session>> {
     local(&window)?;
     window.state::<ModelChat>().history()?.list()

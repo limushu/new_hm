@@ -1,10 +1,10 @@
 import type { CaseFile, SaveAction, Workspace } from '../../domain/types';
 import { caseScope } from '../../domain/workspace';
-import type { FileRef, SessionSummary, SessionTurn } from '../../services/modelChat';
+import type { FileRef, PendingTurn, SessionSummary, SessionTurn } from '../../services/modelChat';
 export type CaseWork = { item: CaseFile; data: Workspace; save: SaveAction };
 export type AssistantTurn = SessionTurn;
 // Cache open views and outstanding requests. Completed sessions also live in the device history store.
-export type PendingReply = { requestId: string; text: string; labels: string[] };
+export type PendingReply = Omit<PendingTurn, 'conversationId'> & { conversationId?: string };
 const recent = new Map<
   string,
   { handle: string | null; turns: AssistantTurn[]; pending?: PendingReply }
@@ -43,6 +43,7 @@ export type AssistantNavigation = {
   enter: (id: string | null, browse: boolean) => void;
   browse: boolean;
   openSession: (session: SessionSummary) => void;
+  openCase?: (id: string, tab?: 'overview' | 'materials', materialId?: string) => void;
   sessionId?: string;
 };
 export const generalChatId = '00000000-0000-0000-0000-000000000000';

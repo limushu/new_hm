@@ -8,10 +8,131 @@ async function inspect(page: Page, op: string, target: unknown = null, file: str
   return page.evaluate('(' + bridge + ')(...' + JSON.stringify([op, target, [], null, file]) + ')');
 }
 const signed = '<div class="user-info"><span class="sidebar-user-thumb">账户</span></div>';
+test('旧案卷只接收紧随本案检查点的轮次，选择与建议限定到原提问', async ({ page }) => {
+  await page.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: '' }));
+  await page.goto(origin + '/agents/agent?cid=test-cid');
+  const query = { ...t2, previousQuestion: t1.question };
+  const first = row('history-1', t1.question, '一', true);
+  const second = row('history-2', t2.question, '二', true);
+  const third = row('history-3', '下一轮', '三', false);
+  const render = (html: string) =>
+    page.setContent('<main class="message-list__inner">' + html + '</main>' + chat);
+  await render(first + second + third);
+  expect(await inspect(page, 'next', query)).toMatchObject({
+    state: 'next',
+    question: t2.question,
+    count: 2,
+  });
+  expect((await inspect(page, 'next', { ...query, previousQuestion: '另案' })).state).toBe(
+    'changed',
+  );
+  expect(await inspect(page, 'reply', query)).toMatchObject({
+    state: 'done',
+    answer: '二',
+    count: 2,
+  });
+  await render(first + second);
+  await page
+    .locator('.message-list__round')
+    .last()
+    .evaluate((e) => {
+      e.insertAdjacentHTML(
+        'beforeend',
+        '<section class="ask-user-panel"><h3 class="ask-user-panel__question">选取材料</h3><label><input type="checkbox">甲</label><label><input type="checkbox">乙</label><div class="ask-user-panel__actions"><button>确认</button></div></section>',
+      );
+      e.querySelector('button')!.onclick = () =>
+        e.setAttribute(
+          'data-picked',
+          [...e.querySelectorAll('input:checked')]
+            .map((x) => x.parentElement!.textContent)
+            .join(''),
+        );
+    });
+  const decision = await inspect(page, 'reply', query);
+  expect(decision).toMatchObject({
+    state: 'choice',
+    multiple: true,
+    prompt: '选取材料',
+    options: ['甲', '乙'],
+  });
+  const select = (data: unknown) =>
+    page.evaluate(
+      '(' + bridge + ')(...' + JSON.stringify(['choose', query, [], null, null, data]) + ')',
+    );
+  expect((await select({ ...decision, options: ['另案'], selected: [0] })).state).toBe(
+    'changedChoice',
+  );
+  expect((await select({ ...decision, selected: [1] })).state).toBe('chosen');
+  await expect(page.locator('[data-picked]')).toHaveAttribute('data-picked', '乙');
+  await page.locator('.ask-user-panel').evaluate((e) => e.remove());
+  await page
+    .locator('.message-list__round')
+    .last()
+    .evaluate((e) =>
+      e.insertAdjacentHTML('beforeend', '<li class="follow-up-chips__item">继续梳理</li>'),
+    );
+  expect(await inspect(page, 'reply', query)).toMatchObject({
+    state: 'done',
+    suggestions: ['继续梳理'],
+  });
+});
 const home =
   '<main class="home-page"><label class="main-input-area-input-textarea"><textarea></textarea></label><div class="send-btn-wrap"><button class="send-btn is-ready">发送</button></div></main>';
 const chat =
   '<div class="chat-input"><label class="chat-input__textarea"><textarea></textarea></label><div class="tools-submit"><button class="send-btn is-ready">发送</button></div></div>';
+test('案件对话逐组选择，已处理的历史选择不会再次阻塞', async ({ page }) => {
+  await page.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: '' }));
+  await page.goto(origin + '/agents/agent?cid=test-cid');
+  const section = (title: string, hint: string, labels: string[]) =>
+    '<div class="ask-user-section"><b class="form-section-header__question">' +
+    title +
+    '</b><span class="form-section-header__hint">' +
+    hint +
+    '</span><div class="ask-user-section__options">' +
+    labels
+      .map(
+        (s) =>
+          '<div class="selection-card"><span class="selection-card__body">' + s + '</span></div>',
+      )
+      .join('') +
+    '</div></div>';
+  await page.setContent(
+    '<main class="message-list__inner">' +
+      row('r1', t1.question, '收到', true) +
+      '<div class="ask-user-panel"><div class="ask-user-panel__header">补充研究条件</div>' +
+      section('顺序', '单选', ['日期', '类型']) +
+      section('材料范围', '可多选', ['甲', '乙']) +
+      '<div class="ask-user-panel__actions"><div class="submit-btn">提交回答</div></div></div></main>' +
+      chat,
+  );
+  await page.locator('.ask-user-panel').evaluate((panel) => {
+    panel.querySelectorAll<HTMLElement>('.selection-card').forEach(
+      (e) =>
+        (e.onclick = () => {
+          e.classList.toggle('is-selected');
+          panel.querySelector('.submit-btn')!.classList.add('is-ready');
+        }),
+    );
+    (panel.querySelector('.submit-btn') as HTMLElement).onclick = () =>
+      panel.classList.add('is-dismissed');
+  });
+  const decision = await inspect(page, 'reply', t1);
+  expect(decision.groups).toEqual([
+    { prompt: '顺序', start: 0, count: 2, multiple: false },
+    { prompt: '材料范围', start: 2, count: 2, multiple: true },
+  ]);
+  const choose = (selected: number[]) =>
+    page.evaluate(
+      '(' +
+        bridge +
+        ')(...' +
+        JSON.stringify(['choose', t1, [], null, null, { ...decision, selected }]) +
+        ')',
+    );
+  expect((await choose([0, 1, 2])).state).toBe('changedChoice');
+  expect((await choose([1, 2, 3])).state).toBe('chosen');
+  expect((await inspect(page, 'reply', t1)).state).toBe('done');
+});
 test('取回旧报告只操作原轮次的文件卡，并核对右栏的预览标题', async ({ page }) => {
   const card = (name: string) =>
     '<button class="report-file-card is-docx is-ready"><span class="report-file-card__title">' +

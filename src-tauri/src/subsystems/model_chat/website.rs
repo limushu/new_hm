@@ -41,11 +41,16 @@ impl ModelDriver for Website {
     fn disconnect(&self) -> Async<'_, ()> {
         Box::pin(async move { web::close_account(self.window()?).await })
     }
+    fn next<'a>(
+        &'a self,
+        case: &'a str,
+        cursor: &'a str,
+        request: &'a str,
+    ) -> Async<'a, Option<(Question, String)>> {
+        Box::pin(async move { web::next(self.window()?, case, cursor, request).await })
+    }
     fn document<'a>(&'a self, output: &'a documents::Source) -> Async<'a, Vec<u8>> {
         Box::pin(async move { web::document(self.window()?, output).await })
-    }
-    fn reset(&self) -> Async<'_, ()> {
-        Box::pin(async move { web::new_topic(self.window()?).await })
     }
     fn run<'a>(
         &'a self,
@@ -55,7 +60,11 @@ impl ModelDriver for Website {
     ) -> Async<'a, Outcome> {
         Box::pin(async move {
             let win = self.window()?;
-            let refs = t.input.files.clone();
+            let refs = if t.checkpoint.is_none() {
+                t.input.files.clone()
+            } else {
+                vec![]
+            };
             let case = t.case_id.to_owned();
             let app = self.0.clone();
             let originals = tauri::async_runtime::spawn_blocking(move || {
@@ -87,26 +96,8 @@ impl ModelDriver for Website {
             })
             .await
             .map_err(|_| error("research_unavailable"))??;
-            let send = web::submit(
-                win,
-                t.case_id.into(),
-                t.cursor.map(str::to_owned),
-                t.input.question.clone(),
-                t.request_id,
-                originals,
-            );
+            let send = web::submit(win, &t, originals);
             resolve(send, &mut cancel).await
-        })
-    }
-    fn collect<'a>(
-        &'a self,
-        case_id: &'a str,
-        request_id: &'a str,
-        mut cancel: watch::Receiver<bool>,
-    ) -> Async<'a, Outcome> {
-        Box::pin(async move {
-            let read = web::collect(self.window()?, case_id, request_id);
-            resolve(read, &mut cancel).await
         })
     }
 }
@@ -118,10 +109,10 @@ async fn resolve(
 ) -> DriverResult<Outcome> {
     tokio::select! {
         biased;
-        _ = cancel.wait_for(|v| *v) => Ok(Outcome { state: Finish::Stopped, answer: String::new(), cursor: None, documents: vec![] }),
+        _ = cancel.wait_for(|v| *v) => Ok(Outcome { state: Finish::Stopped, answer: String::new(), cursor: None, documents: vec![],interaction:None,suggestions:vec![] }),
         reply = result => {
             let reply = reply?;
-            Ok(Outcome { state: Finish::Complete, answer: reply.answer, cursor: Some(reply.conversation_id), documents: reply.documents })
+            Ok(Outcome { state: if reply.interaction.is_some(){Finish::Waiting}else{Finish::Complete}, answer: reply.answer, cursor: Some(reply.cursor), documents: reply.documents,interaction:reply.interaction,suggestions:reply.suggestions })
         }
     }
 }

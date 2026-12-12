@@ -1,0 +1,202 @@
+use super::{err, history::DisplayQuestion, Interaction, ModelChat, Question, Scope, Thread};
+use hm_runtime::platform::DriverResult;
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingTurn {
+    pub request_id: String,
+    pub conversation_id: String,
+    pub text: String,
+    pub labels: Vec<String>,
+    pub interaction: Option<Interaction>,
+}
+
+// Only the presentation data above is available to the renderer. An adapter's
+// checkpoint and the exact approved input stay in the device's history store.
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) struct Job {
+    pub view: PendingTurn,
+    pub scope: Scope,
+    pub input: Question,
+    pub checkpoint: String,
+}
+
+impl ModelChat {
+    /// Adopt only the immediate successor of a verified local checkpoint.
+    /// This is a read-only recovery for sessions created by older releases.
+    pub async fn recover_next(
+        &self,
+        case: &str,
+        provider: &str,
+        connection: &str,
+        id: &str,
+    ) -> DriverResult<Option<PendingTurn>> {
+        let scope = Scope {
+            case_id: case.into(),
+            provider: provider.into(),
+            connection: connection.into(),
+        };
+        let request = uuid::Uuid::new_v4().to_string();
+        {
+            let mut state = self.lock()?;
+            if state.calls.values().any(|p| p.scope == scope) || state.changing.contains(provider) {
+                return Err(err("research_unavailable"));
+            }
+            let (cancel, _) = tokio::sync::watch::channel(false);
+            state.calls.insert(
+                request.clone(),
+                super::Pending {
+                    scope: scope.clone(),
+                    cancel,
+                },
+            );
+        }
+        let _active = super::Running(self, &request);
+        if let Some(job) = self.job(&scope, Some(id))? {
+            return Ok(Some(job.view));
+        }
+        let driver = self.driver(provider)?;
+        let access = driver.access().await?;
+        if access.status != "ready" || access.connection.as_deref() != Some(connection) {
+            return Err(err("model_connection_required"));
+        }
+        let thread = self
+            .history()?
+            .checkpoint(id, &scope)?
+            .ok_or_else(|| err("model_thread_changed"))?;
+        let Some(cursor) = thread.cursor.as_deref() else {
+            return Ok(None);
+        };
+        let Some((input, checkpoint)) = driver.next(case, cursor, &request).await? else {
+            return Ok(None);
+        };
+        let job = Job {
+            view: PendingTurn {
+                request_id: request.clone(),
+                conversation_id: id.into(),
+                text: input.question.clone(),
+                labels: vec![],
+                interaction: None,
+            },
+            scope,
+            input,
+            checkpoint,
+        };
+        self.record_job(&thread, &job, true)?;
+        Ok(Some(job.view))
+    }
+    pub(super) fn job(&self, scope: &Scope, session: Option<&str>) -> DriverResult<Option<Job>> {
+        if let Some(history) = &self.history {
+            let db = history.open()?;
+            let json: Option<String> = db.query_row(
+                "SELECT j.data FROM assistant_jobs j JOIN sessions s ON s.id=j.session_id
+                 WHERE s.case_id=?1 AND s.provider=?2 AND s.connection=?3 AND (?4 IS NULL OR s.id=?4)
+                 ORDER BY s.updated DESC, s.rowid DESC LIMIT 1",
+                params![scope.case_id, scope.provider, scope.connection, session], |r| r.get(0),
+            ).optional().map_err(|_| err("model_history_unavailable"))?;
+            if let Some(json) = json {
+                return serde_json::from_str(&json)
+                    .map(Some)
+                    .map_err(|_| err("model_history_unavailable"));
+            }
+        }
+        Ok(self
+            .lock()?
+            .jobs
+            .values()
+            .find(|job| {
+                &job.scope == scope && session.is_none_or(|id| id == job.view.conversation_id)
+            })
+            .cloned())
+    }
+
+    pub fn pending_turn(
+        &self,
+        case: String,
+        provider: String,
+        connection: String,
+        session: Option<&str>,
+    ) -> DriverResult<Option<PendingTurn>> {
+        Ok(self
+            .job(
+                &Scope {
+                    case_id: case,
+                    provider,
+                    connection,
+                },
+                session,
+            )?
+            .map(|job| job.view))
+    }
+
+    pub(super) fn record_job(&self, thread: &Thread, job: &Job, durable: bool) -> DriverResult<()> {
+        if let Some(history) = self.history.as_ref().filter(|_| durable) {
+            let fail = |_| err("model_history_unavailable");
+            let mut db = history.open()?;
+            let tx = db.transaction().map_err(fail)?;
+            let view = &job.view;
+            let title = view
+                .text
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .chars()
+                .take(60)
+                .collect::<String>();
+            let now = chrono::Utc::now().timestamp_millis();
+            tx.execute(
+                "INSERT INTO sessions(id,case_id,provider,connection,title,updated,checkpoint)
+                VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET updated=excluded.updated",
+                params![
+                    view.conversation_id,
+                    job.scope.case_id,
+                    job.scope.provider,
+                    job.scope.connection,
+                    title,
+                    now,
+                    serde_json::to_string(thread).map_err(|_| err("model_history_unavailable"))?
+                ],
+            )
+            .map_err(fail)?;
+            let count=tx.execute("INSERT INTO assistant_jobs(session_id,request_id,data) VALUES(?,?,?)
+                ON CONFLICT(session_id) DO UPDATE SET data=excluded.data WHERE assistant_jobs.request_id=excluded.request_id",
+                params![view.conversation_id,view.request_id,serde_json::to_string(job).map_err(|_| err("model_history_unavailable"))?]).map_err(fail)?;
+            if count != 1 {
+                return Err(err("model_turn_pending"));
+            }
+            tx.commit().map_err(fail)?;
+        }
+        let mut state = self.lock()?;
+        state
+            .threads
+            .insert(job.view.conversation_id.clone(), thread.clone());
+        state
+            .jobs
+            .insert(job.view.conversation_id.clone(), job.clone());
+        Ok(())
+    }
+
+    pub(super) fn finish_job(&self, id: &str, request: &str) -> DriverResult<()> {
+        if let Some(history) = &self.history {
+            history
+                .open()?
+                .execute(
+                    "DELETE FROM assistant_jobs WHERE session_id=? AND request_id=?",
+                    params![id, request],
+                )
+                .map_err(|_| err("model_history_unavailable"))?;
+        }
+        self.lock()?.jobs.remove(id);
+        Ok(())
+    }
+}
+impl Job {
+    pub fn display(&self) -> DisplayQuestion {
+        DisplayQuestion {
+            question: self.view.text.clone(),
+            refs: self.view.labels.clone(),
+        }
+    }
+}

@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ClipboardList,
   FileText,
+  FolderOpen,
   ListChecks,
   ListTree,
   LoaderCircle,
@@ -45,6 +46,7 @@ import {
 import ChatComposer from './ChatComposer';
 import CaseInspector from './CaseInspector';
 import ChatHistory from './ChatHistory';
+import TurnChoice from './TurnChoice';
 import { useChatMaterials } from './useChatMaterials';
 import WorkDraftEditor from './WorkDraftEditor';
 import './case-assistant.css';
@@ -81,7 +83,7 @@ export default function CaseChat({
 }) {
   const website = service.login === 'website',
     openLabel = website ? '打开智合官方登录页' : '配置模型连接',
-    detailsLabel = website ? '查看智合工作台' : '查看模型连接';
+    detailsLabel = website ? '继续登录' : '查看模型连接';
   const wide = '(min-width: 900px)';
   const [wideScreen, setWideScreen] = useState(() => window.matchMedia(wide).matches);
   const [wideInspector, setWideInspector] = useState(true),
@@ -293,9 +295,22 @@ export default function CaseChat({
     >
       <header className="ca-header">
         <div className="ca-identity">
-          <AssistantMark size={21} />
-          <strong>案件助手</strong>
-          {work && (
+          {work && navigation?.openCase ? (
+            <button
+              type="button"
+              className="ca-project-link"
+              title={'打开案件详情 · ' + work.item.title}
+              aria-label={'打开案件详情 · ' + work.item.title}
+              onClick={() => navigation.openCase?.(caseId)}
+            >
+              <FolderOpen size={17} />
+              <span>{work.item.title}</span>
+            </button>
+          ) : (
+            <AssistantMark size={21} />
+          )}
+          <strong>{work && navigation?.openCase ? '案件对话' : '案件助手'}</strong>
+          {work && !navigation?.openCase && (
             <span className="ca-case-name" title={work.item.title}>
               {work.item.title}
             </span>
@@ -409,14 +424,16 @@ export default function CaseChat({
                 ? '登录在智合官方窗口完成。额度以主站提示为准。'
                 : '使用本机保存的模型配置和凭据。'}
             </p>
-            <Button
-              variant="ghost"
-              icon={PanelTopOpen}
-              disabled={a.busy || status === 'unsupported'}
-              onClick={() => void a.run(open)}
-            >
-              {status === 'ready' ? detailsLabel : openLabel}
-            </Button>
+            {(!website || status !== 'ready') && (
+              <Button
+                variant="ghost"
+                icon={PanelTopOpen}
+                disabled={a.busy || status === 'unsupported'}
+                onClick={() => void a.run(open)}
+              >
+                {status === 'ready' ? detailsLabel : openLabel}
+              </Button>
+            )}
             {website && status === 'ready' && (
               <Button
                 variant="ghost"
@@ -627,21 +644,47 @@ export default function CaseChat({
             )}
           </div>
           <footer className="ca-dock">
-            {(a.error || chat.connectionError || (collect && !pending)) && (
+            {chat.interaction && !pending && (
+              <TurnChoice
+                key={chat.interaction.id}
+                choice={chat.interaction}
+                busy={a.busy || status !== 'ready'}
+                respond={(choice) => void a.run(() => chat.respond(choice))}
+              />
+            )}
+            {!pending && !uncertain && !question && !!turns.at(-1)?.suggestions?.length && (
+              <div className="ca-choice-options ca-suggestions" aria-label="继续讨论">
+                {turns.at(-1)?.suggestions?.map((text) => (
+                  <button
+                    key={text}
+                    type="button"
+                    disabled={a.busy || status !== 'ready' || editing}
+                    onClick={() => void a.run(() => send(text))}
+                  >
+                    {text}
+                  </button>
+                ))}
+              </div>
+            )}
+            {(a.error || chat.connectionError || (collect && !pending && !chat.interaction)) && (
               <div role="alert" className="ca-error">
                 {a.error || chat.connectionError || '这轮答复尚待取回。'}
-                {collect && !pending && (
+                {chat.syncNext && !pending && (
+                  <button
+                    type="button"
+                    disabled={a.busy || status !== 'ready'}
+                    onClick={() => void a.run(chat.syncNext!)}
+                  >
+                    同步本案对话
+                  </button>
+                )}
+                {collect && !pending && !chat.interaction && (
                   <button
                     type="button"
                     disabled={a.busy || status !== 'ready'}
                     onClick={() => void a.run(collect)}
                   >
                     取回上次答复
-                  </button>
-                )}
-                {uncertain && (
-                  <button type="button" onClick={() => void a.run(open)}>
-                    {detailsLabel}
                   </button>
                 )}
               </div>
@@ -652,7 +695,7 @@ export default function CaseChat({
                   {status === 'unsupported'
                     ? '当前平台暂不支持此连接'
                     : status === 'login'
-                      ? '请在官方窗口完成登录'
+                      ? '请完成账号授权'
                       : status === 'loading'
                         ? '正在等待模型服务'
                         : '连接' + service.label + '后即可发送'}
@@ -722,6 +765,18 @@ export default function CaseChat({
                       type="button"
                       disabled={a.busy}
                       onClick={() => {
+                        if (work) {
+                          const keys = i === 2 ? ['summary', 'tasks', 'events'] : ['summary'];
+                          const combined = [...refs];
+                          for (const part of options)
+                            if (
+                              keys.includes(part.key) &&
+                              !combined.some((r) => r.key === part.key) &&
+                              combined.length < 8
+                            )
+                              combined.push(part);
+                          setRefs(combined);
+                        }
                         setQuestion(s.question);
                         setError('');
                         (
@@ -751,6 +806,9 @@ export default function CaseChat({
               />
             )}
             <CaseInspector
+              openSession={navigation?.openSession}
+              sessionId={chat.handle}
+              openCase={navigation?.openCase}
               overlay={!wideScreen}
               work={work}
               options={options}

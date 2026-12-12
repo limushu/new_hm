@@ -225,7 +225,7 @@ test('主站在一次登录后用同一个会话追问，只发当前文字', as
   await page.evaluate(() => Reflect.set(window, 'mainInterrupted', true));
   await chat.getByLabel('继续追问').fill('只发送一次');
   await chat.getByRole('button', { name: '发送给智合' }).click();
-  await expect(chat.getByRole('alert')).toContainText('完整答复');
+  await expect(chat.getByRole('alert')).toContainText('尚在等待');
   await expect(chat.getByRole('button', { name: '发送给智合' })).toBeDisabled();
   await expect(chat.locator('.research-turn')).toHaveCount(2);
   await chat.getByRole('button', { name: '取回上次答复' }).click();

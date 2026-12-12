@@ -523,6 +523,94 @@
   font-size: 12px;
   color: var(--muted);
 }
+.ca-identity .ca-project-link,
+.case-toolbar .case-chat-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.ca-project-link span {
+  max-width: min(24ch, 21vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ca-project-link svg {
+  flex: none;
+  color: var(--muted);
+}
+.ca-turn-choice {
+  margin: 0 0 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.ca-turn-choice legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+.ca-turn-choice .ca-choice-group {
+  min-inline-size: 0;
+  border: 0;
+  padding: 6px 0;
+}
+.ca-choice-group legend small {
+  font-weight: normal;
+  color: var(--muted);
+}
+.ca-history-list button[aria-current='page'] {
+  background: var(--hover);
+}
+.inspector-content .ca-case-history {
+  padding: 0;
+  min-height: 0;
+}
+.ca-choice-options {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ca-suggestions {
+  margin-bottom: 8px;
+}
+.ca-choice-options button,
+.ca-choice-options label,
+.ca-turn-choice > button {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  background: transparent;
+  text-align: start;
+  font: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.ca-choice-options button:hover,
+.ca-choice-options label:hover,
+.ca-turn-choice > button:hover {
+  background: var(--hover);
+}
+.ca-turn-choice > button {
+  margin-top: 8px;
+}
+.ca-project-link + strong {
+  border-left: 1px solid var(--line);
+  padding-left: 10px;
+}
+.ca-identity .ca-project-link:hover,
+.case-toolbar .case-chat-entry:hover {
+  background: var(--hover);
+}
 .ca-identity .ca-context-trigger {
   font-size: 12px;
   white-space: nowrap;

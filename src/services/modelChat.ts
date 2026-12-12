@@ -7,20 +7,48 @@ export type Access = { status: ModelStatus; connection: string | null; model: st
 export type FileRef = { id: string; name: string; mime: string; size: number; digest: string };
 export type Input = { question: string; files: FileRef[] };
 export type History = Input & { answer: string };
+export type Interaction = {
+  id: string;
+  prompt: string;
+  options: string[];
+  multiple: boolean;
+  groups?: { prompt: string; start: number; count: number; multiple: boolean }[];
+};
+export type Decision = { id: string; selected: number[] };
+export type PendingTurn = {
+  requestId: string;
+  conversationId: string;
+  text: string;
+  labels: string[];
+  interaction?: Interaction | null;
+};
+export type CaseTool = 'materialIndex' | 'timeline';
+export function runCaseTool(caseId: string, tool: CaseTool) {
+  return nativeInvoke<{ label: string; text: string; total: number; truncated: boolean }>(
+    'case_assistant_tool',
+    { caseId, tool },
+  );
+}
 export type Reply = {
   documents?: string[];
   historySaved?: boolean;
-  state: 'complete' | 'length' | 'stopped';
+  state: 'complete' | 'length' | 'stopped' | 'waiting';
+  interaction?: Interaction | null;
+  suggestions?: string[];
   answer: string;
   conversationId: string | null;
 };
-export type Event = { type: 'ready' } | { type: 'delta'; text: string };
+export type Event =
+  | { type: 'ready' }
+  | { type: 'submitted'; text: string }
+  | { type: 'delta'; text: string };
 export type Request = {
   display?: { question: string; refs: string[] };
   provider: string;
   connection: string;
   requestId: string;
   collectRequestId?: string;
+  decision?: Decision;
   caseId: string;
   conversationId: string | null;
   input: Input;
@@ -35,6 +63,7 @@ export type SessionSummary = {
   updated: number;
 };
 export type SessionTurn = {
+  suggestions?: string[];
   documents?: string[];
   fileIds?: Record<string, string>;
   question: string;
@@ -58,6 +87,20 @@ export type Capabilities = {
   collectReply: boolean;
 };
 export const modelChat = {
+  recoverNext: (caseId: string, provider: string, connection: string, conversationId: string) =>
+    nativeInvoke<PendingTurn | null>('model_recover_next', {
+      caseId,
+      provider,
+      connection,
+      conversationId,
+    }),
+  pending: (caseId: string, provider: string, connection: string, conversationId: string | null) =>
+    nativeInvoke<PendingTurn | null>('model_pending_turn', {
+      caseId,
+      provider,
+      connection,
+      conversationId,
+    }),
   original: (caseId: string, id: string) =>
     nativeInvoke<FileRef>('model_original_file', { caseId, id }),
   catalog: () => nativeInvoke<[string, Capabilities][]>('model_catalog'),

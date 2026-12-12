@@ -169,6 +169,14 @@ export async function verifyWebReply(page, dialog, root) {
     );
     const target = { caseId: session.caseId, id: session.id, turn: 0, name: '虚构检索报告.docx' };
     const filed = await invoke('archive_chat_document', target);
+    const toolsResult = await invoke('case_assistant_tool', {
+      caseId: session.caseId,
+      tool: 'materialIndex',
+    });
+    assert.ok(toolsResult.text.includes(target.name));
+    await assert.rejects(() =>
+      invoke('case_assistant_tool', { caseId: crypto.randomUUID(), tool: 'materialIndex' }),
+    );
     const [saved] = await invoke('model_history_open', { id: session.id });
     assert.equal(saved.fileIds[target.name], filed);
     assert.deepEqual(
@@ -205,6 +213,14 @@ export async function verifyWebReply(page, dialog, root) {
     await chat.getByRole('button', { name: '取回上次答复' }).click();
     await expect(chat.locator('.ca-answer').last()).toHaveText('青竹', { timeout: 25000 });
     assert.equal(await view.locator('html').getAttribute('data-clicks'), '2');
+    await expect(chat.locator('.research-turn')).toHaveCount(2);
+    await chat.getByLabel('继续追问').fill('未发送的虚构草稿');
+    await chat.getByRole('button', { name: /打开案件详情 ·/ }).click();
+    await expect(dialog).not.toBeVisible();
+    const details = page.getByRole('region', { name: '案件详情', exact: true });
+    await expect(details).toBeVisible();
+    await details.getByRole('button', { name: '继续对话', exact: true }).click();
+    await expect(chat.getByLabel('继续追问')).toHaveValue('未发送的虚构草稿');
     await expect(chat.locator('.research-turn')).toHaveCount(2);
   } finally {
     await browser.close();
@@ -262,6 +278,36 @@ export async function verifyWebsiteResume(dialog, root) {
     });
     assert.equal(restored, 1);
     assert.equal(await view.locator('.user-message__bubble').count(), 3);
+    await view.locator('.tools-submit button').evaluate((button) => {
+      button.onclick = () => {
+        const main = document.querySelector('main');
+        const round = document.createElement('section');
+        round.className = 'message-list__round';
+        round.dataset.roundId = 'choice-4';
+        round.innerHTML =
+          '<span class="user-message__bubble"></span><section class="ask-user-panel"><h3 class="ask-user-panel__question">选择检索顺序</h3><div class="ask-user-panel__actions"><button>按日期</button><button>按类型</button></div></section>';
+        round.querySelector('span').textContent = document.querySelector('textarea').value;
+        round.querySelectorAll('button').forEach((el) => {
+          el.onclick = () => {
+            main.dataset.decisions = String(Number(main.dataset.decisions || '0') + 1);
+            round.querySelector('section').remove();
+            round.insertAdjacentHTML(
+              'beforeend',
+              '<div class="assistant-message"><span class="assistant-message__text">已按日期整理</span></div><span class="dialogue-round-toolbar__complete">完成</span><button class="follow-up-chips__item">核对时间线</button>',
+            );
+          };
+        });
+        main.append(round);
+        document.querySelector('textarea').value = '';
+      };
+    });
+    await chat.getByLabel('继续追问').fill('请我选择');
+    await chat.getByRole('button', { name: '发送给智合' }).click();
+    await chat.getByRole('button', { name: '按日期', exact: true }).click({ timeout: 30000 });
+    await expect(chat.locator('.ca-answer').last()).toHaveText('已按日期整理');
+    await expect(chat.getByRole('button', { name: '核对时间线', exact: true })).toBeVisible();
+    assert.equal(await view.locator('main').getAttribute('data-decisions'), '1');
+    assert.equal(await view.locator('.user-message__bubble').count(), 4);
     console.log(
       'PASS: after process restart the web driver navigated to the saved test thread, checked its prior turn, and sent exactly one follow-up.',
     );

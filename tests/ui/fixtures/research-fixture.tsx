@@ -7,6 +7,7 @@ import '../../../src/components/workspace.css';
 import '../../../src/components/buttons.css';
 import { emptyWorkspace, type CaseFile, type Material } from '../../../src/domain/types';
 const calls: unknown[] = [];
+const savedTurns: { question: string; answer: string; refs: string[] }[] = [];
 let mainStatus = 'closed';
 const stops = new Map<string, () => void>();
 const samples = [
@@ -57,6 +58,12 @@ Object.assign(window, {
       if (name === 'dictation_state') return { capture: 'recording', speech: null };
       if (name === 'discard_dictation' || name === 'model_history_receipt') return;
       if (name === 'model_history_list') return [];
+      if (name === 'model_history_open') return savedTurns.slice();
+      if (name === 'model_pending_turn') return null;
+      if (name === 'case_assistant_tool') {
+        calls.push({ name, args });
+        return { label: '案卷材料目录', text: '验收条件.docx', total: 1, truncated: false };
+      }
       if (name === 'model_catalog')
         return ['zhihe-main', 'deepseek', 'openai', 'compatible'].map((id) => [
           id,
@@ -114,17 +121,39 @@ Object.assign(window, {
         if (mainStatus !== 'ready') throw { code: 'main_chat_login' };
         if (Reflect.get(window, 'slowWebsiteReply')) await new Promise((r) => setTimeout(r, 700));
         if (Reflect.get(window, 'rejectUpload')) throw { code: 'main_chat_upload' };
+        (args.onText as { onmessage: (e: unknown) => void }).onmessage({
+          type: 'submitted',
+          text: 'fixture-main',
+        });
+        if (request.collectRequestId && Reflect.get(window, 'missingReceipt'))
+          throw { code: 'model_reply_unavailable' };
+        if (Reflect.get(window, 'offerChoice') && !request.decision)
+          return {
+            state: 'waiting',
+            conversationId: 'fixture-main',
+            answer: '',
+            interaction: {
+              id: 'test-choice',
+              options: ['按时间', '按类型'],
+              prompt: '如何整理？',
+              multiple: false,
+            },
+          };
         if (request.collectRequestId)
-          return { state: 'complete', conversationId: 'fixture-main', answer: '稍后完成的原答复' };
+          return {
+            state: 'complete',
+            conversationId: 'fixture-main',
+            answer: '稍后完成的原答复',
+            suggestions: ['继续核对'],
+          };
         if (Reflect.get(window, 'mainInterrupted')) throw { code: 'main_chat_uncertain' };
-        return {
-          state: 'complete',
-          conversationId: 'fixture-main',
-          answer: String(
-            Reflect.get(window, 'mainFixtureAnswer') ||
-              (request.conversationId === 'fixture-main' ? '青竹' : '收到'),
-          ),
-        };
+        const answer = String(
+          Reflect.get(window, 'mainFixtureAnswer') ||
+            (request.conversationId === 'fixture-main' ? '青竹' : '收到'),
+        );
+        const display = request.display as { question: string; refs: string[] };
+        savedTurns.push({ ...display, answer });
+        return { state: 'complete', conversationId: 'fixture-main', answer };
       }
       if (name === 'research_status') return { installed: true, configured: true };
       if (name === 'research_thread') return null;

@@ -6,7 +6,9 @@ use tauri::{Manager, WebviewWindow};
 mod windows;
 #[derive(Default)]
 pub struct MainAccount {
-    session: tokio::sync::Mutex<Conversation>,
+    session: tokio::sync::Mutex<()>,
+    #[cfg(windows)]
+    last_request: std::sync::Mutex<Option<String>>,
     fold_after_login: std::sync::atomic::AtomicBool,
     #[cfg(windows)]
     downloads: windows::Downloads,
@@ -56,23 +58,18 @@ pub(crate) async fn open_account(window: WebviewWindow) -> DriverResult<()> {
     #[cfg(windows)]
     {
         let account = window.state::<MainAccount>();
-        let mut session = account
+        let _session = account
             .session
             .try_lock()
             .map_err(|_| failure("research_unavailable"))?;
         let existing = windows::existing(window.app_handle()).is_some();
         let page = windows::open(window.app_handle())?;
-        if existing {
-            if matches!(page.status().await, Ok("login")) {
-                *session = Conversation::default();
-                account
-                    .fold_after_login
-                    .store(true, std::sync::atomic::Ordering::SeqCst);
-            }
-        } else {
-            *session = Conversation::default();
+        if existing && matches!(page.status().await, Ok("login")) {
+            account
+                .fold_after_login
+                .store(true, std::sync::atomic::Ordering::SeqCst);
         }
-        return Ok(());
+        Ok(())
     }
     #[cfg(not(windows))]
     Err(DriverError::unsupported("main_chat"))
@@ -91,9 +88,9 @@ pub(crate) async fn status(window: WebviewWindow) -> DriverResult<&'static str> 
             // A focus or hide failure does not invalidate a working authenticated page.
             let _ = page.fold(&window);
         }
-        return Ok(state);
+        Ok(state)
     } else {
-        return Ok("closed");
+        Ok("closed")
     }
     #[cfg(not(windows))]
     Ok("unsupported")
@@ -101,7 +98,7 @@ pub(crate) async fn status(window: WebviewWindow) -> DriverResult<&'static str> 
 pub(crate) async fn close_account(window: WebviewWindow) -> DriverResult<()> {
     check(&window)?;
     let account = window.state::<MainAccount>();
-    let mut session = account
+    let _session = account
         .session
         .try_lock()
         .map_err(|_| failure("research_unavailable"))?;
@@ -109,24 +106,18 @@ pub(crate) async fn close_account(window: WebviewWindow) -> DriverResult<()> {
     if let Some(page) = windows::existing(window.app_handle()) {
         page.close()?;
     }
-    *session = Conversation::default();
-    Ok(())
-}
-pub(crate) async fn new_topic(window: WebviewWindow) -> DriverResult<()> {
-    check(&window)?;
-    let account = window.state::<MainAccount>();
-    *account
-        .session
-        .try_lock()
-        .map_err(|_| failure("research_unavailable"))? = Conversation::default();
+    #[cfg(windows)]
+    {
+        *account
+            .last_request
+            .lock()
+            .map_err(|_| failure("research_unavailable"))? = None;
+    }
     Ok(())
 }
 pub(super) async fn submit(
     window: WebviewWindow,
-    case_id: String,
-    conversation_id: Option<String>,
-    question: String,
-    request_id: &str,
+    turn: &hm_application::model_chat::Exchange<'_>,
     files: Vec<OriginalFile>,
 ) -> DriverResult<Reply> {
     check(&window)?;
@@ -136,46 +127,45 @@ pub(super) async fn submit(
             windows::existing(window.app_handle()).ok_or_else(|| failure("main_chat_login"))?;
         page.set_files(files);
         let account = window.state::<MainAccount>();
-        let mut session = account
+        let _session = account
             .session
             .try_lock()
             .map_err(|_| failure("research_unavailable"))?;
-        return session
-            .send(
-                &page,
-                &case_id,
-                conversation_id.as_deref(),
-                &question,
-                request_id,
-            )
-            .await;
+        if turn.checkpoint.is_none() {
+            *account
+                .last_request
+                .lock()
+                .map_err(|_| failure("research_unavailable"))? = Some(turn.request_id.into());
+        }
+        return Conversation::run(&page, turn).await;
     }
     #[cfg(not(windows))]
     {
-        let _ = (case_id, conversation_id, question, request_id, files);
+        let _ = (turn, files);
         Err(DriverError::unsupported("main_chat"))
     }
 }
-pub(crate) async fn collect(
+pub(super) async fn next(
     window: WebviewWindow,
-    case_id: &str,
-    request_id: &str,
-) -> DriverResult<Reply> {
+    case: &str,
+    cursor: &str,
+    request: &str,
+) -> DriverResult<Option<(hm_application::model_chat::Question, String)>> {
     check(&window)?;
     #[cfg(windows)]
     {
-        let page =
-            windows::existing(window.app_handle()).ok_or_else(|| failure("main_chat_login"))?;
         let account = window.state::<MainAccount>();
-        let mut session = account
+        let _session = account
             .session
             .try_lock()
             .map_err(|_| failure("research_unavailable"))?;
-        return session.collect(&page, case_id, request_id).await;
+        let page =
+            windows::existing(window.app_handle()).ok_or_else(|| failure("main_chat_login"))?;
+        Conversation::next(&page, case, cursor, request).await
     }
     #[cfg(not(windows))]
     {
-        let _ = (case_id, request_id);
-        Err(DriverError::unsupported("main_chat"))
+        let _ = (case, cursor, request);
+        Ok(None)
     }
 }
