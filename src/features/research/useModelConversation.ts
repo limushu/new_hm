@@ -320,7 +320,10 @@ export function useModelConversation({
       if (isOperationError(e) && e.code === 'main_chat_login') setStatus('login');
       if (missing) {
         setToCollect(undefined);
-        rememberChat(scope, handle, turns);
+        if (!turns.length) {
+          setHandle(null);
+          forgetChat(scope);
+        } else rememberChat(scope, handle, turns);
       } else if (website && accepted) {
         if (isOperationError(e) && e.code === 'model_choice_processing')
           receipt = { ...receipt, interaction: null };
@@ -376,6 +379,7 @@ export function useModelConversation({
     uncertain,
     send: (suggestion?: string) => runTurn(undefined, undefined, suggestion),
     interaction: toCollect?.interaction,
+    waitingQuestion: toCollect?.text,
     respond: (decision: Decision) => (toCollect ? runTurn(toCollect, decision) : Promise.resolve()),
     syncNext: reconcile ? syncNext : undefined,
     collect: toCollect ? () => runTurn(toCollect) : undefined,

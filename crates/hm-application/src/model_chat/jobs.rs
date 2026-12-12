@@ -180,13 +180,19 @@ impl ModelChat {
 
     pub(super) fn finish_job(&self, id: &str, request: &str) -> DriverResult<()> {
         if let Some(history) = &self.history {
-            history
-                .open()?
+            let mut db = history.open()?;
+            let fail = |_| err("model_history_unavailable");
+            let tx = db.transaction().map_err(fail)?;
+            let removed = tx
                 .execute(
                     "DELETE FROM assistant_jobs WHERE session_id=? AND request_id=?",
                     params![id, request],
                 )
-                .map_err(|_| err("model_history_unavailable"))?;
+                .map_err(fail)?;
+            if removed == 1 {
+                tx.execute("DELETE FROM sessions WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM turns WHERE session_id=?1) AND NOT EXISTS(SELECT 1 FROM assistant_jobs WHERE session_id=?1)",[id]).map_err(fail)?;
+            }
+            tx.commit().map_err(fail)?;
         }
         self.lock()?.jobs.remove(id);
         Ok(())

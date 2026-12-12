@@ -267,7 +267,7 @@ export default function CaseChat({
         draft.kind,
       );
   }
-  const empty = !turns.length && !pending;
+  const empty = !turns.length && !pending && !chat.waitingQuestion;
   const [snapshot, setSnapshot] = useState('');
   async function getDocument(index: number, name: string) {
     if (!chat.handle) return;
@@ -626,18 +626,20 @@ export default function CaseChat({
                     </div>
                   </article>
                 ))}
-                {pending && (
+                {(pending || chat.waitingQuestion) && (
                   <div className="ca-live">
-                    <div className="ca-question">{pending}</div>
+                    <div className="ca-question">{pending || chat.waitingQuestion}</div>
                     {partial && (
                       <div className="ca-answer">
                         <p>{partial}</p>
                       </div>
                     )}
-                    <span>
-                      <LoaderCircle size={15} />
-                      {service.label}正在回答…
-                    </span>
+                    {pending && (
+                      <span>
+                        <LoaderCircle size={15} />
+                        {service.label}正在回答…
+                      </span>
+                    )}
                   </div>
                 )}
               </div>
