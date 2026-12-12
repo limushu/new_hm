@@ -319,8 +319,14 @@ export default function CasePage({
         data-tab={tab}
       >
         <header className="case-toolbar">
-          <button className="icon-button case-back" title="返回看板" onClick={onClose}>
-            <ChevronLeft />
+          <button
+            className="icon-button case-back"
+            aria-label="返回看板"
+            title="返回看板"
+            onClick={onClose}
+          >
+            <ChevronLeft aria-hidden="true" />
+            <span>案件</span>
           </button>
           <div className="case-title-row">
             <BookOpen className="case-page-icon" aria-hidden="true" />

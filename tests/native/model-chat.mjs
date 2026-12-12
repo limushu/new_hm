@@ -183,7 +183,11 @@ try {
   await expect(tabs.getByRole('tab').last()).toHaveText('案件助手');
   await expect(tabs.getByRole('tab').last().locator('.assistant-mark')).toBeVisible();
   const headingBox = await casePage.locator('.case-toolbar').boundingBox();
-  assert(headingBox && headingBox.height < 90, 'desktop case header should fit a compact row');
+  const titleBox = await casePage.locator('.case-title-row').boundingBox();
+  const propertiesBox = await casePage.locator('.case-properties').boundingBox();
+  assert(headingBox && titleBox && propertiesBox);
+  assert(titleBox.y - headingBox.y >= 36, 'case title should have room below window controls');
+  assert(propertiesBox.y >= titleBox.y + titleBox.height, 'case attributes belong below the title');
   await expect(general).toHaveCount(0);
   await expect(dlg.getByLabel('普通对话问题')).toHaveValue('检查 ');
   await dlg.getByRole('option', { name: /本机摘录.md/ }).click();
