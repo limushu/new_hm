@@ -286,6 +286,8 @@ try {
     prompts.at(-1).map((m) => m.role),
     ['system', 'user', 'assistant', 'user', 'assistant', 'user'],
   );
+  const caseAccess = reopened.getByRole('button', { name: '允许智能体查阅本案材料' });
+  if ((await caseAccess.getAttribute('aria-pressed')) === 'false') await caseAccess.click();
   await reopened.getByLabel('继续追问').fill('查阅本机摘录并核对末尾代号');
   await reopened.getByRole('button', { name: '发送给自定义模型服务' }).click();
   await expect(reopened.locator('.ca-answer').last()).toHaveText('本案材料末尾的代号是山茶七一。', {

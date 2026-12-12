@@ -29,6 +29,8 @@ import { useAction } from '../../components/useAction';
 import { useModelConversation } from './useModelConversation';
 import {
   caseContext,
+  canReadCaseFiles,
+  rememberCaseFileAccess,
   confirmWork,
   proposeWork,
   starters,
@@ -88,7 +90,7 @@ export default function CaseChat({
   const website = service.login === 'website',
     openLabel = website ? '打开智合官方登录页' : '配置模型连接',
     detailsLabel = website ? '继续登录' : '查看模型连接';
-  const [caseAgent, setCaseAgent] = useState(!!work);
+  const [caseAgent, setCaseAgent] = useState(() => !!work && canReadCaseFiles(caseId));
   const [workspaceMenu, setWorkspaceMenu] = useState(
     () => window.matchMedia('(min-width: 1180px)').matches,
   );
@@ -841,7 +843,14 @@ export default function CaseChat({
               website={website}
               service={service.label}
               caseAgent={caseAgent}
-              onMode={work ? () => setCaseAgent(!caseAgent) : undefined}
+              onMode={
+                work
+                  ? () => {
+                      rememberCaseFileAccess(caseId, !caseAgent);
+                      setCaseAgent(!caseAgent);
+                    }
+                  : undefined
+              }
               refs={refs}
               setRefs={setRefs}
               question={question}

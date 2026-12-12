@@ -2,6 +2,21 @@ import type { CaseFile, SaveAction, Workspace } from '../../domain/types';
 import { caseScope } from '../../domain/workspace';
 import type { FileRef, PendingTurn, SessionSummary, SessionTurn } from '../../services/modelChat';
 export type CaseWork = { item: CaseFile; data: Workspace; save: SaveAction };
+// The read scope is a device preference and follows the case across its sessions.
+export function canReadCaseFiles(caseId: string) {
+  try {
+    return localStorage.getItem('anjian-case-file-access/' + caseId) !== 'selected';
+  } catch {
+    return false;
+  }
+}
+export function rememberCaseFileAccess(caseId: string, enabled: boolean) {
+  try {
+    localStorage.setItem('anjian-case-file-access/' + caseId, enabled ? 'case' : 'selected');
+  } catch {
+    // The current turn still uses the choice when device storage is unavailable.
+  }
+}
 export type AssistantTurn = SessionTurn;
 // Cache open views and outstanding requests. Completed sessions also live in the device history store.
 export type PendingReply = Omit<PendingTurn, 'conversationId'> & { conversationId?: string };

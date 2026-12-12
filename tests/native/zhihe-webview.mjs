@@ -311,6 +311,41 @@ export async function verifyWebsiteResume(dialog, root) {
     await expect(chat.getByRole('button', { name: '核对时间线', exact: true })).toBeVisible();
     assert.equal(await view.locator('main').getAttribute('data-decisions'), '1');
     assert.equal(await view.locator('.user-message__bubble').count(), 4);
+    // This local page behaves as a tool-requesting model on the same conversation.
+    await view.locator('.tools-submit button').evaluate((button) => {
+      button.onclick = () => {
+        const main = document.querySelector('main');
+        const input = document.querySelector('textarea');
+        const question = input.value;
+        input.value = '';
+        const source = main.querySelector('.message-list__round');
+        const round = source.cloneNode(true);
+        round.dataset.roundId = 'web-step-' + main.querySelectorAll('.message-list__round').length;
+        round.querySelector('.user-message__bubble').textContent = question;
+        let answer;
+        if (question.includes('文件末尾验收代号-山茶七一')) answer = '核对原文，代号为山茶七一。';
+        else if (question.includes('M1  本机摘录.md'))
+          answer = '{"tool":"read","material":"M1","offset":2400}';
+        else answer = '{"tool":"materials","query":"本机摘录"}';
+        round.querySelector('.assistant-message__text').textContent = answer;
+        main.append(round);
+      };
+    });
+    const permission = chat.getByRole('button', { name: '允许智能体查阅本案材料' });
+    if ((await permission.getAttribute('aria-pressed')) === 'false') await permission.click();
+    await chat.getByLabel('继续追问').fill('请在案卷中核对验收代号');
+    await chat.getByRole('button', { name: '发送给智合' }).click();
+    await expect(chat.locator('.ca-answer').last()).toHaveText('核对原文，代号为山茶七一。', {
+      timeout: 45000,
+    });
+    await chat.locator('.ca-agent-steps').last().locator('summary').click();
+    await expect(
+      chat
+        .locator('.ca-agent-steps')
+        .last()
+        .getByRole('button', { name: /本机摘录.md/ }),
+    ).toBeVisible();
+    assert.equal(await view.locator('.user-message__bubble').count(), 7);
     console.log(
       'PASS: after process restart the web driver navigated to the saved test thread, checked its prior turn, and sent exactly one follow-up.',
     );
