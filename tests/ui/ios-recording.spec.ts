@@ -76,20 +76,18 @@ test('iOS 原生录音授权失败可重试，中断后继续并按 M4A 归档',
   await page.getByRole('button', { name: '开始录音', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('麦克风权限未开启');
   const startButton = page.getByRole('button', { name: '开始录音', exact: true });
-  const accent = await page
-    .locator('.case-quick-actions > button')
-    .filter({ hasText: '创建' })
-    .evaluate((button) => getComputedStyle(button).backgroundColor);
+  const [accent, hoverAccent] = await startButton.evaluate((button) =>
+    ['--primary', '--primary-hover'].map((token) => {
+      const probe = document.createElement('span');
+      probe.style.backgroundColor = `var(${token})`;
+      button.append(probe);
+      const color = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return color;
+    }),
+  );
   await page.mouse.move(0, 0);
   await expect(startButton).toHaveCSS('background-color', accent);
-  const hoverAccent = await startButton.evaluate((button) => {
-    const probe = document.createElement('span');
-    probe.style.backgroundColor = 'var(--primary-hover)';
-    button.append(probe);
-    const color = getComputedStyle(probe).backgroundColor;
-    probe.remove();
-    return color;
-  });
   await startButton.hover();
   await expect(startButton).toHaveCSS('background-color', hoverAccent);
   await page.getByRole('button', { name: '开始录音', exact: true }).click();
