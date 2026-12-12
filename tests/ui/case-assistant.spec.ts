@@ -267,7 +267,7 @@ test('原件批注由所选本案文件指定，只有发送才交给智能体',
           .at(-1).args,
     ),
   ).toMatchObject({ annotateMaterial: 'file-a', input: { files: [{ id: 'file-a' }] } });
-  await input.fill('@验收');
+  await chat.getByLabel('继续追问').fill('@验收');
   await chat.getByRole('option', { name: /验收条件.docx/ }).click();
   await expect(review).toHaveAttribute('aria-pressed', 'false');
 });
