@@ -4,13 +4,14 @@ import { createServer } from 'node:http';
 import { createServer as listenSocket } from 'node:net';
 import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
 import { chromium, expect } from '@playwright/test';
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import { verifyWebReply, verifyWebsiteResume, verifyDelegatedResearch } from './zhihe-webview.mjs';
 if (process.platform !== 'win32') throw Error('Windows test required');
-const root = mkdtempSync(join(tmpdir(), 'model-chat-smoke-')),
+const testParent = resolve(process.env.ANJIAN_NATIVE_VERIFY_DIR || '.local');
+mkdirSync(testParent, { recursive: true });
+const root = mkdtempSync(join(testParent, 'model-chat-smoke-')),
   exe = join(root, 'anjian-agent-test.exe');
 copyFileSync(resolve(process.argv[2] ?? 'target/debug/hm-app.exe'), exe);
 writeFileSync(join(root, '.portable'), 'isolated smoke workspace');
@@ -159,7 +160,7 @@ try {
     if (!browser) {
       const reportDir = join(root, 'startup');
       mkdirSync(reportDir, { recursive: true });
-      spawnSync(
+      const inspection = spawnSync(
         'pwsh',
         [
           '-NoProfile',
@@ -173,7 +174,7 @@ try {
           '-OutputDirectory',
           reportDir,
         ],
-        { windowsHide: true, stdio: 'ignore' },
+        { windowsHide: true, encoding: 'utf8' },
       );
       try {
         const state = JSON.parse(
@@ -192,7 +193,7 @@ try {
           state.listeners,
         );
       } catch {
-        console.error('Owned window inspection unavailable.');
+        console.error('Owned window inspection unavailable.', inspection.stderr?.slice(-700));
       }
       throw Error('Owned WebView2 endpoint unavailable: ' + last?.message + ' ' + stderr);
     }
