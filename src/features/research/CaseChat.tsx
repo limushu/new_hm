@@ -52,7 +52,7 @@ import CaseInspector from './CaseInspector';
 import ChatHistory from './ChatHistory';
 import CaseWorkspaceNav from './CaseWorkspaceNav';
 import AgentSteps from './AgentSteps';
-import { archiveChatDocument, useChatDocuments } from './chatDocuments';
+import { archiveChatDocument, describeTransfer, useChatDocuments } from './chatDocuments';
 import { errorMessage } from '../../services/errors';
 import type { OpenWord } from '../materials/WordWorkspace';
 import AssistantGuide from './AssistantGuide';
@@ -116,6 +116,7 @@ export default function CaseChat({
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const [editId, setEditId] = useState<string>();
   const [reviewId, setReviewId] = useState<string>();
+  const [researchFirst, setResearchFirst] = useState(false);
   const [railWide, setRailWide] = useState(() => window.matchMedia('(min-width: 1180px)').matches);
   useEffect(() => {
     const media = window.matchMedia('(min-width: 1180px)');
@@ -256,6 +257,7 @@ export default function CaseChat({
     wordMaterials: files.filter((f) => /\.docx$/i.test(f.name)),
     editTarget: refs.some((r) => r.key === 'file:' + editId) ? editId : undefined,
     reviewTarget: refs.some((r) => r.key === 'file:' + reviewId) ? reviewId : undefined,
+    researchFirst: website && researchFirst,
     caseAgent,
     sessionId: navigation?.sessionId,
     caseId,
@@ -275,6 +277,7 @@ export default function CaseChat({
       setDraft(null);
       setReviewId(undefined);
       setEditId(undefined);
+      setResearchFirst(false);
     },
     archiveDocument: work
       ? (id, turn, name) => work.save('archive_chat_document', { caseId, id, turn, name })
@@ -346,6 +349,7 @@ export default function CaseChat({
   function clearEditor() {
     setReviewId(undefined);
     setEditId(undefined);
+    setResearchFirst(false);
     setDraft(null);
     archive.clear();
     setComposerVersion((v) => v + 1);
@@ -700,10 +704,18 @@ export default function CaseChat({
                             <section
                               className="ca-edit-proposal"
                               key={step.edit!.material}
-                              aria-label="原件修改建议"
+                              aria-label={step.label}
                             >
                               <strong>{step.detail}</strong>
-                              {step.edit!.changes.map((c, j) => (
+                              {step.edit!.comments?.map((note, j) => (
+                                <div key={j}>
+                                  <small>原文 {j + 1}</small>
+                                  <span>{note.quote}</span>
+                                  <small>批注</small>
+                                  <ins>{note.comment}</ins>
+                                </div>
+                              ))}
+                              {step.edit!.changes?.map((c, j) => (
                                 <div key={j}>
                                   <small>原文</small>
                                   <del>{c.before}</del>
@@ -713,8 +725,12 @@ export default function CaseChat({
                               ))}
                               <button
                                 type="button"
-                                disabled={a.busy || !!t.receipts?.word_edit}
-                                onClick={() =>
+                                disabled={a.busy}
+                                onClick={() => {
+                                  if (t.receipts?.word_edit) {
+                                    openMaterial(step.edit!.material);
+                                    return;
+                                  }
                                   void a.run(async () => {
                                     const turn = turns
                                       .slice(0, i)
@@ -736,10 +752,14 @@ export default function CaseChat({
                                           : x,
                                       ),
                                     );
-                                  })
-                                }
+                                  });
+                                }}
                               >
-                                {t.receipts?.word_edit ? '已应用到原件' : '应用到本案原件'}
+                                {t.receipts?.word_edit
+                                  ? '已写入 · 打开原件'
+                                  : step.edit!.comments
+                                    ? `将 ${step.edit!.comments.length} 条批注写入原件`
+                                    : '应用到本案原件'}
                               </button>
                             </section>
                           ))}
@@ -758,6 +778,11 @@ export default function CaseChat({
                             (progress?.phase === 'filed' ? progress.id : undefined);
                           const filed = id && files.some((material) => material.id === id);
                           const loading = progress?.phase === 'retrieving';
+                          const timing = describeTransfer(
+                            progress && progress.phase !== 'retrieving'
+                              ? (progress.timing ?? t.transferTimes?.[name])
+                              : t.transferTimes?.[name],
+                          );
                           const failed =
                             progress?.phase === 'failed'
                               ? progress.error
@@ -768,7 +793,11 @@ export default function CaseChat({
                               type="button"
                               className="ca-output"
                               disabled={loading}
-                              title={filed ? '打开本案 Word 原件' : failed || undefined}
+                              title={
+                                [filed ? '打开本案 Word 原件' : failed, timing]
+                                  .filter(Boolean)
+                                  .join(' · ') || undefined
+                              }
                               onClick={() => {
                                 if (filed) openMaterial(id);
                                 else if (work)
@@ -811,6 +840,7 @@ export default function CaseChat({
                                           ? '尚未归档 · 点击取回'
                                           : '打开 Word 文档'}
                                 </small>
+                                {timing && <small>{timing}</small>}
                               </span>
                               {filed ? <ArrowUpRight size={15} /> : <FolderDown size={15} />}
                             </button>
@@ -961,7 +991,11 @@ export default function CaseChat({
             )}
             {(a.error || chat.connectionError || (collect && !pending && !chat.interaction)) && (
               <div role="alert" className="ca-error">
-                {a.error || chat.connectionError || '这轮答复尚待取回。'}
+                {a.error ||
+                  chat.connectionError ||
+                  (chat.selectedChoices?.length
+                    ? '已记录你的选择，等待研究结果。'
+                    : '这轮答复尚待取回。')}
                 {chat.syncNext && !pending && (
                   <button
                     type="button"
@@ -1021,6 +1055,7 @@ export default function CaseChat({
                 inputRef={composerInput}
                 editId={editId}
                 onEdit={(id) => {
+                  setResearchFirst(false);
                   setEditId(id);
                   setReviewId(undefined);
                   if (id && !question.trim()) setQuestion('请根据以下要求修改原件：');
@@ -1028,6 +1063,7 @@ export default function CaseChat({
                 }}
                 reviewId={reviewId}
                 onReview={(id) => {
+                  setResearchFirst(false);
                   setReviewId(id);
                   setEditId(undefined);
                   if (id && !question.trim())
@@ -1035,6 +1071,8 @@ export default function CaseChat({
                   requestAnimationFrame(() => composerInput.current?.focus());
                 }}
                 budget={contextBudget}
+                researchFirst={researchFirst}
+                onResearchFirst={setResearchFirst}
                 visible={visible}
                 pick={archive.pick}
                 locked={archive.busy || chat.opening}

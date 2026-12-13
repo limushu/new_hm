@@ -29,6 +29,8 @@ pub use store::Store;
 pub enum Error {
     #[error("{0}")]
     Validation(String),
+    #[error("第 {position} 条批注的引文无法唯一定位")]
+    CommentAnchor { position: usize },
     #[error("未找到对应案件或记录")]
     NotFound,
     #[error("本地数据库操作失败：{0}")]

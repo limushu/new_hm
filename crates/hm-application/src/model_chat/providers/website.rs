@@ -2,7 +2,7 @@
 //! turns. The adapter stores only the visible conversation and message identity.
 use super::error;
 use crate::model_chat::context::WEB_TEXT_BYTES;
-use crate::model_chat::{ChoiceGroup, Decision, Interaction};
+use crate::model_chat::{CheckpointAction, ChoiceGroup, Decision, Interaction};
 use hm_runtime::platform::DriverResult;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -27,6 +27,8 @@ struct Delivery {
     remote: Option<String>,
     #[serde(default)]
     decision_sent: Option<String>,
+    #[serde(default)]
+    allowance_requested: bool,
 }
 pub struct Conversation;
 pub struct Reply {
@@ -68,6 +70,9 @@ pub trait Page {
     async fn prepare(&mut self, t: &Target<'_>) -> DriverResult<()>;
     async fn submit(&self, t: &Target<'_>) -> DriverResult<()>;
     async fn anchor(&self, t: &Target<'_>) -> DriverResult<Readout>;
+    async fn claim_daily_allowance(&self, _t: &Target<'_>) -> DriverResult<()> {
+        Err(error("main_chat_action"))
+    }
     async fn resume(&self, t: &Target<'_>) -> DriverResult<()>;
     async fn receive(&self, t: &Target<'_>) -> DriverResult<Readout>;
     async fn prepare_choice(
@@ -108,8 +113,38 @@ impl Delivery {
     fn encode(&self) -> DriverResult<String> {
         serde_json::to_string(self).map_err(|_| error("research_protocol_invalid"))
     }
+    async fn bind_first_receipt(
+        &mut self,
+        page: &impl Page,
+        exchange: &crate::model_chat::Exchange<'_>,
+    ) -> DriverResult<()> {
+        let mut anchor = page.anchor(&self.target()).await?;
+        if anchor.state == "dailyAllowance" {
+            if self.allowance_requested {
+                return Err(error("main_chat_uncertain"));
+            }
+            self.allowance_requested = true;
+            (exchange.record)(&self.encode()?, CheckpointAction::Progress)?;
+            page.claim_daily_allowance(&self.target()).await?;
+            anchor = page.anchor(&self.target()).await?;
+        }
+        if anchor.state != "anchored"
+            || !valid_id(&anchor.cid)
+            || self.target().cid.is_some_and(|cid| cid != anchor.cid)
+            || anchor.count != self.target().count + 1
+        {
+            return Err(error("main_chat_uncertain"));
+        }
+        self.remote = Some(anchor.cid);
+        (exchange.record)(&self.encode()?, CheckpointAction::Progress)
+    }
 }
 impl Conversation {
+    pub fn committed_choice(checkpoint: &str) -> Option<String> {
+        serde_json::from_str::<Delivery>(checkpoint)
+            .ok()?
+            .decision_sent
+    }
     pub async fn next(
         page: &impl Page,
         case: &str,
@@ -126,6 +161,7 @@ impl Conversation {
             previous: Some(thread),
             question: String::new(),
             decision_sent: None,
+            allowance_requested: false,
         };
         let r = page.next(&d.target()).await?;
         if r.state == "current" {
@@ -206,16 +242,8 @@ impl Conversation {
                 if !page.owns_unanchored(t.request_id) {
                     return Err(error("model_anchor_unknown"));
                 }
-                let anchor = page
-                    .anchor(&d.target())
-                    .await
-                    .map_err(|_| error("model_anchor_unknown"))?;
-                if anchor.count != 1 || !valid_id(&anchor.cid) {
-                    return Err(error("model_anchor_unknown"));
-                }
                 let mut anchored = d;
-                anchored.remote = Some(anchor.cid);
-                (t.record)(&anchored.encode()?)?;
+                anchored.bind_first_receipt(page, t).await?;
                 anchored
             }
         } else {
@@ -226,19 +254,12 @@ impl Conversation {
                 question: question.into(),
                 remote: None,
                 decision_sent: None,
+                allowance_requested: false,
             };
             page.prepare(&d.target()).await?;
-            (t.record)(&d.encode()?)?;
+            (t.record)(&d.encode()?, CheckpointAction::Progress)?;
             page.submit(&d.target()).await?;
-            let anchor = page.anchor(&d.target()).await?;
-            if !valid_id(&anchor.cid)
-                || d.target().cid.is_some_and(|cid| cid != anchor.cid)
-                || anchor.count != d.target().count + 1
-            {
-                return Err(error("main_chat_uncertain"));
-            }
-            d.remote = Some(anchor.cid);
-            (t.record)(&d.encode()?)?;
+            d.bind_first_receipt(page, t).await?;
             d
         };
         let mut r = page.receive(&delivery.target()).await?;
@@ -254,7 +275,7 @@ impl Conversation {
                 page.prepare_choice(&delivery.target(), &interaction, decision)
                     .await?;
                 delivery.decision_sent = Some(decision.id.clone());
-                (t.record)(&delivery.encode()?)?;
+                (t.record)(&delivery.encode()?, CheckpointAction::CommitChoice)?;
                 if let Err(e) = page
                     .choose(&delivery.target(), &interaction, decision)
                     .await
@@ -262,7 +283,7 @@ impl Conversation {
                     if e.code == "model_choice_changed" {
                         // The page explicitly reported that it did not click submit.
                         delivery.decision_sent = None;
-                        (t.record)(&delivery.encode()?)?;
+                        (t.record)(&delivery.encode()?, CheckpointAction::ChoiceNotSent)?;
                     }
                     return Err(e);
                 }
@@ -375,6 +396,8 @@ mod tests {
         offer_choices: bool,
         preparations: AtomicUsize,
         confirmations: AtomicUsize,
+        needs_allowance: bool,
+        claims: AtomicUsize,
     }
     impl Page for Site {
         fn owns_unanchored(&self, _: &str) -> bool {
@@ -388,12 +411,23 @@ mod tests {
             Ok(())
         }
         async fn anchor(&self, t: &Target<'_>) -> DriverResult<Readout> {
+            if self.needs_allowance && self.claims.load(Ordering::SeqCst) == 0 {
+                return Ok(Readout {
+                    state: "dailyAllowance".into(),
+                    ..Default::default()
+                });
+            }
             Ok(Readout {
+                state: "anchored".into(),
                 cid: "thread".into(),
                 round: format!("r{}", t.count + 1),
                 count: t.count + 1,
                 ..Default::default()
             })
+        }
+        async fn claim_daily_allowance(&self, _: &Target<'_>) -> DriverResult<()> {
+            self.claims.fetch_add(1, Ordering::SeqCst);
+            Ok(())
         }
         async fn resume(&self, t: &Target<'_>) -> DriverResult<()> {
             assert_eq!(t.cid, Some("thread"));
@@ -446,7 +480,7 @@ mod tests {
             ..Default::default()
         };
         let saved = Mutex::new(String::new());
-        let record = |cursor: &str| {
+        let record = |cursor: &str, _: CheckpointAction| {
             *saved.lock().unwrap() = cursor.into();
             Ok(())
         };
@@ -494,10 +528,13 @@ mod tests {
     }
     #[tokio::test]
     async fn observed_successor_and_late_delivery_never_send_again_or_cross_cases() {
-        let mut site = Site::default();
+        let mut site = Site {
+            needs_allowance: true,
+            ..Default::default()
+        };
         let case = Uuid::new_v4().to_string();
         let persisted = Mutex::new(String::new());
-        let write = |v: &str| {
+        let write = |v: &str, _: CheckpointAction| {
             *persisted.lock().unwrap() = v.into();
             Ok(())
         };
@@ -517,6 +554,7 @@ mod tests {
             decision: None,
         };
         let first = Conversation::run(&mut site, &t).await.unwrap();
+        assert_eq!(site.claims.load(Ordering::SeqCst), 1);
         let stored = persisted.lock().unwrap().clone();
         t.checkpoint = Some(&stored);
         assert_eq!(

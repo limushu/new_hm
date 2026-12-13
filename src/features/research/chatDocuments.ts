@@ -1,10 +1,11 @@
 import { useSyncExternalStore } from 'react';
 import { errorMessage } from '../../services/errors';
+import { modelHistory, type TransferTimes } from '../../services/modelChat';
 
 type Transfer =
   | { phase: 'retrieving' }
-  | { phase: 'failed'; error: string }
-  | { phase: 'filed'; id: string };
+  | { phase: 'failed'; error: string; timing?: TransferTimes }
+  | { phase: 'filed'; id: string; timing?: TransferTimes };
 type Archive = (session: string, turn: number, name: string) => Promise<string>;
 const transfers = new Map<string, Transfer>();
 const subscribers = new Set<() => void>();
@@ -36,14 +37,29 @@ export async function archiveChatDocument(
   session: string,
   turn: number,
   name: string,
+  resume = false,
 ) {
   const id = key(session, turn, name);
-  if (transfers.get(id)?.phase === 'retrieving') return;
+  if (transfers.get(id)?.phase === 'retrieving' || (resume && transfers.has(id))) return;
   publish(id, { phase: 'retrieving' });
+  let result: Exclude<Transfer, { phase: 'retrieving' }>;
   try {
     const material = await archive(session, turn, name);
-    publish(id, { phase: 'filed', id: material });
+    result = { phase: 'filed', id: material };
   } catch (error) {
-    publish(id, { phase: 'failed', error: errorMessage(error) });
+    result = { phase: 'failed', error: errorMessage(error) };
   }
+  const timing = (await modelHistory.open(session).catch(() => []))[turn]?.transferTimes?.[name];
+  publish(id, { ...result, timing });
+}
+export function describeTransfer(t?: TransferTimes) {
+  if (!t) return;
+  const seconds = (n: number) => (n < 100 ? '不足 0.1 秒' : (n / 1000).toFixed(1) + ' 秒');
+  return [
+    `取回 ${seconds(t.retrieveMs)}`,
+    t.validateMs === null ? '' : `校验 ${seconds(t.validateMs)}`,
+    t.archiveMs === null ? '' : `归档 ${seconds(t.archiveMs)}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }

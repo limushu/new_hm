@@ -1467,6 +1467,16 @@
   border: 1px solid var(--line);
   border-radius: 10px;
 }
+.ca-research-first {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text);
+  cursor: pointer;
+}
+.ca-research-first input {
+  accent-color: var(--accent);
+}
 .ca-edit-proposal > div {
   display: grid;
   grid-template-columns: 5em minmax(0, 1fr);

@@ -15,6 +15,9 @@ impl ModelDriver for Website {
     fn id(&self) -> &'static str {
         "zhihe-main"
     }
+    fn committed_choice(&self, checkpoint: &str) -> Option<String> {
+        providers::website::Conversation::committed_choice(checkpoint)
+    }
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             installed: cfg!(windows),

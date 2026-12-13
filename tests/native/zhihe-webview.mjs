@@ -177,7 +177,14 @@ export async function verifyWebReply(page, dialog, root) {
           composer.querySelector('button').addEventListener('click', send);
         }, 1100);
       }
-      document.querySelector('button').addEventListener('click', send);
+      document.querySelector('button').addEventListener('click', () => {
+        const gate = document.createElement('div');
+        gate.className = 'exp-quota-home-bubble';
+        gate.innerHTML =
+          '你今天的体验额度还没领取，领取后即可使用<button class="exp-quota-home-bubble__btn">领取并发送</button>';
+        gate.querySelector('button').onclick = send;
+        document.body.append(gate);
+      });
     }, word.toString('base64'));
     // Exercise explicit-reference mode and verify its original questions across a restart.
     const access = chat.getByRole('button', { name: '允许智能体查阅本案材料' });
@@ -402,9 +409,15 @@ export async function verifyWebsiteResume(dialog, root) {
           round.querySelector('section').remove();
           round.insertAdjacentHTML(
             'beforeend',
-            '<div class="assistant-message"><span class="assistant-message__text">已核对' +
+            '<span class="ask-user-panel__summary">已完成提交</span>',
+          );
+          round.insertAdjacentHTML(
+            'afterend',
+            '<section class="message-list__round" data-round-id="form-receipt"><div class="user-message__bubble">针对你的提问，我的选择是：【范围】' +
               names +
-              '</span></div><span class="dialogue-round-toolbar__complete">完成</span><button class="follow-up-chips__item">核对时间线</button>',
+              '</div><div class="expert-process"><span class="assistant-message__text">已核对' +
+              names +
+              '</span></div><span class="dialogue-round-toolbar__complete">完成</span><button class="follow-up-chips__item">核对时间线</button></section>',
           );
         };
         main.append(round);
@@ -421,7 +434,7 @@ export async function verifyWebsiteResume(dialog, root) {
     await expect(chat.getByRole('button', { name: '核对时间线', exact: true })).toBeVisible();
     assert.equal(await view.locator('main').getAttribute('data-decisions'), '1');
     assert.equal(await view.locator('main').getAttribute('data-toggles'), '3');
-    assert.equal(await view.locator('.user-message__bubble').count(), 4);
+    assert.equal(await view.locator('.user-message__bubble').count(), 5);
     // This local page behaves as a tool-requesting model on the same conversation.
     await view.locator('.tools-submit button').evaluate((button) => {
       button.onclick = () => {
@@ -456,7 +469,7 @@ export async function verifyWebsiteResume(dialog, root) {
         .last()
         .getByRole('button', { name: /本机摘录.md/ }),
     ).toBeVisible();
-    assert.equal(await view.locator('.user-message__bubble').count(), 7);
+    assert.equal(await view.locator('.user-message__bubble').count(), 8);
     // A site-side expiry must immediately overrule the remembered profile.
     await accountView.evaluate(() => {
       const button = document.createElement('button');

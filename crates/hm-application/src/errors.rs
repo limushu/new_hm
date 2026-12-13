@@ -5,6 +5,11 @@ pub fn core_error(error: hm_core::Error) -> DriverError {
     match error {
         hm_core::Error::Io(error) => error.into(),
         hm_core::Error::NotFound => DriverError::invalid_state("resource_not_found"),
+        hm_core::Error::CommentAnchor { position } => {
+            let mut error = DriverError::invalid_state("word_comment_anchor");
+            error.detail = Some(position.to_string());
+            error
+        }
         hm_core::Error::Validation(detail) if detail == "sync_local_changed" => {
             DriverError::invalid_state("sync_local_changed")
         }

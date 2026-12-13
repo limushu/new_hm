@@ -15,6 +15,7 @@ pub(super) struct CompletedTurn<'a> {
     pub answer: &'a str,
     pub state: Finish,
     pub submitted: &'a str,
+    pub output_cursor: Option<&'a str>,
     pub documents: &'a [String],
     pub suggestions: &'a [String],
     pub steps: &'a [super::agent::Step],
@@ -39,6 +40,13 @@ pub struct SavedTurn {
     pub state: String,
     pub receipts: std::collections::BTreeMap<String, String>,
     pub documents: Vec<String>,
+    #[serde(rename = "verifiedOutputs")]
+    pub verified_outputs: bool,
+    #[serde(
+        rename = "transferTimes",
+        skip_serializing_if = "std::collections::BTreeMap::is_empty"
+    )]
+    pub transfer_times: std::collections::BTreeMap<String, super::documents::TransferTimes>,
     pub suggestions: Vec<String>,
     #[serde(rename = "fileIds")]
     pub file_ids: std::collections::BTreeMap<String, String>,
@@ -71,6 +79,7 @@ impl HistoryStore {
         CREATE TABLE IF NOT EXISTS assistant_jobs(session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE, request_id TEXT UNIQUE NOT NULL, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS word_drafts(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,digest TEXT NOT NULL,content BLOB NOT NULL,PRIMARY KEY(seq,name));
         CREATE TABLE IF NOT EXISTS output_errors(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(seq,name));
+        CREATE TABLE IF NOT EXISTS output_times(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,timing TEXT NOT NULL,PRIMARY KEY(seq,name));
         CREATE TABLE IF NOT EXISTS archived_outputs(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,material_id TEXT NOT NULL,PRIMARY KEY(seq,name));").map_err(storage)?;
         Ok(db)
     }
@@ -116,6 +125,7 @@ impl HistoryStore {
             answer,
             state,
             submitted,
+            output_cursor,
             documents,
             suggestions,
             steps,
@@ -142,7 +152,7 @@ impl HistoryStore {
             )
             .map_err(storage)?;
         }
-        if let Some(cursor) = thread.cursor.as_deref().filter(|_| !documents.is_empty()) {
+        if let Some(cursor) = output_cursor.filter(|_| !documents.is_empty()) {
             tx.execute(
                 "INSERT INTO output_positions(seq,cursor) VALUES(?,?)",
                 params![seq, cursor],
@@ -195,7 +205,8 @@ impl HistoryStore {
             (SELECT json_group_object(a.name,a.material_id) FROM archived_outputs a WHERE a.seq=turns.seq),s.provider,
             (SELECT items FROM turn_suggestions WHERE seq=turns.seq),
             (SELECT steps FROM turn_agent_steps WHERE seq=turns.seq),
-            (SELECT json_group_object(e.name,e.code) FROM output_errors e WHERE e.seq=turns.seq)
+            (SELECT json_group_object(e.name,e.code) FROM output_errors e WHERE e.seq=turns.seq),
+            (SELECT json_group_object(t.name,json(t.timing)) FROM output_times t WHERE t.seq=turns.seq)
             FROM turns JOIN sessions s ON s.id=turns.session_id LEFT JOIN turn_outputs USING(seq)
             WHERE session_id=? ORDER BY seq").map_err(storage)?;
         let rows = query
@@ -212,6 +223,7 @@ impl HistoryStore {
                     r.get::<_, Option<String>>(8)?,
                     r.get::<_, Option<String>>(9)?,
                     r.get::<_, String>(10)?,
+                    r.get::<_, String>(11)?,
                 ))
             })
             .map_err(storage)?;
@@ -228,7 +240,9 @@ impl HistoryStore {
                 suggestions,
                 steps,
                 file_errors,
+                times,
             ) = row.map_err(storage)?;
+            let verified_outputs = documents.is_some();
             let documents = match documents {
                 Some(json) => serde_json::from_str(&json).map_err(storage)?,
                 None if provider == "zhihe-main" => super::documents::legacy_names(&answer),
@@ -246,6 +260,8 @@ impl HistoryStore {
                 state,
                 receipts: serde_json::from_str(&receipts).map_err(storage)?,
                 documents,
+                verified_outputs,
+                transfer_times: serde_json::from_str(&times).map_err(storage)?,
                 suggestions: suggestions
                     .map(|v| serde_json::from_str(&v))
                     .transpose()
@@ -293,6 +309,17 @@ impl HistoryStore {
         code: &str,
     ) -> DriverResult<()> {
         self.open()?.execute("INSERT INTO output_errors(seq,name,code) SELECT seq,?2,?3 FROM (SELECT seq FROM turns WHERE session_id=?1 ORDER BY seq LIMIT 1 OFFSET ?4) t WHERE NOT EXISTS(SELECT 1 FROM archived_outputs a WHERE a.seq=t.seq AND a.name=?2) ON CONFLICT(seq,name) DO UPDATE SET code=excluded.code",params![session,name,code,i64::try_from(turn).map_err(storage)?]).map_err(storage)?;
+        Ok(())
+    }
+    pub(super) fn record_transfer_times(
+        &self,
+        session: &str,
+        turn: usize,
+        name: &str,
+        times: &super::documents::TransferTimes,
+    ) -> DriverResult<()> {
+        let data = serde_json::to_string(times).map_err(storage)?;
+        self.open()?.execute("INSERT INTO output_times(seq,name,timing) SELECT seq,?2,?3 FROM (SELECT seq FROM turns WHERE session_id=?1 ORDER BY seq LIMIT 1 OFFSET ?4) WHERE true ON CONFLICT(seq,name) DO UPDATE SET timing=excluded.timing", params![session,name,data,i64::try_from(turn).map_err(storage)?]).map_err(storage)?;
         Ok(())
     }
     pub(super) fn source(

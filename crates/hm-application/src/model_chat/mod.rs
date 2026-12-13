@@ -336,6 +336,11 @@ impl ModelChat {
                     &incoming.input,
                     review,
                     incoming.edit_material.is_some(),
+                    incoming.research_first,
+                    incoming
+                        .display
+                        .as_ref()
+                        .map_or(incoming.input.question.as_str(), |d| &d.question),
                 )
             }),
             view: PendingTurn {
@@ -352,6 +357,7 @@ impl ModelChat {
                     .map(|v| v.refs.clone())
                     .unwrap_or_default(),
                 interaction: None,
+                choices: vec![],
             },
             scope: thread.scope.clone(),
             input: incoming.input.clone(),
@@ -427,13 +433,24 @@ impl ModelChat {
             return Err(err("research_protocol_invalid"));
         }
         let documents = documents::names(out.documents);
-        let submitted = job
-            .agent
-            .as_ref()
-            .map_or(&incoming.input, |r| &r.input)
-            .question
-            .clone();
-        let steps = job.agent.map(|r| r.steps).unwrap_or_default();
+        let report = job.agent.as_ref().and_then(|r| r.research.as_ref());
+        let output_cursor = report
+            .and_then(|r| r.cursor.clone())
+            .or_else(|| out.cursor.clone());
+        let submitted = report.map(|r| r.submitted.clone()).unwrap_or_else(|| {
+            job.agent
+                .as_ref()
+                .map_or(&incoming.input, |r| &r.input)
+                .question
+                .clone()
+        });
+        let mut steps = job.agent.map(|r| r.steps).unwrap_or_default();
+        steps.extend(job.view.choices.iter().map(|choice| agent::Step {
+            label: "已选研究方向".into(),
+            detail: format!("{} · {}", choice.prompt, choice.selected.join("、")),
+            source: None,
+            edit: None,
+        }));
         thread.cursor = out.cursor;
         thread.last_usage = out.usage;
         if cap.history == HistoryMode::Messages {
@@ -474,6 +491,7 @@ impl ModelChat {
                             answer: &out.answer,
                             state: out.state,
                             submitted: &submitted,
+                            output_cursor: output_cursor.as_deref(),
                             documents: &documents,
                             suggestions: &out.suggestions,
                             steps: &steps,

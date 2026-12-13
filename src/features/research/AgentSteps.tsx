@@ -11,7 +11,7 @@ export default function AgentSteps({
   if (!steps?.length) return null;
   return (
     <details className="ca-agent-steps">
-      <summary>案卷查阅记录 · {steps.length} 步</summary>
+      <summary>办理记录 · {steps.length} 步</summary>
       <ol>
         {steps.map((step, i) => (
           <li key={i}>

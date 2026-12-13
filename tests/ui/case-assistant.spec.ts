@@ -258,6 +258,7 @@ test('原件批注由所选本案文件指定，只有发送才交给智能体',
   await chat.getByRole('option', { name: /验收条件.docx/ }).click();
   await expect(review).toHaveAttribute('aria-pressed', 'false');
   await review.click();
+  await chat.getByRole('checkbox', { name: '先检索类案' }).check();
   await expect(chat.locator('.ca-answer')).toHaveCount(0);
   await chat.getByRole('button', { name: '发送给智合' }).click();
   await expect(chat.locator('.ca-answer')).toHaveCount(1);
@@ -268,7 +269,7 @@ test('原件批注由所选本案文件指定，只有发送才交给智能体',
           .filter((c: { name: string }) => c.name === 'model_send')
           .at(-1).args,
     ),
-  ).toMatchObject({ annotateMaterial: 'file-a', input: { files: [] } });
+  ).toMatchObject({ annotateMaterial: 'file-a', researchFirst: true, input: { files: [] } });
   await chat.getByLabel('继续追问').fill('@验收');
   await chat.getByRole('option', { name: /验收条件.docx/ }).click();
   await expect(review).toHaveAttribute('aria-pressed', 'false');

@@ -5,20 +5,12 @@ use hm_runtime::platform::DriverResult;
 
 pub trait CaseReader: Send + Sync {
     fn review_target(&self, case: &str, id: &str) -> DriverResult<(super::super::FileRef, String)>;
-    fn write_comments(
+    fn preview_word(
         &self,
         case: &str,
         target: &super::super::FileRef,
-        notes: &[hm_core::word_comments::WordComment],
-    ) -> DriverResult<()>;
-    fn validate_changes(
-        &self,
-        _case: &str,
-        _file: &super::super::FileRef,
-        _changes: &[hm_core::word_comments::Replacement],
-    ) -> DriverResult<String> {
-        Err(super::super::err("word_edit_anchor"))
-    }
+        operation: &super::WordOperation,
+    ) -> DriverResult<String>;
     fn check_case(&self, case: &str) -> DriverResult<()>;
     fn observe(&self, case: &str, tool: &Tool, known: &[Material]) -> DriverResult<Observation>;
 }
@@ -35,21 +27,11 @@ impl CaseReader for WorkspaceCell {
             String::from_utf8(body).map_err(|_| super::super::err("word_comment_format"))?,
         ))
     }
-    fn write_comments(
-        &self,
-        case: &str,
-        target: &super::super::FileRef,
-        notes: &[hm_core::word_comments::WordComment],
-    ) -> DriverResult<()> {
-        self.lock()?
-            .annotate_case_word(case, &target.id, &target.digest, notes)
-            .map_err(core_error)
-    }
-    fn validate_changes(
+    fn preview_word(
         &self,
         case: &str,
         file: &super::super::FileRef,
-        changes: &[hm_core::word_comments::Replacement],
+        operation: &super::WordOperation,
     ) -> DriverResult<String> {
         use sha2::{Digest, Sha256};
         let bytes = self
@@ -59,7 +41,8 @@ impl CaseReader for WorkspaceCell {
         if format!("{:x}", Sha256::digest(&bytes)) != file.digest {
             return Err(super::super::err("word_comment_changed"));
         }
-        hm_core::word_comments::replace_text(&bytes, changes)
+        operation
+            .apply(&bytes)
             .map(|result| format!("{:x}", Sha256::digest(result)))
             .map_err(core_error)
     }

@@ -39,7 +39,10 @@ export type Interaction = {
 };
 export type Decision = { id: string; selected: number[] };
 export type AgentStep = {
-  edit?: { material: string; digest: string; changes: { before: string; after: string }[] };
+  edit?: { material: string; digest: string } & (
+    | { changes: { before: string; after: string }[]; comments?: never }
+    | { comments: { quote: string; comment: string }[]; changes?: never }
+  );
   label: string;
   detail: string;
   source: { id: string; name: string; offset: number; quote: string } | null;
@@ -50,6 +53,7 @@ export type PendingTurn = {
   text: string;
   labels: string[];
   interaction?: Interaction | null;
+  choices?: { id: string; prompt: string; selected: string[] }[];
 };
 export type CaseTool = 'materialIndex' | 'timeline';
 export function runCaseTool(caseId: string, tool: CaseTool) {
@@ -74,6 +78,7 @@ export type Event =
   | { type: 'step'; text: AgentStep }
   | { type: 'delta'; text: string };
 export type Request = {
+  researchFirst?: boolean;
   annotateMaterial?: string;
   editMaterial?: string;
   caseAgent?: boolean;
@@ -102,11 +107,18 @@ export type SessionTurn = {
   documents?: string[];
   fileIds?: Record<string, string>;
   fileErrors?: Record<string, string>;
+  verifiedOutputs?: boolean;
+  transferTimes?: Record<string, TransferTimes>;
   question: string;
   answer: string;
   refs: string[];
   state?: 'complete' | 'length' | 'stopped' | 'interrupted';
   receipts?: Partial<Record<'task' | 'record' | 'word_edit', string>>;
+};
+export type TransferTimes = {
+  retrieveMs: number;
+  validateMs: number | null;
+  archiveMs: number | null;
 };
 export const modelHistory = {
   list: () => nativeInvoke<SessionSummary[]>('model_history_list'),

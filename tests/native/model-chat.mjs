@@ -6,6 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync } fro
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { chromium, expect } from '@playwright/test';
+import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import { verifyWebReply, verifyWebsiteResume } from './zhihe-webview.mjs';
 if (process.platform !== 'win32') throw Error('Windows test required');
 const root = mkdtempSync(resolve('target/model-chat-smoke-')),
@@ -15,6 +16,14 @@ writeFileSync(join(root, '.portable'), 'isolated smoke workspace');
 mkdirSync(join(root, 'branding'));
 copyFileSync(resolve('src-tauri/icons/icon.ico'), join(root, 'branding/hm-mark.ico'));
 const prompts = [];
+const originalParagraphs = [
+  '约定交货日为三月十日。',
+  '送货单记载六台设备。',
+  '签收栏只有仓库章。',
+  '对账单记载价款三万元。',
+  '转账附言没有订单编号。',
+  '往来邮件提到两次催告。',
+];
 let finishFirstAnswer;
 const firstAnswer = new Promise((resolve) => (finishFirstAnswer = resolve));
 const loopback = createServer(async (req, res) => {
@@ -29,6 +38,15 @@ const loopback = createServer(async (req, res) => {
     prompts.push(payload.messages);
     const last = payload.messages.at(-1).content;
     let answer = prompts.length === 1 ? '收到青竹' : '青竹';
+    if (last.includes('验收六处原生批注')) {
+      assert.ok(originalParagraphs.every((p) => last.includes(p)));
+      answer = JSON.stringify({
+        comments: originalParagraphs.map((quote, i) => ({
+          quote,
+          comment: '核验原始凭证 ' + (i + 1),
+        })),
+      });
+    }
     if (last.includes('查阅本机摘录并核对末尾代号')) {
       if (last.includes('文件末尾验收代号-山茶七一')) answer = '本案材料末尾的代号是山茶七一。';
       else if (last.includes('下一段 offset=2400'))
@@ -416,6 +434,87 @@ try {
   }
   console.log(
     'PASS: model-driven file search, two local reading steps, answer and archived source in the same case session.',
+  );
+  const originalName = '六段验收底稿.docx';
+  const originalPath = join(root, originalName);
+  const parts = unzipSync(readFileSync(resolve('tests/native/fixtures/sample-report.docx')));
+  const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  parts['word/document.xml'] = strToU8(
+    `<w:document xmlns:w="${ns}"><w:body>${originalParagraphs.map((p) => '<w:p><w:r><w:t>' + p + '</w:t></w:r></w:p>').join('')}</w:body></w:document>`,
+  );
+  const originalBytes = zipSync(parts);
+  writeFileSync(originalPath, originalBytes);
+  const point = await reopened.locator('.ca-composer').evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return {
+      x: Math.round((r.left + 30) * devicePixelRatio),
+      y: Math.round((r.top + 12) * devicePixelRatio),
+    };
+  });
+  await invoke('plugin:event|emit', {
+    event: 'tauri://drag-drop',
+    payload: { position: point, paths: [originalPath] },
+  });
+  await reopened.getByRole('button', { name: '批注原件：' + originalName }).click();
+  const originalId = (await invoke('load_workspace')).materials.find(
+    (m) => m.caseId === id && m.name === originalName,
+  ).id;
+  const source = { kind: 'caseMaterial', caseId: id, id: originalId };
+  await reopened.getByLabel('继续追问').fill('验收六处原生批注，请为每个原文段落各加一条。');
+  await reopened.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  const proposal = reopened.getByRole('region', { name: '原件批注建议' });
+  await expect(proposal.getByRole('button', { name: '将 6 条批注写入原件' })).toBeVisible();
+  assert.deepEqual(
+    Buffer.from((await invoke('open_word_document', { source })).content, 'base64'),
+    Buffer.from(originalBytes),
+  );
+  await proposal.getByRole('button', { name: '将 6 条批注写入原件' }).click();
+  await expect(proposal.getByRole('button', { name: '已写入 · 打开原件' })).toBeVisible();
+  const reviewed = await invoke('open_word_document', { source });
+  const wordParts = unzipSync(Buffer.from(reviewed.content, 'base64'));
+  const anchors = await page.evaluate(
+    ({ main, notes, ns }) => {
+      const parse = (xml) => new DOMParser().parseFromString(xml, 'application/xml');
+      const elements = (node, name) => [...node.getElementsByTagNameNS(ns, name)];
+      const comments = new Map(
+        elements(parse(notes), 'comment').map((c) => [c.getAttributeNS(ns, 'id'), c.textContent]),
+      );
+      return elements(parse(main), 'p').map((p) => {
+        const keys = ['commentRangeStart', 'commentRangeEnd', 'commentReference'].map((k) =>
+          elements(p, k).map((n) => n.getAttributeNS(ns, 'id')),
+        );
+        if (keys.some((k) => k.length !== 1 || k[0] !== keys[0][0]))
+          throw Error('invalid native comment range');
+        return [
+          elements(p, 't')
+            .map((t) => t.textContent)
+            .join(''),
+          comments.get(keys[0][0]),
+        ];
+      });
+    },
+    {
+      main: strFromU8(wordParts['word/document.xml']),
+      notes: strFromU8(wordParts['word/comments.xml']),
+      ns,
+    },
+  );
+  assert.deepEqual(
+    anchors,
+    originalParagraphs.map((p, i) => [p, '核验原始凭证 ' + (i + 1)]),
+  );
+  const saved = await invoke('model_history_open', { id: agentSession.id });
+  await invoke('apply_chat_word_edit', { caseId: id, id: agentSession.id, turn: saved.length - 1 });
+  assert.equal((await invoke('open_word_document', { source })).digest, reviewed.digest);
+  await assert.rejects(() =>
+    invoke('apply_chat_word_edit', {
+      caseId: crypto.randomUUID(),
+      id: agentSession.id,
+      turn: saved.length - 1,
+    }),
+  );
+  console.log(
+    'PASS: preview, confirm, six native Word anchor ranges, unchanged body, original material identity, retry and case isolation.',
   );
   if (process.argv.includes('--website')) await verifyWebsiteResume(reopened, root);
   console.log(

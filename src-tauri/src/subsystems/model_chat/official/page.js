@@ -36,7 +36,30 @@ function zhihePage(
     );
   const rows = all('.message-list__inner .message-list__round[data-round-id]');
   // The site can emit assistant-only rows. Count user prompts for continuation.
-  const turns = rows.filter((row) => exists('.user-message__bubble', row));
+  // A submitted expert form renders its own user bubble and continues the same task below it.
+  // Bind it to the preceding completed form; the same words in an ordinary user question start a turn.
+  let formSummary, previousRow;
+  const summaries = all('.message-list__inner .ask-user-panel__summary').filter((el) =>
+    el.innerText.includes('已完成提交'),
+  );
+  const turns = rows.filter((row) => {
+    const bubble = all('.user-message__bubble', row)[0];
+    if (!bubble) return false;
+    const summary = summaries.findLast(
+      (el) =>
+        Boolean(el.compareDocumentPosition(bubble) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+        (!previousRow ||
+          previousRow.contains(el) ||
+          Boolean(previousRow.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)),
+    );
+    const formEcho =
+      summary &&
+      summary !== formSummary &&
+      /^针对你的提问[，,]\s*我的选择是[：:]/.test(bubble.innerText.trim());
+    previousRow = row;
+    if (formEcho) formSummary = summary;
+    return !formEcho;
+  });
   if (operation === 'thread')
     return result(
       threadOpen && cid === target.cid && turns.length >= target.count ? 'thread' : 'waiting',
@@ -47,6 +70,30 @@ function zhihePage(
     '.agent-paywall__header-text,[aria-modal="true"],.el-overlay-dialog,.capsule-gate-dialog',
   );
   const normalize = (value) => value.replace(/\r\n?/g, '\n').trim();
+  if (home && !target?.cid && ['anchor', 'claimDailyAllowance'].includes(operation)) {
+    const gates = all('.exp-quota-home-bubble');
+    if (gates.length) {
+      const actions = all('.exp-quota-home-bubble__btn', gates[0]);
+      const composer = all(
+        '.home-page .main-input-area-input-textarea textarea, .home-page textarea.main-input-area-input-textarea',
+      );
+      if (
+        gates.length !== 1 ||
+        actions.length !== 1 ||
+        composer.length !== 1 ||
+        normalize(composer[0].value) !== normalize(target.question) ||
+        !gates[0].innerText.replace(/\s/g, '').includes('你今天的体验额度还没领取') ||
+        /支付|购买|订阅|付费|续费|[￥¥]/.test(gates[0].innerText) ||
+        actions[0].innerText.trim() !== '领取并发送' ||
+        actions[0].matches(':disabled,[aria-disabled=true]')
+      )
+        return result('blocked');
+      if (operation === 'anchor') return result('dailyAllowance');
+      actions[0].click();
+      return result('claimed');
+    }
+    if (operation === 'claimDailyAllowance') return result('waiting');
+  }
   if (operation === 'next') {
     if (
       !threadOpen ||
@@ -379,7 +426,11 @@ function zhihePage(
       exists('.chat-input textarea:enabled,.chat-input [contenteditable=true]');
     if (!complete && (!idle || blocked)) return result(blocked ? 'blocked' : 'waiting');
     const answer = group
-      .flatMap((row) => all('.assistant-message .assistant-message__text', row))
+      .flatMap((row) =>
+        all('.assistant-message__text', row).filter(
+          (e) => !e.closest('.user-message__bubble,.ask-user-panel'),
+        ),
+      )
       .map((e) => e.innerText.trim())
       .filter(Boolean)
       .join('\n\n');

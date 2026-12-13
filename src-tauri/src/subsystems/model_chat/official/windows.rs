@@ -600,6 +600,7 @@ impl OfficialPage {
             }
             match r.state.as_str() {
                 s if s == wanted => return Ok(r),
+                "dailyAllowance" if op == "anchor" => return Ok(r),
                 "choice" if op == "reply" => return Ok(r),
                 "current" if op == "next" => return Ok(r),
                 "absent" if op == "resume" => {
@@ -693,6 +694,13 @@ impl Page for OfficialPage {
     }
     async fn anchor(&self, t: &Target<'_>) -> DriverResult<Readout> {
         self.wait("anchor", t, 30, "anchored").await
+    }
+    async fn claim_daily_allowance(&self, t: &Target<'_>) -> DriverResult<()> {
+        match self.inspect("claimDailyAllowance", Some(t)).await {
+            Ok(read) if read.state == "claimed" => Ok(()),
+            Err(e) if e.code == "main_chat_window" => Ok(()),
+            _ => Err(failure("main_chat_action")),
+        }
     }
     async fn resume(&self, t: &Target<'_>) -> DriverResult<()> {
         if let Some(cid) = t.cid {

@@ -26,6 +26,8 @@ type Props = {
   onEdit: (id?: string) => void;
   reviewId?: string;
   onReview: (id?: string) => void;
+  researchFirst: boolean;
+  onResearchFirst: (checked: boolean) => void;
   budget?: ContextBudget;
   visible: boolean;
   caseId: string;
@@ -398,6 +400,17 @@ export default function ChatComposer(p: Props) {
                 >
                   修改原件
                 </button>
+              )}
+              {p.website && (r.key === 'file:' + p.reviewId || r.key === 'file:' + p.editId) && (
+                <label className="ca-research-first">
+                  <input
+                    type="checkbox"
+                    checked={p.researchFirst}
+                    disabled={p.pending || p.locked}
+                    onChange={(event) => p.onResearchFirst(event.target.checked)}
+                  />
+                  先检索类案
+                </label>
               )}
               <button type="button" aria-label={'移除' + r.label} onClick={() => remove(r.key)}>
                 <X size={13} />

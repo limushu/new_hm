@@ -21,6 +21,9 @@ impl ModelDriver for Fake {
     fn id(&self) -> &'static str {
         self.id
     }
+    fn committed_choice(&self, checkpoint: &str) -> Option<String> {
+        (self.id == "interactive" && checkpoint == "choice-committed").then(|| "form".into())
+    }
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             installed: true,
@@ -59,9 +62,14 @@ impl ModelDriver for Fake {
     fn document<'a>(&'a self, source: &'a documents::Source) -> Async<'a, Vec<u8>> {
         Box::pin(async move {
             assert_eq!(source.case_id, CASE);
-            assert_eq!(source.question, "请交付示例");
+            if self.id == "review-test" {
+                assert!(source.question.contains("先执行用户要求的远端检索"));
+                assert_eq!(source.cursor, "research-delivery");
+            } else {
+                assert_eq!(source.question, "请交付示例");
+                assert_eq!(source.cursor, "provider-private-cursor");
+            }
             assert_eq!(source.ordinal, 0);
-            assert_eq!(source.cursor, "provider-private-cursor");
             if !self.configured.load(Ordering::SeqCst) {
                 return Err(err("main_chat_login"));
             }
@@ -95,7 +103,7 @@ impl ModelDriver for Fake {
                 };
                 if t.cursor.is_none() {
                     assert!(t.input.question.contains("用户问题"));
-                    (t.record)("delivery-zero")?;
+                    (t.record)("delivery-zero", CheckpointAction::Progress)?;
                     return Ok(complete(
                         r#"{"tool":"materials","query":"测试依据"}"#,
                         "turn-zero",
@@ -105,7 +113,7 @@ impl ModelDriver for Fake {
                     assert!(t.input.question.contains("M1  测试依据.md"));
                     assert!(!t.input.question.contains("不属于本案"));
                     if t.decision.is_none() {
-                        (t.record)("delivery-one")?;
+                        (t.record)("delivery-one", CheckpointAction::Progress)?;
                         return Ok(Outcome {
                             usage: None,
                             state: Finish::Waiting,
@@ -123,6 +131,7 @@ impl ModelDriver for Fake {
                         });
                     }
                     assert_eq!(t.checkpoint, Some("delivery-one"));
+                    (t.record)("research-choice", CheckpointAction::CommitChoice)?;
                     return Ok(complete(r#"{"tool":"read","material":"M1"}"#, "turn-one"));
                 }
                 assert_eq!(t.cursor, Some("turn-one"));
@@ -131,9 +140,14 @@ impl ModelDriver for Fake {
             }
             if self.id == "interactive" && t.input.question == "choose" {
                 if t.checkpoint.is_none() {
-                    (t.record)("original delivery")?;
+                    (t.record)("original delivery", CheckpointAction::Progress)?;
                 }
-                if t.decision.is_none() {
+                if t.checkpoint == Some("choice-committed") {
+                    assert!(
+                        t.decision.is_none(),
+                        "a submitted choice must only be collected"
+                    );
+                } else if t.decision.is_none() {
                     return Ok(Outcome {
                         usage: None,
                         state: Finish::Waiting,
@@ -149,17 +163,25 @@ impl ModelDriver for Fake {
                             groups: vec![],
                         }),
                     });
+                } else {
+                    assert_eq!(t.checkpoint, Some("original delivery"));
+                    assert_eq!(t.decision.unwrap().selected, vec![1]);
+                    (t.record)("choice-committed", CheckpointAction::CommitChoice)?;
+                    return Err(err("main_chat_window"));
                 }
-                assert_eq!(t.checkpoint, Some("original delivery"));
-                assert_eq!(t.decision.unwrap().selected, vec![1]);
             }
             if t.input.question == "fail" {
                 return Err(err("research_interrupted"));
             }
             if self.id == "review-test" {
                 assert!(t.input.files.is_empty());
+                let research = t.input.question.contains("先执行用户要求的远端检索");
                 return Ok(Outcome {
-                    answer: if t.input.question.contains("替换原句") {
+                    answer: if research {
+                        "研究结果：样案来源已经列入报告。".into()
+                    } else if t.input.question.contains("无法匹配的原句") {
+                        r#"{"comments":[{"quote":"这一句不在样案中","comment":"核实。"}]}"#.into()
+                    } else if t.input.question.contains("替换原句") {
                         r#"{"changes":[{"before":"local archive","after":"updated archive"}]}"#
                             .into()
                     } else if t.input.question.contains("逐条核对") {
@@ -167,12 +189,23 @@ impl ModelDriver for Fake {
                     } else {
                         "另交付一份意见书。".into()
                     },
-                    documents: vec!["另存意见书.docx".into()],
+                    documents: vec![if research {
+                        "样案报告.docx"
+                    } else {
+                        "另存意见书.docx"
+                    }
+                    .into()],
                     usage: None,
                     interaction: None,
                     suggestions: vec![],
                     state: Finish::Complete,
-                    cursor: None,
+                    cursor: (self.mode == HistoryMode::ProviderSession).then(|| {
+                        if research {
+                            "research-delivery".into()
+                        } else {
+                            "local-review-round".into()
+                        }
+                    }),
                 });
             }
             if t.input.question == "wait" {
@@ -212,7 +245,7 @@ impl ModelDriver for Fake {
 }
 
 #[tokio::test]
-async fn review_mode_only_reports_success_after_comments_reach_the_selected_case_file() {
+async fn native_comments_are_previewed_and_applied_once_to_the_selected_case_file() {
     let temp = tempfile::tempdir().unwrap();
     let mut store = hm_core::Store::open(&temp.path().join("workspace.sqlite3")).unwrap();
     store.seed_example(CASE).unwrap();
@@ -231,21 +264,108 @@ async fn review_mode_only_reports_success_after_comments_reach_the_selected_case
     let workspace = crate::workspace::WorkspaceCell::new(store, || {});
     let chat = ModelChat::new([
         Arc::new(Fake::new("review-test", HistoryMode::Messages)) as Arc<dyn ModelDriver>
-    ]);
-    for (q, ok) in [("在原件上写批注", false), ("逐条核对", true)] {
+    ])
+    .with_history(temp.path().join("history.db"));
+    for (q, ok) in [
+        ("在原件上写批注", false),
+        ("无法匹配的原句", false),
+        ("逐条核对", true),
+    ] {
         let mut r = req("review-test", None, q);
+        r.display = Some(history::DisplayQuestion {
+            question: q.into(),
+            refs: vec!["原件.docx".into()],
+        });
         r.annotate_material = Some(id.clone());
         let reply = chat
             .send_with_reader(r, &sink, Some(&workspace))
             .await
             .unwrap();
         assert!(reply.documents.is_empty());
-        assert_eq!(reply.answer.contains("写入 1 条"), ok);
-        assert_eq!(
-            workspace.lock().unwrap().material_path(&id).unwrap() != old_path,
-            ok
-        );
+        if q == "无法匹配的原句" {
+            assert!(reply
+                .answer
+                .contains("第 1 条批注的引文「这一句不在样案中」"));
+        }
+        assert_eq!(reply.steps.iter().any(|s| s.edit.is_some()), ok);
+        let store = workspace.lock().unwrap();
+        assert_eq!(store.material_path(&id).unwrap(), old_path);
+        if ok {
+            let session = reply.conversation_id.unwrap();
+            let restarted = ModelChat::default().with_history(temp.path().join("history.db"));
+            assert_eq!(
+                restarted
+                    .apply_word_edit(&store, CASE, &session, 0)
+                    .unwrap(),
+                id
+            );
+            let revised = store.case_word_bytes(CASE, &id).unwrap();
+            assert_ne!(&revised, &bytes[..]);
+            assert!(
+                !restarted.history().unwrap().turns(&session).unwrap()[0].receipts["word_edit"]
+                    .is_empty()
+            );
+            assert_eq!(
+                restarted
+                    .apply_word_edit(&store, CASE, &session, 0)
+                    .unwrap(),
+                id
+            );
+            assert_eq!(store.case_word_bytes(CASE, &id).unwrap(), revised);
+        }
     }
+}
+#[tokio::test]
+async fn same_case_research_report_and_local_review_keep_their_own_receipts() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut store = hm_core::Store::open(&temp.path().join("case.db")).unwrap();
+    store.seed_example(CASE).unwrap();
+    let target = hm_core::MaterialTarget {
+        case_id: CASE.into(),
+        proceeding_id: None,
+        parent_id: None,
+        stage_id: None,
+        record_id: None,
+    };
+    let bytes = include_bytes!("../../../../tests/native/fixtures/sample-report.docx");
+    let id = store
+        .import_reader(&target, "原件.docx", &mut &bytes[..])
+        .unwrap();
+    let workspace = crate::workspace::WorkspaceCell::new(store, || {});
+    let make = || {
+        ModelChat::new([
+            Arc::new(Fake::new("review-test", HistoryMode::ProviderSession))
+                as Arc<dyn ModelDriver>,
+        ])
+        .with_history(temp.path().join("task.db"))
+    };
+    let app = make();
+    let question = "请在本案引用的原件逐条核对并加批注";
+    let mut input = req("review-test", None, question);
+    input.annotate_material = Some(id.clone());
+    input.research_first = true;
+    input.display = Some(history::DisplayQuestion {
+        question: question.into(),
+        refs: vec!["原件.docx".into()],
+    });
+    let reply = app
+        .send_with_reader(input, &sink, Some(&workspace))
+        .await
+        .unwrap();
+    assert!(reply.answer.contains("研究结果") && reply.answer.contains("1 条批注待确认"));
+    assert_eq!(reply.documents, ["样案报告.docx"]);
+    let session = reply.conversation_id.unwrap();
+    let app = make();
+    let report = app
+        .archive_document(&workspace, CASE, &session, 0, "样案报告.docx")
+        .await
+        .unwrap();
+    assert_ne!(report, id);
+    let store = workspace.lock().unwrap();
+    assert_eq!(store.case_word_bytes(CASE, &id).unwrap(), &bytes[..]);
+    assert_eq!(app.apply_word_edit(&store, CASE, &session, 0).unwrap(), id);
+    assert_ne!(store.case_word_bytes(CASE, &id).unwrap(), &bytes[..]);
+    assert_eq!(store.case_word_bytes(CASE, &report).unwrap(), &bytes[..]);
 }
 #[tokio::test]
 async fn agent_edit_is_scoped_persisted_and_only_applied_after_confirmation() {
@@ -304,6 +424,7 @@ async fn agent_edit_is_scoped_persisted_and_only_applied_after_confirmation() {
 }
 fn req(provider: &str, handle: Option<String>, question: &str) -> Input {
     Input {
+        research_first: false,
         annotate_material: None,
         edit_material: None,
         case_agent: false,
@@ -374,12 +495,26 @@ async fn pending_interaction_survives_restart_is_scoped_and_does_not_resubmit() 
         id: "form".into(),
         selected: vec![1],
     });
+    assert!(
+        matches!(app.send(alternate.clone(), &sink).await, Err(e) if e.code == "main_chat_window")
+    );
+    drop(app);
+    let app = make();
+    let resumed = app
+        .pending_turn(CASE.into(), "interactive".into(), "p".into(), Some(&id))
+        .unwrap()
+        .unwrap();
+    assert!(resumed.interaction.is_none());
+    assert_eq!(resumed.choices[0].selected, ["类别"]);
+    alternate.request_id = Uuid::new_v4().to_string();
+    alternate.decision = None;
     let answer = app.send(alternate.clone(), &sink).await.unwrap();
     assert_eq!(answer.state, Finish::Complete);
     let saved = app.history().unwrap().turns(&id).unwrap();
     assert_eq!(saved.len(), 1);
     assert_eq!(saved[0].question, "我的提问");
     assert_eq!(saved[0].refs, ["案卷"]);
+    assert!(saved[0].steps.iter().any(|s| s.detail.contains("类别")));
     alternate.request_id = Uuid::new_v4().to_string();
     assert!(
         matches!(make().send(alternate,&sink).await,Err(e) if e.code=="model_reply_unavailable")
@@ -390,6 +525,50 @@ async fn pending_interaction_survives_restart_is_scoped_and_does_not_resubmit() 
         .is_none());
     assert!(matches!(make().send(input,&sink).await,Err(e) if e.code=="model_request_repeated"));
 }
+
+#[tokio::test]
+async fn old_submitted_form_is_collected_without_asking_the_user_to_choose_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("thread.db");
+    let make = || {
+        ModelChat::new([
+            Arc::new(Fake::new("interactive", HistoryMode::ProviderSession))
+                as Arc<dyn ModelDriver>,
+        ])
+        .with_history(path.clone())
+    };
+    let mut turn = req("interactive", None, "choose");
+    turn.display = Some(history::DisplayQuestion {
+        question: "我的提问".into(),
+        refs: vec![],
+    });
+    let waiting = make().send(turn, &sink).await.unwrap();
+    let id = waiting.conversation_id.unwrap();
+    assert!(waiting.interaction.is_some());
+    // Version 1.10.14 kept the old form alongside the provider's submission receipt.
+    rusqlite::Connection::open(&path).unwrap().execute(
+        "UPDATE assistant_jobs SET data=json_remove(json_set(data,'$.checkpoint','choice-committed'),'$.view.choices') WHERE session_id=?1",
+        [&id],
+    ).unwrap();
+    let app = make();
+    let pending = app
+        .pending_turn(CASE.into(), "interactive".into(), "p".into(), Some(&id))
+        .unwrap()
+        .unwrap();
+    assert!(pending.interaction.is_none());
+    assert!(pending.choices.is_empty());
+    let mut collect = req("interactive", Some(id), &pending.text);
+    collect.collect_request_id = Some(pending.request_id);
+    collect.display = Some(history::DisplayQuestion {
+        question: pending.text,
+        refs: vec![],
+    });
+    assert_eq!(
+        app.send(collect, &sink).await.unwrap().state,
+        Finish::Complete
+    );
+}
+
 fn sink(_: Event) -> DriverResult<()> {
     Ok(())
 }
@@ -552,6 +731,8 @@ async fn older_history_can_recover_a_verified_original_once_and_save_a_case_snap
         .is_err());
     let failed = &chat.history().unwrap().turns(&session).unwrap()[0];
     assert_eq!(failed.file_errors["损坏.docx"], "model_document_invalid");
+    assert!(failed.transfer_times["损坏.docx"].validate_ms.is_some());
+    assert!(failed.transfer_times["损坏.docx"].archive_ms.is_none());
     assert!(!failed.file_ids.contains_key("损坏.docx"));
     let connection = rusqlite::Connection::open(db).unwrap();
     connection.execute("DELETE FROM turn_outputs", []).unwrap();
@@ -579,6 +760,7 @@ async fn older_history_can_recover_a_verified_original_once_and_save_a_case_snap
     );
     let turns = chat.history().unwrap().turns(&session).unwrap();
     assert_eq!(turns[0].file_ids.get("样例.docx"), Some(&id));
+    assert!(turns[0].transfer_times["样例.docx"].archive_ms.is_some());
     let store = workspace.lock().unwrap();
     let path = store.material_path(&id).unwrap();
     assert_eq!(

@@ -23,6 +23,7 @@ export function useModelConversation({
   caseAgent = false,
   reviewTarget,
   editTarget,
+  researchFirst = false,
   wordMaterials = [],
   initialQuestion = '',
   sessionId,
@@ -38,6 +39,7 @@ export function useModelConversation({
   caseId: string;
   caseAgent?: boolean;
   reviewTarget?: string;
+  researchFirst?: boolean;
   editTarget?: string;
   wordMaterials?: { id: string; name: string }[];
   initialQuestion?: string;
@@ -69,6 +71,10 @@ export function useModelConversation({
   );
   const [opening, setOpening] = useState(!!sessionId);
   const [reconcile, setReconcile] = useState(false);
+  const archiveRef = useRef(archiveDocument);
+  useEffect(() => {
+    archiveRef.current = archiveDocument;
+  }, [archiveDocument]);
   useEffect(() => {
     let live = true;
     const current = sessionId ?? recentChat(scope)?.handle ?? null;
@@ -92,6 +98,16 @@ export function useModelConversation({
       setToCollect(job ?? undefined);
       setUncertain(!!job);
       rememberChat(scope, id, values, job ?? undefined);
+      const archive = archiveRef.current;
+      if (archive) {
+        values.forEach((turn, index) => {
+          if (!turn.verifiedOutputs) return;
+          for (const name of turn.documents ?? []) {
+            if (!turn.fileIds?.[name] && !turn.fileErrors?.[name])
+              void archiveChatDocument(archive, id!, index, name, true);
+          }
+        });
+      }
     })()
       .catch((reason) => {
         if (live) {
@@ -256,6 +272,7 @@ export function useModelConversation({
           ...(!original && annotate ? { annotateMaterial: annotate } : {}),
           ...(!original && edit ? { editMaterial: edit } : {}),
           ...(caseAgent ? { caseAgent: true } : {}),
+          ...(!original && researchFirst && (edit || annotate) ? { researchFirst: true } : {}),
           provider: service.id,
           connection: service.profile,
           conversationId: original?.conversationId ?? handle,
@@ -371,11 +388,12 @@ export function useModelConversation({
           forgetChat(scope);
         } else rememberChat(scope, handle, turns);
       } else if (website && accepted) {
-        if (
-          isOperationError(e) &&
-          ['model_choice_processing', 'model_choice_changed'].includes(e.code)
-        )
-          receipt = { ...receipt, interaction: null };
+        if (original && receipt.conversationId) {
+          const saved = await modelChat
+            .pending(caseId, service.id, service.profile, receipt.conversationId)
+            .catch(() => null);
+          if (saved) receipt = saved;
+        }
         keepReceipt();
       }
       setUncertain(website && accepted && !missing);
@@ -427,6 +445,7 @@ export function useModelConversation({
     uncertain,
     send: (suggestion?: string) => runTurn(undefined, undefined, suggestion),
     interaction: toCollect?.interaction,
+    selectedChoices: toCollect?.choices,
     waitingQuestion: toCollect?.text,
     respond: (decision: Decision) => (toCollect ? runTurn(toCollect, decision) : Promise.resolve()),
     syncNext: reconcile ? syncNext : undefined,

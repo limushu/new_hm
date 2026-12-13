@@ -59,6 +59,8 @@ impl Access {
 #[serde(rename_all = "camelCase")]
 pub struct Input {
     #[serde(default)]
+    pub research_first: bool,
+    #[serde(default)]
     pub annotate_material: Option<String>,
     #[serde(default)]
     pub edit_material: Option<String>,
@@ -124,7 +126,13 @@ pub struct Decision {
     pub id: String,
     pub selected: Vec<usize>,
 }
-pub type CheckpointSink<'a> = dyn Fn(&str) -> DriverResult<()> + Send + Sync + 'a;
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CheckpointAction {
+    Progress,
+    CommitChoice,
+    ChoiceNotSent,
+}
+pub type CheckpointSink<'a> = dyn Fn(&str, CheckpointAction) -> DriverResult<()> + Send + Sync + 'a;
 pub struct Exchange<'a> {
     pub request_id: &'a str,
     pub case_id: &'a str,
@@ -183,6 +191,10 @@ pub trait ModelDriver: Send + Sync {
     fn access(&self) -> Async<'_, Access>;
     fn connect(&self) -> Async<'_, ()>;
     fn disconnect(&self) -> Async<'_, ()>;
+    /// Older jobs may have recorded dispatch only in the provider checkpoint.
+    fn committed_choice(&self, _checkpoint: &str) -> Option<String> {
+        None
+    }
     fn document<'a>(&'a self, _output: &'a super::documents::Source) -> Async<'a, Vec<u8>> {
         Box::pin(async { Err(super::err("model_document_unsupported")) })
     }

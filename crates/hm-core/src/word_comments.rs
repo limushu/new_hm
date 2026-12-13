@@ -151,7 +151,7 @@ pub fn apply(bytes: &[u8], notes: &[WordComment]) -> Result<Vec<u8>> {
     let mut new_comments = String::new();
     let mut number = 0u32;
     let mut distinct = HashSet::new();
-    for note in notes {
+    for (index, note) in notes.iter().enumerate() {
         let quote = note.quote.trim();
         let comment = note.comment.trim();
         if quote.is_empty()
@@ -166,11 +166,12 @@ pub fn apply(bytes: &[u8], notes: &[WordComment]) -> Result<Vec<u8>> {
             return Err(invalid());
         }
         let mut hits = paragraphs.iter().filter(|(_, text)| text.contains(quote));
-        let (p, _) = hits
-            .next()
-            .ok_or_else(|| Error::Validation("word_comment_anchor".into()))?;
+        let conflict = || Error::CommentAnchor {
+            position: index + 1,
+        };
+        let (p, _) = hits.next().ok_or_else(conflict)?;
         if hits.next().is_some() {
-            return Err(Error::Validation("word_comment_anchor".into()));
+            return Err(conflict());
         }
         let mut content = p
             .children()

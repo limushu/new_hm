@@ -11,6 +11,15 @@ pub struct PendingTurn {
     pub text: String,
     pub labels: Vec<String>,
     pub interaction: Option<Interaction>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<ChoiceReceipt>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct ChoiceReceipt {
+    pub id: String,
+    pub prompt: String,
+    pub selected: Vec<String>,
 }
 
 // Only the presentation data above is available to the renderer. An adapter's
@@ -82,6 +91,7 @@ impl ModelChat {
                 text: input.question.clone(),
                 labels: vec![],
                 interaction: None,
+                choices: vec![],
             },
             scope,
             input,
@@ -100,9 +110,19 @@ impl ModelChat {
                 params![scope.case_id, scope.provider, scope.connection, session], |r| r.get(0),
             ).optional().map_err(|_| err("model_history_unavailable"))?;
             if let Some(json) = json {
-                return serde_json::from_str(&json)
-                    .map(Some)
-                    .map_err(|_| err("model_history_unavailable"));
+                let mut job: Job =
+                    serde_json::from_str(&json).map_err(|_| err("model_history_unavailable"))?;
+                if let Some(form) = &job.view.interaction {
+                    if self
+                        .driver(&scope.provider)?
+                        .committed_choice(&job.checkpoint)
+                        .as_deref()
+                        == Some(form.id.as_str())
+                    {
+                        job.view.interaction = None;
+                    }
+                }
+                return Ok(Some(job));
             }
         }
         Ok(self
