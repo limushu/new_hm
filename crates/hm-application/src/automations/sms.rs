@@ -17,7 +17,7 @@ pub struct SmsRecipient {
     pub masked: String,
     pub enabled: bool,
 }
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 pub struct SmsDelivery {
     pub day: String,
     pub state: DeliveryState,

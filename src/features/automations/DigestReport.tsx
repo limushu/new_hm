@@ -39,7 +39,11 @@ export function useDailyDigest() {
             prev
               ? {
                   ...prev,
-                  backgroundError: health.dailyDigestError || health.digestSmsError || undefined,
+                  backgroundError:
+                    health.dailyDigestError ||
+                    health.digestSmsError ||
+                    health.digestWechatError ||
+                    undefined,
                 }
               : prev,
           );

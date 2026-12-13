@@ -1,5 +1,13 @@
 /** Human-facing native-operation text. Backend codes remain language independent. */
 export const operationMessages: Record<string, string> = {
+  wechat_sign_in: '登录案笺后可管理自己的微信提醒。',
+  wechat_not_configured: '案笺公众号的微信提醒尚未开放。',
+  wechat_qr_unavailable: '公众号暂时无法生成订阅二维码，请稍后重试。',
+  wechat_rate_limit: '操作较为频繁，请稍后重新扫码。',
+  wechat_timezone: '无法确认设备时区，请检查系统时间设置。',
+  wechat_unavailable: '微信提醒服务暂时无法连接，请稍后重试。',
+  wechat_invalid: '微信提醒设置无效，请刷新后重试。',
+  wechat_workspace_owner: '此工作区已关联其他案笺账号。请在自己的案件工作区订阅提醒。',
   sms_sign_in: '请先登录案笺账号，再验证手机号。',
   sms_account_changed: '请使用绑定这个手机号的案笺账号。',
   sms_invalid_phone: '请输入有效的中国大陆手机号。',

@@ -105,3 +105,21 @@ Windows 的「定时任务」通过已登录的案笺账号申请验证码。托
 若登录域名无法解析，先从 `main` 运行上述工作流查看 Supabase 的项目状态。确认原项目暂停时可勾选 `resume_paused` 恢复同一项目。服务恢复后，检查输出中缺少的短信配置名称，再核对模板审核和手机收件。
 
 相关资料见[短信发送接口](https://cloud.tencent.com/document/api/382/55981)和[送达状态查询接口](https://cloud.tencent.com/document/api/382/55976)。
+
+## 案笺公众号微信提醒
+
+在「定时任务」登录案笺并选择「订阅微信提醒」，用自己的微信扫描五分钟有效的二维码，在案笺公众号发送屏幕上的六位码。首页显示本机同步时间和微信回执。开关和时间使用订阅设备上的每日计划。用户可以在任一已登录的设备退订，或在微信取消关注。
+
+订阅设备同步各日期的待办数量、未定日期数量、此前逾期总数和时区。数据库按用户和当地日期安排一次发送。电脑关闭时，服务端仍能把昨天到期的待办计入今天的逾期项。其他设备可以查看状态。更换提供数据的设备时，在新设备上退订并重新扫码。账号删除会清除对应订阅、数量快照和投递记录。
+
+运营人员通过正式 Hosted identity preparation 流程部署数据库、微信函数和每分钟的调度。部署不会打开收件入口。在微信开发者平台找到案笺的「消息与事件推送」，选安全模式及 XML，服务器地址为生产项目的 `https://<项目编号>.supabase.co/functions/v1/digest-wechat/callback`。Token 和 EncodingAESKey 与服务端配置完全一致。使用微信的 URL 验证工具核对回显，再用真实扫码事件检查签名、解密与确认。接口如要求 IP 白名单，填该部署实际使用的固定出站 IP。[微信消息与事件推送](https://developers.weixin.qq.com/doc/oplatform/developers/dev/push/) · [定时调用 Edge Functions](https://supabase.com/docs/guides/functions/schedule-functions)
+
+| 服务端配置 | 运营用途 |
+| --- | --- |
+| `DIGEST_WECHAT_APP_ID`、`DIGEST_WECHAT_APP_SECRET` | 案笺服务号的开发者标识和密钥 |
+| `DIGEST_WECHAT_CALLBACK_TOKEN`、`DIGEST_WECHAT_ENCODING_KEY` | 对应微信后台的 Token 及 43 字符 EncodingAESKey，供校验与解密 |
+| `DIGEST_WECHAT_TEMPLATE_ID`、`DIGEST_WECHAT_COUNT_FIELDS` | 选用获准用于该业务的模板，按逾期、今日、以后、未定日期顺序配置四个实际字段名，以英文逗号分隔 |
+| `DIGEST_WECHAT_PILOT_USERS` | 真实收件验收期间只允许列出的案笺账号扫码及收件。用逗号分隔账号 UUID，保存在服务端 |
+| `DIGEST_WECHAT_ENABLED` | 真实收件验收通过后设为 `true`，向所有用户开放自助订阅。默认关闭 |
+
+验收时两名愿意参加的用户各自建立不同数量的虚构待办，分别扫码并确认。记录各自设定的时间、两台手机的实际收件与案笺显示的回执。再次运行应保持每人当天一条。让一人取消关注、另一人保持订阅，隔日核对两端结果。真实用户、密钥、完整 OpenID 和案件资料不写入发布记录。

@@ -1,12 +1,16 @@
 mod messages;
+mod wechat;
 use crate::AppState;
 use hm_application::automations::{AutomationStatus, ScheduledTasks};
 pub use messages::*;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+pub use wechat::*;
 pub struct Automations {
     tasks: Result<Mutex<ScheduledTasks>, String>,
     sms_edits: hm_runtime::ActivityGate,
+    digest_updates: hm_runtime::ActivityGate,
+    digest_dirty: std::sync::atomic::AtomicBool,
 }
 fn open(app: &tauri::App) -> Result<ScheduledTasks, Box<dyn std::error::Error>> {
     let dir = app
@@ -19,6 +23,8 @@ fn open(app: &tauri::App) -> Result<ScheduledTasks, Box<dyn std::error::Error>> 
 pub fn setup(app: &tauri::App) {
     app.manage(Automations {
         sms_edits: Default::default(),
+        digest_updates: Default::default(),
+        digest_dirty: Default::default(),
         tasks: open(app)
             .map(Mutex::new)
             .map_err(|e| format!("无法打开本机定时任务记录：{e}")),
@@ -61,7 +67,7 @@ fn status(app: &AppHandle) -> Result<AutomationStatus, String> {
     let state = app.state::<Automations>();
     let mut snapshot = state.lock()?.status().map_err(|e| e.to_string())?;
     let health = app.state::<super::health::RuntimeHealth>().snapshot()?;
-    snapshot.background_error = ["dailyDigestError", "digestSmsError"]
+    snapshot.background_error = ["dailyDigestError", "digestSmsError", "digestWechatError"]
         .iter()
         .filter_map(|key| health.get(*key))
         .find(|s| !s.is_empty())
@@ -84,6 +90,14 @@ pub fn configure_daily_digest(
         .configure(enabled, &time)
         .map_err(|e| e.to_string())?;
     tick(app, false)?;
+    let sync = sync_digest(app);
+    super::health::report(
+        app,
+        std::collections::BTreeMap::from([(
+            "digestWechatError".into(),
+            sync.err().unwrap_or_default(),
+        )]),
+    );
     status(app)
 }
 #[tauri::command(async)]

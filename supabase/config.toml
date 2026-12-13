@@ -16,3 +16,7 @@ verify_jwt = false
 [functions.digest-sms]
 # Resolves the account through Auth.getUser for every request.
 verify_jwt = false
+
+[functions.digest-wechat]
+# Account requests use Auth; the public callback verifies WeChat signatures and encrypted events.
+verify_jwt = false
