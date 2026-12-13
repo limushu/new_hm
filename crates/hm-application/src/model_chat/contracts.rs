@@ -181,7 +181,7 @@ pub enum Event {
     Ready,
     Submitted(String),
     Delta(String),
-    Step(super::agent::Step),
+    Step(Box<super::agent::Step>),
 }
 pub type Sink<'a> = dyn Fn(Event) -> DriverResult<()> + Send + Sync + 'a;
 pub type Async<'a, T> = Pin<Box<dyn Future<Output = DriverResult<T>> + Send + 'a>>;

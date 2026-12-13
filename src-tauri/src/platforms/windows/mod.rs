@@ -101,6 +101,7 @@ pub fn manifest() -> hm_runtime::RuntimeManifest {
     let mut m = RuntimeManifest::desktop();
     for sub in &mut m.subsystems {
         let cap = match sub.id {
+            SubsystemId::Documents => Capability::ChooseApplication,
             SubsystemId::Identity => Capability::AccountLogin,
             SubsystemId::Speech => Capability::TranscribeAudio,
             SubsystemId::Agenda => Capability::SystemCalendar,

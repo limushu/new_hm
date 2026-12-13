@@ -183,6 +183,11 @@ fn comment_review_preserves_the_original_material_and_rejects_stale_or_ambiguous
     assert!(db
         .annotate_case_word(&case.case_id, &id, &digest, &[note("合同付款")])
         .is_err());
+    for invalid in ["   ", "名字\n换行", &"字".repeat(81)] {
+        assert!(db.set_setting("word_comment_author", invalid).is_err());
+    }
+    db.set_setting("word_comment_author", "  审阅 <陈> & \"吴\"  ")
+        .unwrap();
     db.annotate_case_word(
         &case.case_id,
         &id,
@@ -191,6 +196,12 @@ fn comment_review_preserves_the_original_material_and_rejects_stale_or_ambiguous
     )
     .unwrap();
     let final_bytes = std::fs::read(db.material_path(&id).unwrap()).unwrap();
+    let notes = hm_core::word_comments::read_comments(&final_bytes).unwrap();
+    assert_eq!(
+        notes[0].author,
+        hm_core::word_comments::DEFAULT_COMMENT_AUTHOR
+    );
+    assert_eq!(notes[1].author, "审阅 <陈> & \"吴\"");
     let mut zip = zip::ZipArchive::new(Cursor::new(final_bytes)).unwrap();
     use std::io::Read;
     let mut comments = String::new();

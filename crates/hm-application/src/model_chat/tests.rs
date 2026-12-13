@@ -295,11 +295,18 @@ async fn native_comments_are_previewed_and_applied_once_to_the_selected_case_fil
             let restarted = ModelChat::default().with_history(temp.path().join("history.db"));
             assert_eq!(
                 restarted
-                    .apply_word_edit(&store, CASE, &session, 0)
+                    .apply_word_edit(&store, CASE, &session, 0, &[0], Some("陈 & 吴"))
                     .unwrap(),
                 id
             );
             let revised = store.case_word_bytes(CASE, &id).unwrap();
+            assert_eq!(
+                hm_core::word_comments::read_comments(&revised).unwrap()[0].author,
+                "陈 & 吴"
+            );
+            assert!(restarted
+                .apply_word_edit(&store, CASE, &session, 0, &[0], Some("其他署名"))
+                .is_err());
             assert_ne!(&revised, &bytes[..]);
             assert!(
                 !restarted.history().unwrap().turns(&session).unwrap()[0].receipts["word_edit"]
@@ -307,7 +314,7 @@ async fn native_comments_are_previewed_and_applied_once_to_the_selected_case_fil
             );
             assert_eq!(
                 restarted
-                    .apply_word_edit(&store, CASE, &session, 0)
+                    .apply_word_edit(&store, CASE, &session, 0, &[0], None)
                     .unwrap(),
                 id
             );
@@ -363,7 +370,11 @@ async fn same_case_research_report_and_local_review_keep_their_own_receipts() {
     assert_ne!(report, id);
     let store = workspace.lock().unwrap();
     assert_eq!(store.case_word_bytes(CASE, &id).unwrap(), &bytes[..]);
-    assert_eq!(app.apply_word_edit(&store, CASE, &session, 0).unwrap(), id);
+    assert_eq!(
+        app.apply_word_edit(&store, CASE, &session, 0, &[0], None)
+            .unwrap(),
+        id
+    );
     assert_ne!(store.case_word_bytes(CASE, &id).unwrap(), &bytes[..]);
     assert_eq!(store.case_word_bytes(CASE, &report).unwrap(), &bytes[..]);
 }
@@ -405,9 +416,13 @@ async fn agent_edit_is_scoped_persisted_and_only_applied_after_confirmation() {
     let store = workspace.lock().unwrap();
     assert_eq!(store.case_word_bytes(CASE, &id).unwrap(), &bytes[..]);
     assert!(chat
-        .apply_word_edit(&store, &Uuid::new_v4().to_string(), &session, 0)
+        .apply_word_edit(&store, &Uuid::new_v4().to_string(), &session, 0, &[0], None)
         .is_err());
-    assert_eq!(chat.apply_word_edit(&store, CASE, &session, 0).unwrap(), id);
+    assert_eq!(
+        chat.apply_word_edit(&store, CASE, &session, 0, &[0], None)
+            .unwrap(),
+        id
+    );
     let changed = store.case_word_bytes(CASE, &id).unwrap();
     let expected = format!("{:x}", Sha256::digest(&changed));
     let saved = chat.history().unwrap().turns(&session).unwrap();
@@ -419,7 +434,11 @@ async fn agent_edit_is_scoped_persisted_and_only_applied_after_confirmation() {
         .unwrap()
         .execute("UPDATE turns SET receipts='{}'", [])
         .unwrap();
-    assert_eq!(chat.apply_word_edit(&store, CASE, &session, 0).unwrap(), id);
+    assert_eq!(
+        chat.apply_word_edit(&store, CASE, &session, 0, &[0], None)
+            .unwrap(),
+        id
+    );
     assert_eq!(store.case_word_bytes(CASE, &id).unwrap(), changed);
 }
 fn req(provider: &str, handle: Option<String>, question: &str) -> Input {

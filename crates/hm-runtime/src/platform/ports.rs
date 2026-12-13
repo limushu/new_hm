@@ -13,6 +13,12 @@ pub trait HostDriver: Send + Sync {
 }
 pub trait ExternalOpenDriver: Send + Sync {
     fn open_file(&self, path: &Path) -> DriverResult<()>;
+    fn reveal_file(&self, _path: &Path) -> DriverResult<()> {
+        Err(super::DriverError::unsupported("reveal_file"))
+    }
+    fn choose_application(&self, _path: &Path) -> DriverResult<()> {
+        Err(super::DriverError::unsupported("choose_application"))
+    }
 }
 /// Legacy directory workflows (backup and receipt attachment).
 /// This contract explicitly requires a local filesystem; document providers do not.

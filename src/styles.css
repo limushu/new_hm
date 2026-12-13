@@ -135,6 +135,7 @@ h3 {
   font-weight: 500;
 }
 .app-shell {
+  --navigation-width: 216px;
   display: flex;
   min-height: 100dvh;
   padding-top: var(--safe-top);
@@ -153,7 +154,7 @@ h3 {
 .sidebar {
   position: fixed;
   inset: 0 auto 0 0;
-  width: 216px;
+  width: var(--navigation-width);
   display: flex;
   flex-direction: column;
   padding: 26px 10px 16px;
@@ -248,7 +249,7 @@ h3 {
   background: var(--green-soft);
 }
 .main-content {
-  margin-left: 216px;
+  margin-left: var(--navigation-width);
   min-width: 0;
   flex: 1;
   overflow: auto;
@@ -327,7 +328,7 @@ h3 {
 .case-page {
   position: fixed;
   inset: 0 0 0 auto;
-  width: min(1040px, calc((100vw - 216px) * 0.68));
+  width: min(1040px, calc((100vw - var(--navigation-width)) * 0.68));
   min-width: 480px;
   background: var(--surface);
   border-left: 1px solid var(--line);
@@ -341,14 +342,14 @@ h3 {
 }
 .case-dismiss-surface {
   position: fixed;
-  inset: 0 0 0 216px;
+  inset: 0 0 0 var(--navigation-width);
   z-index: 3;
   padding: 0;
   cursor: default;
   background: transparent;
 }
 .case-page.expanded {
-  left: 216px;
+  left: var(--navigation-width);
   width: auto;
   min-width: 0;
 }
@@ -887,4 +888,58 @@ body[data-sync-applying='true']::after {
   justify-content: space-between;
   gap: 12px;
   font-size: 14px;
+}
+.app-shell.nav-collapsed {
+  --navigation-width: 40px;
+}
+.sidebar[hidden] {
+  display: none;
+}
+.nav-collapse,
+.nav-restore {
+  display: inline-grid;
+  place-items: center;
+  color: var(--muted);
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+}
+.nav-collapse {
+  margin-left: auto;
+}
+.nav-restore {
+  position: fixed;
+  left: 4px;
+  top: calc(var(--safe-top) + 11px);
+  z-index: 5;
+}
+.nav-collapse:hover,
+.nav-restore:hover {
+  color: var(--text);
+  background: var(--surface-soft);
+}
+.comment-author-field,
+.comment-author-settings {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.comment-author-field > span {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.comment-author-field input {
+  width: min(17rem, 100%);
+  max-width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--text);
+  background: var(--surface);
+  font: inherit;
+}
+.ca-edit-proposal .comment-author-field {
+  padding-block: 12px;
+  border-top: 1px solid var(--line);
 }

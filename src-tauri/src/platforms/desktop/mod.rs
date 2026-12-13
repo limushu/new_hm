@@ -39,6 +39,52 @@ impl LocalFilesystemDriver for DesktopPlatform {
     }
 }
 impl ExternalOpenDriver for DesktopPlatform {
+    fn reveal_file(&self, path: &Path) -> DriverResult<()> {
+        self.0
+            .opener()
+            .reveal_item_in_dir(path)
+            .map_err(DriverError::io)
+    }
+    #[cfg(windows)]
+    fn choose_application(&self, path: &Path) -> DriverResult<()> {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::{
+            System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED},
+            UI::Shell::{SHOpenWithDialog, OAIF_EXEC, OAIF_HIDE_REGISTRATION, OPENASINFO},
+        };
+        let parent = self
+            .0
+            .get_webview_window("main")
+            .ok_or_else(|| DriverError::invalid_state("window_unavailable"))?
+            .hwnd()
+            .map_err(DriverError::io)?;
+        // The Windows chooser must run on an STA. Keep the file buffer and owner window alive until it closes.
+        let owner = parent.0 as usize;
+        let file: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        std::thread::Builder::new()
+            .name("open-with-dialog".into())
+            .spawn(move || {
+                let info = OPENASINFO {
+                    pcszFile: file.as_ptr(),
+                    pcszClass: std::ptr::null(),
+                    oaifInFlags: OAIF_EXEC | OAIF_HIDE_REGISTRATION,
+                };
+                let init =
+                    unsafe { CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32) };
+                if init < 0 {
+                    return Err(DriverError::io(std::io::Error::from_raw_os_error(init)));
+                }
+                let result = unsafe { SHOpenWithDialog(owner as _, &info) };
+                unsafe { CoUninitialize() };
+                if result >= 0 || result as u32 == 0x800704c7 {
+                    Ok(())
+                } else {
+                    Err(DriverError::io(std::io::Error::from_raw_os_error(result)))
+                }
+            })?
+            .join()
+            .map_err(|_| DriverError::invalid_state("window_unavailable"))?
+    }
     fn open_file(&self, path: &Path) -> DriverResult<()> {
         self.0
             .opener()

@@ -52,6 +52,7 @@ import CaseInspector from './CaseInspector';
 import ChatHistory from './ChatHistory';
 import CaseWorkspaceNav from './CaseWorkspaceNav';
 import AgentSteps from './AgentSteps';
+import ReviewProposal from './ReviewProposal';
 import { archiveChatDocument, describeTransfer, useChatDocuments } from './chatDocuments';
 import { errorMessage } from '../../services/errors';
 import type { OpenWord } from '../materials/WordWorkspace';
@@ -701,67 +702,46 @@ export default function CaseChat({
                         t.steps
                           ?.filter((step) => step.edit)
                           .map((step) => (
-                            <section
-                              className="ca-edit-proposal"
+                            <ReviewProposal
                               key={step.edit!.material}
-                              aria-label={step.label}
-                            >
-                              <strong>{step.detail}</strong>
-                              {step.edit!.comments?.map((note, j) => (
-                                <div key={j}>
-                                  <small>原文 {j + 1}</small>
-                                  <span>{note.quote}</span>
-                                  <small>批注</small>
-                                  <ins>{note.comment}</ins>
-                                </div>
-                              ))}
-                              {step.edit!.changes?.map((c, j) => (
-                                <div key={j}>
-                                  <small>原文</small>
-                                  <del>{c.before}</del>
-                                  <small>建议改为</small>
-                                  <ins>{c.after}</ins>
-                                </div>
-                              ))}
-                              <button
-                                type="button"
-                                disabled={a.busy}
-                                onClick={() => {
-                                  if (t.receipts?.word_edit) {
-                                    openMaterial(step.edit!.material);
-                                    return;
-                                  }
-                                  void a.run(async () => {
-                                    const turn = turns
-                                      .slice(0, i)
-                                      .filter(
-                                        (x) => x.state !== 'stopped' && x.state !== 'interrupted',
-                                      ).length;
-                                    await work.save('apply_chat_word_edit', {
-                                      caseId,
-                                      id: chat.handle!,
-                                      turn,
-                                    });
-                                    chat.replace(
-                                      turns.map((x, j) =>
-                                        j === i
-                                          ? {
-                                              ...x,
-                                              receipts: { ...x.receipts, word_edit: '已应用' },
-                                            }
-                                          : x,
-                                      ),
-                                    );
+                              step={step}
+                              busy={a.busy}
+                              written={!!t.receipts?.word_edit}
+                              receipt={t.receipts?.word_selection}
+                              authorReceipt={t.receipts?.word_author}
+                              open={() => openMaterial(step.edit!.material)}
+                              apply={(selected, author) =>
+                                void a.run(async () => {
+                                  const turn = turns
+                                    .slice(0, i)
+                                    .filter(
+                                      (x) => x.state !== 'stopped' && x.state !== 'interrupted',
+                                    ).length;
+                                  await work.save('apply_chat_word_edit', {
+                                    caseId,
+                                    id: chat.handle!,
+                                    turn,
+                                    selected,
+                                    author,
                                   });
-                                }}
-                              >
-                                {t.receipts?.word_edit
-                                  ? '已写入 · 打开原件'
-                                  : step.edit!.comments
-                                    ? `将 ${step.edit!.comments.length} 条批注写入原件`
-                                    : '应用到本案原件'}
-                              </button>
-                            </section>
+                                  chat.replace(
+                                    turns.map((x, j) =>
+                                      j === i
+                                        ? {
+                                            ...x,
+                                            receipts: {
+                                              ...x.receipts,
+                                              word_edit: '已应用',
+                                              word_selection: JSON.stringify(selected),
+                                              ...(author && { word_author: author }),
+                                            },
+                                          }
+                                        : x,
+                                    ),
+                                  );
+                                })
+                              }
+                            />
                           ))}
                       {chat.handle &&
                         (t.state === 'complete' || t.state === 'length') &&

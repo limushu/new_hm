@@ -71,10 +71,34 @@ pub enum WordOperation {
     },
 }
 impl WordOperation {
-    pub(super) fn apply(&self, bytes: &[u8]) -> hm_core::Result<Vec<u8>> {
+    pub(super) fn len(&self) -> usize {
+        match self {
+            Self::Comment { comments } => comments.len(),
+            Self::Replace { changes } => changes.len(),
+        }
+    }
+    pub(super) fn selected(&self, indices: &[usize]) -> DriverResult<Self> {
+        if indices.is_empty()
+            || indices.last().is_some_and(|i| *i >= self.len())
+            || indices.windows(2).any(|p| p[0] >= p[1])
+        {
+            return Err(err("word_review_selection"));
+        }
+        Ok(match self {
+            Self::Comment { comments } => Self::Comment {
+                comments: indices.iter().map(|&i| comments[i].clone()).collect(),
+            },
+            Self::Replace { changes } => Self::Replace {
+                changes: indices.iter().map(|&i| changes[i].clone()).collect(),
+            },
+        })
+    }
+    pub(super) fn apply(&self, bytes: &[u8], author: &str) -> hm_core::Result<Vec<u8>> {
         match self {
             Self::Replace { changes } => hm_core::word_comments::replace_text(bytes, changes),
-            Self::Comment { comments } => hm_core::word_comments::apply(bytes, comments),
+            Self::Comment { comments } => {
+                hm_core::word_comments::apply_with_author(bytes, comments, author)
+            }
         }
     }
 }
@@ -328,7 +352,7 @@ impl TurnRunner<'_> {
                 if self.driver.capabilities().collect_reply {
                     self.chat.record_job(self.thread, job, self.durable)?;
                 }
-                (self.events)(Event::Step(step))?;
+                (self.events)(Event::Step(Box::new(step)))?;
                 continue;
             }
             if run.at_limit() || out.state == Finish::Length {
@@ -354,7 +378,7 @@ impl TurnRunner<'_> {
                 self.chat.record_job(self.thread, job, self.durable)?;
                 (self.events)(Event::Submitted(job.view.conversation_id.clone()))?;
             }
-            (self.events)(Event::Step(step))?;
+            (self.events)(Event::Step(Box::new(step)))?;
         }
     }
 }

@@ -1772,3 +1772,47 @@
     padding-bottom: 13px;
   }
 }
+.ca-edit-proposal header,
+.ca-edit-proposal footer,
+.ca-edit-proposal .review-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ca-edit-proposal header {
+  color: var(--text);
+}
+.ca-edit-proposal footer,
+.ca-edit-proposal .review-actions {
+  justify-content: space-between;
+}
+.ca-edit-proposal .review-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.review-option input {
+  margin-top: 4px;
+  accent-color: var(--accent-text);
+}
+.review-option > span {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.review-option q {
+  color: var(--muted);
+  quotes: none;
+}
+.review-option small:not(:first-child) {
+  margin-top: 5px;
+}
+.ca-edit-proposal button.review-commit {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.ca-edit-proposal button:disabled {
+  opacity: 0.45;
+}

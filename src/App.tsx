@@ -16,7 +16,17 @@ import Trash from './components/Trash';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCloudSync } from './platform/SyncProvider';
 import { useDeviceAgendaActions } from './platform/DeviceAgendaProvider';
-import { CalendarDays, Folder, Settings, Trash2, Users, Search, Bell } from 'lucide-react';
+import {
+  CalendarDays,
+  Folder,
+  Settings,
+  Trash2,
+  Users,
+  Search,
+  Bell,
+  PanelLeftClose,
+  PanelLeftOpen,
+} from 'lucide-react';
 import { command, nativeRuntime, previewMode } from './services/repository';
 import { emptyWorkspace } from './domain/types';
 import type {
@@ -42,6 +52,27 @@ export default function App() {
   useEffect(() => observeViewport(window, document.documentElement), []);
   const [data, setData] = useState<Workspace>(emptyWorkspace);
   const [page, setPage] = useState('today');
+  const [navCollapsed, setNavCollapsed] = useState(
+    () => localStorage.getItem('anjian:sidebar-collapsed') === '1',
+  );
+  const toggleNav = useCallback(
+    () =>
+      setNavCollapsed((previous) => {
+        localStorage.setItem('anjian:sidebar-collapsed', previous ? '0' : '1');
+        return !previous;
+      }),
+    [],
+  );
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === '\\' && !document.querySelector('dialog:modal')) {
+        e.preventDefault();
+        toggleNav();
+      }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [toggleNav]);
   const [compact, setCompact] = useState(() => matchMedia(compactViewport).matches);
   useEffect(() => {
     const query = matchMedia(compactViewport);
@@ -205,11 +236,37 @@ export default function App() {
   }, []);
 
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
+    <div className={'app-shell' + (!compact && navCollapsed ? ' nav-collapsed' : '')}>
+      {!compact && navCollapsed && (
+        <button
+          className="nav-restore"
+          type="button"
+          aria-label="展开主导航"
+          title="展开主导航（Ctrl+反斜杠）"
+          aria-controls="main-navigation"
+          aria-expanded={false}
+          onClick={toggleNav}
+        >
+          <PanelLeftOpen size={18} />
+        </button>
+      )}
+      <aside className="sidebar" id="main-navigation" hidden={!compact && navCollapsed}>
         <div className="brand">
           <BrandMark />
           案笺
+          {!compact && (
+            <button
+              className="nav-collapse"
+              type="button"
+              aria-label="收起主导航"
+              title="收起主导航（Ctrl+反斜杠）"
+              aria-expanded
+              aria-controls="main-navigation"
+              onClick={toggleNav}
+            >
+              <PanelLeftClose size={17} />
+            </button>
+          )}
         </div>
         <div className="sidebar-search-row">
           <button onClick={() => setSearchOpen(true)}>

@@ -29,6 +29,7 @@ import ResourceAssociation from '../cases/ResourceAssociation';
 import { proceedingName } from '../../domain/proceedings';
 import { command, nativeRuntime } from '../../services/repository';
 import Recorder from './Recorder';
+import FileActions from './FileActions';
 import { useSubsystems } from '../../platform/SubsystemProvider';
 import { supports } from '../../platform/subsystems';
 import './materials.css';
@@ -648,6 +649,9 @@ export default function Materials({
           >
             {menu.item.kind === 'folder' ? '打开文件夹' : '打开'}
           </button>
+          {menu.item.kind === 'file' && (
+            <FileActions id={menu.item.id} onSelect={() => setMenu(null)} onError={setError} />
+          )}
           <button
             type="button"
             role="menuitem"

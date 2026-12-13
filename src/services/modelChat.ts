@@ -113,7 +113,9 @@ export type SessionTurn = {
   answer: string;
   refs: string[];
   state?: 'complete' | 'length' | 'stopped' | 'interrupted';
-  receipts?: Partial<Record<'task' | 'record' | 'word_edit', string>>;
+  receipts?: Partial<
+    Record<'task' | 'record' | 'word_edit' | 'word_selection' | 'word_author', string>
+  >;
 };
 export type TransferTimes = {
   retrieveMs: number;

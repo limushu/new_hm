@@ -43,6 +43,7 @@ fn portable_round_trip_preserves_workspace_bytes_and_destination_settings_with_r
         .unwrap();
     source.set_setting("theme", "dark").unwrap();
     source.set_setting("accent_color", "#5b7896").unwrap();
+    source.set_setting("word_comment_author", "设备甲").unwrap();
     let expected = serde_json::to_value(source.workspace().unwrap()).unwrap();
     let archive = source.create_backup_archive().unwrap();
     let prepared = PreparedBackup::read(&mut archive.open().unwrap()).unwrap();
@@ -55,6 +56,9 @@ fn portable_round_trip_preserves_workspace_bytes_and_destination_settings_with_r
         .unwrap();
     destination.set_setting("theme", "light").unwrap();
     destination.set_setting("accent_color", "#97774f").unwrap();
+    destination
+        .set_setting("word_comment_author", "设备乙")
+        .unwrap();
     assert!(prepared.restore(&mut destination, false).is_err());
     assert_eq!(destination.workspace().unwrap().cases[0].id, old_case);
     let recovery = prepared.restore(&mut destination, true).unwrap();
@@ -77,6 +81,13 @@ fn portable_round_trip_preserves_workspace_bytes_and_destination_settings_with_r
     assert_eq!(
         destination.setting("accent_color").unwrap().as_deref(),
         Some("#97774f")
+    );
+    assert_eq!(
+        destination
+            .setting("word_comment_author")
+            .unwrap()
+            .as_deref(),
+        Some("设备乙")
     );
     assert_eq!(
         destination.setting("backup_directory").unwrap().unwrap(),

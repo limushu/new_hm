@@ -18,6 +18,8 @@ pub enum Capability {
     LocalFilePicker,
     FileExport,
     ExternalOpen,
+    RevealFile,
+    ChooseApplication,
     RecordAudio,
     TranscribeAudio,
     LocalBackup,
@@ -111,6 +113,7 @@ impl RuntimeManifest {
                         Capability::LocalFilePicker,
                         Capability::FileExport,
                         Capability::ExternalOpen,
+                        Capability::RevealFile,
                     ],
                 },
                 SubsystemDescriptor {

@@ -11,6 +11,8 @@ export type Capability =
   | 'local-file-picker'
   | 'file-export'
   | 'external-open'
+  | 'reveal-file'
+  | 'choose-application'
   | 'record-audio'
   | 'transcribe-audio'
   | 'local-backup'

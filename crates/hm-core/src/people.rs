@@ -293,6 +293,7 @@ impl Store {
             "update_endpoint",
             "theme",
             "accent_color",
+            "word_comment_author",
         ]
         .contains(&key)
             || value.len() > 4096
@@ -323,6 +324,11 @@ impl Store {
         {
             return Err(Error::Validation("强调色须为 #RRGGBB 颜色代码".into()));
         }
+        let value = if key == "word_comment_author" {
+            crate::word_comments::comment_author(value)?
+        } else {
+            value
+        };
         self.connection.execute("INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",params![key,value])?;
         Ok(())
     }

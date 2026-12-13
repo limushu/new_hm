@@ -159,26 +159,23 @@ pub fn material_preview(
 }
 #[tauri::command(async)]
 pub fn open_material(
+    window: tauri::WebviewWindow,
     platform: State<'_, NativeDrivers>,
     state: State<'_, AppState>,
     id: String,
+    action: Option<hm_application::documents::FileAction>,
 ) -> Result<(), DriverError> {
-    let path = access(&state, |s| s.material_path(&id))?;
-    let extension = path
-        .extension()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .to_ascii_lowercase();
-    if ![
-        "pdf", "png", "jpg", "jpeg", "gif", "webp", "bmp", "doc", "docx", "xls", "xlsx", "ppt",
-        "pptx", "txt", "md", "csv", "rtf", "odt", "ods", "odp", "webm", "ogg", "mp3", "wav", "m4a",
-        "mp4",
-    ]
-    .contains(&extension.as_str())
-    {
-        return Err(DriverError::invalid_state("external_format_unsupported"));
+    if window.label() != "main" {
+        return Err(DriverError::invalid_state("permission_denied"));
     }
-    platform.external_open.open_file(&path)
+    let action = action.unwrap_or_default();
+    platform.manifest().require(action.capability())?;
+    hm_application::documents::open_material_file(
+        &state.0,
+        &id,
+        action,
+        platform.external_open.as_ref(),
+    )
 }
 #[tauri::command(async)]
 pub fn export_material(

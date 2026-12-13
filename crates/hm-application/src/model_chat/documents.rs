@@ -101,7 +101,10 @@ impl ModelChat {
         case: &str,
         id: &str,
         turn: usize,
+        selected: &[usize],
+        requested_author: Option<&str>,
     ) -> DriverResult<String> {
+        use hm_core::word_comments::{comment_author, DEFAULT_COMMENT_AUTHOR};
         use sha2::{Digest, Sha256};
         let h = self.history()?;
         h.case_session(case, id)?;
@@ -110,21 +113,61 @@ impl ModelChat {
             .get(turn)
             .and_then(|t| t.steps.iter().find_map(|s| s.edit.as_ref()))
             .ok_or_else(|| err("word_edit_anchor"))?;
+        let operation = step.operation.selected(selected)?;
+        let selection =
+            serde_json::to_string(selected).map_err(|_| err("word_review_selection"))?;
+        let receipts = &turns[turn].receipts;
+        if receipts
+            .get("word_selection")
+            .is_some_and(|s| s != &selection)
+        {
+            return Err(err("word_review_selection"));
+        }
         let current = store
             .case_word_bytes(case, &step.material)
             .map_err(core_error)?;
         let digest = format!("{:x}", Sha256::digest(&current));
-        if turns[turn].receipts.contains_key("word_edit") {
+        let legacy_write = !receipts.contains_key("word_selection")
+            && (receipts.contains_key("word_edit") || digest == step.result_digest);
+        if legacy_write && selected.len() != step.operation.len() {
+            return Err(err("word_review_selection"));
+        }
+        let is_comment = matches!(operation, super::agent::WordOperation::Comment { .. });
+        let stored_author = receipts.get("word_author").map(String::as_str);
+        let previous_author = stored_author.or_else(|| {
+            (is_comment && (legacy_write || receipts.contains_key("word_selection")))
+                .then_some(DEFAULT_COMMENT_AUTHOR)
+        });
+        let author = if is_comment {
+            comment_author(
+                requested_author
+                    .or(previous_author)
+                    .unwrap_or(DEFAULT_COMMENT_AUTHOR),
+            )
+            .map_err(core_error)?
+        } else {
+            ""
+        };
+        if previous_author.is_some_and(|previous| previous != author) {
+            return Err(err("word_review_selection"));
+        }
+        if receipts.contains_key("word_edit") {
             return Ok(step.material.clone());
         }
-        if digest == step.result_digest {
+        if receipts.get("word_expected") == Some(&digest)
+            || (receipts.get("word_expected").is_none() && digest == step.result_digest)
+        {
             h.record_word_edit(id, turn, &digest)?;
             return Ok(step.material.clone());
         }
+        if digest != step.digest {
+            return Err(err("word_comment_changed"));
+        }
+        let bytes = operation.apply(&current, author).map_err(core_error)?;
+        let expected = format!("{:x}", Sha256::digest(&bytes));
+        h.prepare_word_edit(id, turn, &selection, author, &expected)?;
         let result = store
-            .update_case_word(case, &step.material, &step.digest, |bytes| {
-                step.operation.apply(bytes)
-            })
+            .update_case_word(case, &step.material, &step.digest, |_| Ok(bytes))
             .map_err(core_error)?;
         h.record_word_edit(id, turn, &result)?;
         Ok(step.material.clone())

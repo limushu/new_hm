@@ -42,7 +42,7 @@ impl CaseReader for WorkspaceCell {
             return Err(super::super::err("word_comment_changed"));
         }
         operation
-            .apply(&bytes)
+            .apply(&bytes, hm_core::word_comments::DEFAULT_COMMENT_AUTHOR)
             .map(|result| format!("{:x}", Sha256::digest(result)))
             .map_err(core_error)
     }

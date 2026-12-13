@@ -188,6 +188,15 @@ try {
   const welcome = page.getByRole('dialog', { name: '欢迎使用案笺', exact: true });
   await welcome.getByRole('button', { name: '开始使用', exact: true }).click();
   await expect(welcome).toHaveCount(0);
+  await page.getByRole('button', { name: '收起主导航' }).click();
+  await page.getByRole('button', { name: '展开主导航' }).click();
+  await page.getByRole('button', { name: '设置', exact: true }).first().click();
+  await page.getByRole('textbox', { name: '默认批注署名' }).fill('样案审阅组');
+  await page.getByRole('button', { name: '保存署名' }).click();
+  await expect
+    .poll(async () => (await invoke('get_settings')).word_comment_author)
+    .toBe('样案审阅组');
+  await page.getByRole('button', { name: '今天', exact: true }).first().click();
   // Launch a general chat from the calendar before entering a case.
   await page.keyboard.press('Control+Shift+J');
   const general = page.getByRole('dialog', { name: '案件助手', exact: true });
@@ -463,14 +472,29 @@ try {
   await reopened.getByLabel('继续追问').fill('验收六处原生批注，请为每个原文段落各加一条。');
   await reopened.getByRole('button', { name: '发送给自定义模型服务' }).click();
   const proposal = reopened.getByRole('region', { name: '原件批注建议' });
-  await expect(proposal.getByRole('button', { name: '将 6 条批注写入原件' })).toBeVisible();
+  await expect(proposal.getByRole('button', { name: '写入所选批注（0）' })).toBeDisabled();
+  await proposal.getByRole('button', { name: '暂不写入' }).click();
+  await proposal.getByRole('button', { name: '审核 6 条批注' }).click();
+  await proposal.getByRole('button', { name: '全选', exact: true }).click();
+  await proposal.getByRole('checkbox', { name: '采纳第 3 条批注' }).uncheck();
+  const author = '核阅 <林> & "姜"';
+  const authorField = proposal.getByRole('textbox', { name: '批注署名' });
+  await expect(authorField).toHaveValue('样案审阅组');
+  await authorField.fill(' ');
+  await expect(proposal.getByRole('button', { name: '写入所选批注（5）' })).toBeDisabled();
+  await authorField.fill(author);
   assert.deepEqual(
     Buffer.from((await invoke('open_word_document', { source })).content, 'base64'),
     Buffer.from(originalBytes),
   );
-  await proposal.getByRole('button', { name: '将 6 条批注写入原件' }).click();
+  await proposal.getByRole('button', { name: '写入所选批注（5）' }).click();
   await expect(proposal.getByRole('button', { name: '已写入 · 打开原件' })).toBeVisible();
   const reviewed = await invoke('open_word_document', { source });
+  assert.deepEqual(
+    reviewed.comments.map((c) => c.author),
+    Array(5).fill(author),
+  );
+  assert.equal((await invoke('get_settings')).word_comment_author, '样案审阅组');
   const wordParts = unzipSync(Buffer.from(reviewed.content, 'base64'));
   const anchors = await page.evaluate(
     ({ main, notes, ns }) => {
@@ -483,6 +507,13 @@ try {
         const keys = ['commentRangeStart', 'commentRangeEnd', 'commentReference'].map((k) =>
           elements(p, k).map((n) => n.getAttributeNS(ns, 'id')),
         );
+        if (keys.every((k) => !k.length))
+          return [
+            elements(p, 't')
+              .map((t) => t.textContent)
+              .join(''),
+            null,
+          ];
         if (keys.some((k) => k.length !== 1 || k[0] !== keys[0][0]))
           throw Error('invalid native comment range');
         return [
@@ -501,20 +532,91 @@ try {
   );
   assert.deepEqual(
     anchors,
-    originalParagraphs.map((p, i) => [p, '核验原始凭证 ' + (i + 1)]),
+    originalParagraphs.map((p, i) => [p, i === 2 ? null : '核验原始凭证 ' + (i + 1)]),
   );
   const saved = await invoke('model_history_open', { id: agentSession.id });
-  await invoke('apply_chat_word_edit', { caseId: id, id: agentSession.id, turn: saved.length - 1 });
+  assert.equal(saved.at(-1).receipts.word_author, author);
+  const approved = [0, 1, 3, 4, 5];
+  await invoke('apply_chat_word_edit', {
+    caseId: id,
+    id: agentSession.id,
+    turn: saved.length - 1,
+    selected: approved,
+  });
+  await assert.rejects(() =>
+    invoke('apply_chat_word_edit', {
+      caseId: id,
+      id: agentSession.id,
+      turn: saved.length - 1,
+      selected: approved,
+      author: '另一署名',
+    }),
+  );
+  await assert.rejects(() =>
+    invoke('apply_chat_word_edit', {
+      caseId: id,
+      id: agentSession.id,
+      turn: saved.length - 1,
+      selected: [0, 1, 2, 3, 4, 5],
+    }),
+  );
   assert.equal((await invoke('open_word_document', { source })).digest, reviewed.digest);
   await assert.rejects(() =>
     invoke('apply_chat_word_edit', {
       caseId: crypto.randomUUID(),
       id: agentSession.id,
       turn: saved.length - 1,
+      selected: approved,
     }),
   );
   console.log(
-    'PASS: preview, confirm, six native Word anchor ranges, unchanged body, original material identity, retry and case isolation.',
+    'PASS: explicit selection, five approved native Word ranges, untouched rejected paragraph, original identity, retry and case isolation.',
+  );
+  await proposal.getByRole('button', { name: '已写入 · 打开原件' }).click();
+  const doc = page.getByRole('dialog', { name: 'Word 文档 · ' + originalName });
+  const review = doc.getByRole('complementary', { name: '文档批注' });
+  await expect(review.getByRole('button', { name: /查看第/ })).toHaveCount(5);
+  await expect(review.getByText(author, { exact: false })).toHaveCount(5);
+  await review.getByRole('button', { name: '查看第 2 条批注' }).click();
+  await expect(review.getByText('此条批注的原文位置暂时无法定位。')).toHaveCount(0);
+  await expect(doc.locator('.docx-text-highlight--active').first()).toBeVisible();
+  await doc.getByRole('button', { name: '收起文档批注' }).click();
+  const activeMark = doc.locator('.docx-text-highlight--active').first();
+  await activeMark.scrollIntoViewIfNeeded();
+  const bounds = await activeMark.boundingBox();
+  assert.ok(bounds);
+  await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await expect(review.getByRole('button', { name: '查看第 2 条批注' })).toHaveAttribute(
+    'aria-current',
+    'true',
+  );
+  await doc.getByRole('button', { name: '编辑', exact: true }).click();
+  await expect(review.getByRole('button', { name: /查看第/ })).toHaveCount(5);
+  const editorBody = doc
+    .locator('[contenteditable=true]')
+    .filter({ hasText: originalParagraphs[0] })
+    .first();
+  await editorBody.click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.insertText(' 已复核。');
+  await doc.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(doc.getByRole('button', { name: '编辑', exact: true })).toBeEnabled();
+  const revised = await invoke('open_word_document', { source });
+  assert.equal(revised.comments.length, 5);
+  assert.ok(revised.comments.every((c) => c.author === author));
+  assert.deepEqual(
+    revised.comments.map((c) => [c.id, c.author, c.text, c.paragraph]),
+    reviewed.comments.map((c) => [c.id, c.author, c.text, c.paragraph]),
+  );
+  assert.ok(revised.comments.every((c) => c.quote.includes(originalParagraphs[c.paragraph])));
+  assert.ok(
+    strFromU8(unzipSync(Buffer.from(revised.content, 'base64'))['word/document.xml']).includes(
+      '已复核。',
+    ),
+  );
+  await doc.getByRole('button', { name: '关闭 Word 文档' }).click();
+  console.log(
+    'PASS: visible and navigable document annotations in reading and editing, preserved after an actual edit and save.',
   );
   if (process.argv.includes('--website')) await verifyWebsiteResume(reopened, root);
   console.log(

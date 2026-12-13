@@ -317,6 +317,7 @@ impl Store {
             "update_endpoint",
             "theme",
             "accent_color",
+            "word_comment_author",
         ];
         let device_settings = self.settings()?;
         let device_deliveries = if portable {

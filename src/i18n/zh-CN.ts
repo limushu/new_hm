@@ -111,6 +111,10 @@ export const operationMessages: Record<string, string> = {
   word_edit_anchor: '修改的原文无法唯一定位，或跨越了文档中的字段或批注边界。',
   word_edit_single_target: '本地修改每次处理一份 Word，请移除其他原文件。',
   word_comment_target: '请选择本案中的一份 Word 原件。',
+  word_comment_author: '请填写 1 至 80 个字符的批注署名，使用单行文字。',
+  word_review_loss:
+    '此次编辑无法保留原文件的全部批注或锚点。原件已保留，可使用系统打开方式继续修改。',
+  word_review_selection: '请核对本轮勾选的建议和署名。重新打开本轮记录可以继续已确认的写入。',
   word_comment_changed: '原件已有新版本。请先保留当前改动，再打开最新版本核对。',
   word_comment_format: '无法在这份 Word 文件中安全地添加批注。',
   word_comment_anchor: '引文无法唯一对应到原文中的一个段落。',

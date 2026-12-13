@@ -2,9 +2,23 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom';
 import { DocxEditor, type DocxEditorRef } from '@docx-editor.dev/react';
 import zhCN from '@docx-editor.dev/i18n/zh-CN';
-import { Download, FileText, Pencil, Save, X } from 'lucide-react';
+import {
+  Download,
+  FileText,
+  Pencil,
+  Save,
+  X,
+  Maximize2,
+  Minimize2,
+  Ellipsis,
+  MessageSquareText,
+} from 'lucide-react';
 import { useBackNavigation } from '../../components/useBackNavigation';
-import type { SaveAction, WordSource } from '../../domain/types';
+import type { SaveAction, WordSource, WordCommentAnchor } from '../../domain/types';
+import WordComments from './WordComments';
+import FileActions from './FileActions';
+import { useSubsystems } from '../../platform/SubsystemProvider';
+import { supports } from '../../platform/subsystems';
 import { errorMessage } from '../../services/errors';
 import { command } from '../../services/repository';
 import '@docx-editor.dev/react/styles.css';
@@ -36,7 +50,19 @@ export default function WordWorkspace({
   const editor = useRef<DocxEditorRef>(null);
   const writing = useRef(false);
   const revision = useRef(0);
-  const [snapshot, setSnapshot] = useState<{ bytes: Uint8Array<ArrayBuffer>; digest: string }>();
+  const [snapshot, setSnapshot] = useState<{
+    bytes: Uint8Array<ArrayBuffer>;
+    digest: string;
+    comments: WordCommentAnchor[] | null;
+  }>();
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [expanded, setExpanded] = useState(modal);
+  const [filesOpen, setFilesOpen] = useState(false);
+  const fileMenu = useRef<HTMLDivElement>(null);
+  const [canvas, setCanvas] = useState<HTMLDivElement | null>(null);
+  const [instance, setInstance] = useState<ReturnType<DocxEditorRef['getEditor']>>(null);
+  const { manifest } = useSubsystems();
+  const canOpenFile = file.source.kind === 'caseMaterial' && supports(manifest, 'external-open');
   const [editing, setEditing] = useState(false);
   const [ready, setReady] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -47,11 +73,14 @@ export default function WordWorkspace({
     let live = true;
     command('open_word_document', { source: file.source })
       .then((result) => {
-        if (live)
+        if (live) {
+          setCommentsOpen(!!result.comments?.length);
           setSnapshot({
             bytes: Uint8Array.from(atob(result.content), (ch) => ch.charCodeAt(0)),
             digest: result.digest,
+            comments: result.comments === undefined ? [] : result.comments,
           });
+        }
       })
       .catch((e) => {
         if (live) setError(errorMessage(e));
@@ -68,10 +97,18 @@ export default function WordWorkspace({
   ]);
   useLayoutEffect(() => {
     const dialog = host.current!;
-    if (modal || editing) dialog.showModal();
+    if (expanded) dialog.showModal();
     else dialog.show();
     return () => dialog.close();
-  }, [modal, editing]);
+  }, [expanded]);
+  useEffect(() => {
+    if (!filesOpen) return;
+    const dismiss = (e: PointerEvent) => {
+      if (!fileMenu.current?.contains(e.target as Node)) setFilesOpen(false);
+    };
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, [filesOpen]);
   useEffect(() => {
     if (!dirty) return;
     const guard = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -104,6 +141,12 @@ export default function WordWorkspace({
         setConfirmClose(false);
         setEditing(false);
       }
+      const saved = await command('open_word_document', { source: file.source });
+      if (saved.digest !== digest) throw Error('文件有更新，请重新打开查看当前版本。');
+      setSnapshot(
+        (previous) =>
+          previous && { ...previous, comments: saved.comments === undefined ? [] : saved.comments },
+      );
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -138,6 +181,52 @@ export default function WordWorkspace({
         <FileText size={18} aria-hidden="true" />
         <strong title={file.name}>{file.name}</strong>
         {dirty && <small>未保存</small>}
+        <button
+          type="button"
+          className="word-comments-toggle"
+          aria-label={'文档批注（' + (snapshot?.comments?.length ?? 0) + '）'}
+          aria-expanded={commentsOpen}
+          onClick={() => setCommentsOpen((v) => !v)}
+        >
+          <MessageSquareText size={16} />
+          <span>批注</span>
+          {snapshot?.comments?.length || ''}
+        </button>
+        {!modal && (
+          <button
+            type="button"
+            className="word-icon"
+            aria-label={expanded ? '恢复并排阅读' : '专注文档，隐藏其他面板'}
+            title={expanded ? '恢复并排阅读' : '专注文档'}
+            onClick={() => setExpanded((v) => !v)}
+          >
+            {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+          </button>
+        )}
+        {canOpenFile && file.source.kind === 'caseMaterial' && (
+          <div className="word-file-menu" ref={fileMenu}>
+            <button
+              type="button"
+              className="word-icon"
+              aria-label="文件操作"
+              aria-haspopup="menu"
+              aria-expanded={filesOpen}
+              disabled={dirty || busy}
+              onClick={() => setFilesOpen((v) => !v)}
+            >
+              <Ellipsis size={18} />
+            </button>
+            {filesOpen && (
+              <div role="menu" aria-label="文件操作">
+                <FileActions
+                  id={file.source.id}
+                  onSelect={() => setFilesOpen(false)}
+                  onError={setError}
+                />
+              </div>
+            )}
+          </div>
+        )}
         {file.source.kind === 'chatOutput' && (
           <button
             type="button"
@@ -162,7 +251,14 @@ export default function WordWorkspace({
             {busy ? '保存中' : '保存'}
           </button>
         ) : (
-          <button type="button" disabled={!ready} onClick={() => setEditing(true)}>
+          <button
+            type="button"
+            disabled={!ready}
+            onClick={() => {
+              setEditing(true);
+              setExpanded(true);
+            }}
+          >
             <Pencil size={15} />
             编辑
           </button>
@@ -187,32 +283,51 @@ export default function WordWorkspace({
           </button>
         </div>
       )}
+      {snapshot?.comments === null && (
+        <p className="word-message" role="alert">
+          部分批注格式无法读取，可从文件操作选择 Word 或 WPS 查看原件。
+        </p>
+      )}
       {snapshot ? (
-        <div className="word-canvas">
-          <DocxEditor
-            ref={editor}
-            document={snapshot.bytes}
-            title={file.name}
-            mode={editing ? 'edit' : 'view'}
-            fonts={browserFonts}
-            localFonts="detect"
-            locale="zh-CN"
-            i18n={zhCN}
-            rulers={false}
-            fontNotice={false}
-            menu={false}
-            navigation={false}
-            zoomMode="auto"
-            chrome={editing}
-            onReady={() => setReady(true)}
-            onSave={() => void persist()}
-            onChange={(change) => {
-              if (editing && !change.source) {
-                revision.current++;
-                setDirty(true);
-              }
-            }}
-          />
+        <div className={'word-desk' + (commentsOpen ? ' has-comments' : '')}>
+          <div className="word-canvas" ref={setCanvas}>
+            <DocxEditor
+              ref={editor}
+              document={snapshot.bytes}
+              title={file.name}
+              mode={editing ? 'edit' : 'view'}
+              fonts={browserFonts}
+              localFonts="detect"
+              locale="zh-CN"
+              i18n={zhCN}
+              rulers={false}
+              fontNotice={false}
+              menu={false}
+              navigation={false}
+              zoomMode="auto"
+              chrome={editing}
+              onReady={() => {
+                setReady(true);
+                setInstance(editor.current?.getEditor() ?? null);
+              }}
+              onSave={() => void persist()}
+              onChange={(change) => {
+                if (editing && !change.source) {
+                  revision.current++;
+                  setDirty(true);
+                }
+              }}
+            />
+          </div>
+          {snapshot.comments && (
+            <WordComments
+              editor={instance}
+              notes={snapshot.comments}
+              open={commentsOpen}
+              setOpen={setCommentsOpen}
+              canvas={canvas}
+            />
+          )}
         </div>
       ) : (
         !error && (

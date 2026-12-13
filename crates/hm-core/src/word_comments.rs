@@ -16,6 +16,20 @@ const COMMENT_REL: &str =
 const COMMENT_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml";
 const MAX: u64 = 32 * 1024 * 1024;
+pub const DEFAULT_COMMENT_AUTHOR: &str = "案笺案件助手";
+
+pub fn comment_author(name: &str) -> Result<&str> {
+    let trimmed = name.trim();
+    if trimmed.is_empty()
+        || trimmed.encode_utf16().count() > 80
+        || name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}'))
+    {
+        return Err(Error::Validation("word_comment_author".into()));
+    }
+    Ok(trimmed)
+}
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WordComment {
@@ -82,7 +96,162 @@ fn body_paragraphs<'a>(doc: &'a Document<'a>) -> Vec<(Node<'a, 'a>, String)> {
         })
         .collect()
 }
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocumentComment {
+    pub id: String,
+    pub author: String,
+    pub text: String,
+    pub quote: String,
+    pub paragraph: Option<usize>,
+    pub offset: usize,
+}
+
+/// Read anchored review content from the OOXML package, including files imported from Word.
+pub fn read_comments(bytes: &[u8]) -> Result<Vec<DocumentComment>> {
+    let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|_| invalid())?;
+    let rel_name = "word/_rels/document.xml.rels";
+    if zip.index_for_name(rel_name).is_none() {
+        return Ok(vec![]);
+    }
+    let rels = read_part(&mut zip, rel_name)?;
+    let relations = parse(&rels)?;
+    let Some(relation) = relations.descendants().find(|n| {
+        n.has_tag_name((REL, "Relationship")) && n.attribute("Type") == Some(COMMENT_REL)
+    }) else {
+        return Ok(vec![]);
+    };
+    let target = relation.attribute("Target").ok_or_else(invalid)?;
+    let path = if let Some(absolute) = target.strip_prefix("/word/") {
+        format!("word/{absolute}")
+    } else {
+        format!("word/{target}")
+    };
+    if relation.attribute("TargetMode") == Some("External")
+        || path.contains(['\\', ':'])
+        || path
+            .split('/')
+            .any(|p| p.is_empty() || p == ".." || p == ".")
+    {
+        return Err(invalid());
+    }
+    let notes = read_part(&mut zip, &path)?;
+    let notes = parse(&notes)?;
+    let main = read_part(&mut zip, "word/document.xml")?;
+    let main = parse(&main)?;
+    let mut text = String::new();
+    let mut starts = BTreeMap::new();
+    let mut ends = BTreeMap::new();
+    let mut count = 0usize;
+    let mut paragraph = 0usize;
+    let mut offset = 0usize;
+    let body = main
+        .descendants()
+        .find(|n| n.has_tag_name((WORD, "body")))
+        .ok_or_else(invalid)?;
+    for n in body
+        .descendants()
+        .filter(|n| n.is_element() && n.tag_name().namespace() == Some(WORD))
+    {
+        match n.tag_name().name() {
+            "p" => {
+                if count > 0 {
+                    text.push('\n');
+                }
+                paragraph = count;
+                count += 1;
+                offset = 0;
+            }
+            "t" | "tab" | "br" | "cr" => {
+                let segment = match n.tag_name().name() {
+                    "tab" => "\t",
+                    "br" | "cr" => "\n",
+                    _ => n.text().unwrap_or_default(),
+                };
+                offset += segment.encode_utf16().count();
+                text.push_str(segment);
+            }
+            "commentRangeStart" => {
+                if let Some(id) = n.attribute((WORD, "id")) {
+                    starts.insert(id, (paragraph, offset, text.len()));
+                }
+            }
+            "commentRangeEnd" => {
+                if let Some(id) = n.attribute((WORD, "id")) {
+                    ends.insert(id, text.len());
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut result = Vec::new();
+    let mut total_quoted_bytes = 0;
+    for n in notes
+        .root_element()
+        .children()
+        .filter(|n| n.has_tag_name((WORD, "comment")))
+    {
+        let Some(id) = n.attribute((WORD, "id")) else {
+            continue;
+        };
+        let entry = starts.get(id);
+        let quote = entry
+            .and_then(|(_, _, start)| ends.get(id).and_then(|end| text.get(*start..*end)))
+            .unwrap_or_default();
+        total_quoted_bytes += quote.len() as u64;
+        if total_quoted_bytes > MAX || result.len() >= 8192 {
+            return Err(invalid());
+        }
+        let paragraphs = n
+            .descendants()
+            .filter(|n| n.has_tag_name((WORD, "p")))
+            .map(|p| {
+                p.descendants()
+                    .filter(|r| r.has_tag_name((WORD, "t")))
+                    .filter_map(|r| r.text())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>();
+        result.push(DocumentComment {
+            id: id.to_owned(),
+            author: n.attribute((WORD, "author")).unwrap_or_default().to_owned(),
+            text: paragraphs.join("\n"),
+            quote: quote.to_owned(),
+            paragraph: entry.map(|v| v.0),
+            offset: entry.map_or(0, |v| v.1),
+        });
+    }
+    Ok(result)
+}
+pub fn preserve_review(original: &[u8], edited: &[u8]) -> Result<()> {
+    let conflict = || Error::Validation("word_review_loss".into());
+    let before = read_comments(original).map_err(|_| conflict())?;
+    if before.is_empty() {
+        return Ok(());
+    }
+    let after: BTreeMap<_, _> = read_comments(edited)
+        .map_err(|_| conflict())?
+        .into_iter()
+        .map(|c| (c.id.clone(), c))
+        .collect();
+    for old in before {
+        let current = after.get(&old.id).ok_or_else(conflict)?;
+        if old.text != current.text
+            || old.author != current.author
+            || (!old.quote.is_empty() && current.quote.is_empty())
+        {
+            return Err(conflict());
+        }
+    }
+    Ok(())
+}
 pub fn apply(bytes: &[u8], notes: &[WordComment]) -> Result<Vec<u8>> {
+    apply_with_author(bytes, notes, DEFAULT_COMMENT_AUTHOR)
+}
+
+pub fn apply_with_author(bytes: &[u8], notes: &[WordComment], author: &str) -> Result<Vec<u8>> {
+    let author = quick_xml::escape::escape(comment_author(author)?);
     if bytes.len() as u64 > MAX || notes.is_empty() || notes.len() > 32 {
         return Err(invalid());
     }
@@ -177,7 +346,7 @@ pub fn apply(bytes: &[u8], notes: &[WordComment]) -> Result<Vec<u8>> {
             .children()
             .filter(|c| c.is_element() && !c.has_tag_name((WORD, "pPr")));
         let first = content.next().ok_or_else(invalid)?;
-        let last = content.last().unwrap_or(first);
+        let last = content.next_back().unwrap_or(first);
         while used.contains(&number) {
             number = number.checked_add(1).ok_or_else(invalid)?;
         }
@@ -191,7 +360,7 @@ pub fn apply(bytes: &[u8], notes: &[WordComment]) -> Result<Vec<u8>> {
             ));
         edits.entry(last.range().end).or_default().insert_str(0,&format!("<w:commentRangeEnd xmlns:w=\"{WORD}\" w:id=\"{id}\"/><w:r xmlns:w=\"{WORD}\"><w:commentReference w:id=\"{id}\"/></w:r>"));
         let body = quick_xml::escape::escape(comment);
-        new_comments.push_str(&format!("<w:comment xmlns:w=\"{WORD}\" w:id=\"{id}\" w:author=\"案笺案件助手\"><w:p><w:r><w:t xml:space=\"preserve\">{body}</w:t></w:r></w:p></w:comment>"));
+        new_comments.push_str(&format!("<w:comment xmlns:w=\"{WORD}\" w:id=\"{id}\" w:author=\"{author}\"><w:p><w:r><w:t xml:space=\"preserve\">{body}</w:t></w:r></w:p></w:comment>"));
     }
     let mut annotated = main.clone();
     for (pos, insert) in edits.into_iter().rev() {
@@ -358,7 +527,7 @@ pub fn replace_text(bytes: &[u8], changes: &[Replacement]) -> Result<Vec<u8>> {
             ));
         }
     }
-    patches.sort_by(|a, b| (b.0.start, b.1).cmp(&(a.0.start, a.1)));
+    patches.sort_by_key(|patch| std::cmp::Reverse((patch.0.start, patch.1)));
     let mut changed = main.clone();
     let mut i = 0;
     while i < patches.len() {
@@ -402,8 +571,15 @@ impl Store {
         expected_digest: &str,
         notes: &[WordComment],
     ) -> Result<()> {
-        self.update_case_word(case, id, expected_digest, |original| apply(original, notes))
-            .map(|_| ())
+        let author = self.setting("word_comment_author")?;
+        self.update_case_word(case, id, expected_digest, |original| {
+            apply_with_author(
+                original,
+                notes,
+                author.as_deref().unwrap_or(DEFAULT_COMMENT_AUTHOR),
+            )
+        })
+        .map(|_| ())
     }
     pub fn update_case_word(
         &self,

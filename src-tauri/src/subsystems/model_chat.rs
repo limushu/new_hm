@@ -118,13 +118,20 @@ pub fn apply_chat_word_edit(
     case_id: String,
     id: String,
     turn: usize,
+    selected: Vec<usize>,
+    author: Option<String>,
 ) -> DriverResult<String> {
     local(&window)?;
     let app = window.state::<crate::AppState>();
     let store = app.0.lock()?;
-    window
-        .state::<ModelChat>()
-        .apply_word_edit(&store, &case_id, &id, turn)
+    window.state::<ModelChat>().apply_word_edit(
+        &store,
+        &case_id,
+        &id,
+        turn,
+        &selected,
+        author.as_deref(),
+    )
 }
 #[tauri::command(async)]
 pub fn archive_chat_transcript(

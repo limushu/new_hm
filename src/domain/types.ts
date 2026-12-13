@@ -129,11 +129,22 @@ export interface CaseInput {
   statusId: string;
 }
 export type ProceedingInput = Pick<Proceeding, 'id' | 'stage' | 'caseNumber' | 'court' | 'judge'>;
+export interface WordCommentAnchor {
+  id: string;
+  author: string;
+  text: string;
+  quote: string;
+  paragraph: number | null;
+  offset: number;
+}
 export type WordSource =
   | { kind: 'caseMaterial'; caseId: string; id: string }
   | { kind: 'chatOutput'; caseId: string; id: string; turn: number; name: string };
 export interface Commands {
-  open_word_document: { args: { source: WordSource }; result: { content: string; digest: string } };
+  open_word_document: {
+    args: { source: WordSource };
+    result: { content: string; digest: string; comments: WordCommentAnchor[] | null };
+  };
   save_word_document: {
     args: { source: WordSource; expected: string; content: string };
     result: string;
@@ -142,7 +153,10 @@ export interface Commands {
     args: { caseId: string; id: string; turn: number; name: string };
     result: boolean;
   };
-  apply_chat_word_edit: { args: { caseId: string; id: string; turn: number }; result: string };
+  apply_chat_word_edit: {
+    args: { caseId: string; id: string; turn: number; selected: number[]; author?: string };
+    result: string;
+  };
   archive_chat_document: {
     args: { caseId: string; id: string; turn: number; name: string };
     result: string;
@@ -402,7 +416,10 @@ export interface Commands {
     result: ImportReport;
   };
   material_preview: { args: { id: string }; result: string };
-  open_material: { args: { id: string }; result: null };
+  open_material: {
+    args: { id: string; action?: 'open' | 'reveal' | 'chooseApplication' };
+    result: null;
+  };
   export_material: { args: { id: string }; result: boolean };
   save_contact: {
     args: {

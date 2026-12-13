@@ -17,6 +17,7 @@ import ResearchSettings from '../research/ResearchSettings';
 import SyncSettings from './SyncSettings';
 import DeviceAgendaSettings from './DeviceAgendaSettings';
 import AccentPicker from './AccentPicker';
+import CommentAuthorField, { defaultCommentAuthor } from '../materials/CommentAuthorField';
 import { useAction } from '../../components/useAction';
 import metadata from '../../../package.json';
 import { useTheme } from '../../components/ThemeProvider';
@@ -51,6 +52,8 @@ export default function Settings({
   const [privacy, setPrivacy] = useState(false);
   const [guide, setGuide] = useState(false);
   const [endpoint, setEndpoint] = useState('');
+  const [authorDraft, setAuthorDraft] = useState<string>();
+  const savedAuthor = settings.word_comment_author ?? defaultCommentAuthor;
   const { busy, error, run } = useAction();
   const { theme, setTheme } = useTheme();
   useEffect(() => {
@@ -174,6 +177,25 @@ export default function Settings({
         </div>
       </section>
       <AccountSettings />
+      <section className="settings-section">
+        <h2>文档审阅</h2>
+        <div className="comment-author-settings">
+          <CommentAuthorField
+            label="默认批注署名"
+            value={authorDraft ?? savedAuthor}
+            onChange={setAuthorDraft}
+          />
+          <Button
+            disabled={busy || !authorDraft?.trim() || authorDraft.trim() === savedAuthor}
+            onClick={() => void setting('word_comment_author', authorDraft!.trim())}
+          >
+            保存署名
+          </Button>
+        </div>
+        <p className="field-hint">
+          此设备新写入的 Word 批注使用这个名字。审核时可单独更改当次署名。
+        </p>
+      </section>
       <ResearchSettings />
       <SyncSettings />
       <section className="settings-section">

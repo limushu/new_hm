@@ -420,6 +420,27 @@ impl HistoryStore {
         }
         Ok(())
     }
+    pub(super) fn prepare_word_edit(
+        &self,
+        id: &str,
+        turn: usize,
+        selection: &str,
+        author: &str,
+        expected: &str,
+    ) -> DriverResult<()> {
+        let changed = self.open()?.execute(
+            "UPDATE turns SET receipts=json_set(receipts,'$.word_selection',?1,'$.word_author',?2,'$.word_expected',?3)
+             WHERE seq=(SELECT seq FROM turns WHERE session_id=?4 ORDER BY seq LIMIT 1 OFFSET ?5)
+               AND (json_extract(receipts,'$.word_selection') IS NULL OR json_extract(receipts,'$.word_selection')=?1)
+               AND (json_extract(receipts,'$.word_author') IS NULL OR json_extract(receipts,'$.word_author')=?2)
+               AND (json_extract(receipts,'$.word_expected') IS NULL OR json_extract(receipts,'$.word_expected')=?3)",
+            params![selection, author, expected, id, i64::try_from(turn).map_err(storage)?],
+        ).map_err(storage)?;
+        if changed != 1 {
+            return Err(err("word_review_selection"));
+        }
+        Ok(())
+    }
     pub fn receipt(&self, id: &str, turn: usize, kind: &str) -> DriverResult<()> {
         let (path, label) = match kind {
             "task" => ("$.task", "已添加到本案待办"),
