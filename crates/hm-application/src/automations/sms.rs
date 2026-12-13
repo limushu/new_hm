@@ -48,12 +48,22 @@ impl DeliveryState {
         }
     }
 }
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Counts {
     pub overdue: usize,
     pub today: usize,
     pub upcoming: usize,
     pub undated: usize,
+}
+impl From<&Digest> for Counts {
+    fn from(digest: &Digest) -> Self {
+        Self {
+            overdue: digest.overdue,
+            today: digest.today,
+            upcoming: digest.upcoming,
+            undated: digest.undated,
+        }
+    }
 }
 pub struct PendingSms {
     pub owner: String,
@@ -155,12 +165,7 @@ impl ScheduledTasks {
         Ok(())
     }
     pub(super) fn enqueue(db: &Connection, digest: &Digest) -> Result<()> {
-        let counts = Counts {
-            overdue: digest.overdue,
-            today: digest.today,
-            upcoming: digest.upcoming,
-            undated: digest.undated,
-        };
+        let counts = Counts::from(digest);
         db.execute(
             "INSERT OR IGNORE INTO sms_outbox(day,owner,binding,counts,state,due)
             SELECT ?1,owner,binding,?2,'queued',0 FROM sms_recipient WHERE enabled=1",

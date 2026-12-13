@@ -219,6 +219,8 @@ pub fn run() {
             subsystems::automations::digest_sms_settings,
             #[cfg(desktop)]
             subsystems::automations::digest_wechat_settings,
+            #[cfg(desktop)]
+            subsystems::automations::personal::personal_wechat,
             subsystems::agenda::agenda_status,
             subsystems::agenda::agenda_refresh,
             subsystems::agenda::agenda_request_notifications,

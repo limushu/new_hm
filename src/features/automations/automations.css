@@ -131,6 +131,11 @@
   color: var(--muted);
   font-size: var(--text-sm);
 }
+.personal-qr {
+  display: grid;
+  place-items: center;
+  margin-block: 12px;
+}
 @media (max-width: 540px) {
   .automation-run {
     display: block;

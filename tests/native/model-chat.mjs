@@ -289,13 +289,19 @@ try {
   assert.equal(manualDigest.runs.length, 1);
   assert.equal(manualDigest.recipient, null);
   assert.deepEqual(manualDigest.deliveries, []);
-  const wechat = schedulePage.getByRole('region', { name: '微信提醒', exact: true });
-  await expect(wechat.getByRole('button', { name: '登录案笺' })).toBeVisible();
-  await assert.rejects(invoke('digest_wechat_settings', { request: { action: 'begin' } }), (e) =>
-    String(e).includes('wechat_sign_in'),
+  const wechat = schedulePage.getByRole('region', { name: '个人微信提醒', exact: true });
+  await expect(wechat.getByRole('button', { name: '扫码连接微信' })).toBeVisible();
+  assert.deepEqual(await invoke('personal_wechat', { request: { action: 'status' } }), {
+    paired: false,
+    enabled: false,
+    active: false,
+    receipts: [],
+  });
+  await assert.rejects(invoke('personal_wechat', { request: { action: 'test' } }), (e) =>
+    String(e).includes('personal_binding_changed'),
   );
   console.log(
-    'PASS: manual generation persists locally, SMS and WeChat require opt-in and an authenticated account.',
+    'PASS: manual generation persists locally, SMS is opt-in and personal WeChat requires pairing and separate scheduled consent.',
   );
 
   await page.getByRole('button', { name: '收起主导航' }).click();

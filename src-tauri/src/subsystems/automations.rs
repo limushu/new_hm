@@ -1,4 +1,5 @@
 mod messages;
+pub mod personal;
 mod wechat;
 use crate::AppState;
 use hm_application::automations::{AutomationStatus, ScheduledTasks};
@@ -11,6 +12,7 @@ pub struct Automations {
     sms_edits: hm_runtime::ActivityGate,
     digest_updates: hm_runtime::ActivityGate,
     digest_dirty: std::sync::atomic::AtomicBool,
+    personal_send: Mutex<()>,
 }
 fn open(app: &tauri::App) -> Result<ScheduledTasks, Box<dyn std::error::Error>> {
     let dir = app
@@ -18,13 +20,16 @@ fn open(app: &tauri::App) -> Result<ScheduledTasks, Box<dyn std::error::Error>> 
         .data_directory
         .join("automations");
     std::fs::create_dir_all(&dir)?;
-    Ok(ScheduledTasks::open(&dir.join("schedules.sqlite3"))?)
+    let schedules = ScheduledTasks::open(&dir.join("schedules.sqlite3"))?;
+    schedules.recover_personal()?;
+    Ok(schedules)
 }
 pub fn setup(app: &tauri::App) {
     app.manage(Automations {
         sms_edits: Default::default(),
         digest_updates: Default::default(),
         digest_dirty: Default::default(),
+        personal_send: Default::default(),
         tasks: open(app)
             .map(Mutex::new)
             .map_err(|e| format!("无法打开本机定时任务记录：{e}")),
@@ -41,16 +46,26 @@ impl Automations {
 }
 pub fn tick(app: &AppHandle, manual: bool) -> Result<(), String> {
     let state = app.state::<Automations>();
+    let scope = if !manual && state.lock()?.inbox().map_err(|e| e.to_string())?.is_some() {
+        personal::owner(app).ok()
+    } else {
+        None
+    };
     let changed = state
         .lock()?
-        .run(chrono::Local::now().naive_local(), manual, || {
-            let data = app.state::<AppState>();
-            let store = data
-                .0
-                .lock()
-                .map_err(|_| hm_core::Error::Validation("案件工作区暂不可用".into()))?;
-            store.outstanding_tasks()
-        })
+        .run_for_owner(
+            chrono::Local::now().naive_local(),
+            manual,
+            scope.as_deref(),
+            || {
+                let data = app.state::<AppState>();
+                let store = data
+                    .0
+                    .lock()
+                    .map_err(|_| hm_core::Error::Validation("案件工作区暂不可用".into()))?;
+                store.outstanding_tasks()
+            },
+        )
         .map_err(|e| e.to_string())?;
     if changed {
         let _ = app.emit("daily-digest-changed", ());

@@ -12,6 +12,8 @@ use std::sync::Arc;
 pub(crate) use windows::identity::receive_callback;
 
 pub struct NativeDrivers {
+    #[cfg(desktop)]
+    pub personal_inbox: Option<Arc<dyn hm_application::automations::personal::PersonalInboxDriver>>,
     pub host: Arc<dyn HostDriver>,
     pub external_open: Box<dyn ExternalOpenDriver>,
     pub local_filesystem: Box<dyn LocalFilesystemDriver>,
@@ -34,6 +36,12 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(desktop)]
     #[allow(unused_mut)]
     let mut drivers = NativeDrivers {
+        #[cfg(windows)]
+        personal_inbox: Some(Arc::new(windows::personal_wechat::Wechat::new(
+            vault.clone(),
+        ))),
+        #[cfg(not(windows))]
+        personal_inbox: None,
         host: Arc::new(desktop::DesktopPlatform(app.handle().clone())),
         external_open: Box::new(desktop::DesktopPlatform(app.handle().clone())),
         local_filesystem: Box::new(desktop::DesktopPlatform(app.handle().clone())),

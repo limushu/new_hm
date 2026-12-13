@@ -1,6 +1,7 @@
 pub mod calendar;
 pub mod cloud;
 pub mod identity;
+pub mod personal_wechat;
 pub mod recording;
 pub mod speech;
 #[cfg(test)]
@@ -102,6 +103,7 @@ pub fn manifest() -> hm_runtime::RuntimeManifest {
     for sub in &mut m.subsystems {
         let cap = match sub.id {
             SubsystemId::Documents => Capability::ChooseApplication,
+            SubsystemId::Maintenance => Capability::PersonalWechat,
             SubsystemId::Identity => Capability::AccountLogin,
             SubsystemId::Speech => Capability::TranscribeAudio,
             SubsystemId::Agenda => Capability::SystemCalendar,

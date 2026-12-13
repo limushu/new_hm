@@ -68,3 +68,30 @@ export const scheduledTasks = {
     nativeInvoke<ScheduledTaskStatus>('digest_sms_settings', { request: { action: 'unlink' } }),
   watch: (notify: () => void) => watchNativeEvent('daily-digest-changed', notify),
 };
+
+export type DigestPlanner = { provider: string; connection: string };
+export type InboxStatus = {
+  problem?: string | null;
+  paired: boolean;
+  enabled: boolean;
+  active: boolean;
+  planner?: DigestPlanner | null;
+  receipts: { day: string; state: string }[];
+};
+export type PairingResult =
+  | { stage: 'scan'; id: string; content: string }
+  | { stage: 'waiting' | 'scanned' | 'pin' | 'connected' | 'expired' };
+export const personalWechat = {
+  status: () => nativeInvoke<InboxStatus>('personal_wechat', { request: { action: 'status' } }),
+  start: () => nativeInvoke<PairingResult>('personal_wechat', { request: { action: 'start' } }),
+  poll: (id: string, pin?: string) =>
+    nativeInvoke<PairingResult>('personal_wechat', { request: { action: 'poll', id, pin } }),
+  cancel: (id: string) =>
+    nativeInvoke<void>('personal_wechat', { request: { action: 'cancel', id } }),
+  authorize: (enabled: boolean, planner: DigestPlanner | null) =>
+    nativeInvoke<InboxStatus>('personal_wechat', {
+      request: { action: 'authorize', enabled, planner },
+    }),
+  test: () => nativeInvoke<{ state: string }>('personal_wechat', { request: { action: 'test' } }),
+  unlink: () => nativeInvoke<InboxStatus>('personal_wechat', { request: { action: 'unlink' } }),
+};

@@ -52,7 +52,11 @@ async function desktopPreview(page: Page, documentContent: string | null = null)
                   {
                     id: 'maintenance',
                     state: 'ready',
-                    capabilities: ['background-maintenance', 'daily-task-digest'],
+                    capabilities: [
+                      'background-maintenance',
+                      'daily-task-digest',
+                      'personal-wechat',
+                    ],
                   },
                   { id: 'identity', state: 'ready', capabilities: ['account-login'] },
                   { id: 'documents', state: 'ready', capabilities: ['external-open'] },
@@ -120,40 +124,39 @@ async function desktopPreview(page: Page, documentContent: string | null = null)
                 account: { id: 'fixture' },
                 cloudSyncAvailable: false,
               };
-            if (name === 'digest_wechat_settings') {
+            if (name === 'personal_wechat') {
               const state = Reflect.get(window, 'testWechat') ?? {
-                available: false,
-                source: false,
-                binding: null,
-                challenge: null,
-                syncedAt: null,
-                deliveries: [],
+                paired: false,
+                active: false,
+                enabled: false,
+                receipts: [],
               };
-              const { request } = args as { request: { action: string } };
-              if (request.action === 'begin')
-                state.challenge = {
-                  id: 'fixture-challenge',
-                  expiresAt: new Date(Date.now() + 300000).toISOString(),
-                  scanned: false,
-                  code: '048312',
-                  qrImage:
-                    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/wk8AAAAASUVORK5CYII=',
-                };
-              if (request.action === 'unsubscribe') {
-                state.binding = null;
-                state.source = false;
-              }
-              if (request.action === 'cancel') state.challenge = null;
               Reflect.set(window, 'testWechat', state);
-              return {
-                ...state,
-                challenge: state.challenge
-                  ? {
-                      ...state.challenge,
-                      qrImage: request.action === 'begin' ? state.challenge.qrImage : null,
-                    }
-                  : null,
+              const { request } = args as {
+                request: { action: string; enabled?: boolean; pin?: string };
               };
+              if (request.action === 'start')
+                return {
+                  stage: 'scan',
+                  id: 'fixture',
+                  content: 'https://liteapp.weixin.qq.com/example',
+                };
+              if (request.action === 'poll') {
+                if (request.pin !== '123456') return { stage: 'pin' };
+                state.paired = true;
+                return { stage: 'connected' };
+              }
+              if (request.action === 'authorize') state.enabled = request.enabled;
+              if (request.action === 'test')
+                return { state: state.active ? 'accepted' : 'activate' };
+              if (request.action === 'unlink')
+                Object.assign(state, {
+                  paired: false,
+                  enabled: false,
+                  active: false,
+                  receipts: [],
+                });
+              return state;
             }
             if (name === 'model_catalog') return [];
             if (name === 'research_status') return { installed: false, configured: false };
@@ -193,47 +196,37 @@ async function desktopPreview(page: Page, documentContent: string | null = null)
   );
 }
 
-test('在定时任务完成公众号扫码和确认，展示实际回执，可取消或退订', async ({ page }) => {
+test('本机微信扫码和手机确认后可独立授权定时技能、查看受理状态及断开', async ({ page }) => {
   await desktopPreview(page);
   await page.goto('/?preview=1');
   await page.locator('.sidebar nav').getByRole('button', { name: '定时任务' }).click();
-  const card = page.getByRole('region', { name: '微信提醒', exact: true });
-  await expect(card).toContainText('尚未开放');
-  await expect(card.getByRole('button', { name: '订阅微信提醒' })).toHaveCount(0);
-  await page.evaluate(() => {
-    Reflect.get(window, 'testWechat').available = true;
-    window.dispatchEvent(new Event('focus'));
-  });
-  await card.getByRole('button', { name: '订阅微信提醒', exact: true }).click();
-  const modal = page.getByRole('dialog', { name: '订阅案笺微信提醒' });
+  const card = page.getByRole('region', { name: '个人微信提醒', exact: true });
+  await card.getByRole('button', { name: '扫码连接微信' }).click();
+  const modal = page.getByRole('dialog', { name: '连接本人的微信' });
   await expect(modal.getByRole('img')).toBeVisible();
-  await expect(modal.getByLabel('订阅码', { exact: true })).toHaveText('048312');
-  await modal.getByRole('button', { name: '取消此次订阅' }).click();
+  await modal.getByLabel('微信确认数字').fill('123456');
+  await modal.getByRole('button', { name: '确认数字' }).click();
   await expect(modal).toHaveCount(0);
-  await card.getByRole('button', { name: '订阅微信提醒', exact: true }).click();
-  await page.evaluate(() => {
-    Reflect.get(window, 'testWechat').challenge.scanned = true;
-    window.dispatchEvent(new Event('focus'));
-  });
-  await expect(modal).toContainText('已扫码');
-  await page.evaluate(() => {
-    Object.assign(Reflect.get(window, 'testWechat'), {
-      source: true,
-      binding: 'fixture-binding',
-      challenge: null,
-      deliveries: [{ day: '2026-12-13', state: 'delivered' }],
-    });
-    window.dispatchEvent(new Event('focus'));
-  });
-  await expect(modal).toContainText('订阅成功');
-  await modal.getByRole('button', { name: '完成' }).click();
-  await expect(card).toContainText('微信已送达');
-  await card.getByRole('button', { name: '退订微信提醒' }).click();
+  await card.getByRole('button', { name: '发送测试消息' }).click();
+  await expect(card).toContainText('重新激活');
+  await card.getByRole('button', { name: '授权定时发送' }).click();
   await page
-    .getByRole('dialog', { name: '退订微信提醒' })
-    .getByRole('button', { name: '确认退订' })
+    .getByRole('dialog', { name: '授权定时发送到本人微信' })
+    .getByRole('button', { name: '保存授权' })
     .click();
-  await expect(card.getByRole('button', { name: '订阅微信提醒', exact: true })).toBeVisible();
+  await expect(card.getByRole('button', { name: '暂停微信提醒' })).toBeVisible();
+  await page.evaluate(() => {
+    Reflect.get(window, 'testWechat').active = true;
+    window.dispatchEvent(new Event('focus'));
+  });
+  await card.getByRole('button', { name: '发送测试消息' }).click();
+  await expect(card).toContainText('微信已受理');
+  await card.getByRole('button', { name: '断开微信' }).click();
+  await page
+    .getByRole('dialog', { name: '断开本人微信' })
+    .getByRole('button', { name: '断开连接' })
+    .click();
+  await expect(card.getByRole('button', { name: '扫码连接微信' })).toBeVisible();
 });
 test('笔记本今天侧栏固定助手入口，最近案件在独立区域滚动', async ({ page }) => {
   await desktopPreview(page);
