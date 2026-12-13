@@ -116,7 +116,7 @@ fn read(req: RequestBuilder) -> Result<Value, String> {
 fn base() -> Value {
     json!({"channel_version":VERSION,"bot_agent":AGENT})
 }
-fn outcome(v: &Value) -> SendResult {
+fn outcome(v: &Value, acknowledged: bool) -> SendResult {
     let code = v["errcode"]
         .as_i64()
         .filter(|v| *v != 0)
@@ -126,8 +126,20 @@ fn outcome(v: &Value) -> SendResult {
         Some(-2) => SendResult::Activate,
         Some(-14) => SendResult::Reconnect,
         Some(_) => SendResult::Failed,
+        None if acknowledged && v["errmsg"].as_str().is_none_or(str::is_empty) => {
+            SendResult::Accepted
+        }
         None => SendResult::Unconfirmed,
     }
+}
+fn send_outcome(v: &Value) -> SendResult {
+    // Some supported responses only carry the positive server-assigned message ID.
+    let id = &v["message_id"];
+    let acknowledged = id
+        .as_u64()
+        .or_else(|| id.as_str()?.parse().ok())
+        .is_some_and(|id| id > 0);
+    outcome(v, acknowledged)
 }
 fn owner_context<'a>(messages: &'a Value, session: &Session) -> Option<&'a str> {
     messages
@@ -247,7 +259,7 @@ impl PersonalInboxDriver for Wechat {
         let stage = match field(&body, "status")? {
             "wait" => Pairing::Waiting,
             "scaned" => Pairing::Scanned,
-            "need_verifycode" | "confirmed_but_need_verifycode" => Pairing::Pin,
+            status if status.contains("need_verifycode") => Pairing::Pin,
             "scaned_but_redirect" => {
                 current.origin = origin(&format!("https://{}", field(&body, "redirect_host")?))?;
                 Pairing::Scanned
@@ -302,7 +314,8 @@ impl PersonalInboxDriver for Wechat {
             Some(&snapshot.token),
             &request,
         )?)?;
-        match outcome(&body) {
+        let update = body["msgs"].is_array() && body["get_updates_buf"].is_string();
+        match outcome(&body, update) {
             SendResult::Accepted => {}
             SendResult::Reconnect => {
                 self.invalidate_context(binding, &snapshot, true)?;
@@ -360,7 +373,7 @@ impl PersonalMessageDriver for Wechat {
             &json!({"msg":msg,"base_info":base()}),
         );
         let result = match request.and_then(read) {
-            Ok(body) => outcome(&body),
+            Ok(body) => send_outcome(&body),
             Err(_) => SendResult::Unconfirmed,
         };
         if matches!(result, SendResult::Activate | SendResult::Reconnect) {
@@ -409,13 +422,27 @@ mod tests {
             msg("owner", "another", 1, "", "another")
         ]);
         assert_eq!(owner_context(&messages, &session), Some("mine"));
-        assert_eq!(outcome(&json!({"ret":0})), SendResult::Accepted);
+        assert_eq!(send_outcome(&json!({"ret":0})), SendResult::Accepted);
         assert_eq!(
-            outcome(&json!({"ret":0,"errcode":-14})),
+            send_outcome(&json!({"message_id":"6847400000000000100"})),
+            SendResult::Accepted
+        );
+        assert_eq!(
+            send_outcome(&json!({"ret":0,"errcode":-14})),
             SendResult::Reconnect
         );
-        assert_eq!(outcome(&json!({"ret":-2})), SendResult::Activate);
-        assert_eq!(outcome(&json!({"errmsg":"ok"})), SendResult::Unconfirmed);
+        assert_eq!(
+            send_outcome(&json!({"ret":-2,"message_id":55})),
+            SendResult::Activate
+        );
+        assert_eq!(
+            send_outcome(&json!({"errmsg":"ok"})),
+            SendResult::Unconfirmed
+        );
+        assert_eq!(
+            send_outcome(&json!({"message_id":"0"})),
+            SendResult::Unconfirmed
+        );
         assert!(origin("https://ilinkai.weixin.qq.com.invalid").is_err());
         assert!(origin("https://user@ilinkai.weixin.qq.com").is_err());
         driver.forget("test").unwrap();
@@ -444,3 +471,6 @@ mod tests {
         ));
     }
 }
+
+#[cfg(test)]
+mod delivery_tests;
