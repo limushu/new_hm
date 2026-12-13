@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { identityMigrationSql } from './identity-migration.mjs';
 import { projectIdentityConfig } from './identity-config.mjs';
+import { identityProjectReadiness } from './identity-project-readiness.mjs';
 
 if (!process.argv.includes('--apply')) {
   console.log(
@@ -40,6 +41,7 @@ if (!process.argv.includes('--apply')) {
       `Account migration failed (HTTP ${response.status}); inspect the project schema before retrying. No existing data was reset.`,
     );
   console.log('Account catalog migration applied or already present.');
+  await identityProjectReadiness({ projectRef: project, token: access, initializeSmsProof: true });
   for (const functionName of ['delete-account', 'digest-sms']) {
     const result = spawnSync(
       process.platform === 'win32' ? 'npx.cmd' : 'npx',

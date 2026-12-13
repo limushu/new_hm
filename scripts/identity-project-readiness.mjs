@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { randomBytes } from 'node:crypto';
 
 const smsSecrets = [
   'TENCENT_SMS_SECRET_ID',
@@ -11,21 +12,25 @@ const smsSecrets = [
 ];
 
 export async function identityProjectReadiness(
-  { projectRef, token, resumePaused = false },
+  { projectRef, token, resumePaused = false, initializeSmsProof = false },
   http = fetch,
   wait = delay,
 ) {
   const result = { managementAccess: 'missing', projectStatus: null, missingSmsSecrets: null };
   if (!token) {
-    if (resumePaused) throw Error('Project recovery requires management access');
+    if (resumePaused || initializeSmsProof) throw Error('Project management access is required');
     return result;
   }
   if (!/^[a-z0-9]{20}$/.test(projectRef)) throw Error('Invalid hosted project');
   const origin = `https://api.supabase.com/v1/projects/${projectRef}`;
-  const request = (path = '', method = 'GET') =>
+  const request = (path = '', method = 'GET', body) =>
     http(origin + path, {
       method,
-      headers: { authorization: `Bearer ${token}` },
+      headers: {
+        authorization: `Bearer ${token}`,
+        ...(body ? { 'content-type': 'application/json' } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
       redirect: 'error',
       signal: AbortSignal.timeout(15000),
     });
@@ -57,12 +62,24 @@ export async function identityProjectReadiness(
     await wait(10000);
     await readProject();
   }
+  if (initializeSmsProof && result.projectStatus !== 'ACTIVE_HEALTHY')
+    throw Error('The configured identity project must be healthy to initialize SMS verification');
   if (result.projectStatus === 'ACTIVE_HEALTHY') {
     const response = await request('/secrets');
     if (response.ok) {
       const names = new Set((await response.json()).map((entry) => entry.name));
+      const proofSecret = 'DIGEST_SMS_OTP_SECRET';
+      if (initializeSmsProof && !names.has(proofSecret)) {
+        const created = await request('/secrets', 'POST', [
+          { name: proofSecret, value: randomBytes(32).toString('base64url') },
+        ]);
+        if (!created.ok)
+          throw Error(`Initializing SMS verification failed (HTTP ${created.status})`);
+        names.add(proofSecret);
+      }
       result.missingSmsSecrets = smsSecrets.filter((name) => !names.has(name));
-    }
+    } else if (initializeSmsProof)
+      throw Error(`Checking SMS configuration failed (HTTP ${response.status})`);
   }
   return result;
 }

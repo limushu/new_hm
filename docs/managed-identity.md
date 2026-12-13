@@ -2,7 +2,7 @@
 
 用户已确认统一案笺身份，可以绑定 Apple、Google 和 Microsoft，案件保存到用户选择的云；按不需要自管服务器的 Supabase 托管方案接入。
 
-2026-11-16 的部署记录列在下方。2026-12-13 联调时，当前公开账号服务域名在本机和公共 DNS 均返回 NXDOMAIN。需在项目管理台确认托管状态，恢复在线后再验收真实账号和短信收件。Windows 与 iOS 的平台装配范围见[驱动接入地图](design/platform-driver-map.md)。
+2026-12-13 已恢复原托管项目，验证公开登录入口，部署每日摘要短信函数和数据表。腾讯云短信配置和手机实收待验收。[生产部署记录](https://github.com/limushu/new_hm/actions/runs/49118087856) · [驱动接入地图](design/platform-driver-map.md)。
 
 ## 方案与边界
 
@@ -97,7 +97,7 @@ Windows 的「定时任务」通过已登录的案笺账号申请验证码。托
 | `TENCENT_SMS_APP_ID`、`TENCENT_SMS_SIGN` | 已开通的国内短信应用及已审核签名 |
 | `TENCENT_SMS_OTP_TEMPLATE` | 已审核验证码模板，一个参数为六位验证码，有效五分钟 |
 | `TENCENT_SMS_DIGEST_TEMPLATE` | 已审核通知模板，四个数依次为逾期、今日到期、以后到期、未定日期 |
-| `DIGEST_SMS_OTP_SECRET` | 服务端随机密钥，用于验证和频率限制；与短信服务密钥分别生成 |
+| `DIGEST_SMS_OTP_SECRET` | 正式部署首次生成 32 字节随机密钥，用于验证和频率限制；重跑部署复用既有密钥 |
 | `TENCENT_SMS_REGION` | 可选，默认广州区域 |
 
 通过仓库的 Hosted identity preparation 工作流应用迁移并部署函数。收件测试使用自愿试点账号和号码，记录版本、执行时间、手机实际收到验证码和摘要、运营商回执及暂停后的结果。验收记录只写脱敏结果。通道受理后等待运营商回执；丢失响应时按原任务核对，通道明确限流才会重试提交。服务端以账号和执行日去重，多设备不会为同一天重复发摘要。
