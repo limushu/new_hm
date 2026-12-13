@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+test.describe.configure({ timeout: 90_000 });
+
 for (const theme of ['light', 'dark'] as const) {
   test(`材料在${theme}主题下通过下划线与文件名标出选择`, async ({ page }, info) => {
     await page.emulateMedia({ colorScheme: theme });

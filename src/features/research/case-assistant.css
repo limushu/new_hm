@@ -689,7 +689,8 @@
   padding-inline: 8px;
 }
 .case-assistant .ca-chip .ca-review-mode[aria-pressed='true'] {
-  background: var(--accent-soft);
+  background: var(--item-emphasis);
+  color: var(--text);
 }
 .ca-suggestions button {
   padding: 6px 10px;
@@ -827,9 +828,7 @@
 }
 .ca-byline > .assistant-mark {
   box-sizing: content-box;
-  padding: 5px;
-  border-radius: 8px;
-  background: var(--accent-soft);
+  padding: 4px 2px;
 }
 .ca-answer {
   line-height: 1.85;
