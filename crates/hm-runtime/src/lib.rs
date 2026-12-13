@@ -13,6 +13,7 @@ pub enum Capability {
     NativeDrop,
     SignedUpdates,
     BackgroundMaintenance,
+    DailyTaskDigest,
     ForegroundMaintenance,
     FilePicker,
     LocalFilePicker,
@@ -102,7 +103,10 @@ impl RuntimeManifest {
                 SubsystemDescriptor {
                     id: SubsystemId::Maintenance,
                     state: Availability::Ready,
-                    capabilities: vec![Capability::BackgroundMaintenance],
+                    capabilities: vec![
+                        Capability::BackgroundMaintenance,
+                        Capability::DailyTaskDigest,
+                    ],
                 },
                 SubsystemDescriptor {
                     id: SubsystemId::Documents,

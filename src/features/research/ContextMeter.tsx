@@ -69,9 +69,13 @@ function share(used: number, limit: number) {
 export default function ContextMeter({
   budget,
   pending,
+  windowTokens,
+  hasDraft,
 }: {
   budget?: ContextBudget;
   pending: boolean;
+  hasDraft: boolean;
+  windowTokens?: number | null;
 }) {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
@@ -79,17 +83,26 @@ export default function ContextMeter({
   const id = useId();
   const web = budget?.mode === 'providerSession';
   const model = web ? null : budget?.lastModel;
-  const used = model?.totalTokens;
-  const limit = model?.windowTokens;
-  const measured = used != null && !!limit && limit > 0;
-  const label = measured
-    ? share(used, limit)
-    : model
-      ? number.format(used ?? model.inputTokens) + ' tokens'
-      : web
-        ? '未提供'
-        : '待回执';
+  const total =
+    model?.totalTokens ??
+    (model?.outputTokens != null ? model.inputTokens + model.outputTokens : undefined);
+  const limit = model?.windowTokens || windowTokens;
+  const measured = total != null && limit != null && limit > 0;
+  const modelLabel = measured
+    ? share(total, limit)
+    : total != null
+      ? number.format(total) + ' tokens'
+      : model
+        ? number.format(model.inputTokens) + ' 输入 tokens'
+        : undefined;
   const local = (budget?.inputBytes ?? 0) + (budget?.historyBytes ?? 0);
+  const showLocal = !!budget && (!model || hasDraft);
+  const label = showLocal ? '本机 ' + share(local, budget.limitBytes) : (modelLabel ?? '读取中');
+  const fill = showLocal
+    ? (100 * local) / budget.limitBytes
+    : measured
+      ? (100 * total) / limit
+      : undefined;
   return (
     <div className="ca-meter" ref={anchor}>
       <button
@@ -103,16 +116,15 @@ export default function ContextMeter({
       >
         <span
           className="ca-meter-ring"
-          data-unknown={!measured || undefined}
+          data-unknown={fill == null || undefined}
+          data-local={showLocal || undefined}
           style={
-            measured
-              ? ({ '--fill': Math.min(100, (used / limit) * 100) + '%' } as CSSProperties)
-              : undefined
+            fill != null ? ({ '--fill': Math.min(100, fill) + '%' } as CSSProperties) : undefined
           }
           aria-hidden="true"
         />
-        <span className="ca-meter-kind">上下文</span>
-        <span>{label}</span>
+        <span className="ca-sr">上下文</span>
+        <span className="ca-meter-reading">{label}</span>
       </button>
       {open && (
         <div
@@ -123,12 +135,12 @@ export default function ContextMeter({
           role="region"
           aria-label="上下文用量明细"
         >
-          <strong>模型上下文</strong>
+          <strong>上下文用量</strong>
           {model ? (
             <>
               <div className="ca-meter-stat">
-                <span>最近一次模型调用</span>
-                <b>{label}</b>
+                <span>上一轮模型实测</span>
+                <b>{modelLabel}</b>
               </div>
               <small>
                 {number.format(model.inputTokens)} 输入
@@ -137,24 +149,37 @@ export default function ContextMeter({
                 tokens
               </small>
               <p>
-                {limit ? '窗口容量 ' + number.format(limit) + ' tokens' : '窗口容量未知'}
-                {measured && ' · 当时剩余 ' + number.format(Math.max(0, limit - used)) + ' tokens'}
+                {limit ? '窗口容量 ' + number.format(limit) + ' tokens' : '服务未提供窗口容量'}
+                {measured && ' · 当时剩余 ' + number.format(Math.max(0, limit - total)) + ' tokens'}
               </p>
-              <p>来自服务方回执。当前草稿和下一次调用将带入的材料尚未计入。</p>
+              <p>
+                用量来自上一轮回执，窗口容量来自对应模型的回执、目录或已知规格。当前草稿计入下方本机预算。
+              </p>
             </>
           ) : (
             <p>
               {web
                 ? '智合网页连接未提供模型 token 用量或窗口容量。'
-                : '收到服务方的用量回执后显示。'}
+                : limit
+                  ? '模型窗口 ' + number.format(limit) + ' tokens，等待首份用量回执。'
+                  : '服务暂未返回模型用量；下方为本机当前准备发送的内容。'}
             </p>
           )}
           {pending && <p>本轮处理中，完成后更新读数。</p>}
           {budget && (
-            <details className="ca-meter-local">
-              <summary>本机发送预算</summary>
+            <section className="ca-meter-local">
+              <strong>本机发送预算</strong>
+              <progress
+                aria-label="本机发送预算"
+                value={Math.min(local, budget.limitBytes)}
+                max={budget.limitBytes}
+              />
               <p>
                 {number.format(local)} / {number.format(budget.limitBytes)} 字节
+              </p>
+              <p>
+                本轮输入 {number.format(budget.inputBytes)} 字节 · 带入历史{' '}
+                {number.format(budget.historyBytes)} 字节
               </p>
               {!web && (
                 <p>
@@ -167,7 +192,7 @@ export default function ContextMeter({
                   超出 {number.format(local - budget.limitBytes)} 字节，请缩短问题或摘录。
                 </p>
               )}
-            </details>
+            </section>
           )}
         </div>
       )}

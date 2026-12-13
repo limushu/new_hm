@@ -1,4 +1,5 @@
 import SubsystemProvider from '../../../src/platform/SubsystemProvider';
+import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import CaseResearch from '../../../src/features/research/CaseResearch';
 import '../../../src/styles.css';
@@ -324,48 +325,64 @@ if (
   !localStorage.getItem('anjian.assistant.primaryProvider')
 )
   localStorage.setItem('anjian.assistant.primaryProvider', 'zhihe-main');
-createRoot(document.getElementById('root')!).render(
-  <SubsystemProvider>
-    <CaseResearch
-      embedded={new URLSearchParams(location.search).has('embedded')}
-      item={new URLSearchParams(location.search).has('general') ? undefined : fixtureCase}
-      data={{
-        ...emptyWorkspace,
-        cases: [
-          fixtureCase,
-          { ...fixtureCase, id: 'case-deleted', title: '回收站案件', deletedAt: 'yesterday' },
-        ],
-        proceedings: [
-          {
-            id: 'flow-fixture',
-            caseId: fixtureCase.id,
-            name: '一审',
-            stage: '立案',
-            caseNumber: '示例案128',
-            court: '示例法院',
-          } as (typeof emptyWorkspace.proceedings)[number],
-        ],
-        materials: samples,
-      }}
-      save={async (name, args) => {
-        calls.push({ name, args });
-        if (name === 'save_word_document') {
-          const data = args as { expected: string; content: string };
-          if (data.expected !== Reflect.get(window, 'wordSnapshot').digest)
-            throw { code: 'word_comment_changed' };
-          Reflect.set(window, 'wordSnapshot', { content: data.content, digest: 'edited' });
-          return 'edited' as never;
-        }
-        if (name === 'archive_chat_document') {
-          await new Promise<void>((resolve, reject) =>
-            Reflect.set(window, 'finishDelivery', (ok: boolean) =>
-              ok ? resolve() : reject({ code: 'model_document_download' }),
-            ),
-          );
-          return 'file-a' as never;
-        }
-        return undefined as never;
-      }}
-    />
-  </SubsystemProvider>,
-);
+function Fixture() {
+  const [materials, setMaterials] = useState(samples);
+  return (
+    <SubsystemProvider>
+      <CaseResearch
+        embedded={new URLSearchParams(location.search).has('embedded')}
+        item={new URLSearchParams(location.search).has('general') ? undefined : fixtureCase}
+        data={{
+          ...emptyWorkspace,
+          cases: [
+            fixtureCase,
+            { ...fixtureCase, id: 'case-deleted', title: '回收站案件', deletedAt: 'yesterday' },
+          ],
+          proceedings: [
+            {
+              id: 'flow-fixture',
+              caseId: fixtureCase.id,
+              name: '一审',
+              stage: '立案',
+              caseNumber: '示例案128',
+              court: '示例法院',
+            } as (typeof emptyWorkspace.proceedings)[number],
+          ],
+          materials,
+        }}
+        save={async (name, args) => {
+          calls.push({ name, args });
+          if (name === 'save_word_document') {
+            const data = args as { expected: string; content: string };
+            if (data.expected !== Reflect.get(window, 'wordSnapshot').digest)
+              throw { code: 'word_comment_changed' };
+            Reflect.set(window, 'wordSnapshot', { content: data.content, digest: 'edited' });
+            return 'edited' as never;
+          }
+          if (name === 'rename_material' || name === 'trash_item') {
+            const { id, name: next } = args as { id: string; name?: string };
+            setMaterials((items) =>
+              items.map((m) =>
+                m.id !== id
+                  ? m
+                  : name === 'rename_material'
+                    ? { ...m, name: next! }
+                    : { ...m, deletedAt: '2026-12-13' },
+              ),
+            );
+          }
+          if (name === 'archive_chat_document') {
+            await new Promise<void>((resolve, reject) =>
+              Reflect.set(window, 'finishDelivery', (ok: boolean) =>
+                ok ? resolve() : reject({ code: 'model_document_download' }),
+              ),
+            );
+            return 'file-a' as never;
+          }
+          return undefined as never;
+        }}
+      />
+    </SubsystemProvider>
+  );
+}
+createRoot(document.getElementById('root')!).render(<Fixture />);

@@ -8,10 +8,10 @@ test('用量环区分本轮文字与模型回执，中文草稿和窄屏可核�
   const chat = page.getByRole('region', { name: '智合普通对话' });
   const input = chat.getByLabel('普通对话问题');
   await input.fill('案'.repeat(5461) + 'x');
-  const toggle = chat.getByRole('button', { name: '模型上下文，未提供' });
+  const toggle = chat.getByRole('button', { name: /模型上下文，本机 / });
   await toggle.click();
   const panel = page.getByRole('region', { name: '上下文用量明细' });
-  await panel.getByText('本机发送预算').click();
+
   await expect(panel).toContainText('16,384 / 32,768 字节');
   await expect(panel).toContainText('智合网页连接未提供模型 token 用量');
   const box = await panel.boundingBox();
@@ -20,11 +20,11 @@ test('用量环区分本轮文字与模型回执，中文草稿和窄屏可核�
   await page.keyboard.press('Escape');
   await expect(toggle).toBeFocused();
   await input.fill('案'.repeat(11000));
-  await chat.getByRole('button', { name: '模型上下文，未提供' }).click();
-  await panel.getByText('本机发送预算').click();
+  await chat.getByRole('button', { name: /模型上下文，本机 / }).click();
+
   await expect(panel).toContainText('超出 232 字节');
   await input.fill('a');
-  await expect(chat.getByRole('button', { name: '模型上下文，未提供' })).toBeVisible();
+  await expect(chat.getByRole('button', { name: /模型上下文，本机 / })).toBeVisible();
 });
 test('案件工作区可以恢复会话和创建新会话，窄屏导航可收起', async ({ page }) => {
   await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
@@ -201,7 +201,7 @@ test('智合仅在已连接时显示绿色，切换主题及强调色保留状�
   await expect(dot).toHaveCSS('background-color', 'rgb(73, 148, 107)');
   await badge.click();
   await chat.getByRole('button', { name: '退出并清除本机登录' }).click();
-  await expect(badge).toHaveAttribute('title', '未连接');
+  await expect(badge).toHaveAccessibleName('智合连接 · 未连接');
   await page.evaluate(() => {
     document.documentElement.dataset.theme = 'dark';
   });

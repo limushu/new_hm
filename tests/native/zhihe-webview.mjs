@@ -60,7 +60,7 @@ async function openFixtureHome(view, url) {
 }
 export async function verifyWebReply(page, dialog, root) {
   await dialog.getByRole('button', { name: /连接 · / }).click();
-  await dialog.getByRole('button', { name: '切换模型与服务' }).click();
+  await dialog.getByRole('button', { name: '服务选项' }).click();
   await page.getByRole('combobox', { name: '研究服务', exact: true }).click();
   await page.getByRole('option', { name: '智合 · 主站普通对话', exact: true }).click();
   const chat = dialog.getByRole('region', { name: '智合普通对话' });
@@ -558,7 +558,7 @@ export async function verifyDelegatedResearch(page, panel, root, originalName, s
       timeout: 15000,
     });
     await panel.getByRole('button', { name: /连接 · / }).click();
-    await panel.getByRole('button', { name: '切换模型与服务' }).click();
+    await panel.getByRole('button', { name: '服务选项' }).click();
     await page.getByRole('combobox', { name: '研究服务', exact: true }).click();
     await page.getByRole('option', { name: /自定义模型服务/ }).click();
     const chat = panel.getByRole('region', { name: '自定义模型服务普通对话' });

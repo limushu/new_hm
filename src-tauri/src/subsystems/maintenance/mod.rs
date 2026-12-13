@@ -30,13 +30,19 @@ pub(super) fn setup(
                 let health = backup_health(s, now, &target);
                 Ok(health)
             });
-            let health = match result {
+            let mut health = match result {
                 Ok(mut health) => {
                     health.insert("maintenanceError".into(), String::new());
                     health
                 }
                 Err(error) => BTreeMap::from([("maintenanceError".into(), error)]),
             };
+            health.insert(
+                "dailyDigestError".into(),
+                super::automations::tick(&handle, false)
+                    .err()
+                    .unwrap_or_default(),
+            );
             super::health::report(&handle, health);
         },
     )?;

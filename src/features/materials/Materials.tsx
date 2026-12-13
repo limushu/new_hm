@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { watchMaterialDrop } from '../../platform/documents';
 import Dialog from '../../components/Dialog';
+import MaterialActionDialog from './MaterialActionDialog';
 import { useAction } from '../../components/useAction';
 import type {
   Material,
@@ -707,31 +708,25 @@ export default function Materials({
           </button>
         </div>
       )}
-      {edit && (
+      {edit && (edit.kind === 'rename' || edit.kind === 'trash') && edit.item && (
+        <MaterialActionDialog
+          item={edit.item}
+          action={edit.kind}
+          save={save}
+          onClose={() => setEdit(null)}
+        />
+      )}
+      {edit && edit.kind !== 'rename' && edit.kind !== 'trash' && (
         <Dialog
           title={
-            edit.kind === 'folder'
-              ? '新建文件夹'
-              : edit.kind === 'rename'
-                ? '重命名材料'
-                : edit.kind === 'move'
-                  ? '移动材料'
-                  : edit.kind === 'notes'
-                    ? '材料备注'
-                    : '移入回收站'
+            edit.kind === 'folder' ? '新建文件夹' : edit.kind === 'move' ? '移动材料' : '材料备注'
           }
           onClose={() => setEdit(null)}
-          danger={edit.kind === 'trash'}
-          submitLabel={edit.kind === 'trash' ? '移入回收站' : '保存'}
           onSubmit={async () => {
             if (edit.kind === 'folder')
               await save('create_material_folder', { target: target.current, name: value });
-            else if (edit.kind === 'rename')
-              await save('rename_material', { id: edit.item!.id, name: value });
             else if (edit.kind === 'notes')
               await save('update_material_notes', { id: edit.item!.id, notes: value });
-            else if (edit.kind === 'trash')
-              await save('trash_item', { kind: 'material', id: edit.item!.id });
             else
               await save('move_material', {
                 id: edit.item!.id,
@@ -743,12 +738,7 @@ export default function Materials({
               });
           }}
         >
-          {edit.kind === 'trash' ? (
-            <p className="feature-description">
-              “{edit.item?.name}”将移入回收站，可以恢复。
-              {edit.item?.kind === 'folder' ? '文件夹内的材料也会一起移入。' : ''}
-            </p>
-          ) : edit.kind === 'move' ? (
+          {edit.kind === 'move' ? (
             <>
               <label>
                 归属范围
@@ -804,7 +794,7 @@ export default function Materials({
                 />
               ) : (
                 <input
-                  aria-label={edit.kind === 'folder' ? '文件夹名称' : '材料名称'}
+                  aria-label={'文件夹名称'}
                   autoFocus
                   required
                   value={value}

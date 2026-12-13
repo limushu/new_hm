@@ -120,7 +120,10 @@ impl Events {
                         input_tokens,
                         output_tokens: usage["output_tokens"].as_u64(),
                         total_tokens: usage["total_tokens"].as_u64(),
-                        window_tokens: None,
+                        window_tokens: response["context_window"]
+                            .as_u64()
+                            .or_else(|| usage["context_window"].as_u64())
+                            .filter(|n| *n > 0),
                     });
                 if self.answer.trim().is_empty() {
                     return Err(error("research_no_text"));
@@ -307,9 +310,11 @@ mod tests {
         }
         assert!(events.finish.is_none());
         assert_eq!(events.answer, "你好");
-        events.feed(b"data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":30,\"output_tokens\":2,\"total_tokens\":32}}}\n\n",&sink).unwrap();
+        events.feed(b"data: {\"type\":\"response.completed\",\"response\":{\"context_window\":8000,\"usage\":{\"input_tokens\":30,\"output_tokens\":2,\"total_tokens\":32}}}\n\n",&sink).unwrap();
         assert!(events.finish == Some(Finish::Complete));
-        assert_eq!(events.usage.unwrap().input_tokens, 30);
+        let receipt = events.usage.unwrap();
+        assert_eq!(receipt.input_tokens, 30);
+        assert_eq!(receipt.window_tokens, Some(8000));
         let mut failed = Events::default();
         failed.feed(bytes, &sink).unwrap();
         let e=failed.feed(b"data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"subscription_sharing_usage_limit_exceeded\"}}}\n\n",&sink).unwrap_err();

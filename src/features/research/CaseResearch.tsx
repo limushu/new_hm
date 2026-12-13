@@ -16,7 +16,13 @@ import {
   type CaseChatEntry,
   type ComposerDraft,
 } from './caseAssistant';
-import { modelChat, modelHistory, officialChat, type Capabilities } from '../../services/modelChat';
+import {
+  chatGptPlan,
+  modelChat,
+  modelHistory,
+  officialChat,
+  type Capabilities,
+} from '../../services/modelChat';
 import {
   invoke,
   labels,
@@ -332,6 +338,80 @@ export default function CaseResearch({
     setNotice('');
     a.setError('');
   };
+  function selectService(v: string) {
+    choseService.current = true;
+    try {
+      localStorage.setItem(primaryPreference, v);
+    } catch {
+      /* The selected service remains usable for this session. */
+    }
+    setShowServices(false);
+    setLocation((current) => ({ id: current.id, browse: false }));
+    setMainDraft(v === 'zhihe-main');
+    setAttachmentReview(false);
+    if (v !== 'zhihe-main') setProvider(v as Provider);
+    setSeed(null);
+    setExcerpt('');
+    setQuestion('');
+    setDoc('');
+    edit();
+  }
+  const serviceOptions = [
+    {
+      id: officialChat.id,
+      name: '智合 · 主站普通对话',
+      model: '',
+      disabled: drivers[officialChat.id]?.installed === false,
+    },
+    ...primaryModels
+      .filter((id) => id !== 'chatgpt' || drivers[id]?.installed)
+      .map((id) => ({
+        id,
+        name: labels[id],
+        model: configured[id] || '',
+        disabled: drivers[id]?.installed === false,
+      })),
+    ...(item
+      ? [{ id: 'zhihe', name: labels.zhihe, model: configured.zhihe || '', disabled: false }]
+      : []),
+  ];
+  function chooseFromComposer(id: string) {
+    selectService(id);
+    if (id !== officialChat.id && !configured[id as Provider]) setSettings(true);
+  }
+  const activeProvider = mainDraft ? officialChat.id : provider;
+  const editableProfile =
+    !mainDraft &&
+    provider !== 'zhihe' &&
+    profiles[provider]?.connection === chatConnection &&
+    !!chatConnection;
+  async function availableModels() {
+    if (!editableProfile) return [];
+    if (provider === 'chatgpt') {
+      const saved = await chatGptPlan.settings();
+      return saved.models.map((m) => ({ id: m.slug, name: m.display_name || m.slug }));
+    }
+    const ids = await invoke<string[]>('research_models', {
+      provider,
+      token: '',
+      endpoint: profiles[provider]?.endpoint,
+    });
+    return ids.map((id) => ({ id, name: id }));
+  }
+  async function chooseModel(id: string) {
+    if (!editableProfile) throw Error('当前连接已变更，请重新选择。');
+    if (provider === 'chatgpt') await chatGptPlan.select(chatConnection!, id);
+    else
+      await invoke('research_model_save', {
+        provider,
+        token: '',
+        endpoint: profiles[provider]?.endpoint,
+        model: id,
+        expectedConnection: chatConnection,
+      });
+    selectService(activeProvider);
+    setRevision((n) => n + 1);
+  }
   const review = (p: Provider, answer: string) => {
     const q = '请复核这份初稿。哪些结论有依据，哪些需要补证或重新核对？';
     setSeed({ provider: p, question: q, excerpt: answer });
@@ -422,22 +502,7 @@ export default function CaseResearch({
                     value={mainDraft ? 'zhihe-main' : provider}
                     disabled={a.busy || mainBusy}
                     onValueChange={(v) => {
-                      choseService.current = true;
-                      try {
-                        localStorage.setItem(primaryPreference, v);
-                      } catch {
-                        /* The selected service remains usable for this session. */
-                      }
-                      setShowServices(false);
-                      setLocation((current) => ({ id: current.id, browse: false }));
-                      setMainDraft(v === 'zhihe-main');
-                      setAttachmentReview(false);
-                      if (v !== 'zhihe-main') setProvider(v as Provider);
-                      setSeed(null);
-                      setExcerpt('');
-                      setQuestion('');
-                      setDoc('');
-                      edit();
+                      selectService(v);
                     }}
                   >
                     <option value="zhihe-main">
@@ -495,6 +560,11 @@ export default function CaseResearch({
               visible={visible}
               onClose={embedded ? undefined : closeAssistant}
               onServices={() => setShowServices(true)}
+              serviceOptions={serviceOptions}
+              modelChoices={editableProfile ? availableModels : undefined}
+              chooseModel={chooseModel}
+              onSelectService={chooseFromComposer}
+              onManageService={() => setSettings(true)}
               navigation={navigation}
               onBusy={setMainBusy}
             />
@@ -532,6 +602,11 @@ export default function CaseResearch({
                   visible={visible}
                   onClose={embedded ? undefined : closeAssistant}
                   onServices={() => setShowServices(true)}
+                  serviceOptions={serviceOptions}
+                  modelChoices={editableProfile ? availableModels : undefined}
+                  chooseModel={chooseModel}
+                  onSelectService={chooseFromComposer}
+                  onManageService={() => setSettings(true)}
                   navigation={navigation}
                   service={{
                     id: provider,

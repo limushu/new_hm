@@ -5,7 +5,7 @@ async function openServices(page: Page) {
   const picker = d.getByRole('button', { name: /连接 · / });
   if (await picker.count()) {
     await picker.click();
-    await d.getByRole('button', { name: '切换模型与服务' }).click();
+    await d.getByRole('button', { name: '服务选项' }).click();
   } else await d.getByRole('button', { name: '服务选项' }).click();
 }
 test('ChatGPT 套餐连接独立保存代理并可在本案委托智合', async ({ page }) => {
@@ -107,7 +107,7 @@ test('普通对话切换模型不会带走前一个服务的内容，中断时�
   expect(requests[1]).toMatchObject({ provider: 'deepseek', conversationId: null, history: [] });
   expect(JSON.stringify(requests.slice(1))).not.toContain('只给智合的代号');
   await choose('智合 · 主站普通对话');
-  await expect(site.getByRole('button', { name: /模型上下文，未提供/ })).toBeVisible();
+  await expect(site.getByRole('button', { name: /模型上下文，本机 / })).toBeVisible();
   await expect(site.locator('.research-turn')).toHaveCount(1);
   await expect(site.locator('.research-turn')).toContainText('只给智合的代号');
 });

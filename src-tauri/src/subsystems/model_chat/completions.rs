@@ -52,6 +52,7 @@ impl ModelDriver for Completions {
                         status: "ready",
                         connection: Some(v.connection),
                         model: Some(v.model),
+                        window_tokens: v.window_tokens,
                     },
                     None => Access::state("configure"),
                 })
@@ -74,7 +75,12 @@ impl ModelDriver for Completions {
             let app = self.app.clone();
             let p = self.provider;
             tauri::async_runtime::spawn_blocking(move || {
-                app.state::<ModelCredentials>().0.save(p.key(), None)
+                let credentials = app.state::<ModelCredentials>();
+                let _guard = credentials
+                    .1
+                    .lock()
+                    .map_err(|_| error("research_unavailable"))?;
+                credentials.0.save(p.key(), None)
             })
             .await
             .map_err(|_| error("research_unavailable"))?

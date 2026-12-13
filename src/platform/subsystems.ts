@@ -6,6 +6,7 @@ export type Capability =
   | 'native-drop'
   | 'signed-updates'
   | 'background-maintenance'
+  | 'daily-task-digest'
   | 'foreground-maintenance'
   | 'file-picker'
   | 'local-file-picker'

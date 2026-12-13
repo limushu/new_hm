@@ -207,6 +207,12 @@ pub fn run() {
             ipc::case_system::save_resource_relations,
             ipc::case_system::delete_resource_relation,
             subsystems::subsystem_manifest,
+            #[cfg(desktop)]
+            subsystems::automations::scheduled_task_status,
+            #[cfg(desktop)]
+            subsystems::automations::configure_daily_digest,
+            #[cfg(desktop)]
+            subsystems::automations::run_daily_digest,
             subsystems::agenda::agenda_status,
             subsystems::agenda::agenda_refresh,
             subsystems::agenda::agenda_request_notifications,
@@ -326,6 +332,8 @@ pub fn run() {
             subsystems::model_chat::chatgpt::chatgpt_configure,
             #[cfg(windows)]
             subsystems::model_chat::chatgpt::chatgpt_models,
+            #[cfg(windows)]
+            subsystems::model_chat::chatgpt::chatgpt_select_model,
             #[cfg(windows)]
             subsystems::model_chat::chatgpt::chatgpt_usage,
             #[cfg(windows)]

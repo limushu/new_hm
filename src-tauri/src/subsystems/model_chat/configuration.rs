@@ -84,8 +84,19 @@ pub async fn research_model_save(
     token: String,
     model: String,
     endpoint: Option<String>,
+    expected_connection: Option<String>,
 ) -> DriverResult<()> {
     run(app, move |s| {
+        let _guard = s.1.lock().map_err(|_| error("research_unavailable"))?;
+        if let Some(expected) = expected_connection {
+            if chat::profile(s.0.as_ref(), provider)?
+                .as_ref()
+                .map(|p| &p.connection)
+                != Some(&expected)
+            {
+                return Err(super::error("research_endpoint_expired"));
+            }
+        }
         chat::save_profile(s.0.as_ref(), provider, endpoint.as_deref(), &token, &model)
     })
     .await
@@ -114,7 +125,11 @@ pub async fn research_model_status(
 }
 #[tauri::command]
 pub async fn research_model_remove(app: AppHandle, provider: ModelProvider) -> DriverResult<()> {
-    run(app, move |s| s.0.save(provider.key(), None)).await
+    run(app, move |s| {
+        let _guard = s.1.lock().map_err(|_| error("research_unavailable"))?;
+        s.0.save(provider.key(), None)
+    })
+    .await
 }
 use hm_application::model_chat::providers::completions::{self as conversation, FilePreview};
 

@@ -7,6 +7,8 @@ import {
   FileText,
   LoaderCircle,
   Paperclip,
+  Plus,
+  Sparkles,
   BookOpen,
   Square,
   X,
@@ -32,6 +34,8 @@ type Props = {
   onResearchProvider: (id: string) => void;
   connectResearch: (id: string) => void;
   budget?: ContextBudget;
+  windowTokens?: number | null;
+  modelPicker: React.ReactNode;
   visible: boolean;
   caseId: string;
   cases?: AssistantNavigation['cases'];
@@ -467,7 +471,7 @@ export default function ChatComposer(p: Props) {
         }}
       />
       <div className="ca-composer-bar">
-        <div>
+        <div className="ca-source-tools">
           {(p.caseTitle || general) && (
             <button
               type="button"
@@ -483,8 +487,7 @@ export default function ChatComposer(p: Props) {
                 setMenu(menu ? null : { kind: 'all', filter: '' });
               }}
             >
-              <Paperclip size={17} />
-              <span>{general ? '引用案件文件' : '添加资料'}</span>
+              <Plus size={19} />
             </button>
           )}
           {p.onMode && (
@@ -505,9 +508,45 @@ export default function ChatComposer(p: Props) {
               <span>{p.caseAgent ? '可查阅本案' : '仅选中引用'}</span>
             </button>
           )}
+          {p.caseTitle && p.experts.length > 0 && (
+            <div className="ca-research-tools">
+              {p.experts.map((expert) => (
+                <label
+                  key={expert.id}
+                  title={`本轮由案笺委托${expert.label}研究，结果交回当前主模型`}
+                >
+                  <input
+                    type="checkbox"
+                    aria-label={p.experts.length === 1 ? '先检索类案' : `委托${expert.label}研究`}
+                    checked={p.researchProvider === expert.id}
+                    disabled={p.pending || p.locked}
+                    onChange={(e) => p.onResearchProvider(e.target.checked ? expert.id : '')}
+                  />
+                  <Sparkles size={14} aria-hidden="true" />
+                  <span>{expert.label}研究</span>
+                </label>
+              ))}
+
+              {p.researchProvider && !p.researchConnected && (
+                <button
+                  type="button"
+                  disabled={p.pending || p.locked}
+                  onClick={() => p.connectResearch(p.researchProvider)}
+                >
+                  连接研究服务
+                </button>
+              )}
+            </div>
+          )}{' '}
         </div>
         <div className="ca-send-tools">
-          <ContextMeter budget={p.budget} pending={p.pending} />
+          <ContextMeter
+            hasDraft={!!p.question.trim() || p.refs.length > 0}
+            budget={p.budget}
+            windowTokens={p.windowTokens}
+            pending={p.pending}
+          />
+          {p.modelPicker}
           <VoiceInput
             compact
             value={p.question}
@@ -533,32 +572,6 @@ export default function ChatComposer(p: Props) {
           </button>
         </div>
       </div>
-      {p.caseTitle && p.experts.length > 0 && (
-        <div className="ca-research-tools">
-          {p.experts.map((expert) => (
-            <label key={expert.id} title={`本轮由案笺委托${expert.label}研究，结果交回当前主模型`}>
-              <input
-                type="checkbox"
-                aria-label={p.experts.length === 1 ? '先检索类案' : `委托${expert.label}研究`}
-                checked={p.researchProvider === expert.id}
-                disabled={p.pending || p.locked}
-                onChange={(e) => p.onResearchProvider(e.target.checked ? expert.id : '')}
-              />
-              {expert.label}研究
-            </label>
-          ))}
-          {p.researchProvider && p.researchConnected && <span role="status">研究服务已连接</span>}
-          {p.researchProvider && !p.researchConnected && (
-            <button
-              type="button"
-              disabled={p.pending || p.locked}
-              onClick={() => p.connectResearch(p.researchProvider)}
-            >
-              连接研究服务
-            </button>
-          )}
-        </div>
-      )}
     </div>
   );
 }

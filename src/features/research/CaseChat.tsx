@@ -7,7 +7,6 @@ import {
   ArrowUpRight,
   Check,
   CheckCheck,
-  ChevronDown,
   ClipboardList,
   FileText,
   FolderOpen,
@@ -15,14 +14,12 @@ import {
   ListTree,
   LoaderCircle,
   NotebookPen,
-  PanelTopOpen,
   PanelRight,
   PanelLeft,
   ScanLine,
   SquarePen,
   X,
 } from 'lucide-react';
-import Button from '../../components/Button';
 import { useBackNavigation } from '../../components/useBackNavigation';
 import AssistantMark from '../../components/AssistantMark';
 import { useAction } from '../../components/useAction';
@@ -49,6 +46,7 @@ import {
   type Connection,
 } from '../../services/modelChat';
 import ChatComposer from './ChatComposer';
+import ComposerModelPicker, { type ServiceOption } from './ComposerModelPicker';
 import { useContextBudget } from './ContextMeter';
 import CaseInspector from './CaseInspector';
 import ChatHistory from './ChatHistory';
@@ -63,6 +61,7 @@ import AssistantGuide from './AssistantGuide';
 const WordWorkspace = lazy(() => import('../materials/WordWorkspace'));
 import AssistantAnswer from './AssistantAnswer';
 import TurnChoice from './TurnChoice';
+import { canCiteMaterial } from './materialReference';
 import { useChatMaterials } from './useChatMaterials';
 import WorkDraftEditor from './WorkDraftEditor';
 import './case-assistant.css';
@@ -98,6 +97,11 @@ export default function CaseChat({
   visible = true,
   onClose,
   onServices,
+  serviceOptions,
+  onSelectService,
+  onManageService,
+  modelChoices,
+  chooseModel,
   navigation,
 }: {
   capabilities?: import('../../services/modelChat').Capabilities;
@@ -112,6 +116,11 @@ export default function CaseChat({
   visible?: boolean;
   onClose?: () => void;
   onServices?: () => void;
+  serviceOptions?: ServiceOption[];
+  modelChoices?: () => Promise<{ id: string; name: string }[]>;
+  chooseModel?: (id: string) => Promise<void>;
+  onSelectService?: (id: string) => void;
+  onManageService?: () => void;
   navigation?: AssistantNavigation;
 }) {
   const website = service.login === 'website',
@@ -244,8 +253,7 @@ export default function CaseChat({
   useEffect(() => {
     if (embedded && navigation?.browse) navigation.drafts.delete(currentDraftKey);
   }, [embedded, navigation?.browse, navigation?.drafts, currentDraftKey]);
-  const [refs, setRefs] = useState<ContextPart[]>(() => savedDraft?.refs ?? []),
-    [account, setAccount] = useState(false);
+  const [refs, setRefs] = useState<ContextPart[]>(() => savedDraft?.refs ?? []);
   const [draft, setDraft] = useState<(WorkDraft & { index: number }) | null>(null);
   const stream = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState<number | null>(null);
@@ -302,7 +310,6 @@ export default function CaseChat({
       navigation?.drafts.delete(draftKey(caseId));
       setRefs([]);
       archive.clear();
-      setAccount(false);
     },
     restore: setRefs,
     afterSend: () => {
@@ -345,25 +352,6 @@ export default function CaseChat({
     if (draft)
       stream.current?.querySelector<HTMLElement>('.ca-draft textarea,.ca-draft input')?.focus();
   }, [draft?.id]);
-  useEffect(() => {
-    if (!visible || !account) return;
-    const close = (e: PointerEvent) => {
-      if (!(e.target as Element).closest('.ca-account,.ca-status')) setAccount(false);
-    };
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        setAccount(false);
-      }
-    };
-    document.addEventListener('pointerdown', close);
-    document.addEventListener('keydown', key, true);
-    return () => {
-      document.removeEventListener('pointerdown', close);
-      document.removeEventListener('keydown', key, true);
-    };
-  }, [account, visible]);
   function enterCase(id: string | null, text: string, browse = !!id) {
     if (!navigation || a.busy || editing) return;
     const source = draftKey(caseId),
@@ -390,7 +378,6 @@ export default function CaseChat({
   async function open() {
     if (website) await chat.connect();
     else onConfigure?.();
-    setAccount(false);
   }
   async function newSession() {
     await chat.reset();
@@ -439,7 +426,6 @@ export default function CaseChat({
       disabled={a.busy || editing}
       onClick={() => {
         setHistoryOpen(!historyOpen);
-        setAccount(false);
       }}
     >
       <History size={16} />
@@ -479,7 +465,6 @@ export default function CaseChat({
                 setWorkspaceMenu(!workspaceMenu);
                 setHistoryOpen(false);
                 setNarrowInspector(false);
-                setAccount(false);
               }}
             >
               <PanelLeft size={18} />
@@ -536,18 +521,6 @@ export default function CaseChat({
               <span>案卷</span>
             </button>
           )}
-          <button
-            type="button"
-            className="ca-status"
-            aria-label={service.label + '连接 · ' + statusText[status]}
-            title={statusText[status]}
-            aria-expanded={account}
-            onClick={() => setAccount(!account)}
-          >
-            <i data-ready={status === 'ready'} aria-hidden="true" />
-            <span>{service.label}</span>
-            <ChevronDown size={13} />
-          </button>
           {(!workspaceMenu || !navigation) && (turns.length > 0 || uncertain) && (
             <button
               type="button"
@@ -574,69 +547,6 @@ export default function CaseChat({
             </button>
           )}
         </div>
-        {account && (
-          <div className="ca-account">
-            <strong>
-              {service.label} · {statusText[status]}
-            </strong>
-            {service.id === 'chatgpt' && status === 'ready' && (
-              <Button variant="ghost" onClick={() => void a.run(chatGptPlan.usage)}>
-                管理 ChatGPT 套餐用量
-              </Button>
-            )}
-            {onServices && (
-              <Button
-                variant="ghost"
-                disabled={a.busy}
-                onClick={() => {
-                  setAccount(false);
-                  onServices();
-                }}
-              >
-                切换模型与服务
-              </Button>
-            )}
-            <p>
-              {website
-                ? '智合远端助手负责检索和研究，会话保存在你的智合账号中。案笺负责引用本案材料、在原件上批注和归档成果。'
-                : '此模型主办当前对话。案笺执行本机工具，你也可以在提问时委托专家研究，再由主模型复核。'}
-            </p>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setAccount(false);
-                setGuide(true);
-              }}
-            >
-              能力与工具
-            </Button>
-            {(!website || status !== 'ready') && (
-              <Button
-                variant="ghost"
-                icon={PanelTopOpen}
-                disabled={a.busy || status === 'unsupported'}
-                onClick={() => void a.run(open)}
-              >
-                {status === 'ready' ? detailsLabel : openLabel}
-              </Button>
-            )}
-            {website && (status === 'ready' || status === 'login' || status === 'loading') && (
-              <Button
-                variant="ghost"
-                disabled={a.busy}
-                onClick={() =>
-                  void a.run(async () => {
-                    await chat.disconnect();
-                    clearEditor();
-                    setAccount(false);
-                  })
-                }
-              >
-                退出并清除本机登录
-              </Button>
-            )}
-          </div>
-        )}
       </header>
       {historyOpen && navigation && (
         <ChatHistory
@@ -1082,7 +992,44 @@ export default function CaseChat({
                     setQuestion('请审阅这份文档，在需要修改的段落旁添加批注。');
                   requestAnimationFrame(() => composerInput.current?.focus());
                 }}
+                modelPicker={
+                  <ComposerModelPicker
+                    label={service.label}
+                    provider={service.id}
+                    options={serviceOptions || []}
+                    modelChoices={modelChoices}
+                    chooseModel={async (id) => {
+                      navigation?.drafts.set(currentDraftKey, { question, refs });
+                      await chooseModel?.(id);
+                    }}
+                    state={statusText[status]}
+                    ready={status === 'ready'}
+                    disabled={a.busy || editing || !!pending || chat.opening}
+                    select={(id) => {
+                      navigation?.drafts.set(currentDraftKey, { question, refs });
+                      onSelectService?.(id);
+                    }}
+                    manage={onManageService || (() => void a.run(open))}
+                    more={onServices}
+                    guide={() => setGuide(true)}
+                    usage={
+                      service.id === 'chatgpt' && status === 'ready'
+                        ? () => void a.run(chatGptPlan.usage)
+                        : undefined
+                    }
+                    disconnect={
+                      website && ['ready', 'login', 'loading'].includes(status)
+                        ? () =>
+                            void a.run(async () => {
+                              await chat.disconnect();
+                              clearEditor();
+                            })
+                        : undefined
+                    }
+                  />
+                }
                 budget={contextBudget}
+                windowTokens={chat.windowTokens}
                 experts={experts}
                 researchProvider={researchProvider}
                 researchConnected={researchProvider === connectedResearch}
@@ -1199,6 +1146,26 @@ export default function CaseChat({
             )}
             <CaseInspector
               openWord={openMaterial}
+              onFileChanged={(id, name) => {
+                const original = files.find((file) => file.id === id)?.name;
+                const extension = (value: string) => /\.[^.]+$/.exec(value)?.[0].toLowerCase();
+                if (
+                  name &&
+                  original &&
+                  extension(original) === extension(name) &&
+                  canCiteMaterial(name, capabilities?.originalExtensions ?? [])
+                ) {
+                  const update = (r: ContextPart) =>
+                    r.key === 'file:' + id
+                      ? { ...r, label: name, file: r.file ? { ...r.file, name } : undefined }
+                      : r;
+                  setRefs((current) => current.map(update));
+                  return;
+                }
+                setRefs((current) => current.filter((r) => r.key !== 'file:' + id));
+                if (editId === id) setEditId(undefined);
+                if (reviewId === id) setReviewId(undefined);
+              }}
               startWithFiles={embedded}
               openSession={embedded ? undefined : navigation?.openSession}
               sessionId={chat.handle}

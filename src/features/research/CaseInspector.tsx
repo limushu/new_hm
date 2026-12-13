@@ -1,5 +1,16 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { Check, ChevronLeft, FileText, FolderOpen, Plus, Search, X } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Check,
+  ChevronLeft,
+  FileText,
+  FolderOpen,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Trash2,
+  Search,
+  X,
+} from 'lucide-react';
 import type { Material } from '../../domain/types';
 import { readCaseMaterialExcerpt, supportsExcerpt } from '../../services/caseMaterialExcerpt';
 import { errorMessage } from '../../services/errors';
@@ -9,6 +20,73 @@ import type { AssistantNavigation, CaseWork, ContextPart } from './caseAssistant
 import { canCiteMaterial, materialReference } from './materialReference';
 import ChatHistory from './ChatHistory';
 
+import FileActions from '../materials/FileActions';
+import MaterialActionDialog, { type MaterialEditAction } from '../materials/MaterialActionDialog';
+import { usePopover } from '../../components/usePopover';
+
+function InspectorFileMenu({
+  file,
+  busy,
+  edit,
+  error,
+}: {
+  file: Material;
+  busy: boolean;
+  edit: (kind: MaterialEditAction, file: Material) => void;
+  error: (text: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  const { anchor, popup } = usePopover(open, close, 182);
+  return (
+    <div className="inspector-file-menu" ref={anchor}>
+      <button
+        type="button"
+        aria-label={'操作材料 ' + file.name}
+        title="材料操作"
+        aria-expanded={open}
+        disabled={busy}
+        onClick={() => setOpen(!open)}
+      >
+        <MoreHorizontal size={16} />
+      </button>
+      {open && (
+        <div
+          popover="manual"
+          className="inspector-menu-panel"
+          role="menu"
+          aria-label="材料操作"
+          ref={popup}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              close();
+              edit('rename', file);
+            }}
+          >
+            <Pencil size={15} />
+            重命名
+          </button>
+          <FileActions id={file.id} onSelect={close} onError={error} />
+          <button
+            type="button"
+            role="menuitem"
+            className="danger"
+            onClick={() => {
+              close();
+              edit('trash', file);
+            }}
+          >
+            <Trash2 size={15} />
+            移入回收站
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 type Props = {
   work: CaseWork;
   refs: ContextPart[];
@@ -20,6 +98,7 @@ type Props = {
   add: (part: ContextPart) => void;
   close: () => void;
   openWord: (id: string) => void;
+  onFileChanged: (id: string, name?: string) => void;
   openCase?: AssistantNavigation['openCase'];
   openSession?: AssistantNavigation['openSession'];
   sessionId?: string | null;
@@ -37,6 +116,7 @@ export default function CaseInspector({
   overlay,
   openCase,
   openWord,
+  onFileChanged,
   openSession,
   sessionId,
   startWithFiles,
@@ -46,6 +126,15 @@ export default function CaseInspector({
     ),
     [query, setQuery] = useState(''),
     [selected, setSelected] = useState('');
+  const [action, setAction] = useState<{ kind: MaterialEditAction; file: Material } | null>(null);
+  const fileMenu = (file: Material) => (
+    <InspectorFileMenu
+      file={file}
+      busy={busy || !!inFlight}
+      error={setError}
+      edit={(kind, file) => setAction({ kind, file })}
+    />
+  );
   const [excerpt, setExcerpt] = useState(''),
     [error, setError] = useState(''),
     [inFlight, setInFlight] = useState('');
@@ -226,6 +315,7 @@ export default function CaseInspector({
             </button>
             <div className="inspector-row">
               <h3>{picked.name}</h3>
+              {fileMenu(picked)}
               {citeButton(
                 'file:' + picked.id,
                 picked.name,
@@ -288,6 +378,7 @@ export default function CaseInspector({
                   () => void citeFile(f),
                   !canCiteMaterial(f.name, originals),
                 )}
+                {fileMenu(f)}
               </div>
             ))}
             {!filtered.length && <p>{files.length ? '没有匹配的材料。' : '本案还没有材料。'}</p>}
@@ -299,6 +390,18 @@ export default function CaseInspector({
           </p>
         )}
       </div>
+      {action && (
+        <MaterialActionDialog
+          item={action.file}
+          action={action.kind}
+          save={work.save}
+          onClose={() => setAction(null)}
+          onSaved={(newName) => {
+            onFileChanged(action.file.id, newName);
+            if (action.kind === 'trash' && selected === action.file.id) setSelected('');
+          }}
+        />
+      )}
     </aside>
   );
 }

@@ -162,6 +162,26 @@ impl Store {
         }
         Ok(())
     }
+    /// Read only incomplete work from live cases. No archive contents are loaded.
+    pub fn outstanding_tasks(&self) -> Result<Vec<(Task, String)>> {
+        let mut stmt = self.connection.prepare(
+            "SELECT t.id,t.case_id,t.title,t.due_date,c.title FROM tasks t JOIN cases c ON c.id=t.case_id
+             WHERE c.deleted_at IS NULL AND t.completed=0 ORDER BY t.due_date IS NULL,t.due_date,c.title,t.created_at,t.id"
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                Task {
+                    id: r.get(0)?,
+                    case_id: r.get(1)?,
+                    title: r.get(2)?,
+                    due_date: r.get(3)?,
+                    completed: false,
+                },
+                r.get(4)?,
+            ))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
     pub fn workspace(&self) -> Result<Workspace> {
         let statuses = self.case_statuses()?;
         let cases=self.connection.prepare("SELECT id,title,case_type,status_id,current_proceeding_id,created_at,updated_at,deleted_at FROM cases ORDER BY created_at DESC,id")?.query_map([],map_case)?.collect::<rusqlite::Result<Vec<_>>>()?;

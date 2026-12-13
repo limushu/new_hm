@@ -39,6 +39,7 @@ impl ModelDriver for Website {
                 status,
                 connection: (status == "ready").then(|| "official-web".into()),
                 model: None,
+                window_tokens: None,
             })
         })
     }

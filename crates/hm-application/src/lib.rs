@@ -1,4 +1,5 @@
 //! Use cases depend on core rules and driver contracts, never Tauri or OS APIs.
+pub mod automations;
 pub mod backup;
 pub mod dictation;
 pub mod documents;

@@ -18,17 +18,23 @@ struct Profile {
     grant: Option<oauth::Grant>,
     #[serde(default)]
     models: Vec<Model>,
+    #[serde(default)]
+    catalog_metadata_current: bool,
     selected: Option<String>,
 }
 #[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct Model {
     slug: String,
     display_name: String,
+    #[serde(default, alias = "context_length")]
+    context_window: Option<u64>,
 }
 #[derive(Deserialize)]
 struct CatalogItem {
     slug: String,
     display_name: String,
+    #[serde(default, alias = "context_length")]
+    context_window: Option<u64>,
     visibility: String,
 }
 #[derive(Serialize)]
@@ -38,6 +44,7 @@ pub(crate) struct Settings {
     connected: bool,
     proxy: Option<String>,
     detected_proxy: Option<String>,
+    catalog_metadata_current: bool,
     models: Vec<Model>,
     selected: Option<String>,
 }
@@ -57,8 +64,16 @@ impl Profile {
             Sha256::digest(format!("{}\0{}\0{m}", r.client_id, r.subject))
         ))
     }
+    fn window(&self) -> Option<u64> {
+        let model = self
+            .models
+            .iter()
+            .find(|m| Some(&m.slug) == self.selected.as_ref())?;
+        model.context_window.filter(|n| *n > 0)
+    }
     fn settings(&self) -> Settings {
         Settings {
+            catalog_metadata_current: self.catalog_metadata_current,
             account: self.registration.as_ref().and_then(|r| r.email.clone()),
             connected: self.grant.is_some(),
             proxy: self.proxy.clone(),
@@ -119,6 +134,7 @@ impl ChatGpt {
             oauth::login(&client, &route, directory, &host, previous).await?;
         if different_account {
             p.models.clear();
+            p.catalog_metadata_current = false;
             p.selected = None;
         }
         p.registration = Some(registration);
@@ -193,6 +209,7 @@ impl ChatGpt {
             .map(|m| Model {
                 slug: m.slug,
                 display_name: m.display_name,
+                context_window: m.context_window,
             })
             .collect();
         p.selected = p
@@ -201,6 +218,7 @@ impl ChatGpt {
             .filter(|s| models.iter().any(|m| &m.slug == s))
             .or_else(|| models.first().map(|m| m.slug.clone()));
         p.models = models;
+        p.catalog_metadata_current = true;
         self.save(p)?;
         if p.selected.is_none() {
             return Err(error("chatgpt_no_models"));
@@ -238,6 +256,7 @@ impl ModelDriver for ChatGpt {
                 Some(c) => Access {
                     status: "ready",
                     connection: Some(c),
+                    window_tokens: p.window(),
                     model: p.selected,
                 },
                 None => Access::state("configure"),
@@ -265,6 +284,7 @@ impl ModelDriver for ChatGpt {
             };
             p.grant = None;
             p.models.clear();
+            p.catalog_metadata_current = false;
             p.selected = None;
             self.save(&p)?;
             revoked
@@ -277,7 +297,7 @@ impl ModelDriver for ChatGpt {
         sink: &'a Sink<'a>,
     ) -> Async<'a, Outcome> {
         Box::pin(async move {
-            let (client, access, model) = {
+            let (client, access, window_tokens, model) = {
                 let _guard = self.gate.lock().await;
                 let mut p = self.load()?;
                 if p.connection().as_deref() != Some(turn.connection) {
@@ -288,6 +308,7 @@ impl ModelDriver for ChatGpt {
                 (
                     client,
                     access,
+                    p.window(),
                     p.selected.ok_or_else(|| error("chatgpt_no_models"))?,
                 )
             };
@@ -296,7 +317,11 @@ impl ModelDriver for ChatGpt {
                 let store = app.0.lock()?;
                 responses::request(&store, turn.case_id, turn.input, turn.past, &model)?
             };
-            responses::send(client, &access, body, cancel, sink).await
+            let mut result = responses::send(client, &access, body, cancel, sink).await?;
+            if let Some(ref mut usage) = result.usage {
+                usage.window_tokens = usage.window_tokens.or(window_tokens);
+            }
+            Ok(result)
         })
     }
 }
@@ -317,6 +342,25 @@ pub async fn chatgpt_configure(
         .state::<std::sync::Arc<ChatGpt>>()
         .configure(proxy, selected)
         .await
+}
+#[tauri::command]
+pub async fn chatgpt_select_model(
+    window: tauri::WebviewWindow,
+    connection: String,
+    selected: String,
+) -> Result<()> {
+    super::local(&window)?;
+    let driver = window.state::<std::sync::Arc<ChatGpt>>();
+    let _guard = driver.gate.lock().await;
+    let mut profile = driver.load()?;
+    if profile.connection().as_deref() != Some(&connection) {
+        return Err(error("research_endpoint_expired"));
+    }
+    if !profile.models.iter().any(|m| m.slug == selected) {
+        return Err(error("research_model_invalid"));
+    }
+    profile.selected = Some(selected);
+    driver.save(&profile)
 }
 #[tauri::command]
 pub async fn chatgpt_models(window: tauri::WebviewWindow) -> Result<Settings> {
@@ -350,4 +394,24 @@ pub async fn chatgpt_other_account(window: tauri::WebviewWindow) -> Result<()> {
         return Err(error("chatgpt_sign_out_first"));
     }
     plan.authorize(&mut p, true).await
+}
+
+#[cfg(test)]
+mod context_catalog_tests {
+    use super::*;
+    #[test]
+    fn chatgpt_window_is_selected_by_exact_model_and_legacy_profiles_still_open() {
+        let mut profile:Profile=serde_json::from_value(serde_json::json!({
+            "models":[{"slug":"a","display_name":"A"},{"slug":"b","display_name":"B","context_window":128000}],
+            "selected":"a"
+        })).unwrap();
+        assert_eq!(profile.window(), None);
+        profile.selected = Some("b".into());
+        assert_eq!(profile.window(), Some(128000));
+        let saved = serde_json::to_string(&profile).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Profile>(&saved).unwrap().window(),
+            Some(128000)
+        );
+    }
 }

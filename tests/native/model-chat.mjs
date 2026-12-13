@@ -388,7 +388,7 @@ try {
   await chat.getByRole('button', { name: /模型上下文，270 tokens/ }).click();
   const breakdown = chat.getByRole('region', { name: '上下文用量明细' });
   await expect(breakdown).toContainText('256 输入 + 14 输出 tokens');
-  await breakdown.getByText('本机发送预算').click();
+  await expect(breakdown.getByRole('progressbar', { name: '本机发送预算' })).toBeVisible();
   await expect(breakdown).toContainText('带入最近 2 轮');
   await page.keyboard.press('Escape');
   assert.equal(prompts.length, 2);
@@ -408,6 +408,17 @@ try {
       (t) => t.title === '本机虚构验收待办' && t.caseId === id,
     ),
   );
+  const configuredDigest = await invoke('configure_daily_digest', {
+    enabled: false,
+    time: '08:37',
+  });
+  assert.deepEqual(configuredDigest.schedule, { enabled: false, time: '08:37' });
+  const generated = await invoke('run_daily_digest');
+  assert(
+    generated.runs[0].items.some((item) => item.title === '本机虚构验收待办' && item.caseId === id),
+  );
+  const refreshed = await invoke('run_daily_digest');
+  assert.equal(refreshed.runs.length, 1);
   console.log(
     'PASS: native registry, isolated model config, real IPC, 2-turn loopback SSE, confirmed task in SQLite.',
   );
@@ -441,6 +452,9 @@ try {
   await page.getByRole('button', { name: '案件', exact: true }).first().click();
   await page.getByText('示例 · 借款合同纠纷', { exact: true }).first().click();
   await page.getByRole('tab', { name: '案件助手', exact: true }).click();
+  const restoredDigest = await invoke('scheduled_task_status');
+  assert.deepEqual(restoredDigest.schedule, { enabled: false, time: '08:37' });
+  assert(restoredDigest.runs[0].items.some((item) => item.title === '本机虚构验收待办'));
   const reopened = page.getByRole('tabpanel', { name: '案件助手', exact: true });
   await expect(reopened.locator('.ca-answer')).toHaveCount(2);
   await expect(

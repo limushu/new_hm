@@ -953,3 +953,74 @@ body[data-sync-applying='true']::after {
   padding-block: 12px;
   border-top: 1px solid var(--line);
 }
+
+.daily-automation .daily-heading,
+.daily-automation form,
+.daily-toggle,
+.daily-time {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.daily-automation form {
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 14px 0;
+}
+.daily-automation .daily-heading h3,
+.daily-results h3 {
+  font-size: var(--text-body);
+  margin: 0;
+}
+.daily-heading svg {
+  color: var(--accent-text);
+}
+.daily-automation .daily-toggle,
+.daily-automation .daily-time {
+  margin: 0;
+  flex-direction: row;
+  font-size: var(--text-sm);
+}
+.daily-toggle input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent-text);
+}
+.daily-time input {
+  width: 7.5rem;
+}
+.daily-report {
+  border-bottom: 1px solid var(--line);
+  padding: 9px 0;
+}
+.daily-report summary {
+  cursor: pointer;
+  font-size: var(--text-sm);
+}
+.daily-report p,
+.daily-report small {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.daily-report ul {
+  padding-inline-start: 20px;
+}
+.daily-report li {
+  margin-block: 6px;
+}
+.daily-report li small {
+  display: block;
+}
+.guide-page-switch {
+  display: flex;
+  gap: 0.35rem;
+  padding-block: 0.3rem 0.6rem;
+}
+.guide-page-switch button {
+  color: var(--muted);
+  background: transparent;
+}
+.guide-page-switch button[aria-pressed='true'] {
+  color: var(--text);
+  background: var(--hover);
+}

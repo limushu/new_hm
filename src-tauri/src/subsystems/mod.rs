@@ -1,5 +1,7 @@
 //! Composition root for host services. Business commands continue to use hm-core.
 pub mod agenda;
+#[cfg(desktop)]
+pub mod automations;
 pub mod backup;
 pub mod dictation;
 pub mod documents;
@@ -79,6 +81,7 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         host::setup(app)?;
         let workers = WorkerScope::default();
         updates::setup(app, &workers)?;
+        automations::setup(app);
         maintenance::setup(app, &workers)?;
         app.manage(RuntimeState { manifest, workers });
     }

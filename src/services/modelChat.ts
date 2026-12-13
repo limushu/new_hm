@@ -3,7 +3,12 @@ import { nativeInvoke } from '../platform/ipc';
 
 // Platform boundary shared by the ordinary case chat and attachment review.
 export type ModelStatus = 'closed' | 'login' | 'loading' | 'configure' | 'ready' | 'unsupported';
-export type Access = { status: ModelStatus; connection: string | null; model: string | null };
+export type Access = {
+  status: ModelStatus;
+  connection: string | null;
+  model: string | null;
+  windowTokens?: number | null;
+};
 export type FileRef = { id: string; name: string; mime: string; size: number; digest: string };
 export type Input = { question: string; files: FileRef[] };
 export type History = Input & { answer: string };
@@ -189,6 +194,7 @@ export type ChatGptSettings = {
   connected: boolean;
   proxy: string | null;
   detectedProxy: string | null;
+  catalogMetadataCurrent?: boolean;
   models: { slug: string; display_name: string }[];
   selected: string | null;
 };
@@ -196,6 +202,8 @@ export const chatGptPlan = {
   settings: () => nativeInvoke<ChatGptSettings>('chatgpt_settings'),
   configure: (proxy: string | null, selected: string | null) =>
     nativeInvoke<void>('chatgpt_configure', { proxy, selected }),
+  select: (connection: string, selected: string) =>
+    nativeInvoke<void>('chatgpt_select_model', { connection, selected }),
   models: () => nativeInvoke<ChatGptSettings>('chatgpt_models'),
   usage: () => nativeInvoke<void>('chatgpt_usage'),
   otherAccount: () => nativeInvoke<void>('chatgpt_other_account'),

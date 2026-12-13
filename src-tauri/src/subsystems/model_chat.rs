@@ -7,7 +7,10 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 pub(crate) mod chatgpt;
 mod completions;
 pub(crate) mod configuration;
-pub(crate) struct ModelCredentials(pub Box<dyn hm_runtime::platform::IdentityDriver>);
+pub(crate) struct ModelCredentials(
+    pub Box<dyn hm_runtime::platform::IdentityDriver>,
+    pub std::sync::Mutex<()>,
+);
 pub(crate) mod official;
 mod website;
 

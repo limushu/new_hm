@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   modelChat,
+  chatGptPlan,
   modelHistory,
   type Connection,
   type Decision,
@@ -60,6 +61,7 @@ export function useModelConversation({
   const [stopping, setStopping] = useState(false);
   const [connectionError, setConnectionError] = useState('');
   const active = useRef<{ id: string; ready: boolean; stopped: boolean } | null>(null);
+  const [windowTokens, setWindowTokens] = useState<number | null>(null);
   const [status, setStatus] = useState<ModelStatus>('closed'),
     [question, setQuestion] = useState(initialQuestion),
     [handle, setHandle] = useState<string | null>(() => recentChat(scope)?.handle ?? null);
@@ -127,16 +129,40 @@ export function useModelConversation({
   useEffect(() => {
     let live = true;
     let checking = false;
+    let checkedCatalog = false;
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
       if (!live || checking) return;
       checking = true;
       clearTimeout(timer);
       try {
-        const a = await modelChat.status(service.id);
+        let a = await modelChat.status(service.id);
+        if (
+          a.status === 'ready' &&
+          a.connection === service.profile &&
+          !a.windowTokens &&
+          service.id === 'chatgpt' &&
+          !checkedCatalog
+        ) {
+          checkedCatalog = true;
+          if (live) {
+            setStatus('ready');
+            setConnectionError('');
+          }
+          try {
+            const saved = await chatGptPlan.settings();
+            if (live && saved.catalogMetadataCurrent === false) {
+              await chatGptPlan.models();
+              a = await modelChat.status(service.id);
+            }
+          } catch {
+            /* Upgrade old catalogs without blocking an existing conversation. */
+          }
+        }
         const s = a.status === 'ready' && a.connection !== service.profile ? 'configure' : a.status;
         if (live) {
           setStatus(s);
+          setWindowTokens(s === 'ready' ? (a.windowTokens ?? null) : null);
           if (s === 'ready') setConnectionError('');
         }
       } catch (error) {
@@ -150,11 +176,11 @@ export function useModelConversation({
       if (live && website) timer = setTimeout(poll, 2000);
     }
     void poll();
-    if (website) window.addEventListener('focus', poll);
+    window.addEventListener('focus', poll);
     return () => {
       live = false;
       clearTimeout(timer);
-      if (website) window.removeEventListener('focus', poll);
+      window.removeEventListener('focus', poll);
     };
   }, [service.id, service.profile, website]);
   useEffect(
@@ -434,6 +460,7 @@ export function useModelConversation({
   }
   return {
     steps,
+    windowTokens,
     status,
     opening,
     handle,

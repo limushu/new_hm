@@ -44,6 +44,7 @@ impl ModelDriver for Fake {
                     status: "ready",
                     connection: Some("p".into()),
                     model: None,
+                    window_tokens: None,
                 }
             } else {
                 Access::state("login")

@@ -45,6 +45,50 @@ async function desktopPreview(page: Page, documentContent: string | null = null)
               Reflect.set(window, 'savedWord', (args as { content: string }).content);
               return 'edited';
             }
+            if (name === 'subsystem_manifest') {
+              return {
+                version: 1,
+                subsystems: [
+                  {
+                    id: 'maintenance',
+                    state: 'ready',
+                    capabilities: ['background-maintenance', 'daily-task-digest'],
+                  },
+                  { id: 'documents', state: 'ready', capabilities: ['external-open'] },
+                  { id: 'modelChat', state: 'ready', capabilities: ['model-conversation'] },
+                ],
+              };
+            }
+            if (
+              ['scheduled_task_status', 'configure_daily_digest', 'run_daily_digest'].includes(name)
+            ) {
+              const state = Reflect.get(window, 'testDigest') ?? {
+                schedule: { enabled: false, time: '08:00' },
+                runs: [],
+              };
+              if (name === 'configure_daily_digest') state.schedule = args;
+              if (name === 'run_daily_digest')
+                state.runs = [
+                  {
+                    day: '2026-12-13',
+                    generatedAt: '2026-12-13 09:45',
+                    overdue: 0,
+                    today: 1,
+                    upcoming: 0,
+                    undated: 0,
+                    items: [
+                      {
+                        caseId: 'case-demo',
+                        caseTitle: '摘要样案',
+                        title: '核对签收材料',
+                        dueDate: '2026-12-13',
+                      },
+                    ],
+                  },
+                ];
+              Reflect.set(window, 'testDigest', state);
+              return state;
+            }
             if (name === 'model_catalog') return [];
             if (name === 'research_status') return { installed: false, configured: false };
             if (name === 'research_model_profile' || name === 'research_thread') return null;
@@ -162,7 +206,7 @@ test('模型配置从本案进入对应服务，可返回目录查看连接并�
   await page.goto('/tests/ui/fixtures/research.html');
   await page.getByRole('button', { name: '案件助手', exact: true }).click();
   await page.getByRole('button', { name: /智合连接 ·/ }).click();
-  await page.getByRole('button', { name: '切换模型与服务' }).click();
+  await page.getByRole('button', { name: '服务选项' }).click();
   await page.getByRole('button', { name: '连接设置', exact: true }).click();
   await expect(page.getByRole('dialog', { name: '智合账号' })).toContainText('主站普通对话与研究');
   await page.getByRole('button', { name: '所有服务' }).click();
@@ -190,4 +234,91 @@ test('模型配置从本案进入对应服务，可返回目录查看连接并�
           .at(-1)?.args,
     ),
   ).toEqual({ provider: 'deepseek', token: '', model: 'fixture-review' });
+});
+
+test('在输入框切换服务保留草稿，模型窗口与正在编辑的预算分别显示', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto('/tests/ui/fixtures/research.html?newUser');
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const deep = page.getByRole('region', { name: 'DeepSeek普通对话' });
+  await deep.getByLabel('普通对话问题').fill('保留原来的草稿');
+  await deep
+    .locator('.ca-composer')
+    .getByRole('button', { name: /DeepSeek连接/ })
+    .click();
+  const menu = page.getByRole('group', { name: '选择对话模型' });
+  await expect(menu).toBeInViewport();
+  await menu.getByRole('button', { name: '更换此服务的模型' }).click();
+  await expect(menu.getByRole('button', { name: 'fixture-review' })).toBeVisible();
+  await menu.getByRole('button', { name: '返回所有服务' }).click();
+  await menu.screenshot({ path: info.outputPath('model-picker.png') });
+  await menu.getByRole('button', { name: /智合 · 主站普通对话/ }).click();
+  const other = page.getByRole('region', { name: '智合普通对话' });
+  await expect(other.getByLabel('普通对话问题')).toHaveValue('');
+  await other.getByRole('button', { name: /智合连接/ }).click();
+  await menu.getByRole('button', { name: /DeepSeek/ }).click();
+  await expect(deep.getByLabel('普通对话问题')).toHaveValue('保留原来的草稿');
+  await deep.getByRole('button', { name: '发送给DeepSeek' }).click();
+  await expect(deep.getByRole('button', { name: '模型上下文，8%' })).toBeVisible();
+  await deep.getByLabel('继续追问').fill('后续草稿');
+  await deep.getByRole('button', { name: /模型上下文，本机/ }).click();
+  const breakdown = page.getByRole('region', { name: '上下文用量明细' });
+  await expect(breakdown).toContainText('上一轮模型实测8%');
+  await expect(breakdown).toContainText('窗口容量 8,000 tokens');
+  await expect(breakdown.getByRole('progressbar', { name: '本机发送预算' })).toBeVisible();
+});
+test('侧栏可引用、改名、取消删除及确认回收，当前草稿保持一致', async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 850 });
+  await page.goto('/tests/ui/fixtures/research.html?embedded');
+  const side = page.getByRole('complementary', { name: '本案资料栏' });
+  await expect(side).toBeVisible();
+  if (!(await side.getByRole('button', { name: '操作材料 验收条件.docx' }).count()))
+    await side.getByRole('button', { name: /^材料/ }).click();
+  await side.getByRole('button', { name: '引用验收条件.docx', exact: true }).click();
+  await expect(page.getByRole('button', { name: '移除验收条件.docx' })).toBeVisible();
+  await side.getByRole('button', { name: '操作材料 验收条件.docx' }).click();
+  await side.getByRole('menuitem', { name: '重命名' }).click();
+  const rename = page.getByRole('dialog', { name: '重命名材料' });
+  await rename.getByLabel('材料名称').fill('改名样件.docx');
+  await rename.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByRole('button', { name: '移除改名样件.docx' })).toBeVisible();
+  const remove = async () => {
+    await side.getByRole('button', { name: '操作材料 改名样件.docx' }).click();
+    await side.getByRole('menuitem', { name: '移入回收站' }).click();
+  };
+  await remove();
+  const confirm = page.getByRole('dialog', { name: '移入回收站' });
+  await confirm.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(side.getByRole('button', { name: '已引用改名样件.docx' })).toBeVisible();
+  await remove();
+  await confirm.getByRole('button', { name: '移入回收站', exact: true }).click();
+  await expect(page.getByRole('button', { name: '移除改名样件.docx' })).toHaveCount(0);
+  await expect(side.getByRole('button', { name: '操作材料 改名样件.docx' })).toHaveCount(0);
+});
+
+test('设置保存定时任务并在首页查阅当日摘要，需求地图区分本版与短信候选', async ({ page }) => {
+  await desktopPreview(page);
+  await page.goto('/?preview=1');
+  await page.locator('.sidebar nav').getByRole('button', { name: '设置' }).click();
+  const scheduler = page.getByRole('region', { name: '定时任务', exact: true });
+  await expect(scheduler.getByLabel('每天运行')).not.toBeChecked();
+  await scheduler.getByLabel('每天运行').check();
+  await scheduler.getByLabel('本机时间').fill('09:45');
+  await scheduler.getByRole('button', { name: '保存定时任务' }).click();
+  await expect(scheduler.getByRole('status')).toHaveText('已保存，每天 09:45 生成摘要。');
+  await scheduler.getByRole('button', { name: '立即生成' }).click();
+  await scheduler.getByText(/2026-12-13 · 1 项未完成/).click();
+  await expect(scheduler).toContainText('核对签收材料');
+  await page.getByRole('button', { name: '功能地图与使用指南' }).click();
+  const guide = page.getByRole('dialog', { name: '功能地图与使用指南' });
+  await guide.getByRole('button', { name: '版本与计划' }).click();
+  await expect(guide).toContainText('AUTO-01 每日待办摘要');
+  await expect(guide).toContainText('AUTO-02 手机短信投递，待接入');
+  await page.keyboard.press('Escape');
+  await page.locator('.sidebar nav').getByRole('button', { name: '今天' }).click();
+  await page.getByRole('button', { name: '日程提醒', exact: true }).click();
+  const inbox = page.getByRole('region', { name: '每日待办摘要' });
+  await inbox.getByText(/2026-12-13 · 1 项未完成/).click();
+  await expect(inbox).toContainText('核对签收材料');
+  await expect(inbox.getByRole('button', { name: '摘要样案' })).toHaveCount(0);
 });

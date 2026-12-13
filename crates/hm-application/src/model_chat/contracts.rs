@@ -48,6 +48,7 @@ pub struct Access {
     pub status: &'static str,
     pub connection: Option<String>,
     pub model: Option<String>,
+    pub window_tokens: Option<u64>,
 }
 impl Access {
     pub fn state(status: &'static str) -> Self {
@@ -55,6 +56,7 @@ impl Access {
             status,
             connection: None,
             model: None,
+            window_tokens: None,
         }
     }
 }

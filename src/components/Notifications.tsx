@@ -1,4 +1,8 @@
 import { useEffect, useState } from 'react';
+import { useSubsystems } from '../platform/SubsystemProvider';
+import { supports } from '../platform/subsystems';
+import { nativeRuntime } from '../services/repository';
+import { DigestInbox } from '../features/settings/DailyDigest';
 import Dialog from './Dialog';
 import { command } from '../services/repository';
 import { useAction } from './useAction';
@@ -12,6 +16,7 @@ export default function Notifications({
   onClose: () => void;
   onCase: (id: string) => void;
 }) {
+  const { manifest } = useSubsystems();
   const [due, setDue] = useState<Reminder[]>([]);
   const { busy, error, run } = useAction();
   useEffect(() => {
@@ -41,6 +46,15 @@ export default function Notifications({
         <p className="error-message" role="alert">
           {error}
         </p>
+      )}
+      {supports(manifest, 'daily-task-digest') && nativeRuntime && (
+        <DigestInbox
+          liveCases={new Set(data.cases.filter((c) => !c.deletedAt).map((c) => c.id))}
+          openCase={(id) => {
+            onClose();
+            onCase(id);
+          }}
+        />
       )}
       <h3 className="minor-heading">待确认提醒</h3>
       {!due.length && <p className="quiet-empty">当前没有待确认提醒。</p>}
