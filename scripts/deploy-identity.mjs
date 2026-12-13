@@ -6,7 +6,7 @@ import { projectIdentityConfig } from './identity-config.mjs';
 
 if (!process.argv.includes('--apply')) {
   console.log(
-    'Dry run: would apply account catalog migration and deploy delete-account. No external calls.',
+    'Dry run: prepare account catalog, digest SMS schema and authenticated Edge Functions. No external calls.',
   );
 } else {
   const root = resolve(import.meta.dirname, '..');
@@ -19,9 +19,15 @@ if (!process.argv.includes('--apply')) {
     throw new Error('Set SUPABASE_PROJECT_REF and SUPABASE_ACCESS_TOKEN before deployment');
   if (project !== config.projectRef)
     throw new Error('Deployment target must match the reviewed public client project');
-  const query = identityMigrationSql(
-    readFileSync(resolve(root, 'supabase/migrations/202611160001_account_catalog.sql'), 'utf8'),
-  );
+  const migrations = ['202611160001_account_catalog', '202612130001_digest_sms'];
+  const query = migrations
+    .map((name) =>
+      identityMigrationSql(
+        readFileSync(resolve(root, 'supabase/migrations/' + name + '.sql'), 'utf8'),
+        name.split('_')[0],
+      ),
+    )
+    .join('\n');
   const response = await fetch(`https://api.supabase.com/v1/projects/${project}/database/query`, {
     method: 'POST',
     redirect: 'error',
@@ -34,25 +40,27 @@ if (!process.argv.includes('--apply')) {
       `Account migration failed (HTTP ${response.status}); inspect the project schema before retrying. No existing data was reset.`,
     );
   console.log('Account catalog migration applied or already present.');
-  const result = spawnSync(
-    process.platform === 'win32' ? 'npx.cmd' : 'npx',
-    [
-      '--yes',
-      'supabase@3.1.0',
-      'functions',
-      'deploy',
-      'delete-account',
-      '--use-api',
-      '--no-verify-jwt',
-      `--remote=${project}`,
-      '--yes',
-    ],
-    { cwd: root, stdio: 'inherit', env: process.env },
-  );
-  if (result.error || result.status !== 0)
-    throw new Error(
-      'Edge Function deployment failed. Catalog migration remains applied and can be retried.',
+  for (const functionName of ['delete-account', 'digest-sms']) {
+    const result = spawnSync(
+      process.platform === 'win32' ? 'npx.cmd' : 'npx',
+      [
+        '--yes',
+        'supabase@3.1.0',
+        'functions',
+        'deploy',
+        functionName,
+        '--use-api',
+        '--no-verify-jwt',
+        `--remote=${project}`,
+        '--yes',
+      ],
+      { cwd: root, stdio: 'inherit', env: process.env },
     );
+    if (result.error || result.status !== 0)
+      throw new Error(
+        'Edge Function deployment failed. Catalog migration remains applied and can be retried.',
+      );
+  }
   const statusPath = resolve(root, 'artifacts/identity/status.json');
   if (existsSync(statusPath)) {
     const status = JSON.parse(readFileSync(statusPath, 'utf8'));
@@ -61,10 +69,11 @@ if (!process.argv.includes('--apply')) {
       status: 'backend-deployed-client-integration-pending',
       backendSchemaDeployed: true,
       deleteFunctionDeployed: true,
+      smsFunctionDeployed: true,
     });
     writeFileSync(statusPath, JSON.stringify(status, null, 2) + '\n');
   }
   console.log(
-    'Hosted identity schema and deletion function deployed. OAuth providers and app/cloud clients still require configuration and real-device testing.',
+    'Hosted schema and functions deployed. SMS credentials, approved templates and real delivery require separate verification.',
   );
 }

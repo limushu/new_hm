@@ -1,6 +1,6 @@
 # Windows 1.10.22 稳定版
 
-本版将最新共用案件功能带到 Windows x64。程序不要求账号，业务数据保存在本机；[本次改动](windows-release-notes.md)与 [iOS 版本](app-store/README.md)共用对象、属性、关系和界面代码。系统能力仍通过[平台驱动](design/platform-driver-map.md)装配。旧版安装用户可在应用内检查更新，也可从 [1.10.22 发布页](https://github.com/limushu/new_hm/releases/tag/v1.10.22)下载安装。
+本版将最新共用案件功能带到 Windows x64。程序不要求账号，业务数据保存在本机；[1.10.22 发布说明](https://github.com/limushu/new_hm/releases/tag/v1.10.22)与 [iOS 版本](app-store/README.md)共用对象、属性、关系和界面代码。系统能力仍通过[平台驱动](design/platform-driver-map.md)装配。旧版安装用户可在应用内检查更新，也可从 [1.10.22 发布页](https://github.com/limushu/new_hm/releases/tag/v1.10.22)下载安装。
 
 ## 安装与升级
 

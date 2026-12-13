@@ -12,12 +12,16 @@ import Contacts, { ContactDetail } from './features/contacts/Contacts';
 import SettingsPage from './features/settings/Settings';
 import GlobalSearch from './components/GlobalSearch';
 import Notifications from './components/Notifications';
+import ScheduledTasksPage from './features/automations/ScheduledTasksPage';
+import { useSubsystems } from './platform/SubsystemProvider';
+import { supports } from './platform/subsystems';
 import Trash from './components/Trash';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCloudSync } from './platform/SyncProvider';
 import { useDeviceAgendaActions } from './platform/DeviceAgendaProvider';
 import {
   CalendarDays,
+  CalendarClock,
   Folder,
   Settings,
   Trash2,
@@ -49,6 +53,8 @@ import { useBackNavigation } from './components/useBackNavigation';
 
 export default function App() {
   useSystemBack();
+  const { manifest } = useSubsystems();
+  const hasSchedules = nativeRuntime && supports(manifest, 'daily-task-digest');
   useEffect(() => observeViewport(window, document.documentElement), []);
   const [data, setData] = useState<Workspace>(emptyWorkspace);
   const [page, setPage] = useState('today');
@@ -308,6 +314,15 @@ export default function App() {
             <CalendarDays />
             今天
           </button>
+          {hasSchedules && !compact && (
+            <button
+              className={page === 'automations' && !openItem ? 'active' : ''}
+              aria-current={page === 'automations' && !openItem ? 'page' : undefined}
+              onClick={() => navigatePage('automations')}
+            >
+              <CalendarClock /> 定时任务
+            </button>
+          )}
           <button
             className={page === 'cases' || openItem ? 'active' : ''}
             onClick={() => navigatePage('cases')}
@@ -381,6 +396,11 @@ export default function App() {
           </div>
         )}
         <div className="mobile-utilities">
+          {hasSchedules && compact && (
+            <button aria-label="定时任务" onClick={() => navigatePage('automations')}>
+              <CalendarClock />
+            </button>
+          )}
           {nativeRuntime && (
             <button aria-label="案件助手" onClick={openAssistant}>
               <AssistantMark />
@@ -445,6 +465,12 @@ export default function App() {
         <RetainedView key={`trash-${syncGeneration}`} active={page === 'trash'}>
           <Trash data={data} save={save} />
         </RetainedView>
+        {page === 'automations' && hasSchedules && (
+          <ScheduledTasksPage
+            liveCases={new Set(activeCases.map((c) => c.id))}
+            openCase={navigateCase}
+          />
+        )}
         <RetainedView active={page === 'settings'}>
           <SettingsPage save={save} storage={storage} />
         </RetainedView>
@@ -484,6 +510,7 @@ export default function App() {
         <Notifications
           data={data}
           onClose={() => setNotificationsOpen(false)}
+          onTasks={() => navigatePage('automations')}
           onCase={navigateCase}
         />
       )}

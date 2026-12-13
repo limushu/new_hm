@@ -2,13 +2,13 @@
 
 用户已确认统一案笺身份，可以绑定 Apple、Google 和 Microsoft，案件保存到用户选择的云；按不需要自管服务器的 Supabase 托管方案接入。
 
-**状态：真实 Supabase 项目已部署账号目录、权限规则和删除账号函数；原生应用回调与手动身份绑定配置已保存并复核。客户端已加入账号用例、设置入口和 iOS 系统授权/钥匙串驱动。Apple OAuth 及删除授权撤销凭据已配置，Google/Microsoft 尚未配置；真实登录/绑定/删除、云存储配置与生产多设备同步尚未验收。** 本地实现了通用同步原型，iOS CloudKit 驱动源码和装配已补充，具体边界见[驱动接入地图](design/platform-driver-map.md)。最新账号测试包为 **1.7.7（31.1）**，Apple 已确认内部测试可用；旧 28.1 只有手动备份，没有账号入口。
+2026-11-16 的部署记录列在下方。2026-12-13 联调时，当前公开账号服务域名在本机和公共 DNS 均返回 NXDOMAIN。需在项目管理台确认托管状态，恢复在线后再验收真实账号和短信收件。Windows 与 iOS 的平台装配范围见[驱动接入地图](design/platform-driver-map.md)。
 
 ## 方案与边界
 
 采用 Supabase Auth 管理统一用户 ID、OAuth 登录和身份绑定；Apple、Google、Microsoft（Supabase provider 名为 `azure`）是登录方式。Apple 私密转发邮箱可能与其他登录邮箱不同，须提供明确的绑定/解绑流程。客户端只信任服务端确认的用户 ID，不按邮箱自己拼接账号。托管服务可能按已验证邮箱自动关联身份，正式接入时还需核对并验收其账号策略，不宣称已经实现完全手动的关联规则。
 
-Supabase Postgres 只存账号显示资料、工作区目录、云存储绑定与不含令牌的远端定位信息。案件、正文、关系、属性、材料和录音仍由本地 SQLite 与用户选定的 iCloud / OneDrive / Google Drive 承载。登录提供器与存储提供器分开；同一工作区的所有设备必须访问同一份云端数据。
+Supabase Postgres 保存账号显示资料、工作区目录、云存储绑定与不含令牌的远端定位信息。Windows 用户主动开通短信时，服务另外保存收件绑定、短期验证码校验和投递记录。案件、正文、关系、属性、材料和录音仍由本地 SQLite 与用户选定的 iCloud / OneDrive / Google Drive 承载。登录提供器与存储提供器分开；同一工作区的所有设备必须访问同一份云端数据。
 
 第一期没有团队共享或跨用户邀请，数据库仅允许所有者访问目录。若增加团队，须新建成员模型、授权与测试，不能简单放宽现有 RLS。
 
@@ -86,3 +86,22 @@ Rust 同步测试使用两份隔离 SQLite 和可替换内存云驱动，验证�
 Apple 的服务端配置与授权入口检查通过，不等于真实注册、登录、绑定或删除已验收；Google/Azure 仍未配置，云同步未开放。
 
 `node scripts/check-identity-project.mjs` 输出公开连接、提供器开关、凭据是否存在、目录权限和认证路由的脱敏状态，不输出 key、提供器密钥或管理令牌。权限查询只读 PostgreSQL 系统目录，不读案件或账号行。提供器 OAuth 密钥仍应放在 Supabase 控制台，管理令牌放 GitHub Secrets，不发送到聊天。
+
+## 每日待办短信
+
+Windows 的「定时任务」通过已登录的案笺账号申请验证码。托管函数验证用户身份后调用短信服务。腾讯云签名、模板和密钥配置在 Supabase Edge Function Secrets 中，客户端只持有账号登录及脱敏收件信息。
+
+| 服务端配置 | 用途 |
+| --- | --- |
+| `TENCENT_SMS_SECRET_ID`、`TENCENT_SMS_SECRET_KEY` | 短信服务凭据，需能发送并按手机号查询送达回执 |
+| `TENCENT_SMS_APP_ID`、`TENCENT_SMS_SIGN` | 已开通的国内短信应用及已审核签名 |
+| `TENCENT_SMS_OTP_TEMPLATE` | 已审核验证码模板，一个参数为六位验证码，有效五分钟 |
+| `TENCENT_SMS_DIGEST_TEMPLATE` | 已审核通知模板，四个数依次为逾期、今日到期、以后到期、未定日期 |
+| `DIGEST_SMS_OTP_SECRET` | 服务端随机密钥，用于验证和频率限制；与短信服务密钥分别生成 |
+| `TENCENT_SMS_REGION` | 可选，默认广州区域 |
+
+通过仓库的 Hosted identity preparation 工作流应用迁移并部署函数。收件测试使用自愿试点账号和号码，记录版本、执行时间、手机实际收到验证码和摘要、运营商回执及暂停后的结果。验收记录只写脱敏结果。通道受理后等待运营商回执；丢失响应时按原任务核对，通道明确限流才会重试提交。服务端以账号和执行日去重，多设备不会为同一天重复发摘要。
+
+若登录域名无法解析，先从 `main` 运行上述工作流查看 Supabase 的项目状态。确认原项目暂停时可勾选 `resume_paused` 恢复同一项目。服务恢复后，检查输出中缺少的短信配置名称，再核对模板审核和手机收件。
+
+相关资料见[短信发送接口](https://cloud.tencent.com/document/api/382/55981)和[送达状态查询接口](https://cloud.tencent.com/document/api/382/55976)。

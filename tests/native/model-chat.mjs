@@ -267,6 +267,24 @@ try {
   const welcome = page.getByRole('dialog', { name: '欢迎使用案笺', exact: true });
   await welcome.getByRole('button', { name: '开始使用', exact: true }).click();
   await expect(welcome).toHaveCount(0);
+  const scheduleNav = page
+    .locator('.sidebar nav')
+    .getByRole('button', { name: '定时任务', exact: true });
+  await scheduleNav.click();
+  const schedulePage = page.getByRole('region', { name: '定时任务', exact: true });
+  await expect(schedulePage.getByRole('button', { name: '绑定手机号' })).toBeVisible();
+  await schedulePage.getByRole('button', { name: '编辑时间' }).click();
+  const scheduleEditor = page.getByRole('dialog', { name: '编辑执行时间' });
+  await scheduleEditor.getByLabel('每天执行的本机时间').fill('08:37');
+  await scheduleEditor.getByRole('button', { name: '保存时间' }).click();
+  assert.deepEqual((await invoke('scheduled_task_status')).schedule, {
+    enabled: false,
+    time: '08:37',
+  });
+  await schedulePage.getByRole('button', { name: '立即生成' }).click();
+  await expect(schedulePage.getByText('仅本机', { exact: true })).toBeVisible();
+  console.log('PASS: scheduled task navigation, schedule edit, local report, SMS consent off.');
+
   await page.getByRole('button', { name: '收起主导航' }).click();
   await page.getByRole('button', { name: '展开主导航' }).click();
   await page.getByRole('button', { name: '设置', exact: true }).first().click();
@@ -413,6 +431,17 @@ try {
     time: '08:37',
   });
   assert.deepEqual(configuredDigest.schedule, { enabled: false, time: '08:37' });
+  assert.equal(configuredDigest.nextRun, null);
+  assert.equal(configuredDigest.recipient, null);
+  assert.deepEqual(configuredDigest.deliveries, []);
+  await assert.rejects(
+    () => invoke('digest_sms_settings', { request: { action: 'challenge', phone: 'invalid' } }),
+    /sms_invalid_phone/,
+  );
+  await assert.rejects(
+    () => invoke('digest_sms_settings', { request: { action: 'enable', enabled: true } }),
+    /请先验证/,
+  );
   const generated = await invoke('run_daily_digest');
   assert(
     generated.runs[0].items.some((item) => item.title === '本机虚构验收待办' && item.caseId === id),

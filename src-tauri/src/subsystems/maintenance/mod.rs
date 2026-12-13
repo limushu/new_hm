@@ -46,6 +46,18 @@ pub(super) fn setup(
             super::health::report(&handle, health);
         },
     )?;
+    let handle = app.handle().clone();
+    workers.spawn_periodic(
+        std::time::Duration::from_secs(2),
+        std::time::Duration::from_secs(60),
+        move || {
+            let result = super::automations::dispatch(&handle);
+            super::health::report(
+                &handle,
+                BTreeMap::from([("digestSmsError".into(), result.err().unwrap_or_default())]),
+            );
+        },
+    )?;
     Ok(())
 }
 

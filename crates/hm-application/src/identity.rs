@@ -1,6 +1,7 @@
 //! Unified identity. The backend verifies identity; native drivers own authorization
 //! and credentials. Workspace data, preferences and backup snapshots never own tokens.
 mod catalog;
+pub mod digest_sms;
 mod hosted;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 pub use catalog::{CloudWorkspace, WorkspaceCatalog};

@@ -1,8 +1,10 @@
 //! Persisted, device-local schedules. The host supplies the clock and the current workspace.
+mod sms;
 use chrono::{NaiveDateTime, NaiveTime};
 use hm_core::Task;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
+pub use sms::{Counts, DeliveryState, DigestSmsDriver, PendingSms, SmsDelivery, SmsRecipient};
 use std::path::Path;
 type Result<T> = hm_core::Result<T>;
 const DAILY: &str = "daily-todos";
@@ -35,6 +37,12 @@ pub struct Digest {
 pub struct AutomationStatus {
     pub schedule: Schedule,
     pub runs: Vec<Digest>,
+    #[serde(rename = "nextRun")]
+    pub next_run: Option<String>,
+    pub recipient: Option<SmsRecipient>,
+    pub deliveries: Vec<SmsDelivery>,
+    #[serde(rename = "backgroundError", skip_serializing_if = "Option::is_none")]
+    pub background_error: Option<String>,
 }
 
 pub struct ScheduledTasks(Connection);
@@ -45,6 +53,7 @@ impl ScheduledTasks {
         db.execute_batch("CREATE TABLE IF NOT EXISTS schedules(kind TEXT PRIMARY KEY,enabled INTEGER NOT NULL,time TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS runs(kind TEXT NOT NULL,day TEXT NOT NULL,result TEXT NOT NULL,scheduled INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(kind,day));
             INSERT OR IGNORE INTO schedules VALUES('daily-todos',0,'08:00');")?;
+        db.execute_batch(sms::SCHEMA)?;
         Ok(Self(db))
     }
     fn schedule(db: &Connection) -> Result<Schedule> {
@@ -59,20 +68,28 @@ impl ScheduledTasks {
             },
         )?)
     }
-    pub fn configure(&self, enabled: bool, time: &str) -> Result<()> {
+    pub fn configure(&mut self, enabled: bool, time: &str) -> Result<()> {
         let parsed = NaiveTime::parse_from_str(time, "%H:%M")
             .ok()
             .filter(|v| v.format("%H:%M").to_string() == time);
         if parsed.is_none() {
             return Err(hm_core::Error::Validation("请选择有效的小时和分钟".into()));
         }
-        self.0.execute(
+        let tx = self.0.transaction()?;
+        tx.execute(
             "UPDATE schedules SET enabled=?1,time=?2 WHERE kind=?3",
             params![enabled, time, DAILY],
         )?;
+        if !enabled {
+            Self::cancel_queued(&tx)?;
+        }
+        tx.commit()?;
         Ok(())
     }
     pub fn status(&self) -> Result<AutomationStatus> {
+        self.status_at(chrono::Local::now().naive_local())
+    }
+    pub fn status_at(&self, now: NaiveDateTime) -> Result<AutomationStatus> {
         let mut stmt = self
             .0
             .prepare("SELECT result FROM runs WHERE kind=?1 ORDER BY day DESC LIMIT 14")?;
@@ -81,8 +98,28 @@ impl ScheduledTasks {
         for row in raw {
             runs.push(serde_json::from_str(&row?)?)
         }
+        let schedule = Self::schedule(&self.0)?;
+        let next_run = if schedule.enabled {
+            let done: bool = self.0.query_row(
+                "SELECT EXISTS(SELECT 1 FROM runs WHERE kind=?1 AND day=?2 AND scheduled=1)",
+                params![DAILY, now.date().to_string()],
+                |r| r.get(0),
+            )?;
+            let day = if done {
+                now.date().succ_opt().unwrap_or(now.date())
+            } else {
+                now.date()
+            };
+            Some(format!("{day} {}", schedule.time))
+        } else {
+            None
+        };
         Ok(AutomationStatus {
-            schedule: Self::schedule(&self.0)?,
+            next_run,
+            recipient: self.recipient()?,
+            deliveries: self.deliveries()?,
+            background_error: None,
+            schedule,
             runs,
         })
     }
@@ -143,7 +180,14 @@ impl ScheduledTasks {
              ON CONFLICT(kind,day) DO UPDATE SET result=excluded.result, scheduled=max(runs.scheduled,excluded.scheduled)",
             params![DAILY, day, serde_json::to_string(&result)?, !manual],
         )?;
+        if !manual {
+            Self::enqueue(&tx, &result)?;
+        }
         tx.execute("DELETE FROM runs WHERE kind=?1 AND day NOT IN (SELECT day FROM runs WHERE kind=?1 ORDER BY day DESC LIMIT 14)",[DAILY])?;
+        tx.execute(
+            "DELETE FROM sms_outbox WHERE day NOT IN (SELECT day FROM runs WHERE kind=?1)",
+            [DAILY],
+        )?;
         tx.commit()?;
         Ok(true)
     }
@@ -151,6 +195,98 @@ impl ScheduledTasks {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn persisted_delivery_claims_and_manual_run_use_separate_paths() {
+        use std::cell::Cell;
+        struct Probe(Cell<bool>);
+        impl DigestSmsDriver for Probe {
+            fn deliver(
+                &self,
+                job: &PendingSms,
+                receipt_only: bool,
+            ) -> std::result::Result<DeliveryState, String> {
+                assert_eq!(job.counts.today, 0);
+                self.0.set(receipt_only);
+                Ok(if receipt_only {
+                    DeliveryState::Delivered
+                } else {
+                    DeliveryState::Accepted
+                })
+            }
+        }
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 13).unwrap();
+        let morning = day.and_hms_opt(8, 0, 0).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("v22.sqlite3");
+        // The previous Windows version already persisted an enabled schedule.
+        let old = Connection::open(&path).unwrap();
+        old.execute_batch("CREATE TABLE schedules(kind TEXT PRIMARY KEY,enabled INTEGER NOT NULL,time TEXT NOT NULL);
+           CREATE TABLE runs(kind TEXT NOT NULL,day TEXT NOT NULL,result TEXT NOT NULL,scheduled INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(kind,day));
+           INSERT INTO schedules VALUES('daily-todos',1,'07:55');").unwrap();
+        drop(old);
+        let mut tasks = ScheduledTasks::open(&path).unwrap();
+        let owner = uuid::Uuid::new_v4().to_string();
+        let binding = uuid::Uuid::new_v4().to_string();
+        tasks.bind(&owner, &binding, "139****1234").unwrap();
+        tasks.run(morning, true, || Ok(vec![])).unwrap();
+        assert!(tasks.claim_sms(100).unwrap().is_none());
+        assert_eq!(
+            tasks.status_at(morning).unwrap().next_run.as_deref(),
+            Some("2026-12-13 07:55")
+        );
+        tasks.run(morning, false, || Ok(vec![])).unwrap();
+        let job = tasks.claim_sms(100).unwrap().unwrap();
+        assert!(tasks.claim_sms(101).unwrap().is_none());
+        drop(tasks);
+        let mut tasks = ScheduledTasks::open(&path).unwrap();
+        assert_eq!(
+            tasks.status_at(morning).unwrap().next_run.as_deref(),
+            Some("2026-12-14 07:55")
+        );
+        let recovered = tasks.claim_sms(221).unwrap().unwrap();
+        assert!(!tasks
+            .settle_sms(&job, Some(DeliveryState::Failed), 222, day)
+            .unwrap());
+        let driver = Probe(Cell::new(true));
+        let deliver = ScheduledTasks::dispatch_sms(&driver, &recovered, "2026-12-13").unwrap();
+        assert!(!driver.0.get());
+        tasks
+            .settle_sms(&recovered, Some(deliver), 222, day)
+            .unwrap();
+        let pending = tasks.claim_sms(600).unwrap().unwrap();
+        let final_state = ScheduledTasks::dispatch_sms(&driver, &pending, "2026-12-13").unwrap();
+        assert!(driver.0.get());
+        tasks
+            .settle_sms(&pending, Some(final_state), 601, day)
+            .unwrap();
+        assert!(tasks.claim_sms(900).unwrap().is_none());
+        assert_eq!(
+            tasks.deliveries().unwrap()[0].state,
+            DeliveryState::Delivered
+        );
+        tasks
+            .run(morning + chrono::Duration::days(1), false, || Ok(vec![]))
+            .unwrap();
+        tasks.set_sms_enabled(false).unwrap();
+        tasks.set_sms_enabled(true).unwrap();
+        assert!(tasks.claim_sms(1000).unwrap().is_none());
+        assert_eq!(
+            tasks.deliveries().unwrap()[0].state,
+            DeliveryState::Canceled
+        );
+        tasks
+            .run(morning + chrono::Duration::days(2), false, || Ok(vec![]))
+            .unwrap();
+        let late = tasks.claim_sms(1200).unwrap().unwrap();
+        ScheduledTasks::dispatch_sms(&driver, &late, "2026-12-18").unwrap();
+        assert!(driver.0.get());
+        tasks.forget_recipient(&owner, &binding).unwrap();
+        assert!(tasks.status_at(morning).unwrap().recipient.is_none());
+        assert!(!tasks
+            .settle_sms(&late, Some(DeliveryState::Accepted), 1201, day)
+            .unwrap());
+        assert_eq!(tasks.status_at(morning).unwrap().runs.len(), 3);
+    }
     #[test]
     fn due_once_resume_retry_refresh_and_disable() {
         let dir = tempfile::tempdir().unwrap();

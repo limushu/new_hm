@@ -66,6 +66,7 @@ impl IdentityBackend for HostedIdentity {
             .is_some_and(|p| ["/rest/v1/cloud_bindings", "/rest/v1/workspaces"].contains(&p));
         if !(path.starts_with("/auth/v1/")
             || path == "/functions/v1/delete-account"
+            || path == "/functions/v1/digest-sms"
             || catalog_path)
             || path.contains("..")
             || path.contains('#')

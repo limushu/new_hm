@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { identityConfig, projectIdentityConfig } from '../../scripts/identity-config.mjs';
+import { identityProjectReadiness } from '../../scripts/identity-project-readiness.mjs';
 import {
   identityAuthPatch,
   nativeAuthCallback,
@@ -55,6 +56,52 @@ test('部署目标与公开客户端配置必须指向同一项目', () => {
   expect(() =>
     projectIdentityConfig({ projectRef: '', url: `https://${ref}.supabase.co`, publicKey: key }),
   ).toThrow('explicit project reference');
+});
+
+test('公开域名离线时仍可核对暂停状态，只有显式恢复才发送一次恢复请求', async () => {
+  const projectRef = 'abcdefghijklmnopqrst';
+  const options = { projectRef, token: 'test-token' };
+  const calls: string[] = [];
+  const states = ['INACTIVE', 'INACTIVE', 'RESTORING', 'ACTIVE_HEALTHY'];
+  const request = async (url: string, init: RequestInit) => {
+    const path = new URL(url).pathname;
+    calls.push(`${init.method} ${path}`);
+    if (path.endsWith('/restore')) return Response.json({});
+    if (path.endsWith('/secrets'))
+      return Response.json([{ name: 'TENCENT_SMS_APP_ID', value: 'private-test-value' }]);
+    return Response.json({ id: projectRef, status: states.shift() });
+  };
+  expect(await identityProjectReadiness(options, request)).toMatchObject({
+    projectStatus: 'INACTIVE',
+    missingSmsSecrets: null,
+  });
+  expect(calls).toEqual([`GET /v1/projects/${projectRef}`]);
+  const ready = await identityProjectReadiness(
+    { ...options, resumePaused: true },
+    request,
+    async () => {},
+  );
+  expect(ready.projectStatus).toBe('ACTIVE_HEALTHY');
+  expect(calls.filter((call) => call.startsWith('POST'))).toEqual([
+    `POST /v1/projects/${projectRef}/restore`,
+  ]);
+  expect(ready.missingSmsSecrets).toContain('TENCENT_SMS_SIGN');
+  expect(ready.missingSmsSecrets).not.toContain('TENCENT_SMS_APP_ID');
+  expect(JSON.stringify(ready)).not.toContain('private-test-value');
+
+  for (const response of [
+    new Response(null, { status: 403 }),
+    Response.json({ id: 'other', status: 'INACTIVE' }),
+  ]) {
+    let count = 0;
+    await expect(
+      identityProjectReadiness({ ...options, resumePaused: true }, async () => {
+        count++;
+        return response;
+      }),
+    ).rejects.toThrow('Cannot recover');
+    expect(count).toBe(1);
+  }
 });
 
 test('原生回调配置保留现有应用网址和提供器密钥，重复应用不产生更改', () => {
