@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createServer as listenSocket } from 'node:net';
 import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { chromium, expect } from '@playwright/test';
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
@@ -12,7 +12,7 @@ if (process.platform !== 'win32') throw Error('Windows test required');
 const testParent = resolve(process.env.ANJIAN_NATIVE_VERIFY_DIR || '.local');
 mkdirSync(testParent, { recursive: true });
 const root = mkdtempSync(join(testParent, 'model-chat-smoke-')),
-  exe = join(root, 'anjian-agent-test.exe');
+  exe = join(root, 'anjian-agent-test-' + crypto.randomUUID() + '.exe');
 copyFileSync(resolve(process.argv[2] ?? 'target/debug/hm-app.exe'), exe);
 writeFileSync(join(root, '.portable'), 'isolated smoke workspace');
 mkdirSync(join(root, 'branding'));
@@ -87,6 +87,23 @@ const bind = async (server) => {
 const port = await bind(loopback);
 const blocker = listenSocket((socket) => socket.destroy());
 const blockPort = await bind(blocker);
+const browserArguments =
+  '--remote-debugging-port=0 --remote-debugging-address=127.0.0.1' +
+  ' --proxy-server=http://127.0.0.1:' +
+  blockPort +
+  ' --disable-quic';
+// Elevated WebView2 hosts ignore user environment flags. A disposable hosted
+// runner can set the documented machine policy for this unique test EXE only.
+const hostedRunner =
+  process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted';
+const policyKey = 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments';
+function setHostedPolicy(install) {
+  const args = install
+    ? ['add', policyKey, '/v', basename(exe), '/t', 'REG_SZ', '/d', browserArguments, '/f']
+    : ['delete', policyKey, '/v', basename(exe), '/f'];
+  const result = spawnSync('reg.exe', args, { windowsHide: true, encoding: 'utf8' });
+  if (result.status !== 0) throw Error('Test WebView2 policy: ' + result.stderr);
+}
 let pid, browser, page;
 function invoke(name, args = {}) {
   return page.evaluate(([n, a]) => window.__TAURI_INTERNALS__.invoke(n, a), [name, args]);
@@ -112,6 +129,7 @@ function assertSameCaseHeader(before, after) {
   }
 }
 try {
+  if (hostedRunner) setHostedPolicy(true);
   async function launch() {
     const child = spawn(exe, [], {
       cwd: root,
@@ -119,11 +137,7 @@ try {
       stdio: ['ignore', 'ignore', 'pipe'],
       env: {
         ...process.env,
-        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
-          '--remote-debugging-port=0 --remote-debugging-address=127.0.0.1' +
-          ' --proxy-server=http://127.0.0.1:' +
-          blockPort +
-          ' --disable-quic',
+        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: browserArguments,
       },
     });
     let stderr = '';
@@ -697,5 +711,6 @@ try {
       { windowsHide: true },
     );
   if (browser) await browser.close().catch(() => {});
+  if (hostedRunner) setHostedPolicy(false);
   await new Promise((ok) => loopback.close(ok));
 }
