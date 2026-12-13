@@ -297,8 +297,14 @@ test('先预览引用和动作，案件待办及记录只在确认后写入', as
   await expect(chat.getByLabel('普通对话问题')).toHaveValue(/待证明/);
   await chat.getByRole('button', { name: '引用本案信息' }).click();
   await chat.getByRole('option', { name: /案件概况/ }).click();
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  );
+  await expect(chat.getByLabel('案件概况发送预览')).toBeFocused();
   await chat.getByLabel('案件概况发送预览').fill('虚构的购销合同尚缺签收单');
   await chat.getByRole('button', { name: '收起引用预览' }).click();
+  await expect(chat.getByLabel('普通对话问题')).toBeFocused();
   await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
   await page.evaluate(() =>
     Reflect.set(window, 'mainFixtureAnswer', '1. 核对签收单原件\n2. 补充交货时间记录'),

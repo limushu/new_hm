@@ -218,17 +218,21 @@ export default function ChatComposer(p: Props) {
         (c.material ? await materialReference(p.caseId, c.material, p.website) : null);
       if (ticket !== seq.current || !next) return;
       p.add(next);
+      const showPreview = !!(c.info || c.tool || (!p.website && c.material));
+      let caret: number | undefined;
       if (menu?.kind === 'mention') {
         const text = p.question.slice(0, menu.start) + p.question.slice(menu.end);
         p.setQuestion(text);
-        const caret = menu.start;
+        caret = menu.start;
+      }
+      setMenu(null);
+      setPreview(showPreview ? c.key : '');
+      if (!showPreview) {
         requestAnimationFrame(() => {
           area.current?.focus();
-          area.current?.setSelectionRange(caret, caret);
+          if (caret !== undefined) area.current?.setSelectionRange(caret, caret);
         });
-      } else requestAnimationFrame(() => area.current?.focus());
-      setMenu(null);
-      setPreview(c.info || c.tool || (!p.website && c.material) ? c.key : '');
+      }
     } catch (e) {
       if (ticket === seq.current) setIssue(errorMessage(e));
     } finally {
@@ -319,7 +323,14 @@ export default function ChatComposer(p: Props) {
         <div className="ca-picker ca-preview">
           <div>
             <strong>{part.label}</strong>
-            <button type="button" aria-label="收起引用预览" onClick={() => setPreview('')}>
+            <button
+              type="button"
+              aria-label="收起引用预览"
+              onClick={() => {
+                setPreview('');
+                area.current?.focus();
+              }}
+            >
               <X size={15} />
             </button>
           </div>
@@ -337,6 +348,7 @@ export default function ChatComposer(p: Props) {
                 {part.truncated ? '开头 3000 字，可编辑后发送' : '可编辑本轮发送的摘录'}
               </small>
               <textarea
+                autoFocus
                 aria-label={part.label + '发送预览'}
                 value={part.text}
                 onChange={(e) =>
