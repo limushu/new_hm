@@ -11,7 +11,7 @@ import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import { verifyWebReply, verifyWebsiteResume, verifyDelegatedResearch } from './zhihe-webview.mjs';
 if (process.platform !== 'win32') throw Error('Windows test required');
 const root = mkdtempSync(join(tmpdir(), 'model-chat-smoke-')),
-  exe = join(root, '案笺.exe');
+  exe = join(root, 'anjian-agent-test.exe');
 copyFileSync(resolve(process.argv[2] ?? 'target/debug/hm-app.exe'), exe);
 writeFileSync(join(root, '.portable'), 'isolated smoke workspace');
 mkdirSync(join(root, 'branding'));
@@ -156,8 +156,46 @@ try {
         await new Promise((ok) => setTimeout(ok, 200));
       }
     }
-    if (!browser)
+    if (!browser) {
+      const reportDir = join(root, 'startup');
+      mkdirSync(reportDir, { recursive: true });
+      spawnSync(
+        'pwsh',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-File',
+          resolve('tests/native/inspect-startup.ps1'),
+          '-TaskPid',
+          String(pid),
+          '-ExpectedExecutable',
+          exe,
+          '-OutputDirectory',
+          reportDir,
+        ],
+        { windowsHide: true, stdio: 'ignore' },
+      );
+      try {
+        const state = JSON.parse(
+          readFileSync(join(reportDir, 'startup-processes.json'), 'utf8').replace(/^\uFEFF/, ''),
+        );
+        const webviews = state.processes.filter(
+          (p) => p.Name === 'msedgewebview2.exe' && !p.CommandLine.includes('--type='),
+        );
+        console.error(
+          'Owned WebView2 startup',
+          webviews.map((p) =>
+            p.CommandLine.match(
+              /--(?:remote-debugging-port|user-data-dir|webview-exe-name)=(?:"[^"]+"|\S+)/g,
+            ),
+          ),
+          state.listeners,
+        );
+      } catch {
+        console.error('Owned window inspection unavailable.');
+      }
       throw Error('Owned WebView2 endpoint unavailable: ' + last?.message + ' ' + stderr);
+    }
     page = browser.contexts()[0].pages()[0];
     await page.waitForFunction(() => !!window.__TAURI_INTERNALS__);
   }
