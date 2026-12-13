@@ -729,13 +729,9 @@
   padding-block: 16px 18px;
 }
 .ca-welcome-mark {
-  width: 46px;
-  height: 46px;
-  border-radius: 15px;
   display: inline-grid;
   place-items: center;
-  background: var(--green-soft);
-  color: var(--green-text);
+  color: var(--selection-mark);
 }
 .case-assistant .ca-welcome h2 {
   margin: 12px 0 0;
@@ -1138,7 +1134,9 @@
 }
 .case-assistant .ca-inspect-toggle[aria-expanded='true'] {
   color: var(--text);
-  background: var(--surface-soft);
+}
+.case-assistant .ca-inspect-toggle[aria-expanded='true'] svg {
+  color: var(--selection-mark);
 }
 .workspace-dialog.ca-dialog:has(.ca-with-inspector) {
   width: min(77rem, calc(100vw - 32px));
@@ -1771,13 +1769,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.ca-inline-chat .ca-empty .ca-welcome-mark {
-  width: 49px;
-  height: 49px;
-  border: 1px solid var(--accent-line);
-  border-radius: 15px;
-  background: var(--accent-soft);
-}
 .ca-inline-chat .ca-empty .ca-welcome {
   text-align: start;
   padding-bottom: 20px;
@@ -1797,8 +1788,8 @@
 }
 .ca-inline-chat .ca-head-tools button[aria-expanded='true'],
 .ca-inline-chat .ca-history-list button[aria-current='page'] {
-  color: var(--accent-text);
-  background: var(--accent-soft);
+  color: var(--text);
+  background: var(--item-emphasis);
 }
 .ca-inline-chat .ca-composer {
   padding: 11px 12px 6px;

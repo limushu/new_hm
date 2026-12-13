@@ -125,7 +125,7 @@
   height: 42px;
   padding: 10px;
   border-radius: 12px;
-  background: var(--accent-soft);
+  background: var(--item-emphasis);
   flex: none;
   margin: 0;
   color: var(--accent-text);

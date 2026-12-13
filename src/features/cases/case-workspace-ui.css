@@ -10,16 +10,7 @@
   border-bottom: 1px solid var(--line);
 }
 .case-redesigned .material-scopes button {
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--muted);
   padding: 10px 0;
-}
-.case-redesigned .material-scopes button.active {
-  color: var(--text);
-  border-bottom: 2px solid var(--text);
 }
 .case-redesigned .material-toolbar {
   margin: 24px 0 20px;

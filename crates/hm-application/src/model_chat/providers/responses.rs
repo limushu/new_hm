@@ -61,6 +61,7 @@ struct Events {
     answer: String,
     finish: Option<Finish>,
     usage: Option<ModelUsage>,
+    saw_response: bool,
 }
 impl Events {
     fn event(&mut self, emit: &Sink<'_>) -> DriverResult<()> {
@@ -68,8 +69,14 @@ impl Events {
             return Ok(());
         }
         let data = std::mem::take(&mut self.data).join("\n");
+        if data.trim() == "[DONE]" {
+            return Ok(());
+        }
         let v: Value =
             serde_json::from_str(&data).map_err(|_| error("research_protocol_invalid"))?;
+        self.saw_response |= v["type"]
+            .as_str()
+            .is_some_and(|t| t.starts_with("response."));
         match v["type"].as_str() {
             Some("response.output_text.delta" | "response.refusal.delta") => {
                 let delta = v["delta"]
@@ -156,19 +163,21 @@ impl Events {
         Ok(())
     }
     async fn read(&mut self, mut response: Response, sink: &Sink<'_>) -> DriverResult<Finish> {
-        if !response
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|t| t.to_str().ok())
-            .is_some_and(|t| {
-                t.split(';')
-                    .next()
-                    .unwrap_or("")
-                    .trim()
-                    .eq_ignore_ascii_case("text/event-stream")
-            })
-        {
-            return Err(error("research_protocol_invalid"));
+        // The plan endpoint can stream valid Responses events without a Content-Type.
+        // Only a terminal event can confirm the reply.
+        if let Some(header) = response.headers().get(reqwest::header::CONTENT_TYPE) {
+            let mime = header
+                .to_str()
+                .unwrap_or("")
+                .split(';')
+                .next()
+                .unwrap_or("")
+                .trim();
+            if !mime.eq_ignore_ascii_case("text/event-stream")
+                && !mime.eq_ignore_ascii_case("application/octet-stream")
+            {
+                return Err(error("research_protocol_invalid"));
+            }
         }
         let mut size = 0;
         while let Some(chunk) = response
@@ -185,7 +194,11 @@ impl Events {
                 return Ok(finish);
             }
         }
-        Err(error("research_interrupted"))
+        Err(error(if self.saw_response {
+            "research_interrupted"
+        } else {
+            "research_protocol_invalid"
+        }))
     }
 }
 pub async fn send(
@@ -202,7 +215,8 @@ pub async fn send(
         tokio::select! { biased;
             _=cancel.changed()=>Finish::Stopped,
             response=async{
-                let res=client.post("https://api.openai.com/v1/responses").bearer_auth(token).json(&body)
+                let res=client.post("https://api.openai.com/v1/responses").bearer_auth(token)
+                    .header(reqwest::header::ACCEPT, "text/event-stream").json(&body)
                     .send().await.map_err(|_|error("chatgpt_proxy_failed"))?;
                 events.read(success(res).await?,sink).await
             }=>response?,
@@ -221,6 +235,67 @@ pub async fn send(
 #[cfg(test)]
 mod tests {
     use super::*;
+    async fn http_reply(body: &str, mime: Option<&str>) -> Response {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let header = mime
+            .map(|m| format!("Content-Type: {m}\r\n"))
+            .unwrap_or_default();
+        let wire = format!(
+            "HTTP/1.1 200 OK\r\n{header}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        std::thread::spawn(move || {
+            let (mut client, _) = listener.accept().unwrap();
+            let _ = client.read(&mut [0; 1024]).unwrap();
+            client.write_all(wire.as_bytes()).unwrap();
+        });
+        Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap()
+            .get(format!("http://{addr}"))
+            .send()
+            .await
+            .unwrap()
+    }
+    #[tokio::test]
+    async fn handle_missing_media_type_but_require_a_completed_response() {
+        let sink = |_: Event| Ok(());
+        let answer = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"连接成功\"}\n\n";
+        let done = "data: {\"type\":\"response.completed\",\"response\":{}}\n\n";
+        for mime in [
+            None,
+            Some("application/octet-stream"),
+            Some("text/event-stream; charset=utf-8"),
+        ] {
+            let mut events = Events::default();
+            assert_eq!(
+                events
+                    .read(http_reply(&format!("{answer}{done}"), mime).await, &sink)
+                    .await
+                    .unwrap(),
+                Finish::Complete
+            );
+            assert_eq!(events.answer, "连接成功");
+        }
+        for (body, mime, expected) in [
+            (answer, None, "research_interrupted"),
+            ("data: [DONE]\n\n", None, "research_protocol_invalid"),
+            ("<html>Sign in</html>", None, "research_protocol_invalid"),
+            (done, Some("text/html"), "research_protocol_invalid"),
+        ] {
+            assert_eq!(
+                Events::default()
+                    .read(http_reply(body, mime).await, &sink)
+                    .await
+                    .unwrap_err()
+                    .code,
+                expected
+            );
+        }
+    }
     #[test]
     fn chinese_deltas_need_terminal_receipt_and_capture_model_usage() {
         let sink = |_: Event| Ok(());

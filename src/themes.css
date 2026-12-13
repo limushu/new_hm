@@ -17,6 +17,8 @@
   --surface-soft: #222222;
   --line-strong: #4b4b49;
   --wash: #ffffff08;
+  --item-emphasis: color-mix(in srgb, var(--text) 5%, var(--surface));
+  --selection-mark: var(--accent-text);
   --shadow-color: #0005;
   --backdrop: #0007;
   --primary: var(--accent-fill);

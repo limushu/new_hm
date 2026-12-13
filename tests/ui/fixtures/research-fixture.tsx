@@ -322,6 +322,7 @@ if (
 createRoot(document.getElementById('root')!).render(
   <SubsystemProvider>
     <CaseResearch
+      embedded={new URLSearchParams(location.search).has('embedded')}
       item={new URLSearchParams(location.search).has('general') ? undefined : fixtureCase}
       data={{
         ...emptyWorkspace,

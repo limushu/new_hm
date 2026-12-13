@@ -443,7 +443,7 @@ export default function Materials({
         </button>
         <Button
           type="button"
-          variant="primary"
+          variant="secondary"
           title={
             filePicker
               ? `添加到 ${scopeName}${current ? ' / ' + pathOf(current) : ''}`
