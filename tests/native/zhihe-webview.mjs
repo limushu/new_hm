@@ -289,7 +289,8 @@ export async function verifyWebsiteResume(dialog, root) {
   const chat = dialog.getByRole('region', { name: '智合普通对话' });
   await expect(chat.locator('.ca-answer')).toHaveCount(2);
   await expect(chat.getByRole('button', { name: /虚构检索报告.*已存入本案材料/ })).toBeVisible();
-  const { browser, view } = await localSite(root);
+  const { browser, view: accountView } = await localSite(root);
+  const context = accountView.context();
   const site = 'https://www.zhiexa.com',
     home = site + '/agents/home',
     original = site + '/agents/agent?cid=synthetic';
@@ -305,7 +306,7 @@ export async function verifyWebsiteResume(dialog, root) {
     '</span></div><span class="dialogue-round-toolbar__complete">完成</span></section>';
   let restored = 0;
   try {
-    await view.route('**/*', async (route) => {
+    await context.route('**/*', async (route) => {
       if (route.request().url() === home)
         return route.fulfill({
           contentType: 'text/html; charset=utf-8',
@@ -326,20 +327,44 @@ export async function verifyWebsiteResume(dialog, root) {
           row('history-0', '请读附件末尾的验收代号', '山茶七一') +
           row('history-1', '是哪两个字？', '青竹') +
           '</main>' +
-          composer +
+          (restored === 1
+            ? composer.replace(
+                '<textarea></textarea>',
+                '<textarea>保留的草稿</textarea><span class="single-file-item">另一份材料.docx</span>',
+              )
+            : composer.replace(
+                '<textarea></textarea>',
+                '<span class="composer-inline-input__chip">类案检索专家</span><textarea></textarea>',
+              )) +
           '<script>document.querySelector("button").onclick=()=>{const editor=document.querySelector("textarea");const q=editor.value;editor.value="";const row=document.querySelector("section").cloneNode(true);row.dataset.roundId="r3";row.querySelector(".user-message__bubble").textContent=q;row.querySelector(".assistant-message__text").textContent="原网页话题已续接";document.querySelector("main").append(row);}</script>',
       });
     });
-    await openFixtureHome(view, home);
+    await openFixtureHome(accountView, home);
     await expect(chat.getByRole('button', { name: '智合连接 · 已连接' })).toBeVisible({
       timeout: 12000,
     });
-    await chat.getByLabel('继续追问').fill('重新打开后继续本话题');
+    await chat.getByLabel('继续追问').fill('早上好');
     await chat.getByRole('button', { name: '发送给智合' }).click();
-    await expect(chat.locator('.ca-answer').last()).toHaveText('原网页话题已续接', {
-      timeout: 30000,
-    });
-    assert.equal(restored, 1);
+    try {
+      await expect(chat.locator('.ca-answer').last()).toHaveText('原网页话题已续接', {
+        timeout: 30000,
+      });
+    } catch (error) {
+      console.error('Resume fixture', {
+        restored,
+        pages: context.pages().map((page) => page.url()),
+        notices: await dialog.locator('[role=alert]').allTextContents(),
+      });
+      throw error;
+    }
+    assert.equal(restored, 2);
+    const view = context.pages().find((p) => p !== accountView && p.url() === original);
+    assert.ok(view, 'expected a clean composer on the original remote conversation');
+    await expect(accountView.locator('textarea')).toHaveValue('保留的草稿');
+    await expect(accountView.locator('.single-file-item')).toHaveText('另一份材料.docx');
+    await expect(accountView.locator('.user-message__bubble')).toHaveCount(2);
+    await expect(view.locator('.user-message__bubble').last()).toHaveText(/(?:^|\n)早上好$/);
+    await expect(view.locator('.composer-inline-input__chip')).toHaveText('类案检索专家');
     assert.equal(await view.locator('.user-message__bubble').count(), 3);
     await view.locator('.tools-submit button').evaluate((button) => {
       button.onclick = () => {
@@ -433,7 +458,7 @@ export async function verifyWebsiteResume(dialog, root) {
     ).toBeVisible();
     assert.equal(await view.locator('.user-message__bubble').count(), 7);
     // A site-side expiry must immediately overrule the remembered profile.
-    await view.evaluate(() => {
+    await accountView.evaluate(() => {
       const button = document.createElement('button');
       button.className = 'login-btn';
       button.textContent = '测试登录';
@@ -445,7 +470,7 @@ export async function verifyWebsiteResume(dialog, root) {
       timeout: 30000,
     });
     console.log(
-      'PASS: after process restart the web driver navigated to the saved test thread, checked its prior turn, and sent exactly one follow-up.',
+      'PASS: a draft and attachment survived in the original view. On the same remote thread a clean view delivered one follow-up, form answers and local case tool results.',
     );
   } finally {
     await browser.close();

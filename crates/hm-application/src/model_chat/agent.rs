@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 pub use tools::CaseReader;
 
 const MAX_STEPS: usize = 6;
-pub(super) const PROMPT_PREFIX: &str = r#"你正在案笺案件智能体中工作。需要本案事实时，先调用案笺的只读工具，以实际返回的材料为依据。每次调用只输出一个 JSON 对象，不加说明：
+pub(super) const PROMPT_PREFIX: &str = r#"请继续使用当前会话已有的研究、检索和文书能力。需要本机案卷中的事实时，可向案笺申请以下只读工具，以实际返回的材料为依据。仅在请求案笺执行工具时，单独返回一个 JSON 对象：
 {"tool":"materials","query":""} 按文件名查找或列出本案材料，可用 offset 翻页；
 {"tool":"read","material":"M1","offset":0} 阅读目录中返回的材料编号，offset 是 Unicode 字符偏移；
 {"tool":"timeline"} 查本案时间线；{"tool":"overview"} 查本案概况。
@@ -396,9 +396,9 @@ impl Run {
             answer: call,
         });
         let direction = if self.at_limit() {
-            "本轮查阅已结束。请根据实际读到的材料直接回答，并注明仍缺的信息。"
+            "本轮案笺工具查阅已结束。请继续完成原任务，根据实际读到的材料回答，并注明仍缺的信息。"
         } else {
-            "需要更多资料时按约定返回下一次工具调用，否则直接回答。"
+            "请继续完成原任务。需要更多本案材料时可再次请求案笺工具。"
         };
         // Each messages-mode exchange also works with stateless model services.
         // User and previous tool messages are supplied through the driver history.

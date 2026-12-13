@@ -65,7 +65,7 @@ pub struct Target<'a> {
 #[allow(async_fn_in_trait)]
 pub trait Page {
     fn owns_unanchored(&self, request: &str) -> bool;
-    async fn prepare(&self, t: &Target<'_>) -> DriverResult<()>;
+    async fn prepare(&mut self, t: &Target<'_>) -> DriverResult<()>;
     async fn submit(&self, t: &Target<'_>) -> DriverResult<()>;
     async fn anchor(&self, t: &Target<'_>) -> DriverResult<Readout>;
     async fn resume(&self, t: &Target<'_>) -> DriverResult<()>;
@@ -175,7 +175,10 @@ impl Conversation {
             &source.question,
         ))
     }
-    pub async fn run(page: &impl Page, t: &crate::model_chat::Exchange<'_>) -> DriverResult<Reply> {
+    pub async fn run(
+        page: &mut impl Page,
+        t: &crate::model_chat::Exchange<'_>,
+    ) -> DriverResult<Reply> {
         let question = t.input.question.trim();
         if Uuid::parse_str(t.case_id).is_err()
             || question.is_empty()
@@ -377,7 +380,7 @@ mod tests {
         fn owns_unanchored(&self, _: &str) -> bool {
             true
         }
-        async fn prepare(&self, _: &Target<'_>) -> DriverResult<()> {
+        async fn prepare(&mut self, _: &Target<'_>) -> DriverResult<()> {
             Ok(())
         }
         async fn submit(&self, _: &Target<'_>) -> DriverResult<()> {
@@ -438,7 +441,7 @@ mod tests {
     }
     #[tokio::test]
     async fn editing_choices_can_retry_but_a_lost_submit_callback_cannot_repeat_delivery() {
-        let site = Site {
+        let mut site = Site {
             offer_choices: true,
             ..Default::default()
         };
@@ -462,7 +465,7 @@ mod tests {
             record: &record,
             decision: None,
         };
-        let question = Conversation::run(&site, &start)
+        let question = Conversation::run(&mut site, &start)
             .await
             .unwrap()
             .interaction
@@ -483,7 +486,7 @@ mod tests {
                 ..start
             };
             assert!(
-                matches!(Conversation::run(&site, &exchange).await, Err(e) if e.code == expected)
+                matches!(Conversation::run(&mut site, &exchange).await, Err(e) if e.code == expected)
             );
         }
         assert_eq!(site.confirmations.load(Ordering::SeqCst), 1);
@@ -491,7 +494,7 @@ mod tests {
     }
     #[tokio::test]
     async fn observed_successor_and_late_delivery_never_send_again_or_cross_cases() {
-        let site = Site::default();
+        let mut site = Site::default();
         let case = Uuid::new_v4().to_string();
         let persisted = Mutex::new(String::new());
         let write = |v: &str| {
@@ -513,10 +516,13 @@ mod tests {
             record: &write,
             decision: None,
         };
-        let first = Conversation::run(&site, &t).await.unwrap();
+        let first = Conversation::run(&mut site, &t).await.unwrap();
         let stored = persisted.lock().unwrap().clone();
         t.checkpoint = Some(&stored);
-        assert_eq!(Conversation::run(&site, &t).await.unwrap().answer, "first");
+        assert_eq!(
+            Conversation::run(&mut site, &t).await.unwrap().answer,
+            "first"
+        );
         assert!(
             Conversation::next(&site, &Uuid::new_v4().to_string(), &first.cursor, "next")
                 .await
@@ -533,7 +539,7 @@ mod tests {
             checkpoint: Some(&recovered),
             ..t
         };
-        let reply = Conversation::run(&site, &next).await.unwrap();
+        let reply = Conversation::run(&mut site, &next).await.unwrap();
         assert_eq!(reply.answer, "website follow-up");
         assert_eq!(
             Conversation::previous(Some(&reply.cursor), &case)

@@ -10,6 +10,7 @@ use tokio::time::{sleep, timeout, Duration, Instant};
 
 const LABEL: &str = "zhihe-workspace";
 const DOCUMENT_LABEL: &str = "zhihe-document-preview";
+const CHAT_VIEWS: [&str; 2] = ["zhihe-chat-1", "zhihe-chat-2"];
 const BRIDGE: &str = include_str!("page.js");
 pub struct OfficialPage(WebviewWindow, Vec<super::OriginalFile>);
 #[derive(Default)]
@@ -124,9 +125,42 @@ fn official(u: &Url) -> bool {
         && u.username().is_empty()
         && u.password().is_none()
 }
+fn chat_url(cid: Option<&str>) -> Url {
+    let mut url = Url::parse(WEB_HOME).unwrap();
+    if let Some(cid) = cid {
+        url.set_path("/agents/agent");
+        url.query_pairs_mut().append_pair("cid", cid);
+    }
+    url
+}
 pub fn existing(app: &AppHandle) -> Option<OfficialPage> {
     app.get_webview_window(LABEL)
         .map(|w| OfficialPage(w, Vec::new()))
+}
+pub(super) fn chat_view(app: &AppHandle) -> DriverResult<OfficialPage> {
+    let account = app.state::<super::MainAccount>();
+    let mut active = account
+        .active_chat_window
+        .lock()
+        .map_err(|_| failure("research_unavailable"))?;
+    if let Some(view) = active.and_then(|label| app.get_webview_window(label)) {
+        return Ok(OfficialPage(view, Vec::new()));
+    }
+    *active = None;
+    existing(app).ok_or_else(|| failure("main_chat_login"))
+}
+
+pub(super) fn close_alternate_chat_views(app: &AppHandle) -> DriverResult<()> {
+    for label in CHAT_VIEWS {
+        if let Some(window) = app.get_webview_window(label) {
+            window.destroy().map_err(|_| failure("main_chat_window"))?;
+        }
+    }
+    *app.state::<super::MainAccount>()
+        .active_chat_window
+        .lock()
+        .map_err(|_| failure("research_unavailable"))? = None;
+    Ok(())
 }
 // This is the application's WebView2 profile, isolated from Edge, the case
 // database, backups and the main window. The marker contains no site data.
@@ -176,9 +210,7 @@ pub(super) fn document_view(
     if let Some(view) = app.get_webview_window(DOCUMENT_LABEL) {
         return Ok(OfficialPage(view, Vec::new()));
     }
-    let mut url = Url::parse("https://www.zhiexa.com/agents/agent").unwrap();
-    url.query_pairs_mut().append_pair("cid", &cid);
-    build(app, dir, false, DOCUMENT_LABEL, url)
+    build(app, dir, false, DOCUMENT_LABEL, chat_url(Some(&cid)))
 }
 pub(super) fn close_document_view(app: &AppHandle) -> DriverResult<()> {
     if let Some(view) = app.get_webview_window(DOCUMENT_LABEL) {
@@ -240,6 +272,55 @@ fn build(
     Ok(OfficialPage(view, Vec::new()))
 }
 impl OfficialPage {
+    // A separate composer can address the same server conversation without editing another draft.
+    // Keep the successful view for replies, form choices, and recovery after a lost callback.
+    async fn prepare_in_new_view(&mut self, t: &Target<'_>) -> DriverResult<()> {
+        let app = self.0.app_handle();
+        let label = if self.0.label() == CHAT_VIEWS[0] {
+            CHAT_VIEWS[1]
+        } else {
+            CHAT_VIEWS[0]
+        };
+        let mut next = build(app, profile_dir(app)?, false, label, chat_url(t.cid))?;
+        next.1 = std::mem::take(&mut self.1);
+        let screen = if t.cid.is_some() { "thread" } else { "home" };
+        let prepared = async {
+            next.wait(screen, t, 20, screen).await?;
+            next.prepare_composer(t).await
+        }
+        .await;
+        if let Err(error) = prepared {
+            let _ = next.0.destroy();
+            return Err(error);
+        }
+        // Only app-created, hidden chat views can be retired. The account view keeps its draft.
+        if CHAT_VIEWS.contains(&self.0.label()) {
+            if self.0.destroy().is_err() {
+                let _ = next.0.destroy();
+                return Err(failure("main_chat_window"));
+            }
+        }
+        *app.state::<super::MainAccount>()
+            .active_chat_window
+            .lock()
+            .map_err(|_| failure("research_unavailable"))? = Some(label);
+        *self = next;
+        Ok(())
+    }
+
+    async fn prepare_composer(&self, t: &Target<'_>) -> DriverResult<()> {
+        self.wait("fill", t, 12, "filled").await?;
+        if !self.1.is_empty() {
+            match self.inspect("attach", Some(t)).await?.state.as_str() {
+                "attached" => (),
+                "dirty" => return Err(failure("main_chat_dirty")),
+                _ => return Err(failure("main_chat_upload")),
+            }
+            self.wait("uploads", t, 65, "uploaded").await?;
+        }
+        self.wait("canSend", t, 5, "armed").await?;
+        Ok(())
+    }
     fn choice_payload(
         interaction: &hm_application::model_chat::Interaction,
         decision: &hm_application::model_chat::Decision,
@@ -360,10 +441,8 @@ impl OfficialPage {
                 .query_pairs()
                 .any(|(k, v)| (k == "cid" || k == "conversation") && v == cid)
         {
-            let mut url = Url::parse("https://www.zhiexa.com/agents/agent").unwrap();
-            url.query_pairs_mut().append_pair("cid", cid);
             self.0
-                .navigate(url)
+                .navigate(chat_url(Some(cid)))
                 .map_err(|_| failure("main_chat_window"))?;
             self.wait("thread", target, 20, "thread").await?;
         }
@@ -444,8 +523,17 @@ impl OfficialPage {
         }
         let names: Vec<_> = self.1.iter().map(|f| &f.name).collect();
         let files = if op == "attach" { Some(&self.1) } else { None };
-        let args = serde_json::to_string(&(op, target, names, files, document, choice))
-            .map_err(|_| failure("research_arguments_invalid"))?;
+        let isolated_composer = CHAT_VIEWS.contains(&self.0.label());
+        let args = serde_json::to_string(&(
+            op,
+            target,
+            names,
+            files,
+            document,
+            choice,
+            isolated_composer,
+        ))
+        .map_err(|_| failure("research_arguments_invalid"))?;
         let js = format!("({BRIDGE})(...{args})");
         let (tx, rx) = tokio::sync::oneshot::channel();
         let tx = std::sync::Mutex::new(Some(tx));
@@ -498,7 +586,7 @@ impl OfficialPage {
             let mut r = match self.inspect(op, Some(target)).await {
                 Ok(r) => r,
                 Err(e)
-                    if matches!(op, "reply" | "anchor" | "resume")
+                    if matches!(op, "home" | "thread" | "reply" | "anchor" | "resume")
                         && (e.code == "main_chat_window" || e.code == "main_chat_layout") =>
                 {
                     stable = None;
@@ -572,7 +660,7 @@ impl Page for OfficialPage {
             .await?;
         self.wait("next", t, 12, "next").await
     }
-    async fn prepare(&self, t: &Target<'_>) -> DriverResult<()> {
+    async fn prepare(&mut self, t: &Target<'_>) -> DriverResult<()> {
         if self.status().await? != "ready" {
             return Err(failure("main_chat_login"));
         }
@@ -588,29 +676,10 @@ impl Page for OfficialPage {
         if let Some(cid) = t.cid {
             self.visit_thread(cid, t).await?;
         }
-        self.wait("fill", t, 12, "filled").await?;
-        if !self.1.is_empty() {
-            if self
-                .inspect("attach", Some(t))
-                .await
-                .map_err(|_| failure("main_chat_upload"))?
-                .state
-                != "attached"
-            {
-                return Err(failure("main_chat_upload"));
-            }
-            self.wait("uploads", t, 65, "uploaded")
-                .await
-                .map_err(|_| failure("main_chat_upload"))?;
+        match self.prepare_composer(t).await {
+            Err(error) if error.code == "main_chat_dirty" => self.prepare_in_new_view(t).await,
+            result => result,
         }
-        self.wait("canSend", t, 5, "armed").await.map_err(|e| {
-            if self.1.is_empty() {
-                e
-            } else {
-                failure("main_chat_upload")
-            }
-        })?;
-        Ok(())
     }
     async fn submit(&self, t: &Target<'_>) -> DriverResult<()> {
         // This call is made exactly once, even if the callback is lost.

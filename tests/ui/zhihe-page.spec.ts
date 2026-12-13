@@ -306,6 +306,83 @@ const row = (id: string, question: string, answer: string, end: boolean) =>
   '</div></div>' +
   (end ? '<div class="dialogue-round-toolbar__complete">完成</div>' : '') +
   '</section>';
+test('空附件栏允许原话题继续，真实草稿、技能或附件保留到独立输入页处理', async ({ page }) => {
+  await page.route('**/*', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
+  await page.goto(origin + '/agents/agent?cid=test-cid');
+  const prompt = { ...t2, question: '早上好' };
+  const screen =
+    '<main class="message-list__inner">' +
+    row('r1', t1.question, '已生成文件', true) +
+    '</main>' +
+    chat;
+  await page.setContent(screen);
+  const editor = page.locator('textarea');
+  await editor.evaluate((el) =>
+    el.insertAdjacentHTML(
+      'beforebegin',
+      '<div class="file-input-area"><div class="file-list-container" style="height:20px">  </div></div>',
+    ),
+  );
+  expect((await inspect(page, 'fill', prompt)).state).toBe('filled');
+  expect((await inspect(page, 'canSend', prompt)).state).toBe('armed');
+  await editor.fill('尚未发送的另一份草稿');
+  expect((await inspect(page, 'fill', prompt)).state).toBe('dirty');
+  await expect(editor).toHaveValue('尚未发送的另一份草稿');
+  await editor.fill('');
+  const list = page.locator('.file-list-container');
+  for (const chip of [
+    '<span class="single-file-item">另一份材料.docx</span>',
+    '<span class="project-info-item">其他项目</span>',
+    '<span class="composer-inline-input__chip">研究</span>',
+  ]) {
+    await list.evaluate((el, html) => (el.innerHTML = html), chip);
+    expect((await inspect(page, 'fill', prompt)).state).toBe('dirty');
+    await expect(editor).toBeEmpty();
+  }
+  const readIsolated = () =>
+    page.evaluate(
+      '(' + bridge + ')(...' + JSON.stringify(['fill', prompt, [], null, null, null, true]) + ')',
+    );
+  await list.evaluate((el) => (el.innerHTML = ''));
+  await editor.evaluate((el) =>
+    el.insertAdjacentHTML(
+      'beforebegin',
+      '<span class="composer-inline-input__chip">类案检索专家</span>',
+    ),
+  );
+  expect((await readIsolated()).state).toBe('filled');
+  await editor.fill('另一份草稿');
+  expect((await readIsolated()).state).toBe('dirty');
+  await editor.fill('');
+  await list.evaluate(
+    (el) => (el.innerHTML = '<span class="single-file-item">另一份材料.docx</span>'),
+  );
+  expect((await readIsolated()).state).toBe('dirty');
+});
+test('富文本追问能发送带换行的办案指令，一次提交保留每行内容', async ({ page }) => {
+  const question = '请继续研究。\n\n用户问题\n早上好';
+  const target = { ...t2, question };
+  const fixture =
+    '<main class="message-list__inner">' +
+    row('r1', t1.question, '收到', true) +
+    '</main>' +
+    '<div class="chat-input"><div class="composer-inline-input__editor" contenteditable="true">\u200b</div><div class="tools-submit"><button class="send-btn is-ready">发送</button></div></div>';
+  await page.route('**/*', (route) =>
+    route.fulfill({ contentType: 'text/html; charset=utf-8', body: fixture }),
+  );
+  await page.goto(origin + '/agents/agent?cid=test-cid');
+  const submit = page.getByRole('button', { name: '发送' });
+  await submit.evaluate((button) =>
+    button.addEventListener('click', () => {
+      button.dataset.submitted =
+        document.querySelector<HTMLElement>('[contenteditable]')!.innerText;
+    }),
+  );
+  expect((await inspect(page, 'fill', target)).state).toBe('filled');
+  expect((await inspect(page, 'canSend', target)).state).toBe('armed');
+  expect((await inspect(page, 'send', target)).state).toBe('sent');
+  await expect(submit).toHaveAttribute('data-submitted', question);
+});
 test('官方页面适配在同一会话进行两轮，只取当前轮已完成的答复', async ({ page }) => {
   // Intercept the entire official origin before navigation. No network or real account is used.
   await page.route('**/*', (route) =>

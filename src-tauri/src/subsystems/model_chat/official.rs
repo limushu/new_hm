@@ -17,6 +17,8 @@ pub struct MainAccount {
     #[cfg(windows)]
     window_lifecycle: tokio::sync::Mutex<()>,
     #[cfg(windows)]
+    active_chat_window: std::sync::Mutex<Option<&'static str>>,
+    #[cfg(windows)]
     document_session: tokio::sync::Mutex<()>,
     #[cfg(windows)]
     downloads: windows::Downloads,
@@ -105,6 +107,7 @@ pub(crate) async fn close_account(window: WebviewWindow) -> DriverResult<()> {
         let _document = account.document_session.lock().await;
         let _lifecycle = account.window_lifecycle.lock().await;
         windows::close_document_view(window.app_handle())?;
+        windows::close_alternate_chat_views(window.app_handle())?;
         if let Some(page) = windows::remembered_view(window.app_handle())? {
             page.forget().await?;
         }
@@ -125,21 +128,20 @@ pub(super) async fn submit(
     check(&window)?;
     #[cfg(windows)]
     {
-        let mut page =
-            windows::existing(window.app_handle()).ok_or_else(|| failure("main_chat_login"))?;
-        page.set_files(files);
         let account = window.state::<MainAccount>();
         let _session = account
             .session
             .try_lock()
             .map_err(|_| failure("research_unavailable"))?;
+        let mut page = windows::chat_view(window.app_handle())?;
+        page.set_files(files);
         if turn.checkpoint.is_none() {
             *account
                 .last_request
                 .lock()
                 .map_err(|_| failure("research_unavailable"))? = Some(turn.request_id.into());
         }
-        return Conversation::run(&page, turn).await;
+        return Conversation::run(&mut page, turn).await;
     }
     #[cfg(not(windows))]
     {
@@ -161,8 +163,7 @@ pub(super) async fn next(
             .session
             .try_lock()
             .map_err(|_| failure("research_unavailable"))?;
-        let page =
-            windows::existing(window.app_handle()).ok_or_else(|| failure("main_chat_login"))?;
+        let page = windows::chat_view(window.app_handle())?;
         Conversation::next(&page, case, cursor, request).await
     }
     #[cfg(not(windows))]

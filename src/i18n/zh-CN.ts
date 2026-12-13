@@ -134,7 +134,7 @@ export const operationMessages: Record<string, string> = {
   main_chat_changed: '原会话的消息顺序发生变化。请打开本案历史核对，或开始新话题。',
   main_chat_action: '模型服务暂停了本轮处理，可能涉及账号额度或额外授权。',
   main_chat_layout: '暂时无法读取此会话，请稍后再试。',
-  main_chat_dirty: '模型输入区有未完成的编辑。请稍后重试，或开始新话题。',
+  main_chat_dirty: '这条消息尚未发出。服务恢复了其他待发送内容，你的提问已保留，可以在本话题重试。',
   main_chat_uncertain: '尚在等待这条提问的答复，可以继续接收。',
   research_unavailable: '研究服务暂不可用或正在处理其他请求',
   speech_audio_invalid: '无法读取这份音频，请检查文件或转为 M4A、WAV 格式后重试',

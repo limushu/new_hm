@@ -5,6 +5,7 @@ function zhihePage(
   files = null,
   documentName = null,
   choice = null,
+  isolatedComposer = false,
 ) {
   // Fixed operations on the official site's own visible controls. No page storage or network.
   const result = (state) => ({ state });
@@ -446,21 +447,35 @@ function zhihePage(
   )
     return result('waiting');
   const input = inputs[0];
-  const value = () => (input.isContentEditable ? input.innerText.trim() : input.value);
+  const value = () => {
+    if (!input.isContentEditable) return input.value;
+    const text = input.innerText.trim();
+    return /^[\u200b\ufeff]*$/.test(text) ? '' : text;
+  };
   const cards = all('.single-file-item,.success-file-item,.el-upload-list__item', root[0]);
+  const pendingFiles = Array.from(root[0].querySelectorAll('input[type=file]')).some(
+    (picker) => picker.files?.length,
+  );
+  // A skill restored by the site in a fresh, hidden view of the same task belongs to that task.
+  const hasPendingSkill =
+    exists('.composer-inline-input__chip', root[0]) && !(isolatedComposer && target.cid);
+  const otherContext = hasPendingSkill || exists('.project-info-item', root[0]);
+  const listedContent = all('.file-input-area .file-list-container', root[0]).some(
+    (list) => list.innerText.trim() || exists('img,button,[role=button]', list),
+  );
   const busyFiles = exists(
     '.upload-progress-container,.el-progress,.is-uploading,[aria-busy="true"]',
     root[0],
   );
   if (
-    exists('.composer-inline-input__chip', root[0]) ||
+    otherContext ||
     ((!names.length || operation === 'fill' || operation === 'attach') &&
-      (cards.length || busyFiles || exists('.file-input-area .file-list-container', root[0])))
+      (cards.length || busyFiles || listedContent || pendingFiles))
   )
     return result('dirty');
   if (operation === 'fill') {
     if (value() && value() !== target.question) return result('dirty');
-    if (input.isContentEditable) input.textContent = target.question;
+    if (input.isContentEditable) input.innerText = target.question;
     else
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(
         input,
