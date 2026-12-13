@@ -104,6 +104,33 @@ test('公开域名离线时仍可核对暂停状态，只有显式恢复才发�
   }
 });
 
+test('正式部署只初始化案笺的校验密钥，重跑保留已绑定账号所用的密钥', async () => {
+  const projectRef = 'abcdefghijklmnopqrst';
+  const stored: { name: string; value: string }[] = [];
+  const actions: string[] = [];
+  const request = async (url: string, init: RequestInit) => {
+    if (!url.endsWith('/secrets'))
+      return Response.json({ id: projectRef, status: 'ACTIVE_HEALTHY' });
+    if (init.method === 'POST') {
+      const values = JSON.parse(String(init.body));
+      expect(values).toHaveLength(1);
+      expect(values[0].name).toBe('DIGEST_SMS_OTP_SECRET');
+      expect(Buffer.from(values[0].value, 'base64url')).toHaveLength(32);
+      stored.push(values[0]);
+    }
+    actions.push(init.method!);
+    return Response.json(stored);
+  };
+  const deploy = () =>
+    identityProjectReadiness({ projectRef, token: 'test', initializeSmsProof: true }, request);
+  const ready = await deploy();
+  expect(ready.missingSmsSecrets).not.toContain('DIGEST_SMS_OTP_SECRET');
+  expect(ready.missingSmsSecrets).toContain('TENCENT_SMS_DIGEST_TEMPLATE');
+  expect(JSON.stringify(ready)).not.toContain(stored[0].value);
+  expect(await deploy()).toEqual(ready);
+  expect(actions).toEqual(['GET', 'POST', 'GET']);
+});
+
 test('原生回调配置保留现有应用网址和提供器密钥，重复应用不产生更改', () => {
   const current = {
     site_url: 'https://existing.example',
