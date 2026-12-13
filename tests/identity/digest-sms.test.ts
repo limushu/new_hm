@@ -81,7 +81,7 @@ test('认证、验证码重发限制、计数通知、重复调用、运营商�
   ).toBe('sms_invalid_code');
   const verified = await api({ action: 'verify', challenge, code });
   expect(verified.body).toEqual({ masked: '139****0001', binding: challenge });
-  expect((await api({ action: 'verify', challenge, code })).status).toBe(400);
+  expect((await api({ action: 'verify', challenge, code })).body).toEqual(verified.body);
   const request = {
     action: 'submit',
     day: dates(),
@@ -99,6 +99,7 @@ test('认证、验证码重发限制、计数通知、重复调用、运营商�
   expect((await api(request)).body).toEqual({ state: 'delivered' });
   expect((await api({ action: 'unlink', binding: challenge })).body.removed).toBe(true);
   expect((await api(request)).body.state).toBe('canceled');
+  expect((await api({ action: 'verify', challenge, code })).status).toBe(400);
   expect(sms).toHaveLength(2);
 });
 test('回复丢失只核对同一笔，明确限流后有界重试，过期不会补发', async () => {

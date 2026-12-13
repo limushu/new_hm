@@ -6,7 +6,7 @@ create table if not exists public.digest_sms_binding (
 create table if not exists public.digest_sms_challenge (
   owner_id uuid primary key references auth.users(id) on delete cascade,
   challenge uuid not null, phone text not null, proof text not null,
-  expires timestamptz not null, attempts int not null default 0
+  expires timestamptz not null, attempts int not null default 0, verified boolean not null default false
 );
 create table if not exists public.digest_sms_requests (
   owner_id uuid not null references auth.users(id) on delete cascade,
@@ -48,8 +48,8 @@ begin
       return '{"error":"sms_rate_limit"}';
     end if;
     insert into public.digest_sms_requests(owner_id,phone_key) values(actor,args->>'phoneKey');
-    insert into public.digest_sms_challenge values(actor,(args->>'challenge')::uuid,args->>'phone',args->>'proof',now()+interval '5 minutes',0)
-      on conflict(owner_id) do update set challenge=excluded.challenge,phone=excluded.phone,proof=excluded.proof,expires=excluded.expires,attempts=0;
+    insert into public.digest_sms_challenge values(actor,(args->>'challenge')::uuid,args->>'phone',args->>'proof',now()+interval '5 minutes',0,false)
+      on conflict(owner_id) do update set challenge=excluded.challenge,phone=excluded.phone,proof=excluded.proof,expires=excluded.expires,attempts=0,verified=false;
     return '{"ready":true}';
   elsif op='verify' then
     select * into c from public.digest_sms_challenge where owner_id=actor and challenge=(args->>'challenge')::uuid;
@@ -58,11 +58,18 @@ begin
       update public.digest_sms_challenge set attempts=attempts+1 where owner_id=actor;
       return '{"error":"sms_invalid_code"}';
     end if;
+    if c.verified then
+      if b.binding=c.challenge then
+        return jsonb_build_object('binding',b.binding,'masked',substr(b.phone,4,3)||'****'||right(b.phone,4));
+      end if;
+      return '{"error":"sms_invalid_code"}';
+    end if;
     insert into public.digest_sms_binding values(actor,c.challenge,c.phone)
       on conflict(owner_id) do update set binding=excluded.binding,phone=excluded.phone;
-    delete from public.digest_sms_challenge where owner_id=actor;
+    update public.digest_sms_challenge set verified=true where owner_id=actor;
     return jsonb_build_object('binding',c.challenge,'masked',substr(c.phone,4,3)||'****'||right(c.phone,4));
   elsif op='unlink' then
+    delete from public.digest_sms_challenge where owner_id=actor and challenge=(args->>'binding')::uuid;
     delete from public.digest_sms_binding where owner_id=actor and binding=(args->>'binding')::uuid;
     return '{"removed":true}';
   elsif op in ('submit','receipt','record') then

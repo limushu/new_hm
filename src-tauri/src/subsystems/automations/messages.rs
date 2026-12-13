@@ -41,9 +41,17 @@ pub fn dispatch(app: &AppHandle) -> Result<(), String> {
     }
     result.map(|_| ()).map_err(|e| e.code)
 }
-#[tauri::command(async)]
-pub fn digest_sms_settings(window: WebviewWindow, request: SmsSetting) -> Result<Value, String> {
-    let app = local(&window)?;
+#[tauri::command]
+pub async fn digest_sms_settings(
+    window: WebviewWindow,
+    request: SmsSetting,
+) -> Result<Value, String> {
+    let app = local(&window)?.clone();
+    tauri::async_runtime::spawn_blocking(move || edit_subscription(&app, request))
+        .await
+        .map_err(|_| String::from("sms_unavailable"))?
+}
+fn edit_subscription(app: &AppHandle, request: SmsSetting) -> Result<Value, String> {
     let state = app.state::<Automations>();
     let _edit = state
         .sms_edits
