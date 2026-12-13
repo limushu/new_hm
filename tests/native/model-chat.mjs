@@ -212,6 +212,9 @@ try {
       throw Error('Owned WebView2 endpoint unavailable: ' + last?.message + ' ' + stderr);
     }
     page = browser.contexts()[0].pages()[0];
+    // Hosted Windows desktops may start at 1024x768. Exercise the wide-case
+    // navigation at its declared viewport; narrow layouts have separate checks.
+    await page.setViewportSize({ width: 1440, height: 960 });
     await page.waitForFunction(() => !!window.__TAURI_INTERNALS__);
   }
   await launch();
