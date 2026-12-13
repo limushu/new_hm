@@ -4,7 +4,9 @@
 
 面向独立执业律师的本地工作应用：案件、办理流程、材料归档、日程、联系人和简单收支。无需登录，离线使用。技术栈为 Tauri 2、React/TypeScript、Rust、SQLite。
 
-当前开发版本为 **1.10.23**，新增 [Android ARM64 测试版适配](docs/android-release.md)，目标设备 Redmi K60；APK 已构建签名并通过 SDK 与完整模拟器场景，Redmi 真机仍需试用。iOS **1.8.9（44.1）** 已可供 TestFlight 内部测试员安装；Windows x64 稳定版为 [1.10.22](https://github.com/limushu/new_hm/releases/tag/v1.10.22)，支持在已安装的旧版本中检查更新。[Windows 安装与升级说明](docs/windows-release.md)。对象、属性、关联、费用和界面改动共用代码；平台驱动能力分别说明。macOS 尚未做发布验收。
+Windows x64 稳定版为 **1.10.23**，支持从旧版检查更新。新增独立定时任务页和个人微信提醒。短信正式通道待配置。[下载 1.10.23](https://github.com/limushu/new_hm/releases/tag/v1.10.23) · [安装与升级说明](docs/windows-release.md) · [版本与需求地图](docs/design/case-agent-version-map.md)。
+
+Android ARM64 测试版面向 Redmi K60，已完成签名、SDK 与模拟器场景验证，Redmi 真机待试用。iOS **1.8.9（44.1）** 可供 TestFlight 内部测试员安装。对象、属性、关联、费用和界面为各平台共用，macOS 尚待发布验收。[Android 测试版适配](docs/android-release.md)。
 
 iOS 已提供可选 Apple 登录与前台 CloudKit 同步，真实个人账号双设备往返仍待验收；Windows 已接入账号登录、本机语音识别和经典 Outlook 日历。Windows 稳定包尚未配置 iCloud 自动同步。案件研究可分别连接智合、DeepSeek 与 OpenAI，详见[Windows 驱动与案件研究](docs/windows-drivers-and-research.md)。平台接入位置见[驱动地图](docs/design/platform-driver-map.md)，托管账号见[Supabase 准备说明](docs/managed-identity.md)，签名包与验证证据见 [App Store 发布记录](docs/app-store/README.md)。
 
