@@ -69,8 +69,13 @@ import './case-assistant.css';
 import './case-workspace.css';
 
 const actions = [ListTree, ScanLine, ListChecks];
-function isOpeningTitle(question: string, turn: number) {
-  return turn === 0 && question.length <= 90 && !question.includes('\n');
+function ReplyByline() {
+  return (
+    <div className="ca-byline">
+      <AssistantMark size={17} />
+      案件助手
+    </div>
+  );
 }
 const statusText: Record<ModelStatus, string> = {
   ready: '已连接',
@@ -708,10 +713,7 @@ export default function CaseChat({
                     className="ca-turn research-turn"
                     aria-label={'第 ' + (i + 1) + ' 轮'}
                   >
-                    <div
-                      className="ca-question"
-                      data-opening={isOpeningTitle(t.question, i) || undefined}
-                    >
+                    <div className="ca-question">
                       <span className="ca-sr">我问</span>
                       {t.question}
                       {t.refs.length > 0 && (
@@ -722,11 +724,10 @@ export default function CaseChat({
                       )}
                     </div>
                     <div className="ca-reply">
-                      <div className="ca-byline">
-                        <AssistantMark size={17} />
-                        案件助手
+                      <ReplyByline />
+                      <div className="ca-answer-bubble">
+                        <AssistantAnswer text={t.answer} />
                       </div>
-                      <AssistantAnswer text={t.answer} />
                       <AgentSteps steps={t.steps} openMaterial={work ? openMaterial : undefined} />
                       {work &&
                         chat.handle &&
@@ -943,24 +944,26 @@ export default function CaseChat({
                 ))}
                 {activeQuestion && (
                   <div className="ca-live">
-                    <div
-                      className="ca-question"
-                      data-opening={isOpeningTitle(activeQuestion, turns.length) || undefined}
-                    >
+                    <div className="ca-question" role="group" aria-label="我的提问">
                       {activeQuestion}
                     </div>
-                    <AgentSteps steps={chat.steps} />
-                    {streamingAnswer && <AssistantAnswer text={streamingAnswer} />}
-                    {pending && (
-                      <span>
-                        <LoaderCircle size={15} />
-                        {caseAgent
-                          ? chat.steps.length
-                            ? '正在整理查阅结果…'
-                            : '正在分析问题…'
-                          : service.label + '正在回答…'}
-                      </span>
-                    )}
+                    <div className="ca-reply">
+                      <ReplyByline />
+                      <div className="ca-answer-bubble">
+                        {streamingAnswer && <AssistantAnswer text={streamingAnswer} />}
+                        {pending && (
+                          <span className="ca-thinking" role="status">
+                            <LoaderCircle size={15} />
+                            {caseAgent
+                              ? chat.steps.length
+                                ? '正在整理查阅结果…'
+                                : '正在分析问题…'
+                              : service.label + '正在回答…'}
+                          </span>
+                        )}
+                      </div>
+                      <AgentSteps steps={chat.steps} />
+                    </div>
                   </div>
                 )}
               </div>

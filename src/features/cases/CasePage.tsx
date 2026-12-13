@@ -34,7 +34,7 @@ import './work-area.css';
 import './case-chronicle.css';
 import './case-workspace-ui.css';
 import Materials from '../materials/Materials';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import {
   BookOpen,
   CircleDot,
@@ -52,8 +52,14 @@ import {
 } from 'lucide-react';
 import type { CaseFile, CaseInput, SaveAction, Workspace, WorkScope } from '../../domain/types';
 import { createCaseHeaderQueue } from '../../domain/caseHeaderQueue';
+import { CaseEditorLeave, type LeaveCase } from './caseLeave';
+
+export interface CaseNavigation {
+  leave: (destination: () => void) => Promise<void>;
+}
 
 interface Props {
+  navigationRef: Ref<CaseNavigation>;
   item: CaseFile;
   data: Workspace;
   draft: boolean;
@@ -69,6 +75,7 @@ interface Props {
   chatDrafts: Map<string, ComposerDraft>;
 }
 export default function CasePage({
+  navigationRef,
   item,
   data,
   draft,
@@ -118,7 +125,8 @@ export default function CasePage({
   const [programForm, setProgramForm] = useState(false);
   const [saved, setSaved] = useState(!draft);
   const [remove, setRemove] = useState(false);
-  const [leaving, setLeaving] = useState(false);
+  const [leaveDestination, setLeaveDestination] = useState<(() => void) | null>(null);
+  const editorLeave = useRef<LeaveCase>(null);
   const [numberEdit, setNumberEdit] = useState<{ id: string; value: string } | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const inFlight = useRef<Promise<boolean> | null>(null);
@@ -292,20 +300,27 @@ export default function CasePage({
     inFlight.current = promise;
     return promise;
   }
-  async function onClose() {
+  async function requestLeave(destination: () => void) {
     if (headerPending && !(await headerQueue.settled())) return;
     if (pendingAction.current && !(await pendingAction.current)) return;
+    if (inFlight.current && !(await inFlight.current)) return;
+    const finish = () => {
+      if (editorLeave.current) editorLeave.current(destination);
+      else destination();
+    };
     if (
       title.trim() !== (saved ? headerQueue.snapshot().title : item.title) &&
       (saved || title.trim())
     )
-      setLeaving(true);
-    else close();
+      setLeaveDestination(() => finish);
+    else finish();
   }
+  const onClose = () => requestLeave(close);
+  useImperativeHandle(navigationRef, () => ({ leave: requestLeave }));
   useBackNavigation(onClose, 20);
 
   return (
-    <>
+    <CaseEditorLeave.Provider value={editorLeave}>
       <button
         className="case-dismiss-surface"
         aria-label="返回主页面"
@@ -985,14 +1000,15 @@ export default function CasePage({
           </p>
         </Dialog>
       )}
-      {leaving && (
+      {leaveDestination && (
         <Dialog
           title="离开前保存修改？"
           submitLabel="保存并离开"
-          onClose={() => setLeaving(false)}
+          onClose={() => setLeaveDestination(null)}
           onSubmit={async () => {
             if (!(await commit())) throw new Error('请填写有效的案件名称后保存');
-            close();
+            setLeaveDestination(null);
+            leaveDestination();
           }}
         >
           <p>案件名称尚未保存。</p>
@@ -1001,8 +1017,8 @@ export default function CasePage({
             className="discard-case-name"
             onClick={() => {
               setTitle(item.title);
-              setLeaving(false);
-              close();
+              setLeaveDestination(null);
+              leaveDestination();
             }}
           >
             放弃修改并离开
@@ -1054,6 +1070,6 @@ export default function CasePage({
           </p>
         </Dialog>
       )}
-    </>
+    </CaseEditorLeave.Provider>
   );
 }

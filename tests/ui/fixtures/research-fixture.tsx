@@ -239,6 +239,11 @@ Object.assign(window, {
         return { state: 'complete', conversationId: 'fixture-main', answer, documents: docs };
       }
       if (name === 'research_status') return { installed: true, configured: true };
+      if (name === 'research_models') return ['synthetic-chat', 'fixture-review'];
+      if (name === 'research_model_save') {
+        calls.push({ name, args });
+        return;
+      }
       if (name === 'research_thread') return null;
       if (name === 'research_model_profile')
         return args.provider === 'deepseek'

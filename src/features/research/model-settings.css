@@ -1,0 +1,119 @@
+.model-settings-dialog {
+  width: min(580px, calc(100% - 24px));
+}
+.model-settings-dialog .dialog-heading {
+  font-weight: var(--weight-strong);
+  color: var(--text);
+}
+.model-settings-dialog .model-directory-back {
+  font-size: var(--text-xs);
+  padding-inline: 8px;
+}
+.model-directory {
+  display: grid;
+  gap: 22px;
+}
+.model-directory section {
+  min-width: 0;
+}
+.model-directory h3 {
+  margin: 0 0 6px;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  color: var(--muted);
+}
+.model-service-row,
+.model-settings-entry,
+.model-account-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  text-align: start;
+}
+.model-account-options {
+  padding-block: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.model-account-options summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.model-service-row,
+.model-settings-entry {
+  width: 100%;
+  padding: 11px 8px;
+  border-radius: 8px;
+  color: var(--text);
+}
+.model-service-row:hover:enabled,
+.model-settings-entry:hover {
+  background: var(--surface-soft);
+}
+.model-service-row:disabled {
+  color: var(--muted);
+}
+.model-service-row > svg,
+.model-settings-entry > svg,
+.model-account-line > svg {
+  flex: none;
+  color: var(--muted);
+}
+.model-service-name,
+.model-account-line > div,
+.model-settings-entry > span {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.model-service-name strong,
+.model-account-line strong,
+.model-settings-entry strong {
+  font-size: var(--text-base);
+  font-weight: var(--weight-medium);
+}
+.model-service-name small,
+.model-settings-entry small,
+.model-account-line small,
+.model-connection-state {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.model-connection-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.model-connection-state[data-ready='true']::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green-text);
+}
+.model-account-line {
+  padding-block: 3px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.model-secret-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.model-secret-field input {
+  width: 100%;
+  padding-inline-end: 44px;
+}
+.model-secret-field button {
+  position: absolute;
+  inset-inline-end: 2px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  min-height: 40px;
+  color: var(--muted);
+}

@@ -803,7 +803,7 @@ export default function CaseResearch({
       )}
       {settings && (
         <ConnectionDialog
-          initialProvider={provider}
+          initialProvider={mainDraft ? 'zhihe-main' : provider}
           onClose={() => {
             setSettings(false);
             setPreview(false);

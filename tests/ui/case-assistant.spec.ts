@@ -502,7 +502,8 @@ test('在案件助手打开真实 DOCX，在同一文件保存修改并重新打
   await page.keyboard.press('Control+End');
   await page.keyboard.insertText(' 已核对。');
   await document.getByRole('button', { name: '关闭 Word 文档' }).click();
-  await document.getByRole('button', { name: '继续编辑' }).click();
+  const unsaved = page.getByRole('dialog', { name: '文档中有未保存的修改' });
+  await unsaved.getByRole('button', { name: '继续编辑' }).click();
   await document.getByRole('button', { name: '保存', exact: true }).click();
   await expect(document.getByRole('button', { name: '编辑', exact: true })).toBeEnabled();
   await document.getByRole('button', { name: '关闭 Word 文档' }).click();

@@ -1,11 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { UserRound } from 'lucide-react';
 import Button from '../../components/Button';
 import Dialog from '../../components/Dialog';
 import Select from '../../components/Select';
 import { useAction } from '../../components/useAction';
 import { chatGptPlan, modelChat, type ChatGptSettings } from '../../services/modelChat';
 
-export default function ChatGptSettings({ onClose }: { onClose: () => void }) {
+export default function ChatGptSettings({
+  onClose,
+  back,
+}: {
+  onClose: () => void;
+  back: ReactNode;
+}) {
   const [settings, setSettings] = useState<ChatGptSettings | null>(null);
   const [proxy, setProxy] = useState('');
   const [model, setModel] = useState('');
@@ -43,6 +50,8 @@ export default function ChatGptSettings({ onClose }: { onClose: () => void }) {
   return (
     <Dialog
       title="ChatGPT 账号"
+      className="model-settings-dialog"
+      headerActions={back}
       onClose={() => {
         if (!action.busy) onClose();
       }}
@@ -60,6 +69,16 @@ export default function ChatGptSettings({ onClose }: { onClose: () => void }) {
         }
       }}
     >
+      <div className="model-account-line">
+        <UserRound size={20} />
+        <div>
+          <strong>ChatGPT 个人套餐</strong>
+          <small>{settings?.account || '使用 ChatGPT 账号授权'}</small>
+        </div>
+        <span className="model-connection-state" data-ready={!!settings?.connected}>
+          {!settings ? '正在读取' : settings.connected ? '已连接' : '未连接'}
+        </span>
+      </div>
       <label>
         ChatGPT 本机 HTTP 代理
         <input
@@ -80,7 +99,6 @@ export default function ChatGptSettings({ onClose }: { onClose: () => void }) {
       </p>
       {settings?.connected && (
         <>
-          <p>已授权使用 ChatGPT 套餐{settings.account ? ' · ' + settings.account : ''}</p>
           {settings.models.length > 0 && (
             <label>
               主办模型
@@ -121,20 +139,6 @@ export default function ChatGptSettings({ onClose }: { onClose: () => void }) {
             >
               管理用量
             </Button>
-            <Button
-              disabled={action.busy}
-              onClick={() =>
-                void action.run(async () => {
-                  try {
-                    await modelChat.disconnect('chatgpt');
-                  } finally {
-                    show(await chatGptPlan.settings());
-                  }
-                })
-              }
-            >
-              退出此连接
-            </Button>
           </div>
         </>
       )}
@@ -153,13 +157,33 @@ export default function ChatGptSettings({ onClose }: { onClose: () => void }) {
         </p>
       )}
       {settings?.connected && (
-        <Button
-          variant="ghost"
-          disabled={action.busy || !hasProxy}
-          onClick={() => void action.run(authorize)}
-        >
-          重新授权
-        </Button>
+        <details className="model-account-options">
+          <summary>账号操作</summary>
+          <div className="feature-toolbar">
+            <Button
+              variant="ghost"
+              disabled={action.busy || !hasProxy}
+              onClick={() => void action.run(authorize)}
+            >
+              重新授权
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={action.busy}
+              onClick={() =>
+                void action.run(async () => {
+                  try {
+                    await modelChat.disconnect('chatgpt');
+                  } finally {
+                    show(await chatGptPlan.settings());
+                  }
+                })
+              }
+            >
+              退出此连接
+            </Button>
+          </div>
+        </details>
       )}
       {action.error && (
         <p role="alert" className="error-message">

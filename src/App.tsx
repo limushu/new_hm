@@ -39,7 +39,7 @@ import type {
   Workspace,
 } from './domain/types';
 import { mergeCaseHeader } from './domain/caseHeader';
-import CasePage from './features/cases/CasePage';
+import CasePage, { type CaseNavigation } from './features/cases/CasePage';
 import Calendar from './features/calendar/Calendar';
 import CaseBoard from './features/cases/CaseBoard';
 import MiniCalendar from './features/calendar/MiniCalendar';
@@ -88,6 +88,7 @@ export default function App() {
   );
   const [query, setQuery] = useState('');
   const [opened, setOpened] = useState<string | null>(null);
+  const caseNavigation = useRef<CaseNavigation>(null);
   const [draft, setDraft] = useState<CaseFile | null>(null);
   const [loading, setLoading] = useState(true);
   const [assistant, setAssistant] = useState(false);
@@ -218,11 +219,33 @@ export default function App() {
     ? data.cases.find((c) => c.id === opened && !c.deletedAt) ||
       (draft?.id === opened ? draft : null)
     : null;
-  function navigateCase(id: string, tab = 'overview', materialId?: string) {
-    if (id !== opened) setChatEntry(undefined);
-    setFocusMaterialId(materialId);
-    setCaseTab(tab);
-    setOpened(id);
+  function closeCase() {
+    setOpened(null);
+    setDraft(null);
+    setChatEntry(undefined);
+  }
+  function navigatePage(next: string) {
+    const arrive = () => {
+      closeCase();
+      if (next === 'today') {
+        setCalendarDate(dateKey(new Date()));
+        setTodayRequest((value) => value + 1);
+      }
+      setPage(next);
+    };
+    if (caseNavigation.current) void caseNavigation.current.leave(arrive);
+    else arrive();
+  }
+  function navigateCase(id: string, tab = 'overview', materialId?: string, entry?: CaseChatEntry) {
+    const arrive = () => {
+      if (id !== opened) closeCase();
+      if (entry) setChatEntry(entry);
+      setFocusMaterialId(materialId);
+      setCaseTab(tab);
+      setOpened(id);
+    };
+    if (id !== opened && caseNavigation.current) void caseNavigation.current.leave(arrive);
+    else arrive();
   }
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
@@ -279,51 +302,55 @@ export default function App() {
         </div>
         <nav>
           <button
-            className={page === 'today' ? 'active' : ''}
-            onClick={() => {
-              setCalendarDate(dateKey(new Date()));
-              setTodayRequest((value) => value + 1);
-              setPage('today');
-            }}
+            className={page === 'today' && !openItem ? 'active' : ''}
+            onClick={() => navigatePage('today')}
           >
             <CalendarDays />
             今天
           </button>
-          <button className={page === 'cases' ? 'active' : ''} onClick={() => setPage('cases')}>
+          <button
+            className={page === 'cases' || openItem ? 'active' : ''}
+            onClick={() => navigatePage('cases')}
+          >
             <Folder />
             案件
           </button>
           <button
-            className={page === 'contacts' ? 'active' : ''}
-            onClick={() => setPage('contacts')}
+            className={page === 'contacts' && !openItem ? 'active' : ''}
+            onClick={() => navigatePage('contacts')}
           >
             <Users />
             联系对象
           </button>
-          <button className={page === 'trash' ? 'active' : ''} onClick={() => setPage('trash')}>
+          <button
+            className={page === 'trash' && !openItem ? 'active' : ''}
+            onClick={() => navigatePage('trash')}
+          >
             <Trash2 />
             回收站
           </button>
           <button
-            className={page === 'settings' ? 'active' : ''}
-            onClick={() => setPage('settings')}
+            className={page === 'settings' && !openItem ? 'active' : ''}
+            onClick={() => navigatePage('settings')}
           >
             <Settings />
             设置
           </button>
         </nav>
-        {!compact && page === 'today' && (
-          <MiniCalendar selected={calendarDate} onSelect={setCalendarDate} />
-        )}
-        <div className="sidebar-caption">最近案件</div>
-        <div className="recent-cases">
-          {activeCases.slice(0, 5).map((c) => (
-            <button key={c.id} onClick={() => navigateCase(c.id)} title={c.title}>
-              {c.title}
-            </button>
-          ))}
+        <div className="sidebar-context">
+          {!compact && page === 'today' && (
+            <MiniCalendar selected={calendarDate} onSelect={setCalendarDate} />
+          )}
+          <div className="sidebar-caption">最近案件</div>
+          <div className="recent-cases">
+            {activeCases.slice(0, 5).map((c) => (
+              <button key={c.id} onClick={() => navigateCase(c.id)} title={c.title}>
+                {c.title}
+              </button>
+            ))}
+          </div>
         </div>
-        <UpdateNotice />
+        <UpdateNotice floating={compact || navCollapsed} />
         <div className="sidebar-bottom">
           {nativeRuntime && (
             <button
@@ -387,7 +414,7 @@ export default function App() {
             data={data}
             openCase={navigateCase}
             newCase={() => create()}
-            findCases={() => setPage('cases')}
+            findCases={() => navigatePage('cases')}
             save={save}
             loading={loading}
             selected={calendarDate}
@@ -426,6 +453,7 @@ export default function App() {
       {openItem && (
         <CasePage
           key={syncGeneration + openItem.id}
+          navigationRef={caseNavigation}
           item={openItem}
           data={data}
           onCase={navigateCase}
@@ -437,11 +465,7 @@ export default function App() {
           openMaterial={(id) => navigateCase(openItem.id, 'materials', id)}
           draft={!data.cases.some((c) => c.id === openItem.id)}
           save={save}
-          close={() => {
-            setOpened(null);
-            setChatEntry(undefined);
-            setDraft(null);
-          }}
+          close={closeCase}
           created={(id) => {
             setDraft(null);
             setOpened(id);
@@ -477,8 +501,7 @@ export default function App() {
           drafts={chatDrafts}
           onEnterCase={(id, entry) => {
             if (!activeCases.some((c) => c.id === id)) throw Error('这个案件目前不在工作区。');
-            navigateCase(id, 'conversations');
-            setChatEntry(entry);
+            navigateCase(id, 'conversations', undefined, entry);
             setAssistant(false);
           }}
           data={data}

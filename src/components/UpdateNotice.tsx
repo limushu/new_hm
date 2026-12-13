@@ -8,7 +8,7 @@ import UpdateDialog from './UpdateDialog';
 import { useSubsystems } from '../platform/SubsystemProvider';
 import { supports } from '../platform/subsystems';
 type Info = Commands['get_update_status']['result'];
-export default function UpdateNotice() {
+export default function UpdateNotice({ floating }: { floating: boolean }) {
   const { manifest } = useSubsystems();
   const enabled = supports(manifest, 'signed-updates');
   const [update, setUpdate] = useState<Info>(null);
@@ -43,22 +43,21 @@ export default function UpdateNotice() {
     };
   }, [enabled]);
   if (!enabled || (!update && !selected)) return null;
+  const notice = update && (
+    <button
+      className="sidebar-update"
+      onClick={() => setSelected(update)}
+      aria-label={`更新案笺到 ${update.version}`}
+    >
+      <ArrowDownToLine />
+      <span>
+        发现新版本<small>案笺 {update.version} · 查看更新</small>
+      </span>
+    </button>
+  );
   return (
     <div className="update-notice-slot">
-      {update &&
-        createPortal(
-          <button
-            className="sidebar-update"
-            onClick={() => setSelected(update)}
-            aria-label={`更新案笺到 ${update.version}`}
-          >
-            <ArrowDownToLine />
-            <span>
-              发现新版本<small>案笺 {update.version} · 查看更新</small>
-            </span>
-          </button>,
-          document.body,
-        )}
+      {floating ? createPortal(notice, document.body) : notice}
       {selected && <UpdateDialog update={selected} onClose={() => setSelected(null)} />}
     </div>
   );

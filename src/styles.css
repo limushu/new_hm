@@ -162,6 +162,16 @@ h3 {
   border-right: 1px solid var(--line);
   z-index: 2;
 }
+.sidebar > :not(.sidebar-context) {
+  flex: none;
+}
+.sidebar-context {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
 .brand {
   display: flex;
   align-items: center;
@@ -232,7 +242,7 @@ h3 {
   background: var(--control);
 }
 .sidebar-bottom {
-  margin-top: auto;
+  padding-top: 6px;
 }
 .storage-indicator {
   display: flex;
@@ -699,6 +709,7 @@ h3 {
     z-index: 5;
   }
   .brand,
+  .sidebar-context,
   .sidebar-caption,
   .recent-cases,
   .sidebar-bottom {
@@ -764,11 +775,7 @@ h3 {
   }
 }
 .update-notice-slot {
-  margin-top: auto;
-  min-height: 70px;
-}
-.update-notice-slot + .sidebar-bottom {
-  margin-top: 0;
+  padding-top: 6px;
 }
 .sidebar-update {
   position: fixed;
@@ -790,6 +797,10 @@ h3 {
   width: 17px;
   height: 17px;
 }
+.update-notice-slot > .sidebar-update {
+  position: static;
+  width: 100%;
+}
 .sidebar-update > span {
   font-size: var(--text-sm);
 }
@@ -801,8 +812,7 @@ h3 {
 }
 @media (max-width: 760px) {
   .update-notice-slot {
-    margin: 0;
-    min-height: 0;
+    padding: 0;
   }
   .sidebar-update {
     position: fixed;

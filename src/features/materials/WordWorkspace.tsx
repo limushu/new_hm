@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   DocxEditor,
@@ -21,6 +21,8 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { useBackNavigation } from '../../components/useBackNavigation';
+import Dialog from '../../components/Dialog';
+import { CaseEditorLeave } from '../cases/caseLeave';
 import { useTheme } from '../../components/ThemeProvider';
 import type { SaveAction, WordSource, WordCommentAnchor } from '../../domain/types';
 import WordComments from './WordComments';
@@ -105,7 +107,8 @@ export default function WordWorkspace({
   const [ready, setReady] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [confirmClose, setConfirmClose] = useState(false);
+  const [leave, setLeave] = useState<(() => void) | null>(null);
+  const caseLeave = useContext(CaseEditorLeave);
   const [error, setError] = useState('');
   useEffect(() => {
     let live = true;
@@ -153,12 +156,23 @@ export default function WordWorkspace({
     window.addEventListener('beforeunload', guard);
     return () => window.removeEventListener('beforeunload', guard);
   }, [dirty]);
-  function close() {
-    if (writing.current) return;
-    if (dirty) setConfirmClose(true);
-    else onClose();
-  }
-  useBackNavigation(close, 110);
+  const requestLeave = useCallback(
+    (destination: () => void) => {
+      if (writing.current) return;
+      if (dirty) setLeave(() => destination);
+      else destination();
+    },
+    [dirty],
+  );
+  useLayoutEffect(() => {
+    if (!caseLeave || (!dirty && !busy)) return;
+    caseLeave.current = requestLeave;
+    return () => {
+      if (caseLeave.current === requestLeave) caseLeave.current = null;
+    };
+  }, [caseLeave, dirty, busy, requestLeave]);
+  const close = () => requestLeave(onClose);
+  useBackNavigation(close, 110, !leave);
   const persist = useCallback(async () => {
     if (!snapshot || !dirty || writing.current) return;
     writing.current = true;
@@ -176,7 +190,6 @@ export default function WordWorkspace({
       setSnapshot((previous) => previous && { ...previous, digest });
       if (started === revision.current) {
         setDirty(false);
-        setConfirmClose(false);
         setEditing(false);
       }
       const saved = await command('open_word_document', { source: file.source });
@@ -185,6 +198,7 @@ export default function WordWorkspace({
         (previous) =>
           previous && { ...previous, comments: saved.comments === undefined ? [] : saved.comments },
       );
+      return started === revision.current;
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -317,16 +331,44 @@ export default function WordWorkspace({
           {error}
         </p>
       )}
-      {confirmClose && (
-        <div className="word-confirm" role="alert">
-          <span>文档中有未保存的修改。</span>
-          <button type="button" onClick={() => setConfirmClose(false)}>
-            继续编辑
-          </button>
-          <button type="button" onClick={onClose}>
-            放弃修改并关闭
-          </button>
-        </div>
+      {leave && (
+        <Dialog
+          title="文档中有未保存的修改"
+          showFooter={false}
+          onClose={() => {
+            if (!writing.current) setLeave(null);
+          }}
+        >
+          <p>{file.name}</p>
+          <div className="word-confirm">
+            <button type="button" disabled={busy} onClick={() => setLeave(null)}>
+              继续编辑
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setLeave(null);
+                leave();
+              }}
+            >
+              放弃修改并关闭
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                if (await persist()) {
+                  setLeave(null);
+                  leave();
+                }
+              }}
+            >
+              保存并继续
+            </button>
+          </div>
+          {error && <p role="alert">{error}</p>}
+        </Dialog>
       )}
       {snapshot?.comments === null && (
         <p className="word-message" role="alert">
