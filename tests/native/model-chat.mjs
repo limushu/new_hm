@@ -282,8 +282,21 @@ try {
     time: '08:37',
   });
   await schedulePage.getByRole('button', { name: '立即生成' }).click();
-  await expect(schedulePage.getByText('仅本机', { exact: true })).toBeVisible();
-  console.log('PASS: scheduled task navigation, schedule edit, local report, SMS consent off.');
+  await expect(
+    schedulePage.getByRole('status').filter({ hasText: '已生成本机摘要。' }),
+  ).toBeVisible();
+  const manualDigest = await invoke('scheduled_task_status');
+  assert.equal(manualDigest.runs.length, 1);
+  assert.equal(manualDigest.recipient, null);
+  assert.deepEqual(manualDigest.deliveries, []);
+  const wechat = schedulePage.getByRole('region', { name: '微信提醒', exact: true });
+  await expect(wechat.getByRole('button', { name: '登录案笺' })).toBeVisible();
+  await assert.rejects(invoke('digest_wechat_settings', { request: { action: 'begin' } }), (e) =>
+    String(e).includes('wechat_sign_in'),
+  );
+  console.log(
+    'PASS: manual generation persists locally, SMS and WeChat require opt-in and an authenticated account.',
+  );
 
   await page.getByRole('button', { name: '收起主导航' }).click();
   await page.getByRole('button', { name: '展开主导航' }).click();
