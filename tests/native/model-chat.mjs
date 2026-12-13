@@ -5,7 +5,7 @@ import { createServer as listenSocket } from 'node:net';
 import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { chromium, expect } from '@playwright/test';
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import { verifyWebReply, verifyWebsiteResume, verifyDelegatedResearch } from './zhihe-webview.mjs';
@@ -112,35 +112,33 @@ function assertSameCaseHeader(before, after) {
 }
 try {
   async function launch() {
-    const started = spawnSync(
-      'pwsh',
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-File',
-        resolve('tests/native/start-hidden.ps1'),
-        '-Executable',
-        exe,
-        '-TaskDirectory',
-        root,
-      ],
-      {
-        windowsHide: true,
-        encoding: 'utf8',
-        env: {
-          ...process.env,
-          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
-            '--remote-debugging-port=0 --remote-debugging-address=127.0.0.1' +
-            ' --proxy-server=http://127.0.0.1:' +
-            blockPort +
-            ' --disable-quic',
-        },
+    const child = spawn(exe, [], {
+      cwd: root,
+      windowsHide: true,
+      stdio: ['ignore', 'ignore', 'pipe'],
+      env: {
+        ...process.env,
+        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
+          '--remote-debugging-port=0 --remote-debugging-address=127.0.0.1' +
+          ' --proxy-server=http://127.0.0.1:' +
+          blockPort +
+          ' --disable-quic',
       },
-    );
-    if (started.status !== 0) throw Error(started.stderr);
-    pid = Number(started.stdout.trim());
+    });
+    let stderr = '';
+    child.stderr.on('data', (chunk) => {
+      stderr = (stderr + chunk).slice(-1000);
+    });
+    await new Promise((done, reject) => {
+      child.once('spawn', done);
+      child.once('error', reject);
+    });
+    pid = child.pid;
     assert(pid > 0);
-    for (let i = 0; i < 100; i++) {
+    let last;
+    for (let i = 0; i < 240; i++) {
+      if (child.exitCode !== null)
+        throw Error(`Test app exited during startup (${child.exitCode}): ${stderr}`);
       try {
         const debugPort = Number(
           readFileSync(
@@ -153,11 +151,13 @@ try {
         );
         browser = await chromium.connectOverCDP(meta.webSocketDebuggerUrl);
         break;
-      } catch {
+      } catch (error) {
+        last = error;
         await new Promise((ok) => setTimeout(ok, 200));
       }
     }
-    if (!browser) throw Error('Owned runtime debugging endpoint is not available');
+    if (!browser)
+      throw Error('Owned WebView2 endpoint unavailable: ' + last?.message + ' ' + stderr);
     page = browser.contexts()[0].pages()[0];
     await page.waitForFunction(() => !!window.__TAURI_INTERNALS__);
   }

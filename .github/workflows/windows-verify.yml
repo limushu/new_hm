@@ -6,8 +6,12 @@ on:
         description: Windows release run containing the windows-candidate artifact
         required: true
         type: string
+      publish:
+        description: Publish the original tag after successful native and signature verification
+        type: boolean
+        default: false
 permissions:
-  contents: read
+  contents: write
   actions: read
 jobs:
   verify:
@@ -35,6 +39,9 @@ jobs:
       - name: Verify the retained production executable
         run: npm run test:native:release
         timeout-minutes: 10
+      - name: Exercise case agent, expert choices and native Word comments from the retained package
+        run: node --no-warnings tests/native/model-chat.mjs target/release/hm-app.exe --website
+        timeout-minutes: 12
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -45,3 +52,20 @@ jobs:
         with:
           name: windows-release
           path: artifacts/windows/*/*
+      - name: Publish verified candidate under its original tag
+        if: inputs.publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $candidate = Get-Content artifacts/windows-candidate.json | ConvertFrom-Json
+          $tag = "v$($candidate.version)"
+          $object = git rev-parse "refs/tags/$tag^{commit}"
+          if ($LASTEXITCODE -ne 0 -or $object -ne $candidate.source) { throw 'Release tag must identify the signed candidate source' }
+          gh release view $tag --repo $env:GITHUB_REPOSITORY --json tagName 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag artifacts/windows/$($candidate.version)/* --repo $env:GITHUB_REPOSITORY --title "案笺 $($candidate.version)" --notes-file docs/windows-release-notes.md --verify-tag
+            if ($LASTEXITCODE -ne 0) { throw 'Candidate publication failed' }
+          }
+          exit 0
