@@ -2,6 +2,11 @@ name: Hosted identity preparation
 on:
   workflow_dispatch:
     inputs:
+      resume_paused:
+        description: 'Resume the existing hosted project if Supabase reports it as paused'
+        required: false
+        type: boolean
+        default: false
       apply:
         description: 'Apply reviewed account and SMS schemas and deploy their authenticated functions'
         required: true
@@ -35,7 +40,7 @@ jobs:
       - name: Check project and management access
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: node scripts/check-identity-project.mjs
+        run: node scripts/check-identity-project.mjs ${{ inputs.resume_paused && '--resume-paused' || '' }}
       - run: node scripts/deploy-identity.mjs
       - name: Apply hosted identity deployment
         if: inputs.apply
