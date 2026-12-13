@@ -15,7 +15,6 @@ import BackupFiles from './BackupFiles';
 import AccountSettings from './AccountSettings';
 import ResearchSettings from '../research/ResearchSettings';
 import SyncSettings from './SyncSettings';
-import DailyDigestSettings from './DailyDigest';
 import DeviceAgendaSettings from './DeviceAgendaSettings';
 import AccentPicker from './AccentPicker';
 import CommentAuthorField, { defaultCommentAuthor } from '../materials/CommentAuthorField';
@@ -198,9 +197,6 @@ export default function Settings({
         </p>
       </section>
       <ResearchSettings />
-      {supports(manifest, 'daily-task-digest') && nativeRuntime && (
-        <DailyDigestSettings backgroundError={health.dailyDigestError} />
-      )}
       <SyncSettings />
       <section className="settings-section">
         <h2>备份与恢复</h2>

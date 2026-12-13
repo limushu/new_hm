@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       apply:
-        description: 'Apply reviewed metadata schema and deploy delete-account to an existing Supabase project'
+        description: 'Apply reviewed account and SMS schemas and deploy their authenticated functions'
         required: true
         type: boolean
         default: false

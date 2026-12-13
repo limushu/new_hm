@@ -9,6 +9,10 @@ const files = [
   ['supabase/migrations/202611160001_account_catalog.sql', 'account-catalog.sql'],
   ['supabase/functions/delete-account/handler.ts', 'delete-account/handler.ts'],
   ['supabase/functions/delete-account/index.ts', 'delete-account/index.ts'],
+  ['supabase/migrations/202612130001_digest_sms.sql', 'digest-sms.sql'],
+  ['supabase/functions/digest-sms/handler.ts', 'digest-sms/handler.ts'],
+  ['supabase/functions/digest-sms/tencent.ts', 'digest-sms/tencent.ts'],
+  ['supabase/functions/digest-sms/index.ts', 'digest-sms/index.ts'],
   ['docs/managed-identity.md', 'READ-ME.zh-CN.md'],
 ];
 for (const [source, destination] of files) {

@@ -54,19 +54,43 @@ async function desktopPreview(page: Page, documentContent: string | null = null)
                     state: 'ready',
                     capabilities: ['background-maintenance', 'daily-task-digest'],
                   },
+                  { id: 'identity', state: 'ready', capabilities: ['account-login'] },
                   { id: 'documents', state: 'ready', capabilities: ['external-open'] },
                   { id: 'modelChat', state: 'ready', capabilities: ['model-conversation'] },
                 ],
               };
             }
             if (
-              ['scheduled_task_status', 'configure_daily_digest', 'run_daily_digest'].includes(name)
+              [
+                'scheduled_task_status',
+                'configure_daily_digest',
+                'run_daily_digest',
+                'digest_sms_settings',
+              ].includes(name)
             ) {
               const state = Reflect.get(window, 'testDigest') ?? {
                 schedule: { enabled: false, time: '08:00' },
                 runs: [],
+                nextRun: null,
+                recipient: null,
+                deliveries: [],
               };
-              if (name === 'configure_daily_digest') state.schedule = args;
+              if (name === 'configure_daily_digest') {
+                state.schedule = args;
+                state.nextRun = state.schedule.enabled ? '2026-12-14 ' + state.schedule.time : null;
+              }
+              if (name === 'digest_sms_settings') {
+                const { request } = args as {
+                  request: { action: string; enabled: boolean; code: string };
+                };
+                if (request.action === 'challenge') return { challenge: 'fixture' };
+                if (request.action === 'verify') {
+                  if (request.code !== '654321') throw 'sms_invalid_code';
+                  state.recipient = { masked: '139****0001', enabled: true };
+                }
+                if (request.action === 'enable') state.recipient.enabled = request.enabled;
+                if (request.action === 'unlink') state.recipient = null;
+              }
               if (name === 'run_daily_digest')
                 state.runs = [
                   {
@@ -89,6 +113,13 @@ async function desktopPreview(page: Page, documentContent: string | null = null)
               Reflect.set(window, 'testDigest', state);
               return state;
             }
+            if (name === 'identity_status')
+              return {
+                installed: true,
+                providers: [],
+                account: { id: 'fixture' },
+                cloudSyncAvailable: false,
+              };
             if (name === 'model_catalog') return [];
             if (name === 'research_status') return { installed: false, configured: false };
             if (name === 'research_model_profile' || name === 'research_thread') return null;
@@ -296,24 +327,46 @@ test('侧栏可引用、改名、取消删除及确认回收，当前草稿保�
   await expect(side.getByRole('button', { name: '操作材料 改名样件.docx' })).toHaveCount(0);
 });
 
-test('设置保存定时任务并在首页查阅当日摘要，需求地图区分本版与短信候选', async ({ page }) => {
+test('主导航管理任务和短信，铃铛直接返回，需求地图可查两项交付', async ({ page }) => {
   await desktopPreview(page);
   await page.goto('/?preview=1');
-  await page.locator('.sidebar nav').getByRole('button', { name: '设置' }).click();
+  const nav = page.locator('.sidebar nav');
+  await nav.getByRole('button', { name: '定时任务' }).click();
   const scheduler = page.getByRole('region', { name: '定时任务', exact: true });
-  await expect(scheduler.getByLabel('每天运行')).not.toBeChecked();
-  await scheduler.getByLabel('每天运行').check();
-  await scheduler.getByLabel('本机时间').fill('09:45');
-  await scheduler.getByRole('button', { name: '保存定时任务' }).click();
-  await expect(scheduler.getByRole('status')).toHaveText('已保存，每天 09:45 生成摘要。');
+  await scheduler.getByRole('button', { name: '编辑时间' }).click();
+  const time = page.getByRole('dialog', { name: '编辑执行时间' });
+  await time.getByLabel('每天执行的本机时间').fill('09:45');
+  await time.getByRole('button', { name: '保存时间' }).click();
+  await scheduler.getByRole('button', { name: '启用任务' }).click();
+  await expect(scheduler).toContainText('2026-12-14 09:45');
+  await scheduler.getByRole('button', { name: '绑定手机号' }).click();
+  const bind = page.getByRole('dialog', { name: '绑定短信通知' });
+  await bind.getByRole('textbox', { name: /中国大陆手机号/ }).fill('13900000001');
+  await bind.getByRole('button', { name: '获取验证码', exact: true }).click();
+  await bind.getByLabel('短信验证码').fill('111111');
+  await bind.getByRole('button', { name: '验证并启用短信' }).click();
+  await expect(bind.getByRole('alert')).toContainText('验证码有误');
+  await bind.getByLabel('短信验证码').fill('654321');
+  await bind.getByRole('button', { name: '验证并启用短信' }).click();
+  await expect(scheduler).toContainText('139****0001');
+  await scheduler.getByRole('button', { name: '暂停短信' }).click();
+  await expect(scheduler.getByRole('button', { name: '恢复短信' })).toBeVisible();
+  await scheduler.getByRole('button', { name: '解绑', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: '解除手机号绑定' })
+    .getByRole('button', { name: '确认解绑' })
+    .click();
+  await expect(scheduler.getByRole('button', { name: '绑定手机号' })).toBeVisible();
   await scheduler.getByRole('button', { name: '立即生成' }).click();
   await scheduler.getByText(/2026-12-13 · 1 项未完成/).click();
   await expect(scheduler).toContainText('核对签收材料');
+  await nav.getByRole('button', { name: '设置' }).click();
+  await expect(scheduler).toHaveCount(0);
   await page.getByRole('button', { name: '功能地图与使用指南' }).click();
   const guide = page.getByRole('dialog', { name: '功能地图与使用指南' });
   await guide.getByRole('button', { name: '版本与计划' }).click();
   await expect(guide).toContainText('AUTO-01 每日待办摘要');
-  await expect(guide).toContainText('AUTO-02 手机短信投递，待接入');
+  await expect(guide).toContainText('AUTO-02 手机短信投递');
   await page.keyboard.press('Escape');
   await page.locator('.sidebar nav').getByRole('button', { name: '今天' }).click();
   await page.getByRole('button', { name: '日程提醒', exact: true }).click();
@@ -321,4 +374,11 @@ test('设置保存定时任务并在首页查阅当日摘要，需求地图区�
   await inbox.getByText(/2026-12-13 · 1 项未完成/).click();
   await expect(inbox).toContainText('核对签收材料');
   await expect(inbox.getByRole('button', { name: '摘要样案' })).toHaveCount(0);
+  await page.getByRole('button', { name: '管理定时任务' }).click();
+  await expect(scheduler).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(
+    page.locator('.mobile-utilities').getByRole('button', { name: '定时任务' }),
+  ).toBeInViewport();
+  expect(await scheduler.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });

@@ -1,5 +1,14 @@
 /** Human-facing native-operation text. Backend codes remain language independent. */
 export const operationMessages: Record<string, string> = {
+  sms_sign_in: '请先登录案笺账号，再验证手机号。',
+  sms_account_changed: '请使用绑定这个手机号的案笺账号。',
+  sms_invalid_phone: '请输入有效的中国大陆手机号。',
+  sms_invalid_code: '验证码有误、已过期或尝试次数已用完。请核对或重新获取。',
+  sms_rate_limit: '验证码请求过于频繁，请稍后再试。每个号码每天最多获取五次。',
+  sms_code_failed: '短信通道未能受理验证码，请稍后再试。',
+  sms_not_configured: '短信服务尚未开通，每日摘要仍可在案笺内查看。',
+  sms_unavailable: '暂时无法连接短信服务，请稍后再试。',
+  sms_invalid_request: '短信请求无效，请核对后重试。',
   identity_configuration_invalid: '账号连接配置无效，请更新应用后重试',
   identity_service_unavailable: '账号服务暂时无法连接，请检查网络；本机案件仍可使用',
   identity_response_invalid: '账号服务返回异常，请稍后重试',

@@ -1,8 +1,13 @@
+mod messages;
 use crate::AppState;
 use hm_application::automations::{AutomationStatus, ScheduledTasks};
+pub use messages::*;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
-pub struct Automations(Result<Mutex<ScheduledTasks>, String>);
+pub struct Automations {
+    tasks: Result<Mutex<ScheduledTasks>, String>,
+    sms_edits: hm_runtime::ActivityGate,
+}
 fn open(app: &tauri::App) -> Result<ScheduledTasks, Box<dyn std::error::Error>> {
     let dir = app
         .state::<hm_core::StorageLocation>()
@@ -12,15 +17,16 @@ fn open(app: &tauri::App) -> Result<ScheduledTasks, Box<dyn std::error::Error>> 
     Ok(ScheduledTasks::open(&dir.join("schedules.sqlite3"))?)
 }
 pub fn setup(app: &tauri::App) {
-    app.manage(Automations(
-        open(app)
+    app.manage(Automations {
+        sms_edits: Default::default(),
+        tasks: open(app)
             .map(Mutex::new)
             .map_err(|e| format!("无法打开本机定时任务记录：{e}")),
-    ));
+    });
 }
 impl Automations {
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, ScheduledTasks>, String> {
-        self.0
+        self.tasks
             .as_ref()
             .map_err(Clone::clone)?
             .lock()
@@ -53,8 +59,14 @@ fn local(window: &WebviewWindow) -> Result<&AppHandle, String> {
 }
 fn status(app: &AppHandle) -> Result<AutomationStatus, String> {
     let state = app.state::<Automations>();
-    let tasks = state.lock()?;
-    tasks.status().map_err(|e| e.to_string())
+    let mut snapshot = state.lock()?.status().map_err(|e| e.to_string())?;
+    let health = app.state::<super::health::RuntimeHealth>().snapshot()?;
+    snapshot.background_error = ["dailyDigestError", "digestSmsError"]
+        .iter()
+        .filter_map(|key| health.get(*key))
+        .find(|s| !s.is_empty())
+        .cloned();
+    Ok(snapshot)
 }
 #[tauri::command(async)]
 pub fn scheduled_task_status(window: WebviewWindow) -> Result<AutomationStatus, String> {

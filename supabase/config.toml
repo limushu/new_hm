@@ -12,3 +12,7 @@ enable_manual_linking = true
 [functions.delete-account]
 # The handler verifies the bearer with Auth.getUser, including on asymmetric-key projects.
 verify_jwt = false
+
+[functions.digest-sms]
+# Resolves the account through Auth.getUser for every request.
+verify_jwt = false

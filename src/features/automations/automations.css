@@ -1,0 +1,131 @@
+.automation-page {
+  max-width: 68rem;
+  margin-inline: auto;
+}
+.automation-plan {
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  padding: clamp(16px, 2vw, 26px);
+  background: var(--surface);
+}
+.automation-row,
+.automation-title,
+.automation-subtitle,
+.automation-actions,
+.automation-empty,
+.automation-phone {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.automation-row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.automation-page h2 {
+  margin: 0;
+  font-weight: var(--weight-strong);
+  font-size: var(--text-heading);
+}
+.automation-title p,
+.automation-subtitle p,
+.automation-help,
+.automation-history small,
+.automation-empty,
+.automation-page dt {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.automation-symbol {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  color: var(--accent-text);
+  background: var(--hover);
+  border-radius: 10px;
+}
+.automation-symbol svg {
+  width: 23px;
+  height: 23px;
+}
+.automation-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 14px;
+  margin: 22px 0;
+  border-block: 1px solid var(--line);
+  padding: 16px 0;
+}
+.automation-facts dd {
+  margin: 4px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+.automation-actions {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.automation-help {
+  margin-top: 12px;
+}
+.automation-subtitle > svg {
+  color: var(--muted);
+  width: 20px;
+  height: 20px;
+}
+.automation-channel {
+  padding: 20px 0;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--line);
+}
+.automation-history .automation-row {
+  margin-bottom: 12px;
+}
+.automation-run {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  border-top: 1px solid var(--line);
+}
+.automation-run .daily-report {
+  flex: 1;
+  border: 0;
+  padding-block: 13px;
+}
+.automation-run summary {
+  font-size: var(--text-base);
+}
+.automation-run > small {
+  flex: none;
+}
+.automation-empty {
+  padding: 20px 0;
+  border-top: 1px solid var(--line);
+}
+.automation-phone {
+  gap: 8px;
+}
+.automation-phone input {
+  min-width: 0;
+  flex: 1;
+}
+.automation-login {
+  display: grid;
+  gap: 8px;
+}
+@media (max-width: 540px) {
+  .automation-run {
+    display: block;
+    padding-block: 6px;
+  }
+  .automation-run .daily-report {
+    padding-block: 6px;
+  }
+  .automation-row {
+    gap: 10px;
+  }
+  .automation-facts {
+    grid-template-columns: 1fr 1.2fr;
+  }
+}

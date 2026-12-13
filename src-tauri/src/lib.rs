@@ -213,6 +213,8 @@ pub fn run() {
             subsystems::automations::configure_daily_digest,
             #[cfg(desktop)]
             subsystems::automations::run_daily_digest,
+            #[cfg(desktop)]
+            subsystems::automations::digest_sms_settings,
             subsystems::agenda::agenda_status,
             subsystems::agenda::agenda_refresh,
             subsystems::agenda::agenda_request_notifications,
