@@ -446,7 +446,7 @@ impl ModelChat {
             Err(e) => {
                 if matches!(
                     e.code.as_str(),
-                    "model_delivery_absent" | "model_turn_ended"
+                    "model_delivery_absent" | "model_turn_ended" | "main_chat_daily_limit"
                 ) || ((cap.collect_reply || job.active_expert().is_some())
                     && e.code == "main_chat_action")
                 {

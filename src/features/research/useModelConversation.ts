@@ -358,14 +358,16 @@ export function useModelConversation({
         }
       }
     } catch (e) {
+      const dailyLimit = isOperationError(e) && e.code === 'main_chat_daily_limit';
       const missing =
-        isOperationError(e) &&
-        [
-          'model_reply_unavailable',
-          'model_delivery_absent',
-          'model_turn_ended',
-          'main_chat_action',
-        ].includes(e.code);
+        dailyLimit ||
+        (isOperationError(e) &&
+          [
+            'model_reply_unavailable',
+            'model_delivery_absent',
+            'model_turn_ended',
+            'main_chat_action',
+          ].includes(e.code));
       if (
         website &&
         handle &&
@@ -375,7 +377,7 @@ export function useModelConversation({
         setReconcile(true);
       const definitelyUnsent =
         !accepted || (isOperationError(e) && e.code === 'model_delivery_absent');
-      if (!original && (definitelyUnsent || missing)) {
+      if ((!original && (definitelyUnsent || missing)) || (dailyLimit && !question.trim())) {
         setQuestion(text);
         restore(refs);
       }

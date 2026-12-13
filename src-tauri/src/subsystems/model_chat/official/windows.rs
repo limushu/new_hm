@@ -633,6 +633,7 @@ impl OfficialPage {
                 "login" => return Err(failure("main_chat_login")),
                 "changed" => return Err(failure("main_chat_changed")),
                 "blocked" => return Err(failure("main_chat_action")),
+                "dailyLimit" => return Err(failure("main_chat_daily_limit")),
                 "failed" => return Err(failure("model_turn_ended")),
                 "oversize" => return Err(failure("research_protocol_invalid")),
                 "dirty" => return Err(failure("main_chat_dirty")),
@@ -688,6 +689,7 @@ impl Page for OfficialPage {
         // This call is made exactly once, even if the callback is lost.
         match self.inspect("send", Some(t)).await {
             Ok(r) if r.state == "sent" => Ok(()),
+            Ok(r) if r.state == "dailyLimit" => Err(failure("main_chat_daily_limit")),
             // The click may already have navigated to the answer. Observe it without clicking again.
             Err(e) if e.code == "main_chat_window" || e.code == "main_chat_layout" => Ok(()),
             Ok(_) => Err(failure("model_delivery_absent")),
@@ -700,6 +702,7 @@ impl Page for OfficialPage {
     async fn claim_daily_allowance(&self, t: &Target<'_>) -> DriverResult<()> {
         match self.inspect("claimDailyAllowance", Some(t)).await {
             Ok(read) if read.state == "claimed" => Ok(()),
+            Ok(read) if read.state == "dailyLimit" => Err(failure("main_chat_daily_limit")),
             Err(e) if e.code == "main_chat_window" => Ok(()),
             _ => Err(failure("main_chat_action")),
         }

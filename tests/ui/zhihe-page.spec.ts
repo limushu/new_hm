@@ -8,6 +8,24 @@ async function inspect(page: Page, op: string, target: unknown = null, file: str
   return page.evaluate('(' + bridge + ')(...' + JSON.stringify([op, target, [], null, file]) + ')');
 }
 const signed = '<div class="user-info"><span class="sidebar-user-thumb">账户</span></div>';
+test('智合显示今日额度用完时结束委托，正文中的相同文字不影响接收', async ({ page }) => {
+  await page.route(origin + '/**', (route) =>
+    route.fulfill({ contentType: 'text/html; charset=utf-8', body: signed }),
+  );
+  await page.goto(origin + '/agents/home');
+  const notice =
+    '<div class="agent-paywall"><div class="agent-paywall__header-title agent-paywall__header-title--quota-v2">今日体验额度已用完</div></div>';
+  const content =
+    '<div class="home-page"><textarea class="main-input-area-input-textarea"></textarea></div>';
+  await page.setContent(signed + content + notice);
+  for (const op of ['fill', 'canSend', 'send', 'anchor', 'resume', 'reply']) {
+    expect((await inspect(page, op, t1)).state).toBe('dailyLimit');
+  }
+  expect((await inspect(page, 'status')).state).toBe('ready');
+  await page.locator('.agent-paywall').evaluate((node) => node.setAttribute('hidden', ''));
+  await page.locator('.home-page').evaluate((node) => node.append('今日体验额度已用完'));
+  expect((await inspect(page, 'anchor', t1)).state).toBe('waiting');
+});
 async function actOnChoice(page: Page, op: string, target: unknown, choice: unknown) {
   return page.evaluate(
     '(' + bridge + ')(...' + JSON.stringify([op, target, [], null, null, choice]) + ')',

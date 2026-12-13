@@ -30,6 +30,16 @@ function zhihePage(
     );
   if (login) return result('login');
   if (!logged && !threadOpen) return result('waiting');
+  if (
+    (home || threadOpen) &&
+    ['fill', 'canSend', 'send', 'anchor', 'resume', 'reply', 'claimDailyAllowance'].includes(
+      operation,
+    ) &&
+    all('.agent-paywall .agent-paywall__header-title').some(
+      (title) => title.innerText.trim() === '今日体验额度已用完',
+    )
+  )
+    return result('dailyLimit');
   if (operation === 'home')
     return result(
       home && exists('.home-page .main-input-area-input-textarea') ? 'home' : 'waiting',

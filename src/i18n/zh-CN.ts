@@ -156,6 +156,7 @@ export const operationMessages: Record<string, string> = {
   main_chat_login: '请先登录智合账号。',
   main_chat_changed: '原会话的消息顺序发生变化。请打开本案历史核对，或开始新话题。',
   main_chat_action: '模型服务暂停了本轮处理，可能涉及账号额度或额外授权。',
+  main_chat_daily_limit: '智合今日体验额度已用完。你可以单独使用主模型，或在智合额度恢复后再试。',
   main_chat_layout: '暂时无法读取此会话，请稍后再试。',
   main_chat_dirty: '这条消息尚未发出。服务恢复了其他待发送内容，你的提问已保留，可以在本话题重试。',
   main_chat_uncertain: '尚在等待这条提问的答复，可以继续接收。',
