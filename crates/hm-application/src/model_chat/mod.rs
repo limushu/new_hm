@@ -3,6 +3,7 @@ pub mod agent;
 pub mod case_tools;
 pub mod context;
 mod contracts;
+mod digest_skill;
 pub mod documents;
 pub mod excerpt;
 pub mod history;

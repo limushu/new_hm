@@ -1,16 +1,14 @@
 mod messages;
-mod wechat;
+pub mod personal;
 use crate::AppState;
 use hm_application::automations::{AutomationStatus, ScheduledTasks};
 pub use messages::*;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
-pub use wechat::*;
 pub struct Automations {
     tasks: Result<Mutex<ScheduledTasks>, String>,
     sms_edits: hm_runtime::ActivityGate,
-    digest_updates: hm_runtime::ActivityGate,
-    digest_dirty: std::sync::atomic::AtomicBool,
+    personal_send: Mutex<()>,
 }
 fn open(app: &tauri::App) -> Result<ScheduledTasks, Box<dyn std::error::Error>> {
     let dir = app
@@ -18,13 +16,14 @@ fn open(app: &tauri::App) -> Result<ScheduledTasks, Box<dyn std::error::Error>> 
         .data_directory
         .join("automations");
     std::fs::create_dir_all(&dir)?;
-    Ok(ScheduledTasks::open(&dir.join("schedules.sqlite3"))?)
+    let schedules = ScheduledTasks::open(&dir.join("schedules.sqlite3"))?;
+    schedules.recover_personal()?;
+    Ok(schedules)
 }
 pub fn setup(app: &tauri::App) {
     app.manage(Automations {
         sms_edits: Default::default(),
-        digest_updates: Default::default(),
-        digest_dirty: Default::default(),
+        personal_send: Default::default(),
         tasks: open(app)
             .map(Mutex::new)
             .map_err(|e| format!("无法打开本机定时任务记录：{e}")),
@@ -41,16 +40,30 @@ impl Automations {
 }
 pub fn tick(app: &AppHandle, manual: bool) -> Result<(), String> {
     let state = app.state::<Automations>();
+    let scope = if !manual && state.lock()?.inbox().map_err(|e| e.to_string())?.is_some() {
+        match personal::owner(app) {
+            Ok(owner) => Some(owner),
+            Err(e) if e == "identity_busy" => return Err(e),
+            Err(_) => None,
+        }
+    } else {
+        None
+    };
     let changed = state
         .lock()?
-        .run(chrono::Local::now().naive_local(), manual, || {
-            let data = app.state::<AppState>();
-            let store = data
-                .0
-                .lock()
-                .map_err(|_| hm_core::Error::Validation("案件工作区暂不可用".into()))?;
-            store.outstanding_tasks()
-        })
+        .run_for_owner(
+            chrono::Local::now().naive_local(),
+            manual,
+            scope.as_deref(),
+            || {
+                let data = app.state::<AppState>();
+                let store = data
+                    .0
+                    .lock()
+                    .map_err(|_| hm_core::Error::Validation("案件工作区暂不可用".into()))?;
+                store.outstanding_tasks()
+            },
+        )
         .map_err(|e| e.to_string())?;
     if changed {
         let _ = app.emit("daily-digest-changed", ());
@@ -67,7 +80,7 @@ fn status(app: &AppHandle) -> Result<AutomationStatus, String> {
     let state = app.state::<Automations>();
     let mut snapshot = state.lock()?.status().map_err(|e| e.to_string())?;
     let health = app.state::<super::health::RuntimeHealth>().snapshot()?;
-    snapshot.background_error = ["dailyDigestError", "digestSmsError", "digestWechatError"]
+    snapshot.background_error = ["dailyDigestError", "digestSmsError"]
         .iter()
         .filter_map(|key| health.get(*key))
         .find(|s| !s.is_empty())
@@ -90,14 +103,6 @@ pub fn configure_daily_digest(
         .configure(enabled, &time)
         .map_err(|e| e.to_string())?;
     tick(app, false)?;
-    let sync = sync_digest(app);
-    super::health::report(
-        app,
-        std::collections::BTreeMap::from([(
-            "digestWechatError".into(),
-            sync.err().unwrap_or_default(),
-        )]),
-    );
     status(app)
 }
 #[tauri::command(async)]

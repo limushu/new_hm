@@ -200,12 +200,16 @@ impl IdentityService {
             serde_json::to_string(session).map_err(|_| failure("identity_response_invalid"))?;
         self.driver.save(self.backend.project(), Some(&encoded))
     }
-    fn session(&self) -> DriverResult<Option<Session>> {
+    /// Device partition for local automations. Reading it never refreshes a token or contacts the hosted service.
+    pub fn local_account_id(&self) -> DriverResult<Option<String>> {
+        Ok(self.stored_session()?.map(|s| s.user_id))
+    }
+    fn stored_session(&self) -> DriverResult<Option<Session>> {
         self.supported()?;
         let Some(encoded) = self.driver.load(self.backend.project())? else {
             return Ok(None);
         };
-        let mut session: Session =
+        let session: Session =
             serde_json::from_str(&encoded).map_err(|_| failure("identity_session_invalid"))?;
         if session.project != self.backend.project()
             || !valid_id(&session.user_id)
@@ -215,6 +219,12 @@ impl IdentityService {
         {
             return Err(failure("identity_session_invalid"));
         }
+        Ok(Some(session))
+    }
+    fn session(&self) -> DriverResult<Option<Session>> {
+        let Some(mut session) = self.stored_session()? else {
+            return Ok(None);
+        };
         if session.expires_at <= now() + 60 {
             let reply = self.backend.request(
                 "POST",

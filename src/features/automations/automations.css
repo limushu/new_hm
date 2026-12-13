@@ -114,22 +114,15 @@
   display: grid;
   gap: 8px;
 }
-.wechat-qr {
-  display: block;
-  width: min(12rem, 100%);
-  margin: 12px auto;
-  border-radius: 8px;
-}
-.wechat-code {
-  font-size: 1.5rem;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.2em;
-  text-align: center;
-}
 .wechat-receipts {
   margin-top: 8px;
   color: var(--muted);
   font-size: var(--text-sm);
+}
+.personal-qr {
+  display: grid;
+  place-items: center;
+  margin-block: 12px;
 }
 @media (max-width: 540px) {
   .automation-run {

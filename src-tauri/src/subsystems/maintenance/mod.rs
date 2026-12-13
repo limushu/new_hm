@@ -52,13 +52,23 @@ pub(super) fn setup(
         std::time::Duration::from_secs(60),
         move || {
             let result = super::automations::dispatch(&handle);
-            let wechat = super::automations::sync_digest(&handle);
             super::health::report(
                 &handle,
-                BTreeMap::from([
-                    ("digestSmsError".into(), result.err().unwrap_or_default()),
-                    ("digestWechatError".into(), wechat.err().unwrap_or_default()),
-                ]),
+                BTreeMap::from([("digestSmsError".into(), result.err().unwrap_or_default())]),
+            );
+        },
+    )?;
+    let handle = app.handle().clone();
+    workers.spawn_periodic(
+        std::time::Duration::from_secs(2),
+        std::time::Duration::from_secs(8),
+        move || {
+            let problem = super::automations::personal::cycle(&handle)
+                .err()
+                .unwrap_or_default();
+            super::health::report(
+                &handle,
+                BTreeMap::from([("personalWechatError".into(), problem)]),
             );
         },
     )?;

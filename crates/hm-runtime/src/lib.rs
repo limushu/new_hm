@@ -14,6 +14,7 @@ pub enum Capability {
     SignedUpdates,
     BackgroundMaintenance,
     DailyTaskDigest,
+    PersonalWechat,
     ForegroundMaintenance,
     FilePicker,
     LocalFilePicker,

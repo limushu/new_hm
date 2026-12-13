@@ -1,5 +1,14 @@
 /** Human-facing native-operation text. Backend codes remain language independent. */
 export const operationMessages: Record<string, string> = {
+  personal_wechat_network: '暂时无法连接微信，请检查这台电脑的网络。',
+  personal_wechat_protocol: '微信返回了无法识别的结果，请重新扫码或稍后再试。',
+  personal_wechat_pin: '请输入手机微信上显示的数字。',
+  personal_wechat_reconnect: '微信连接已失效，请断开并重新扫码。',
+  personal_wechat_unavailable: '这台设备暂不支持个人微信直连。',
+  personal_wechat_busy: '微信连接正在处理，请稍后再试。',
+  personal_binding_changed: '当前账号的微信绑定已变化，请重新连接。',
+  personal_model_unavailable: '已授权的模型连接不可用，请在发送设置中重新选择。',
+  personal_model_invalid: '模型未调用已授权的发送技能，微信消息尚未发送。',
   wechat_sign_in: '登录案笺后可管理自己的微信提醒。',
   wechat_not_configured: '案笺公众号的微信提醒尚未开放。',
   wechat_qr_unavailable: '公众号暂时无法生成订阅二维码，请稍后重试。',

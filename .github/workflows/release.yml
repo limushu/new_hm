@@ -31,6 +31,8 @@ jobs:
       - run: cargo test --locked -p hm-core -p hm-runtime -p hm-application
       - name: Verify ChatGPT authorization callbacks and per-provider network routing
         run: cargo test --locked -p hm-app --lib chatgpt
+      - name: Verify personal WeChat device credentials and recipient isolation
+        run: cargo test --locked -p hm-app --lib personal_wechat
       - run: npm test
       - name: Build signed updater and installer
         run: npm run desktop:build -- --ci

@@ -1,4 +1,5 @@
 //! Persisted, device-local schedules. The host supplies the clock and the current workspace.
+pub mod personal;
 mod sms;
 mod subscriptions;
 use chrono::{NaiveDateTime, NaiveTime};
@@ -60,6 +61,7 @@ impl ScheduledTasks {
             INSERT OR IGNORE INTO schedules VALUES('daily-todos',0,'08:00');")?;
         db.execute_batch(sms::SCHEMA)?;
         db.execute_batch(subscriptions::SCHEMA)?;
+        personal::initialize(&db)?;
         Ok(Self(db))
     }
     fn schedule(db: &Connection) -> Result<Schedule> {
@@ -88,6 +90,7 @@ impl ScheduledTasks {
         )?;
         if !enabled {
             Self::cancel_queued(&tx)?;
+            personal::pause(&tx)?;
         }
         tx.commit()?;
         Ok(())
@@ -134,6 +137,15 @@ impl ScheduledTasks {
         &mut self,
         now: NaiveDateTime,
         manual: bool,
+        read: impl FnOnce() -> Result<Vec<(Task, String)>>,
+    ) -> Result<bool> {
+        self.run_for_owner(now, manual, None, read)
+    }
+    pub fn run_for_owner(
+        &mut self,
+        now: NaiveDateTime,
+        manual: bool,
+        local_owner: Option<&str>,
         read: impl FnOnce() -> Result<Vec<(Task, String)>>,
     ) -> Result<bool> {
         let tx = self
@@ -188,6 +200,7 @@ impl ScheduledTasks {
         )?;
         if !manual {
             Self::enqueue(&tx, &result)?;
+            personal::enqueue(&tx, &result, local_owner)?;
         }
         tx.execute("DELETE FROM runs WHERE kind=?1 AND day NOT IN (SELECT day FROM runs WHERE kind=?1 ORDER BY day DESC LIMIT 14)",[DAILY])?;
         tx.execute(
