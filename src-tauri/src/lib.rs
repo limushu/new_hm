@@ -168,8 +168,6 @@ pub fn run() {
             let changes = app.handle().clone();
             app.manage(AppState(WorkspaceCell::new(store, move || {
                 subsystems::agenda::changed(&changes);
-                #[cfg(desktop)]
-                subsystems::automations::workspace_changed(&changes);
             })));
             app.manage(hm_application::case_system::CaseSystem::default());
             app.manage(location.clone());
@@ -217,8 +215,6 @@ pub fn run() {
             subsystems::automations::run_daily_digest,
             #[cfg(desktop)]
             subsystems::automations::digest_sms_settings,
-            #[cfg(desktop)]
-            subsystems::automations::digest_wechat_settings,
             #[cfg(desktop)]
             subsystems::automations::personal::personal_wechat,
             subsystems::agenda::agenda_status,

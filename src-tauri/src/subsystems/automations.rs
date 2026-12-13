@@ -1,17 +1,13 @@
 mod messages;
 pub mod personal;
-mod wechat;
 use crate::AppState;
 use hm_application::automations::{AutomationStatus, ScheduledTasks};
 pub use messages::*;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
-pub use wechat::*;
 pub struct Automations {
     tasks: Result<Mutex<ScheduledTasks>, String>,
     sms_edits: hm_runtime::ActivityGate,
-    digest_updates: hm_runtime::ActivityGate,
-    digest_dirty: std::sync::atomic::AtomicBool,
     personal_send: Mutex<()>,
 }
 fn open(app: &tauri::App) -> Result<ScheduledTasks, Box<dyn std::error::Error>> {
@@ -27,8 +23,6 @@ fn open(app: &tauri::App) -> Result<ScheduledTasks, Box<dyn std::error::Error>> 
 pub fn setup(app: &tauri::App) {
     app.manage(Automations {
         sms_edits: Default::default(),
-        digest_updates: Default::default(),
-        digest_dirty: Default::default(),
         personal_send: Default::default(),
         tasks: open(app)
             .map(Mutex::new)
@@ -47,7 +41,11 @@ impl Automations {
 pub fn tick(app: &AppHandle, manual: bool) -> Result<(), String> {
     let state = app.state::<Automations>();
     let scope = if !manual && state.lock()?.inbox().map_err(|e| e.to_string())?.is_some() {
-        personal::owner(app).ok()
+        match personal::owner(app) {
+            Ok(owner) => Some(owner),
+            Err(e) if e == "identity_busy" => return Err(e),
+            Err(_) => None,
+        }
     } else {
         None
     };
@@ -82,7 +80,7 @@ fn status(app: &AppHandle) -> Result<AutomationStatus, String> {
     let state = app.state::<Automations>();
     let mut snapshot = state.lock()?.status().map_err(|e| e.to_string())?;
     let health = app.state::<super::health::RuntimeHealth>().snapshot()?;
-    snapshot.background_error = ["dailyDigestError", "digestSmsError", "digestWechatError"]
+    snapshot.background_error = ["dailyDigestError", "digestSmsError"]
         .iter()
         .filter_map(|key| health.get(*key))
         .find(|s| !s.is_empty())
@@ -105,14 +103,6 @@ pub fn configure_daily_digest(
         .configure(enabled, &time)
         .map_err(|e| e.to_string())?;
     tick(app, false)?;
-    let sync = sync_digest(app);
-    super::health::report(
-        app,
-        std::collections::BTreeMap::from([(
-            "digestWechatError".into(),
-            sync.err().unwrap_or_default(),
-        )]),
-    );
     status(app)
 }
 #[tauri::command(async)]

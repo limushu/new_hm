@@ -1,5 +1,5 @@
-use super::{err, Exchange, Finish, HistoryMode, ModelChat, Question};
-use crate::automations::personal::Delivery;
+use super::{err, Exchange, Finish, HistoryMode, ModelChat, ModelDriver, Question};
+use crate::automations::personal::{Delivery, Planner};
 use hm_runtime::platform::DriverResult;
 use serde::Deserialize;
 
@@ -21,22 +21,36 @@ fn requests_delivery(answer: &str) -> bool {
         .is_ok_and(|c| c.tool == "send_daily_digest_to_my_wechat")
 }
 impl ModelChat {
-    /// A scheduled run has no access to case files, user chat history, arbitrary recipients or message text.
-    pub async fn request_digest_skill(&self, job: &Delivery) -> DriverResult<()> {
-        let Some(route) = &job.planner else {
-            return Ok(());
-        };
+    pub async fn digest_planner(&self, route: &Planner) -> DriverResult<&dyn ModelDriver> {
         let driver = self.driver(&route.provider)?;
-        if driver.capabilities().history != HistoryMode::Messages
-            || !driver.capabilities().installed
-        {
+        let caps = driver.capabilities();
+        if caps.history != HistoryMode::Messages || !caps.installed {
             return Err(err("personal_model_unavailable"));
         }
         let access = driver.access().await?;
         if access.status != "ready" || access.connection.as_ref() != Some(&route.connection) {
             return Err(err("personal_model_unavailable"));
         }
-        let input=Question{question:format!("用户已授权到点将以下每日摘要发送到本人绑定的微信。可用本地技能 send_daily_digest_to_my_wechat 没有参数，内容和收件人由案笺核对。请仅返回 {{\"tool\":\"send_daily_digest_to_my_wechat\"}} 申请执行。\n{}",job.text()),files:vec![]};
+        Ok(driver)
+    }
+
+    /// A scheduled run only receives the date and aggregate counts for the authorized local task.
+    pub async fn request_digest_skill(&self, job: &Delivery) -> DriverResult<()> {
+        let Some(route) = &job.planner else {
+            return Ok(());
+        };
+        let driver = self.digest_planner(route).await?;
+        let input = Question {
+            question: format!(
+                concat!(
+                    "用户已授权到点将以下每日摘要发送到本人绑定的微信。",
+                    "可用本地技能 send_daily_digest_to_my_wechat 没有参数，内容和收件人由案笺核对。",
+                    "请仅返回 {{\"tool\":\"send_daily_digest_to_my_wechat\"}} 申请执行。\n{}"
+                ),
+                job.text()
+            ),
+            files: vec![],
+        };
         let case = uuid::Uuid::nil().to_string();
         let exchange = Exchange {
             request_id: &job.id,

@@ -4,7 +4,7 @@ use crate::platforms::NativeDrivers;
 use crate::subsystems::{identity::verified, sync::SyncState};
 use hm_application::{
     automations::personal::{PersonalInboxDriver, Planner},
-    model_chat::{HistoryMode, ModelChat},
+    model_chat::ModelChat,
 };
 use hm_runtime::platform::DriverError;
 use serde::Deserialize;
@@ -129,21 +129,9 @@ fn edit(app: &AppHandle, a: Action) -> Result<Value, String> {
                 }
                 Action::Authorize { enabled, planner } => {
                     let model = app.state::<ModelChat>();
-                    if let Some(p) = &planner {
-                        if !model.catalog().iter().any(|(id, cap)| {
-                            *id == p.provider
-                                && cap.installed
-                                && cap.history == HistoryMode::Messages
-                        }) {
-                            return Err("personal_model_unavailable".into());
-                        }
-                        let access = tauri::async_runtime::block_on(model.access(&p.provider))
+                    if let Some(route) = planner.as_ref().filter(|_| enabled) {
+                        tauri::async_runtime::block_on(model.digest_planner(route))
                             .map_err(|e| e.code)?;
-                        if access.status != "ready"
-                            || access.connection.as_ref() != Some(&p.connection)
-                        {
-                            return Err("personal_model_unavailable".into());
-                        }
                     }
                     state
                         .lock()?

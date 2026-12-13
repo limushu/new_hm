@@ -27,27 +27,7 @@ export type ScheduledTaskStatus = {
   recipient: { masked: string; enabled: boolean } | null;
   deliveries: { day: string; state: SmsState }[];
 };
-export type WechatStatus = {
-  available: boolean;
-  source: boolean;
-  syncedAt: string | null;
-  binding: string | null;
-  challenge: {
-    id: string;
-    expiresAt: string;
-    code: string;
-    scanned: boolean;
-    qrImage: string | null;
-  } | null;
-  deliveries: { day: string; state: SmsState }[];
-};
-type WechatAction =
-  | { action: 'status' | 'begin' }
-  | { action: 'cancel'; challenge: string }
-  | { action: 'unsubscribe'; binding: string };
 export const scheduledTasks = {
-  wechat: (request: WechatAction) =>
-    nativeInvoke<WechatStatus>('digest_wechat_settings', { request }),
   status: () => nativeInvoke<ScheduledTaskStatus>('scheduled_task_status'),
   configure: (enabled: boolean, time: string) =>
     nativeInvoke<ScheduledTaskStatus>('configure_daily_digest', { enabled, time }),

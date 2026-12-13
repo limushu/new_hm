@@ -52,13 +52,9 @@ pub(super) fn setup(
         std::time::Duration::from_secs(60),
         move || {
             let result = super::automations::dispatch(&handle);
-            let wechat = super::automations::sync_digest(&handle);
             super::health::report(
                 &handle,
-                BTreeMap::from([
-                    ("digestSmsError".into(), result.err().unwrap_or_default()),
-                    ("digestWechatError".into(), wechat.err().unwrap_or_default()),
-                ]),
+                BTreeMap::from([("digestSmsError".into(), result.err().unwrap_or_default())]),
             );
         },
     )?;
