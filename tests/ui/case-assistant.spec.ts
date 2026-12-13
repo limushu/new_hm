@@ -478,6 +478,21 @@ test('在案件助手打开真实 DOCX，在同一文件保存修改并重新打
   const card = chat.getByRole('button', { name: /验收条件.docx.*已存入本案材料/ });
   await card.click();
   const document = page.getByRole('dialog', { name: 'Word 文档 · 验收条件.docx' });
+  await page.setViewportSize({ width: 2200, height: 1000 });
+  const desk = chat.locator('.ca-work-area');
+  const split = chat.getByRole('separator', { name: '调整对话与文档宽度' });
+  await expect(document).toBeVisible();
+  await expect(split).toBeVisible();
+  await expect.poll(async () => (await desk.boundingBox())!.width).toBeGreaterThan(2000);
+  const initial = (await document.boundingBox())!.width;
+  await split.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect
+    .poll(async () => (await document.boundingBox())!.width)
+    .toBeGreaterThan(initial + 20);
+  await document.getByRole('combobox', { name: '文档缩放' }).selectOption('1.25');
+  await expect(document.getByRole('combobox', { name: '文档缩放' })).toHaveValue('1.25');
+  await document.getByRole('combobox', { name: '文档缩放' }).selectOption('fit');
   await document.getByRole('button', { name: '编辑', exact: true }).click();
   const body = document
     .locator('[contenteditable=true]')

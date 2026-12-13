@@ -16,7 +16,7 @@ import {
   type CaseChatEntry,
   type ComposerDraft,
 } from './caseAssistant';
-import { modelChat, modelHistory, officialChat } from '../../services/modelChat';
+import { modelChat, modelHistory, officialChat, type Capabilities } from '../../services/modelChat';
 import {
   invoke,
   labels,
@@ -72,6 +72,14 @@ function ResearchSurface({
 
 function chatProvider(id?: string) {
   return (['deepseek', 'openai', 'compatible'] as const).find((p) => p === id);
+}
+const primaryPreference = 'anjian.assistant.primaryProvider';
+function savedPrimary() {
+  try {
+    return localStorage.getItem(primaryPreference);
+  } catch {
+    return null;
+  }
 }
 
 export default function CaseResearch({
@@ -185,7 +193,10 @@ export default function CaseResearch({
   const [restoring, setRestoring] = useState(embedded && !entry);
   const [showServices, setShowServices] = useState(false);
   const [attachmentReview, setAttachmentReview] = useState(false);
-  const [installed, setInstalled] = useState<Record<string, boolean>>({});
+  const [drivers, setDrivers] = useState<Record<string, Capabilities>>({});
+  const experts = Object.entries(drivers).flatMap(([id, c]) =>
+    c.installed && c.researchExpert ? [{ id, label: c.researchExpert }] : [],
+  );
   const [catalog, setCatalog] = useState<Catalog | null>(null),
     [toolName, setTool] = useState(''),
     [extra, setExtra] = useState('{}');
@@ -239,7 +250,7 @@ export default function CaseResearch({
       .then(([s, d, o, shared, url, drivers, sessions]) => {
         if (!live) return;
         setProfiles({ deepseek: d, openai: o, compatible: shared });
-        setInstalled(Object.fromEntries(drivers.map(([id, c]) => [id, c.installed])));
+        setDrivers(Object.fromEntries(drivers));
         const c = {
           zhihe: s.configured ? '数字员工' : '',
           deepseek: d?.model ?? '',
@@ -254,13 +265,20 @@ export default function CaseResearch({
         );
         if (!choseService.current && latest) navigation.openSession(latest);
         else if (!choseService.current) {
-          const web = drivers.find(([id]) => id === 'zhihe-main')?.[1].installed;
+          const web = drivers.some(([id, c]) => id === officialChat.id && c.installed);
+          const selected = savedPrimary();
           const preferred = (['deepseek', 'openai', 'compatible'] as const).find((k) => !!c[k]);
-          setMainDraft(web !== false || (!preferred && !s.configured));
-          if (web === false) {
-            if (!item && !preferred) setMainDraft(true);
-            else setProvider(preferred ?? 'zhihe');
-          }
+          const savedModel = chatProvider(selected ?? undefined);
+          const primary =
+            selected === officialChat.id && web
+              ? officialChat.id
+              : savedModel && c[savedModel]
+                ? savedModel
+                : selected === 'zhihe' && item && s.configured
+                  ? 'zhihe'
+                  : (preferred ?? (web || !item || !s.configured ? officialChat.id : 'zhihe'));
+          setMainDraft(primary === officialChat.id);
+          if (primary !== officialChat.id) setProvider(primary as Provider);
           choseService.current = true;
         }
         setLink(url ?? '');
@@ -398,6 +416,11 @@ export default function CaseResearch({
                     disabled={a.busy || mainBusy}
                     onValueChange={(v) => {
                       choseService.current = true;
+                      try {
+                        localStorage.setItem(primaryPreference, v);
+                      } catch {
+                        /* The selected service remains usable for this session. */
+                      }
                       setShowServices(false);
                       setLocation((current) => ({ id: current.id, browse: false }));
                       setMainDraft(v === 'zhihe-main');
@@ -412,14 +435,14 @@ export default function CaseResearch({
                   >
                     <option value="zhihe-main">
                       智合 · 主站普通对话
-                      {installed['zhihe-main'] === false ? ' · 当前平台不支持' : ''}
+                      {drivers[officialChat.id]?.installed === false ? ' · 当前平台不支持' : ''}
                     </option>
                     {Object.entries(labels)
                       .filter(([k]) => !!item || k !== 'zhihe')
                       .map(([k, v]) => (
                         <option key={k} value={k}>
                           {v}
-                          {installed[k] === false
+                          {drivers[k]?.installed === false
                             ? ' · 当前平台不支持'
                             : configured[k as Provider]
                               ? ''
@@ -455,6 +478,8 @@ export default function CaseResearch({
             </p>
           ) : mainDraft ? (
             <CaseChat
+              capabilities={drivers[officialChat.id]}
+              experts={experts}
               key={scopeId + (location.sessionId ?? '') + (location.revision ?? '')}
               caseId={scopeId}
               work={item ? { item, data, save } : undefined}
@@ -484,6 +509,8 @@ export default function CaseResearch({
                 />
               ) : (
                 <CaseChat
+                  capabilities={drivers[provider]}
+                  experts={experts}
                   key={
                     scopeId +
                     provider +

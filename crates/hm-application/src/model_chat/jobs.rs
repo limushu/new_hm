@@ -52,7 +52,12 @@ impl ModelChat {
         let request = uuid::Uuid::new_v4().to_string();
         {
             let mut state = self.lock()?;
-            if state.calls.values().any(|p| p.scope == scope) || state.changing.contains(provider) {
+            if state
+                .calls
+                .values()
+                .any(|p| p.scope == scope || p.expert.as_deref() == Some(provider))
+                || state.changing.contains(provider)
+            {
                 return Err(err("research_unavailable"));
             }
             let (cancel, _) = tokio::sync::watch::channel(false);
@@ -60,6 +65,7 @@ impl ModelChat {
                 request.clone(),
                 super::Pending {
                     scope: scope.clone(),
+                    expert: None,
                     cancel,
                 },
             );
@@ -114,7 +120,7 @@ impl ModelChat {
                     serde_json::from_str(&json).map_err(|_| err("model_history_unavailable"))?;
                 if let Some(form) = &job.view.interaction {
                     if self
-                        .driver(&scope.provider)?
+                        .driver(job.active_expert().map_or(&scope.provider, |r| &r.provider))?
                         .committed_choice(&job.checkpoint)
                         .as_deref()
                         == Some(form.id.as_str())
@@ -222,6 +228,9 @@ impl ModelChat {
     }
 }
 impl Job {
+    pub(super) fn active_expert(&self) -> Option<&super::agent::ResearchConnection> {
+        self.agent.as_ref()?.active_delegation().map(|d| &d.route)
+    }
     pub fn display(&self) -> DisplayQuestion {
         DisplayQuestion {
             question: self.view.text.clone(),

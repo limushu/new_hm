@@ -24,10 +24,16 @@ impl ModelDriver for Completions {
     }
     fn capabilities(&self) -> Capabilities {
         Capabilities {
+            research_expert: None,
             installed: self.app.state::<ModelCredentials>().0.installed(),
             history: HistoryMode::Messages,
             text_files: true,
             originals: self.provider == ModelProvider::Openai,
+            original_extensions: if self.provider == ModelProvider::Openai {
+                &["pdf", "png", "jpg", "jpeg"]
+            } else {
+                &[]
+            },
             streaming: true,
             collect_reply: false,
         }

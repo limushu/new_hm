@@ -3,18 +3,19 @@ import { readCaseMaterialExcerpt, supportsExcerpt } from '../../services/caseMat
 import { modelChat } from '../../services/modelChat';
 import type { ContextPart } from './caseAssistant';
 
-export function canCiteMaterial(name: string, website: boolean) {
-  return website
-    ? /\.(md|markdown|txt|docx|pdf|xlsx|csv|png|jpe?g)$/i.test(name)
-    : supportsExcerpt(name);
+export function sendsOriginal(name: string, originals: readonly string[]) {
+  return originals.includes(name.split('.').pop()?.toLowerCase() ?? '');
+}
+export function canCiteMaterial(name: string, originals: readonly string[]) {
+  return sendsOriginal(name, originals) || supportsExcerpt(name);
 }
 export async function materialReference(
   caseId: string,
   m: Pick<Material, 'id' | 'name'>,
-  website: boolean,
+  originals: readonly string[],
 ): Promise<ContextPart> {
   const key = 'file:' + m.id;
-  if (website) {
+  if (sendsOriginal(m.name, originals)) {
     const file = await modelChat.original(caseId, m.id);
     return { key, label: file.name, text: '', file };
   }

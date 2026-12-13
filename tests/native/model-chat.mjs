@@ -4,12 +4,13 @@ import { createServer } from 'node:http';
 import { createServer as listenSocket } from 'node:net';
 import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { chromium, expect } from '@playwright/test';
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
-import { verifyWebReply, verifyWebsiteResume } from './zhihe-webview.mjs';
+import { verifyWebReply, verifyWebsiteResume, verifyDelegatedResearch } from './zhihe-webview.mjs';
 if (process.platform !== 'win32') throw Error('Windows test required');
-const root = mkdtempSync(resolve('target/model-chat-smoke-')),
+const root = mkdtempSync(join(tmpdir(), 'model-chat-smoke-')),
   exe = join(root, '案笺.exe');
 copyFileSync(resolve(process.argv[2] ?? 'target/debug/hm-app.exe'), exe);
 writeFileSync(join(root, '.portable'), 'isolated smoke workspace');
@@ -46,6 +47,15 @@ const loopback = createServer(async (req, res) => {
           comment: '核验原始凭证 ' + (i + 1),
         })),
       });
+    }
+    if (last.includes('跨服务核阅验收')) {
+      if (last.includes('用户已为本次任务启用远端研究')) {
+        answer = JSON.stringify({ tool: 'research', query: '仅查询签收凭证的证据标准。' });
+      } else if (last.includes('专家验收结果 Q7') && last.includes(originalParagraphs[0])) {
+        answer = JSON.stringify({
+          comments: [{ quote: originalParagraphs[0], comment: '主模型依据 Q7 建议核对签收凭证。' }],
+        });
+      }
     }
     if (last.includes('查阅本机摘录并核对末尾代号')) {
       if (last.includes('文件末尾验收代号-山茶七一')) answer = '本案材料末尾的代号是山茶七一。';
@@ -292,11 +302,8 @@ try {
     (await invoke('load_workspace')).materials.filter((m) => m.id === archived[0].id).length,
     1,
   );
-  await dlg.getByRole('button', { name: /连接 · / }).click();
-  await dlg.getByRole('button', { name: '切换模型与服务' }).click();
-  await page.getByRole('combobox', { name: '研究服务', exact: true }).click();
-  await page.getByRole('option', { name: /自定义模型服务/ }).click();
   const chat = dlg.getByRole('region', { name: '自定义模型服务普通对话' });
+  await expect(chat).toBeVisible();
   await chat.getByLabel('普通对话问题').fill('请记住青竹');
   await chat.getByRole('button', { name: '发送给自定义模型服务' }).click();
   await expect.poll(() => prompts.length).toBe(1);
@@ -575,6 +582,8 @@ try {
   await proposal.getByRole('button', { name: '已写入 · 打开原件' }).click();
   const doc = page.getByRole('dialog', { name: 'Word 文档 · ' + originalName });
   const review = doc.getByRole('complementary', { name: '文档批注' });
+  const showComments = doc.getByRole('button', { name: '文档批注（5）' });
+  if ((await showComments.getAttribute('aria-expanded')) !== 'true') await showComments.click();
   await expect(review.getByRole('button', { name: /查看第/ })).toHaveCount(5);
   await expect(review.getByText(author, { exact: false })).toHaveCount(5);
   await review.getByRole('button', { name: '查看第 2 条批注' }).click();
@@ -592,6 +601,7 @@ try {
   );
   await doc.getByRole('button', { name: '编辑', exact: true }).click();
   await expect(review.getByRole('button', { name: /查看第/ })).toHaveCount(5);
+  await doc.getByRole('button', { name: '收起文档批注' }).click();
   const editorBody = doc
     .locator('[contenteditable=true]')
     .filter({ hasText: originalParagraphs[0] })
@@ -618,7 +628,10 @@ try {
   console.log(
     'PASS: visible and navigable document annotations in reading and editing, preserved after an actual edit and save.',
   );
-  if (process.argv.includes('--website')) await verifyWebsiteResume(reopened, root);
+  if (process.argv.includes('--website')) {
+    await verifyWebsiteResume(reopened, root);
+    await verifyDelegatedResearch(page, reopened, root, originalName, source, invoke);
+  }
   console.log(
     'PASS: archived drop, case mention, desktop coverage, actual process restart and continued original API session.',
   );

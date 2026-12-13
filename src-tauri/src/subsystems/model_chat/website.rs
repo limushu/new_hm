@@ -20,10 +20,14 @@ impl ModelDriver for Website {
     }
     fn capabilities(&self) -> Capabilities {
         Capabilities {
+            research_expert: Some("智合"),
             installed: cfg!(windows),
             history: HistoryMode::ProviderSession,
             text_files: true,
             originals: true,
+            original_extensions: &[
+                "md", "markdown", "txt", "docx", "pdf", "xlsx", "csv", "png", "jpg", "jpeg",
+            ],
             streaming: false,
             collect_reply: true,
         }

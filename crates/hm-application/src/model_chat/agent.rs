@@ -1,7 +1,9 @@
 //! A model proposes one read at a time. The application owns scope, execution,
 //! source identity and budgets, independently of the model transport.
+mod delegation;
 mod tools;
 use super::{err, Past, Question};
+pub(super) use delegation::{Delegation, ResearchConnection};
 use hm_runtime::platform::DriverResult;
 use serde::{Deserialize, Serialize};
 pub use tools::CaseReader;
@@ -119,7 +121,6 @@ impl TurnRunner<'_> {
         cancel: tokio::sync::watch::Receiver<bool>,
     ) -> DriverResult<super::Outcome> {
         use super::{Event, Exchange, Finish, HistoryMode};
-        let mode = self.driver.capabilities().history;
         loop {
             if *cancel.borrow() {
                 return Ok(super::Outcome {
@@ -133,6 +134,12 @@ impl TurnRunner<'_> {
                 });
             }
             let agent = job.agent.as_ref();
+            let delegated = agent.and_then(Run::active_delegation);
+            let driver = match delegated {
+                Some(task) => self.chat.connected_expert(&task.route).await?,
+                None => self.driver,
+            };
+            let mode = driver.capabilities().history;
             let selected = decision.take();
             let latest = std::sync::Mutex::new(None::<super::jobs::Job>);
             let record = |point: &str, action: super::CheckpointAction| {
@@ -170,18 +177,25 @@ impl TurnRunner<'_> {
                 *last = Some(accepted);
                 (self.events)(Event::Submitted(job.view.conversation_id.clone()))
             };
-            let input = agent.map_or(&job.input, |r| &r.input);
+            let input = delegated
+                .and_then(|d| d.brief.as_ref())
+                .unwrap_or_else(|| agent.map_or(&job.input, |r| &r.input));
             let tools = agent
-                .filter(|_| mode == HistoryMode::Messages)
+                .filter(|_| delegated.is_none() && mode == HistoryMode::Messages)
                 .map_or(&[][..], |r| r.past.as_slice());
+            let history = if delegated.is_some() {
+                &[][..]
+            } else {
+                self.thread.past.as_slice()
+            };
             let budget = super::context::plan(
                 mode,
-                &self.thread.past,
+                history,
                 tools,
                 super::context::Size::question(input, mode),
             );
             budget.check()?;
-            let kept = &self.thread.past[self.thread.past.len() - budget.included_turns..];
+            let kept = &history[history.len() - budget.included_turns..];
             let local_past;
             let past = if tools.is_empty() {
                 kept
@@ -192,10 +206,14 @@ impl TurnRunner<'_> {
             let exchange = Exchange {
                 request_id: agent.map_or(job.view.request_id.as_str(), |r| r.request.as_str()),
                 case_id: &job.scope.case_id,
-                connection: &job.scope.connection,
-                cursor: match agent {
-                    Some(r) => r.cursor.as_deref(),
-                    None => self.thread.cursor.as_deref(),
+                connection: delegated.map_or(&job.scope.connection, |d| &d.route.connection),
+                cursor: if delegated.is_some() {
+                    None
+                } else {
+                    match agent {
+                        Some(r) => r.cursor.as_deref(),
+                        None => self.thread.cursor.as_deref(),
+                    }
                 },
                 input,
                 past,
@@ -205,7 +223,14 @@ impl TurnRunner<'_> {
             };
             let quiet = |_: Event| Ok(());
             let sink: &super::Sink = if agent.is_some() { &quiet } else { self.events };
-            let mut out = self.driver.run(exchange, cancel.clone(), sink).await?;
+            let mut out = driver.run(exchange, cancel.clone(), sink).await?;
+            if delegated.is_some()
+                && mode == HistoryMode::ProviderSession
+                && matches!(out.state, Finish::Complete | Finish::Waiting)
+                && out.cursor.as_deref().is_none_or(str::is_empty)
+            {
+                return Err(err("research_protocol_invalid"));
+            }
             if let Some(recorded) = latest
                 .into_inner()
                 .map_err(|_| err("model_history_unavailable"))?
@@ -222,6 +247,14 @@ impl TurnRunner<'_> {
             }
             if out.state == Finish::Waiting {
                 return Ok(out);
+            }
+            if let Some(step) = run.transition_delegation(&out, &job.input)? {
+                job.checkpoint.clear();
+                job.view.interaction = None;
+                self.chat.record_job(self.thread, job, self.durable)?;
+                (self.events)(Event::Submitted(job.view.conversation_id.clone()))?;
+                (self.events)(Event::Step(Box::new(step)))?;
+                continue;
             }
             if let Some(target) = &run.review {
                 let raw = out.answer.trim();
@@ -318,6 +351,11 @@ impl TurnRunner<'_> {
                     return Ok(out);
                 }
                 let Some(target) = run.review_after_research.take() else {
+                    if let Some(report) = &run.research {
+                        out.documents.clone_from(&report.documents);
+                        out.answer =
+                            format!("{}\n\n### 研究专家原文\n\n{}", out.answer, report.answer);
+                    }
                     return Ok(out);
                 };
                 let step = Step {
@@ -334,6 +372,7 @@ impl TurnRunner<'_> {
                     });
                 }
                 run.research = Some(ResearchDelivery {
+                    origin: None,
                     answer: out.answer,
                     documents: super::documents::names(out.documents),
                     cursor: out.cursor.clone(),
@@ -359,6 +398,9 @@ impl TurnRunner<'_> {
                 out.answer = String::from("本轮查阅已结束，模型未给出完整结论。你可以展开查阅记录核对材料，再缩小问题继续。");
                 out.state = Finish::Complete;
                 return Ok(out);
+            }
+            if !run.allow_case_reads {
+                return Err(err("agent_case_read_disabled"));
             }
             if mode == HistoryMode::ProviderSession
                 && out.cursor.as_deref().is_none_or(str::is_empty)
@@ -394,6 +436,10 @@ pub struct Observation {
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Run {
+    #[serde(default = "enabled")]
+    pub allow_case_reads: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delegation: Option<Delegation>,
     #[serde(default)]
     pub review: Option<super::FileRef>,
     #[serde(default)]
@@ -413,6 +459,8 @@ pub(super) struct Run {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct ResearchDelivery {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<ResearchConnection>,
     pub answer: String,
     pub documents: Vec<String>,
     pub cursor: Option<String>,
@@ -428,6 +476,9 @@ fn review_prompt(edit: bool) -> &'static str {
 用户要求
 "#
     }
+}
+fn enabled() -> bool {
+    true
 }
 
 pub(super) enum Action {
@@ -451,6 +502,33 @@ pub(super) fn action(answer: &str) -> Action {
         .unwrap_or(Action::Invalid)
 }
 
+pub(super) fn requests_research(instruction: &str) -> bool {
+    ![
+        "无需检索",
+        "不必检索",
+        "不用检索",
+        "不要检索",
+        "无需生成",
+        "不用生成",
+        "不要生成",
+    ]
+    .iter()
+    .any(|s| instruction.contains(s))
+        && [
+            "请检索",
+            "先检索",
+            "先研究",
+            "先做研究",
+            "请做类案检索",
+            "先做类案检索",
+            "请查找类案",
+            "生成检索报告",
+            "出具检索报告",
+            "生成研究报告",
+        ]
+        .iter()
+        .any(|s| instruction.contains(s))
+}
 impl Run {
     pub fn start(
         request: &str,
@@ -461,31 +539,8 @@ impl Run {
         requested_research: bool,
         instruction: &str,
     ) -> Self {
-        let research_first = review.is_some()
-            && (requested_research
-                || (![
-                    "无需检索",
-                    "不必检索",
-                    "不用检索",
-                    "不要检索",
-                    "无需生成",
-                    "不用生成",
-                    "不要生成",
-                ]
-                .iter()
-                .any(|s| instruction.contains(s))
-                    && [
-                        "请检索",
-                        "先检索",
-                        "请做类案检索",
-                        "先做类案检索",
-                        "请查找类案",
-                        "生成检索报告",
-                        "出具检索报告",
-                        "生成研究报告",
-                    ]
-                    .iter()
-                    .any(|phrase| instruction.contains(phrase))));
+        let research_first =
+            review.is_some() && (requested_research || requests_research(instruction));
         let (review, review_after_research) = if research_first {
             (None, review)
         } else {
@@ -499,6 +554,8 @@ impl Run {
             PROMPT_PREFIX
         };
         Self {
+            allow_case_reads: true,
+            delegation: None,
             review,
             review_after_research,
             research: None,

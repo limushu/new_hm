@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { DocxEditor, type DocxEditorRef } from '@docx-editor.dev/react';
+import {
+  DocxEditor,
+  LocaleProvider,
+  useChromeTranslate,
+  type DocxEditorRef,
+} from '@docx-editor.dev/react';
 import zhCN from '@docx-editor.dev/i18n/zh-CN';
 import {
   Download,
@@ -12,8 +17,11 @@ import {
   Minimize2,
   Ellipsis,
   MessageSquareText,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { useBackNavigation } from '../../components/useBackNavigation';
+import { useTheme } from '../../components/ThemeProvider';
 import type { SaveAction, WordSource, WordCommentAnchor } from '../../domain/types';
 import WordComments from './WordComments';
 import FileActions from './FileActions';
@@ -26,6 +34,11 @@ import './word-workspace.css';
 
 export type OpenWord = { name: string; source: WordSource };
 const browserFonts = [] as const;
+const fitWidth = { type: 'fit', fit: 'pageWidth', maxZoom: 1.4 } as const;
+function EditingToolbar({ save }: { save: () => void }) {
+  const t = useChromeTranslate();
+  return <DocxEditor.Toolbar t={t} onSave={save} />;
+}
 
 function encode(buffer: ArrayBuffer) {
   const bytes = new Uint8Array(buffer);
@@ -47,7 +60,7 @@ export default function WordWorkspace({
   modal?: boolean;
 }) {
   const host = useRef<HTMLDialogElement>(null);
-  const editor = useRef<DocxEditorRef>(null);
+  const { theme } = useTheme();
   const writing = useRef(false);
   const revision = useRef(0);
   const [snapshot, setSnapshot] = useState<{
@@ -61,6 +74,31 @@ export default function WordWorkspace({
   const fileMenu = useRef<HTMLDivElement>(null);
   const [canvas, setCanvas] = useState<HTMLDivElement | null>(null);
   const [instance, setInstance] = useState<ReturnType<DocxEditorRef['getEditor']>>(null);
+  const [zoom, setZoom] = useState('fit');
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
+  useEffect(() => {
+    if (!canvas || !instance) return;
+    let frame = 0;
+    function measure() {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        setPage(instance!.getCurrentPage('viewport'));
+        setPages(Math.max(1, instance!.getTotalPages()));
+      });
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(canvas);
+    const changed = instance.on('change', measure);
+    canvas.addEventListener('scroll', measure, true);
+    measure();
+    return () => {
+      changed();
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      canvas.removeEventListener('scroll', measure, true);
+    };
+  }, [canvas, instance]);
   const { manifest } = useSubsystems();
   const canOpenFile = file.source.kind === 'caseMaterial' && supports(manifest, 'external-open');
   const [editing, setEditing] = useState(false);
@@ -74,7 +112,7 @@ export default function WordWorkspace({
     command('open_word_document', { source: file.source })
       .then((result) => {
         if (live) {
-          setCommentsOpen(!!result.comments?.length);
+          setCommentsOpen(!!result.comments?.length && (host.current?.clientWidth ?? 0) > 760);
           setSnapshot({
             bytes: Uint8Array.from(atob(result.content), (ch) => ch.charCodeAt(0)),
             digest: result.digest,
@@ -128,7 +166,7 @@ export default function WordWorkspace({
     setError('');
     const started = revision.current;
     try {
-      const buffer = await editor.current?.save();
+      const buffer = await instance?.save();
       if (!buffer) throw Error('编辑器还未准备好。');
       const digest = await save('save_word_document', {
         source: file.source,
@@ -153,7 +191,7 @@ export default function WordWorkspace({
       writing.current = false;
       setBusy(false);
     }
-  }, [snapshot, dirty, save, file.source]);
+  }, [snapshot, dirty, save, file.source, instance]);
   useEffect(() => {
     if (!editing) return;
     const shortcut = (event: KeyboardEvent) => {
@@ -178,7 +216,9 @@ export default function WordWorkspace({
       }}
     >
       <div className="word-heading">
-        <FileText size={18} aria-hidden="true" />
+        <span className="word-file-icon">
+          <FileText size={18} aria-hidden="true" />
+        </span>
         <strong title={file.name}>{file.name}</strong>
         {dirty && <small>未保存</small>}
         <button
@@ -246,17 +286,22 @@ export default function WordWorkspace({
           </button>
         )}
         {editing ? (
-          <button type="button" disabled={!dirty || busy} onClick={() => void persist()}>
+          <button
+            type="button"
+            className="word-primary"
+            disabled={!dirty || busy}
+            onClick={() => void persist()}
+          >
             <Save size={15} />
             {busy ? '保存中' : '保存'}
           </button>
         ) : (
           <button
             type="button"
+            className="word-primary"
             disabled={!ready}
             onClick={() => {
               setEditing(true);
-              setExpanded(true);
             }}
           >
             <Pencil size={15} />
@@ -291,33 +336,35 @@ export default function WordWorkspace({
       {snapshot ? (
         <div className={'word-desk' + (commentsOpen ? ' has-comments' : '')}>
           <div className="word-canvas" ref={setCanvas}>
-            <DocxEditor
-              ref={editor}
-              document={snapshot.bytes}
-              title={file.name}
-              mode={editing ? 'edit' : 'view'}
-              fonts={browserFonts}
-              localFonts="detect"
-              locale="zh-CN"
-              i18n={zhCN}
-              rulers={false}
-              fontNotice={false}
-              menu={false}
-              navigation={false}
-              zoomMode="auto"
-              chrome={editing}
-              onReady={() => {
-                setReady(true);
-                setInstance(editor.current?.getEditor() ?? null);
-              }}
-              onSave={() => void persist()}
-              onChange={(change) => {
-                if (editing && !change.source) {
-                  revision.current++;
-                  setDirty(true);
-                }
-              }}
-            />
+            <LocaleProvider i18n={zhCN}>
+              <DocxEditor.Root
+                document={snapshot.bytes}
+                mode={editing ? 'edit' : 'view'}
+                fonts={browserFonts}
+                localFonts="detect"
+                locale="zh-CN"
+                colorMode={theme}
+                zoomMode={zoom === 'fit' ? fitWidth : { type: 'fixed' }}
+                zoom={zoom === 'fit' ? undefined : Number(zoom)}
+                onReady={(engine) => {
+                  setReady(true);
+                  setInstance(engine);
+                }}
+                onChange={(change) => {
+                  if (editing && !change.source) {
+                    revision.current++;
+                    setDirty(true);
+                  }
+                }}
+              >
+                {editing && <EditingToolbar save={() => void persist()} />}
+                <DocxEditor.Viewport className="word-viewport">
+                  <DocxEditor.Content />
+                </DocxEditor.Viewport>
+                <DocxEditor.OpenFailure />
+                {editing && <DocxEditor.RefusalNotice />}
+              </DocxEditor.Root>
+            </LocaleProvider>
           </div>
           {snapshot.comments && (
             <WordComments
@@ -335,6 +382,37 @@ export default function WordWorkspace({
             正在读取 Word 文档…
           </p>
         )
+      )}
+      {snapshot && (
+        <footer className="word-status">
+          <div className="word-pages" aria-label="文档翻页">
+            <button
+              aria-label="上一页"
+              disabled={!ready || page <= 1}
+              onClick={() => instance?.scrollToPage(page - 1)}
+            >
+              <ChevronLeft size={15} />
+            </button>
+            <span>
+              第 {page} / {pages} 页
+            </span>
+            <button
+              aria-label="下一页"
+              disabled={!ready || page >= pages}
+              onClick={() => instance?.scrollToPage(page + 1)}
+            >
+              <ChevronRight size={15} />
+            </button>
+          </div>
+          <select aria-label="文档缩放" value={zoom} onChange={(e) => setZoom(e.target.value)}>
+            <option value="fit">适合页宽</option>
+            {[0.75, 1, 1.25, 1.5, 2].map((n) => (
+              <option key={n} value={n}>
+                {n * 100}%
+              </option>
+            ))}
+          </select>
+        </footer>
       )}
     </dialog>
   );

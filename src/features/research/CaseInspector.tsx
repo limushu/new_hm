@@ -14,7 +14,7 @@ type Props = {
   refs: ContextPart[];
   options: ContextPart[];
   files: Material[];
-  website: boolean;
+  originals: readonly string[];
   busy: boolean;
   overlay: boolean;
   add: (part: ContextPart) => void;
@@ -30,7 +30,7 @@ export default function CaseInspector({
   refs,
   options,
   files,
-  website,
+  originals,
   busy,
   add,
   close,
@@ -109,7 +109,7 @@ export default function CaseInspector({
     setInFlight(file.id);
     setError('');
     try {
-      const part = await materialReference(work.item.id, file, website);
+      const part = await materialReference(work.item.id, file, originals);
       if (ticket === sequence.current) add(part);
     } catch (e) {
       if (ticket === sequence.current) setError(errorMessage(e));
@@ -230,7 +230,7 @@ export default function CaseInspector({
                 'file:' + picked.id,
                 picked.name,
                 () => void citeFile(picked),
-                !canCiteMaterial(picked.name, website),
+                !canCiteMaterial(picked.name, originals),
               )}
             </div>
             {openCase && (
@@ -286,7 +286,7 @@ export default function CaseInspector({
                   'file:' + f.id,
                   f.name,
                   () => void citeFile(f),
-                  !canCiteMaterial(f.name, website),
+                  !canCiteMaterial(f.name, originals),
                 )}
               </div>
             ))}

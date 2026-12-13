@@ -2,7 +2,7 @@
 .case-page.case-redesigned {
   scrollbar-gutter: stable;
   --case-gutter: clamp(12px, 2.4cqw, 32px);
-  --case-max-width: 86rem;
+  --case-max-width: 100%;
   --case-heading-size: clamp(26px, 2.45cqw, 34px);
 }
 .case-page.case-redesigned .case-toolbar {

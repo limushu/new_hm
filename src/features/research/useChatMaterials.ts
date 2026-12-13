@@ -8,7 +8,7 @@ import type { CaseWork, ContextPart } from './caseAssistant';
 
 export function useChatMaterials(
   work: CaseWork | undefined,
-  website: boolean,
+  originals: readonly string[],
   add: (part: ContextPart) => void,
   disabled: boolean,
 ) {
@@ -44,12 +44,12 @@ export function useChatMaterials(
       );
       for (const file of report.materials) {
         if (!live.current) return;
-        if (!canCiteMaterial(file.name, website)) {
+        if (!canCiteMaterial(file.name, originals)) {
           issues.push(file.name + ' 已归档，当前模型不支持引用此格式。');
           continue;
         }
         try {
-          const part = await materialReference(target.caseId, file, website);
+          const part = await materialReference(target.caseId, file, originals);
           if (!live.current) return;
           add(part);
           added++;

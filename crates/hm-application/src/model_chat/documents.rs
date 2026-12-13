@@ -19,6 +19,7 @@ fn elapsed_ms(start: Instant) -> u64 {
 
 /// Provider-owned locator. Neither an arbitrary URL nor a filesystem path comes from the renderer.
 pub struct Source {
+    pub(crate) origin: Option<super::agent::ResearchConnection>,
     pub pinned: bool,
     pub case_id: String,
     pub cursor: String,
@@ -242,8 +243,15 @@ impl ModelChat {
         Ok(bytes)
     }
     async fn fetch_document(&self, provider: &str, source: &Source) -> DriverResult<Vec<u8>> {
+        let provider = source
+            .origin
+            .as_ref()
+            .map_or(provider, |r| r.provider.as_str());
         if self.lock()?.changing.contains(provider) {
             return Err(err("research_unavailable"));
+        }
+        if let Some(origin) = &source.origin {
+            return self.connected_expert(origin).await?.document(source).await;
         }
         self.driver(provider)?.document(source).await
     }

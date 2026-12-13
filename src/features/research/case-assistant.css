@@ -1079,12 +1079,52 @@
   }
 }
 .ca-work-area {
+  container: assistant-desk / inline-size;
   display: flex;
   flex: 1;
   position: relative;
   min-height: 0;
   min-width: 0;
   overflow: hidden;
+}
+.word-split {
+  width: 9px;
+  flex: none;
+  touch-action: none;
+  cursor: col-resize;
+  display: grid;
+  place-items: center;
+}
+.word-split::before {
+  content: '';
+  height: 32px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--line-strong);
+}
+.word-split:is(:hover, :focus-visible, :active)::before {
+  background: var(--accent-text);
+}
+.ca-work-area:has(.word-pane[open]:not(:modal)) > .ca-chat-column {
+  box-sizing: border-box;
+  flex: 0 0 var(--chat-share, 43%);
+}
+.ca-work-area:has(.word-pane:modal) > .word-split {
+  display: none;
+}
+@container assistant-desk (max-width: 760px) {
+  .word-split {
+    display: none;
+  }
+  .ca-work-area > .word-pane[open]:not(:modal) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    z-index: 6;
+  }
+  .ca-work-area:has(.word-pane[open]:not(:modal)) > .ca-chat-column {
+    visibility: hidden;
+  }
 }
 .ca-chat-column {
   display: flex;
@@ -1642,7 +1682,35 @@
   padding-top: clamp(18px, 2.6cqw, 36px);
 }
 .ca-inline-chat .ca-chat-column {
-  padding-inline: clamp(12px, 2.8cqw, 42px);
+  padding-inline: clamp(8px, 1.25cqw, 22px);
+}
+.ca-inline-chat .ca-work-area:has(.word-pane:not(:modal)) :is(.ca-messages, .ca-dock, .ca-answer) {
+  width: 100%;
+  max-width: none;
+}
+.workspace-dialog.ca-dialog:has(.word-pane:not(:modal)) {
+  width: calc(100vw - 24px);
+  max-width: none;
+}
+.ca-research-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 4px 2px;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.ca-research-tools label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.ca-research-tools input {
+  accent-color: var(--accent);
+}
+.ca-research-tools button {
+  color: var(--accent-text);
 }
 .ca-inline-chat .ca-inspector:not(.is-overlay) {
   width: clamp(220px, 23%, 280px);

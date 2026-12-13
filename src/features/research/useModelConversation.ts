@@ -23,7 +23,7 @@ export function useModelConversation({
   caseAgent = false,
   reviewTarget,
   editTarget,
-  researchFirst = false,
+  researchProvider,
   wordMaterials = [],
   initialQuestion = '',
   sessionId,
@@ -39,7 +39,7 @@ export function useModelConversation({
   caseId: string;
   caseAgent?: boolean;
   reviewTarget?: string;
-  researchFirst?: boolean;
+  researchProvider?: string;
   editTarget?: string;
   wordMaterials?: { id: string; name: string }[];
   initialQuestion?: string;
@@ -89,7 +89,7 @@ export function useModelConversation({
           )?.id ?? null;
       }
       if (!id || !live) return;
-      const job = website ? await modelChat.pending(caseId, service.id, service.profile, id) : null;
+      const job = await modelChat.pending(caseId, service.id, service.profile, id);
       const values = await modelHistory.open(id);
       if (!live) return;
       if (!values.length && !job) throw Error('这段对话在本机没有记录。');
@@ -272,7 +272,7 @@ export function useModelConversation({
           ...(!original && annotate ? { annotateMaterial: annotate } : {}),
           ...(!original && edit ? { editMaterial: edit } : {}),
           ...(caseAgent ? { caseAgent: true } : {}),
-          ...(!original && researchFirst && (edit || annotate) ? { researchFirst: true } : {}),
+          ...(!original && researchProvider ? { researchProvider, researchFirst: true } : {}),
           provider: service.id,
           connection: service.profile,
           conversationId: original?.conversationId ?? handle,
@@ -307,12 +307,12 @@ export function useModelConversation({
       if (r.state === 'stopped') {
         if ((r.answer || received).trim())
           replace([...turns, turn(r.answer || received, 'stopped')]);
-        if (website && accepted) keepReceipt();
+        if (accepted) keepReceipt();
         if (!accepted && !original) {
           setQuestion(text);
           restore(refs);
         }
-        setUncertain(website && accepted);
+        setUncertain(accepted);
         setError('已停止接收。服务方可能仍在处理上一条消息。');
         return;
       }
@@ -375,19 +375,19 @@ export function useModelConversation({
         setReconcile(true);
       const definitelyUnsent =
         !accepted || (isOperationError(e) && e.code === 'model_delivery_absent');
-      if (!original && (definitelyUnsent || !website)) {
+      if (!original && (definitelyUnsent || missing)) {
         setQuestion(text);
         restore(refs);
       }
       if (received.trim()) replace([...turns, turn(received, 'interrupted')]);
-      if (isOperationError(e) && e.code === 'main_chat_login') setStatus('login');
+      if (website && isOperationError(e) && e.code === 'main_chat_login') setStatus('login');
       if (missing) {
         setToCollect(undefined);
         if (!turns.length) {
           setHandle(null);
           forgetChat(scope);
         } else rememberChat(scope, handle, turns);
-      } else if (website && accepted) {
+      } else if (accepted) {
         if (original && receipt.conversationId) {
           const saved = await modelChat
             .pending(caseId, service.id, service.profile, receipt.conversationId)
@@ -396,7 +396,7 @@ export function useModelConversation({
         }
         keepReceipt();
       }
-      setUncertain(website && accepted && !missing);
+      setUncertain(accepted && !missing);
       throw e;
     } finally {
       setPending('');

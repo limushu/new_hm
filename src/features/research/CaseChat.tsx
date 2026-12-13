@@ -41,6 +41,7 @@ import {
   type WorkDraft,
 } from './caseAssistant';
 import {
+  modelChat,
   modelHistory,
   officialChat,
   type ModelStatus,
@@ -56,6 +57,7 @@ import ReviewProposal from './ReviewProposal';
 import { archiveChatDocument, describeTransfer, useChatDocuments } from './chatDocuments';
 import { errorMessage } from '../../services/errors';
 import type { OpenWord } from '../materials/WordWorkspace';
+import DocumentSplit from '../materials/DocumentSplit';
 import AssistantGuide from './AssistantGuide';
 const WordWorkspace = lazy(() => import('../materials/WordWorkspace'));
 import AssistantAnswer from './AssistantAnswer';
@@ -78,6 +80,8 @@ const statusText: Record<ModelStatus, string> = {
   configure: '需要配置',
 };
 export default function CaseChat({
+  capabilities,
+  experts = [],
   caseId,
   work,
   onBusy,
@@ -90,6 +94,8 @@ export default function CaseChat({
   onServices,
   navigation,
 }: {
+  capabilities?: import('../../services/modelChat').Capabilities;
+  experts?: { id: string; label: string }[];
   caseId: string;
   work?: CaseWork;
   onBusy?: (busy: boolean) => void;
@@ -117,7 +123,26 @@ export default function CaseChat({
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const [editId, setEditId] = useState<string>();
   const [reviewId, setReviewId] = useState<string>();
-  const [researchFirst, setResearchFirst] = useState(false);
+  const [researchProvider, setResearchProvider] = useState('');
+  const [connectedResearch, setConnectedResearch] = useState('');
+  useEffect(() => {
+    if (!researchProvider || !visible) return;
+    let active = true;
+    async function refresh() {
+      try {
+        const access = await modelChat.status(researchProvider);
+        if (active) setConnectedResearch(access.status === 'ready' ? researchProvider : '');
+      } catch {
+        if (active) setConnectedResearch('');
+      }
+    }
+    void refresh();
+    window.addEventListener('focus', refresh);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', refresh);
+    };
+  }, [researchProvider, visible]);
   const [railWide, setRailWide] = useState(() => window.matchMedia('(min-width: 1180px)').matches);
   useEffect(() => {
     const media = window.matchMedia('(min-width: 1180px)');
@@ -249,7 +274,7 @@ export default function CaseChat({
   }
   const archive = useChatMaterials(
     work,
-    website,
+    capabilities?.originalExtensions ?? [],
     addReference,
     a.busy || voiceActive || historyOpen,
   );
@@ -258,7 +283,7 @@ export default function CaseChat({
     wordMaterials: files.filter((f) => /\.docx$/i.test(f.name)),
     editTarget: refs.some((r) => r.key === 'file:' + editId) ? editId : undefined,
     reviewTarget: refs.some((r) => r.key === 'file:' + reviewId) ? reviewId : undefined,
-    researchFirst: website && researchFirst,
+    researchProvider: researchProvider || undefined,
     caseAgent,
     sessionId: navigation?.sessionId,
     caseId,
@@ -278,7 +303,7 @@ export default function CaseChat({
       setDraft(null);
       setReviewId(undefined);
       setEditId(undefined);
-      setResearchFirst(false);
+      setResearchProvider('');
     },
     archiveDocument: work
       ? (id, turn, name) => work.save('archive_chat_document', { caseId, id, turn, name })
@@ -350,7 +375,7 @@ export default function CaseChat({
   function clearEditor() {
     setReviewId(undefined);
     setEditId(undefined);
-    setResearchFirst(false);
+    setResearchProvider('');
     setDraft(null);
     archive.clear();
     setComposerVersion((v) => v + 1);
@@ -563,7 +588,7 @@ export default function CaseChat({
             <p>
               {website
                 ? '智合远端助手负责检索和研究，会话保存在你的智合账号中。案笺负责引用本案材料、在原件上批注和归档成果。'
-                : '案笺直接调用此模型服务，在本机查阅案卷、执行工具和保存文档。'}
+                : '此模型主办当前对话。案笺执行本机工具，你也可以在提问时委托专家研究，再由主模型复核。'}
             </p>
             <Button
               variant="ghost"
@@ -1035,7 +1060,6 @@ export default function CaseChat({
                 inputRef={composerInput}
                 editId={editId}
                 onEdit={(id) => {
-                  setResearchFirst(false);
                   setEditId(id);
                   setReviewId(undefined);
                   if (id && !question.trim()) setQuestion('请根据以下要求修改原件：');
@@ -1043,7 +1067,6 @@ export default function CaseChat({
                 }}
                 reviewId={reviewId}
                 onReview={(id) => {
-                  setResearchFirst(false);
                   setReviewId(id);
                   setEditId(undefined);
                   if (id && !question.trim())
@@ -1051,8 +1074,17 @@ export default function CaseChat({
                   requestAnimationFrame(() => composerInput.current?.focus());
                 }}
                 budget={contextBudget}
-                researchFirst={researchFirst}
-                onResearchFirst={setResearchFirst}
+                experts={experts}
+                researchProvider={researchProvider}
+                researchConnected={researchProvider === connectedResearch}
+                onResearchProvider={setResearchProvider}
+                connectResearch={(id) =>
+                  void a.run(async () => {
+                    const access = await modelChat.status(id);
+                    if (access.status === 'ready') setConnectedResearch(id);
+                    else await modelChat.connect(id);
+                  })
+                }
                 visible={visible}
                 pick={archive.pick}
                 locked={archive.busy || chat.opening}
@@ -1064,7 +1096,7 @@ export default function CaseChat({
                 materials={files}
                 add={addReference}
                 options={options}
-                website={website}
+                originals={capabilities?.originalExtensions ?? []}
                 service={service.label}
                 caseAgent={caseAgent}
                 onMode={
@@ -1135,6 +1167,7 @@ export default function CaseChat({
             )}
           </footer>
         </div>
+        {word && <DocumentSplit />}
         {word && (
           <Suspense fallback={<p role="status">正在打开 Word…</p>}>
             <WordWorkspace
@@ -1166,7 +1199,7 @@ export default function CaseChat({
               options={options}
               files={files}
               refs={refs}
-              website={website}
+              originals={capabilities?.originalExtensions ?? []}
               busy={a.busy || editing}
               add={addReference}
               close={() => {

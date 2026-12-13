@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Material } from '../../domain/types';
-import { canCiteMaterial, materialReference } from './materialReference';
+import { canCiteMaterial, materialReference, sendsOriginal } from './materialReference';
 import { VoiceInput } from '../../components/VoiceTextArea';
 import { errorMessage } from '../../services/errors';
 import { runCaseTool, type CaseTool, type ContextBudget } from '../../services/modelChat';
@@ -26,8 +26,11 @@ type Props = {
   onEdit: (id?: string) => void;
   reviewId?: string;
   onReview: (id?: string) => void;
-  researchFirst: boolean;
-  onResearchFirst: (checked: boolean) => void;
+  experts: { id: string; label: string }[];
+  researchProvider: string;
+  researchConnected: boolean;
+  onResearchProvider: (id: string) => void;
+  connectResearch: (id: string) => void;
   budget?: ContextBudget;
   visible: boolean;
   caseId: string;
@@ -39,7 +42,7 @@ type Props = {
   onVoiceActivity: (active: boolean) => void;
   materials: Material[];
   options: ContextPart[];
-  website: boolean;
+  originals: readonly string[];
   service: string;
   caseAgent?: boolean;
   onMode?: () => void;
@@ -123,7 +126,7 @@ export default function ChatComposer(p: Props) {
           key: 'file:' + material.id,
           label: material.name,
           material,
-          description: p.website ? '原文件' : '文字摘录',
+          description: sendsOriginal(material.name, p.originals) ? '原文件' : '文字摘录',
         })),
         ...(menu?.kind === 'all' ? p.options : []).map((info) => ({
           key: info.key,
@@ -138,7 +141,7 @@ export default function ChatComposer(p: Props) {
       c.label.toLocaleLowerCase().includes(needle) ||
       (!!c.caseId && c.description.toLocaleLowerCase().includes(needle)),
   );
-  const usable = (c: Choice) => !c.material || canCiteMaterial(c.label, p.website);
+  const usable = (c: Choice) => !c.material || canCiteMaterial(c.label, p.originals);
   function close() {
     seq.current++;
     setReading(false);
@@ -215,10 +218,10 @@ export default function ChatComposer(p: Props) {
         (result
           ? { key: c.key, label: result.label, text: result.text, truncated: result.truncated }
           : undefined) ??
-        (c.material ? await materialReference(p.caseId, c.material, p.website) : null);
+        (c.material ? await materialReference(p.caseId, c.material, p.originals) : null);
       if (ticket !== seq.current || !next) return;
       p.add(next);
-      const showPreview = !!(c.info || c.tool || (!p.website && c.material));
+      const showPreview = !!(c.info || c.tool || (!next.file && c.material));
       let caret: number | undefined;
       if (menu?.kind === 'mention') {
         const text = p.question.slice(0, menu.start) + p.question.slice(menu.end);
@@ -413,17 +416,6 @@ export default function ChatComposer(p: Props) {
                   修改原件
                 </button>
               )}
-              {p.website && (r.key === 'file:' + p.reviewId || r.key === 'file:' + p.editId) && (
-                <label className="ca-research-first">
-                  <input
-                    type="checkbox"
-                    checked={p.researchFirst}
-                    disabled={p.pending || p.locked}
-                    onChange={(event) => p.onResearchFirst(event.target.checked)}
-                  />
-                  先检索类案
-                </label>
-              )}
               <button type="button" aria-label={'移除' + r.label} onClick={() => remove(r.key)}>
                 <X size={13} />
               </button>
@@ -541,6 +533,32 @@ export default function ChatComposer(p: Props) {
           </button>
         </div>
       </div>
+      {p.caseTitle && p.experts.length > 0 && (
+        <div className="ca-research-tools">
+          {p.experts.map((expert) => (
+            <label key={expert.id} title={`本轮由案笺委托${expert.label}研究，结果交回当前主模型`}>
+              <input
+                type="checkbox"
+                aria-label={p.experts.length === 1 ? '先检索类案' : `委托${expert.label}研究`}
+                checked={p.researchProvider === expert.id}
+                disabled={p.pending || p.locked}
+                onChange={(e) => p.onResearchProvider(e.target.checked ? expert.id : '')}
+              />
+              {expert.label}研究
+            </label>
+          ))}
+          {p.researchProvider && p.researchConnected && <span role="status">研究服务已连接</span>}
+          {p.researchProvider && !p.researchConnected && (
+            <button
+              type="button"
+              disabled={p.pending || p.locked}
+              onClick={() => p.connectResearch(p.researchProvider)}
+            >
+              连接研究服务
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

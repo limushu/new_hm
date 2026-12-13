@@ -233,9 +233,24 @@ export async function verifyWebReply(page, dialog, root) {
     const reportCard = chat.getByRole('button', { name: /虚构检索报告.*已存入本案材料/ });
     await reportCard.click();
     const panel = page.getByRole('dialog', { name: 'Word 文档 · 虚构检索报告.docx' });
-    await expect(panel.getByRole('button', { name: '编辑', exact: true })).toBeEnabled({
-      timeout: 30000,
-    });
+    try {
+      await expect(panel.getByRole('button', { name: '编辑', exact: true })).toBeEnabled({
+        timeout: 30000,
+      });
+    } catch (error) {
+      console.error(
+        'Report editor state',
+        await page.locator('.word-workspace').evaluateAll((nodes) =>
+          nodes.map((el) => ({
+            open: el.open,
+            label: el.getAttribute('aria-label'),
+            text: el.innerText.slice(0, 450),
+          })),
+        ),
+        await page.locator('[role=alert]').allTextContents(),
+      );
+      throw error;
+    }
     await panel.getByRole('button', { name: '编辑', exact: true }).click();
     const body = panel
       .locator('[contenteditable=true]')
@@ -512,5 +527,65 @@ export async function verifyWebsiteResume(dialog, root) {
     );
   } finally {
     await fresh.browser.close();
+  }
+}
+
+export async function verifyDelegatedResearch(page, panel, root, originalName, source, invoke) {
+  const { browser, view } = await localSite(root);
+  try {
+    const home = 'https://www.zhiexa.com/agents/home';
+    const query = '仅查询签收凭证的证据标准。';
+    const sent = [];
+    const context = view.context();
+    await context.exposeBinding('receiveResearchBrief', (_, text) => sent.push(text));
+    await context.route('**/*', (route) => {
+      if (route.request().url() !== home) return route.abort();
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<main class="home-page"><div class="user-info"><span class="sidebar-user-thumb">验收专家</span></div>
+          <textarea class="main-input-area-input-textarea"></textarea><div class="send-btn-wrap"><button class="send-btn is-ready">发送</button></div></main>
+          <script>document.querySelector('button').onclick = () => {
+            const question = document.querySelector('textarea').value;
+            window.receiveResearchBrief(question);
+            history.replaceState(null, '', '/agents/agent?cid=delegated');
+            document.body.innerHTML = '<main class="message-list__inner"><section class="message-list__round" data-round-id="delegated-one"><span class="user-message__bubble"></span><div class="assistant-message"><span class="assistant-message__text">专家验收结果 Q7</span></div><span class="dialogue-round-toolbar__complete">完成</span></section></main><div class="chat-input"><label class="chat-input__textarea"><textarea></textarea></label><div class="tools-submit"><button class="send-btn is-ready">发送</button></div></div>';
+            document.querySelector('.user-message__bubble').textContent = question;
+          };</script>`,
+      });
+    });
+    await openFixtureHome(view, home);
+    await expect(panel.getByRole('button', { name: '智合连接 · 已连接' })).toBeVisible({
+      timeout: 15000,
+    });
+    await panel.getByRole('button', { name: /连接 · / }).click();
+    await panel.getByRole('button', { name: '切换模型与服务' }).click();
+    await page.getByRole('combobox', { name: '研究服务', exact: true }).click();
+    await page.getByRole('option', { name: /自定义模型服务/ }).click();
+    const chat = panel.getByRole('region', { name: '自定义模型服务普通对话' });
+    const input = chat.getByRole('textbox', { name: /^(普通对话问题|继续追问)$/ });
+    await input.fill('@' + originalName);
+    await chat.getByRole('option', { name: new RegExp(originalName) }).click();
+    await chat.getByRole('button', { name: '批注原件：' + originalName }).click();
+    await chat.getByRole('checkbox', { name: '先检索类案' }).check();
+    await input.fill('跨服务核阅验收：请研究签收凭证，然后在选定原件上批注。');
+    const before = await invoke('open_word_document', { source });
+    await chat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+    const proposal = chat.getByRole('region', { name: '原件批注建议' }).last();
+    await expect(proposal.getByText('主模型依据 Q7 建议核对签收凭证。')).toBeVisible({
+      timeout: 45000,
+    });
+    assert.deepEqual(sent, [query]);
+    assert.equal((await invoke('open_word_document', { source })).digest, before.digest);
+    await proposal.getByRole('checkbox', { name: '采纳第 1 条批注' }).check();
+    await proposal.getByRole('button', { name: '写入所选批注（1）' }).click();
+    await expect(proposal.getByRole('button', { name: '已写入 · 打开原件' })).toBeVisible();
+    const after = await invoke('open_word_document', { source });
+    assert.equal(after.comments.length, before.comments.length + 1);
+    assert.ok(after.comments.some((c) => c.text === '主模型依据 Q7 建议核对签收凭证。'));
+    console.log(
+      'PASS: primary model planned and reviewed one isolated expert task; the original acquired a real Word comment only after user approval.',
+    );
+  } finally {
+    await browser.close();
   }
 }

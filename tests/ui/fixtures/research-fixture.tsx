@@ -106,7 +106,15 @@ Object.assign(window, {
             history: id === 'zhihe-main' ? 'providerSession' : 'messages',
             textFiles: id !== 'zhihe-main',
             streaming: id !== 'zhihe-main',
-            originals: id === 'openai',
+            originals: id === 'openai' || id === 'zhihe-main',
+            originalExtensions:
+              id === 'zhihe-main'
+                ? ['docx', 'md', 'txt', 'pdf', 'xlsx', 'csv', 'jpg', 'jpeg', 'png']
+                : id === 'openai'
+                  ? ['pdf', 'png', 'jpg', 'jpeg']
+                  : [],
+            researchExpert: id === 'zhihe-main' ? '智合' : null,
+            collectReply: id === 'zhihe-main',
           },
         ]);
       if (name === 'model_status')
@@ -274,6 +282,12 @@ const fixtureCase = {
   currentProceedingId: 'flow-fixture',
   statusId: 'in_progress',
 } as CaseFile;
+// Most scenarios restore an existing user's explicit website selection.
+if (
+  !new URLSearchParams(location.search).has('newUser') &&
+  !localStorage.getItem('anjian.assistant.primaryProvider')
+)
+  localStorage.setItem('anjian.assistant.primaryProvider', 'zhihe-main');
 createRoot(document.getElementById('root')!).render(
   <SubsystemProvider>
     <CaseResearch

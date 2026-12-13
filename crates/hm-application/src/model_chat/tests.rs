@@ -26,12 +26,15 @@ impl ModelDriver for Fake {
     }
     fn capabilities(&self) -> Capabilities {
         Capabilities {
+            research_expert: matches!(self.id, "review-test" | "interactive" | "expert")
+                .then_some("测试研究服务"),
             installed: true,
             history: self.mode,
             text_files: false,
             originals: false,
+            original_extensions: &[],
             streaming: self.mode == HistoryMode::Messages,
-            collect_reply: matches!(self.id, "interactive" | "agent-forms"),
+            collect_reply: matches!(self.id, "interactive" | "agent-forms" | "expert"),
         }
     }
     fn access(&self) -> Async<'_, Access> {
@@ -62,7 +65,11 @@ impl ModelDriver for Fake {
     fn document<'a>(&'a self, source: &'a documents::Source) -> Async<'a, Vec<u8>> {
         Box::pin(async move {
             assert_eq!(source.case_id, CASE);
-            if self.id == "review-test" {
+            if self.id == "expert" {
+                assert_eq!(source.question, "公开检索验收单签署要求");
+                assert_eq!(source.cursor, "expert-delivery");
+                assert!(source.pinned);
+            } else if self.id == "review-test" {
                 assert!(source.question.contains("先执行用户要求的远端检索"));
                 assert_eq!(source.cursor, "research-delivery");
             } else {
@@ -91,6 +98,55 @@ impl ModelDriver for Fake {
                 .lock()
                 .unwrap()
                 .push((t.cursor.map(str::to_string), t.past.len()));
+            if self.id == "planner" || self.id == "expert" {
+                let mut out = Outcome {
+                    usage: None,
+                    state: Finish::Complete,
+                    answer: String::new(),
+                    documents: vec![],
+                    cursor: None,
+                    interaction: None,
+                    suggestions: vec![],
+                };
+                if self.id == "planner" && t.input.question.contains("已为本次任务启用远端研究")
+                {
+                    assert!(t.input.question.contains("Sample for local archive test."));
+                    out.answer = r#"{"tool":"research","query":"公开检索验收单签署要求"}"#.into();
+                } else if self.id == "planner" {
+                    assert!(
+                        t.input.question.contains("专家引据 Q7")
+                            && t.input.question.contains("本机读取")
+                    );
+                    assert!(t.cursor.is_none() && t.checkpoint.is_none() && t.decision.is_none());
+                    if self.seen.lock().unwrap().len() == 2 {
+                        return Err(err("research_interrupted"));
+                    }
+                    out.answer = r#"{"comments":[{"quote":"Sample for local archive test.","comment":"依 Q7 核对。"}]}"#.into();
+                } else {
+                    assert_eq!(t.input.question, "公开检索验收单签署要求");
+                    assert!(t.input.files.is_empty() && t.past.is_empty() && t.cursor.is_none());
+                    if t.checkpoint.is_none() {
+                        (t.record)("expert-form", CheckpointAction::Progress)?;
+                        out.state = Finish::Waiting;
+                        out.cursor = Some("expert-form".into());
+                        out.interaction = Some(Interaction {
+                            id: "er".into(),
+                            prompt: "研究范围".into(),
+                            options: vec!["合同".into(), "签收".into()],
+                            multiple: true,
+                            groups: vec![],
+                        });
+                    } else {
+                        assert_eq!(t.checkpoint, Some("expert-form"));
+                        assert_eq!(t.decision.unwrap().selected, [0, 1]);
+                        (t.record)("expert-commit", CheckpointAction::CommitChoice)?;
+                        out.answer = "专家引据 Q7".into();
+                        out.cursor = Some("expert-delivery".into());
+                        out.documents = vec!["研究交付.docx".into()];
+                    }
+                }
+                return Ok(out);
+            }
             if self.id == "agent-forms" {
                 let complete = |answer: &str, cursor: &str| Outcome {
                     usage: None,
@@ -379,6 +435,108 @@ async fn same_case_research_report_and_local_review_keep_their_own_receipts() {
     assert_eq!(store.case_word_bytes(CASE, &report).unwrap(), &bytes[..]);
 }
 #[tokio::test]
+async fn delegated_research_resumes_choices_and_local_review_without_rerunning_the_expert() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = hm_core::Store::open(&dir.path().join("case.db")).unwrap();
+    store.seed_example(CASE).unwrap();
+    let target = hm_core::MaterialTarget {
+        case_id: CASE.into(),
+        proceeding_id: None,
+        parent_id: None,
+        stage_id: None,
+        record_id: None,
+    };
+    let original = include_bytes!("../../../../tests/native/fixtures/sample-report.docx");
+    let material = store
+        .import_reader(&target, "原件.docx", &mut &original[..])
+        .unwrap();
+    let workspace = crate::workspace::WorkspaceCell::new(store, || {});
+    let planner = Arc::new(Fake::new("planner", HistoryMode::Messages));
+    let expert = Arc::new(Fake::new("expert", HistoryMode::ProviderSession));
+    let open = || {
+        ModelChat::new([planner.clone() as Arc<dyn ModelDriver>, expert.clone()])
+            .with_history(dir.path().join("sessions.db"))
+    };
+    let display = || history::DisplayQuestion {
+        question: "先研究，再批注原件".into(),
+        refs: vec!["原件.docx".into()],
+    };
+    let mut request = req("planner", None, "先研究，再批注原件");
+    request.research_provider = Some("expert".into());
+    request.annotate_material = Some(material.clone());
+    request.display = Some(display());
+    let rid = request.request_id.clone();
+    expert.configured.store(false, Ordering::SeqCst);
+    assert!(
+        matches!(open().send_with_reader(request.clone(), &sink, Some(&workspace)).await,
+        Err(e) if e.code == "model_research_connection")
+    );
+    assert!(planner.seen.lock().unwrap().is_empty());
+    expert.configured.store(true, Ordering::SeqCst);
+    let waiting = open()
+        .send_with_reader(request, &sink, Some(&workspace))
+        .await
+        .unwrap();
+    assert_eq!(waiting.state, Finish::Waiting);
+    let id = waiting.conversation_id.unwrap();
+    let collect = || {
+        let mut r = req("planner", Some(id.clone()), "继续");
+        r.collect_request_id = Some(rid.clone());
+        r.display = Some(display());
+        r
+    };
+    let mut chosen = collect();
+    chosen.decision = Some(Decision {
+        id: "er".into(),
+        selected: vec![0, 1],
+    });
+    assert!(
+        matches!(open().send_with_reader(chosen, &sink, Some(&workspace)).await,
+        Err(e) if e.code == "research_interrupted")
+    );
+    expert.configured.store(false, Ordering::SeqCst);
+    let app = open();
+    let wrong_case = Uuid::new_v4().to_string();
+    let mut wrong = collect();
+    wrong.case_id = wrong_case.clone();
+    assert!(app
+        .send_with_reader(wrong, &sink, Some(&workspace))
+        .await
+        .is_err());
+    let completed = app
+        .send_with_reader(collect(), &sink, Some(&workspace))
+        .await
+        .unwrap();
+    assert_eq!(completed.documents, ["研究交付.docx"]);
+    assert!(
+        completed.answer.contains("专家引据 Q7") && completed.answer.contains("1 条批注待确认")
+    );
+    assert_eq!(expert.seen.lock().unwrap().len(), 2);
+    let h = app.history().unwrap();
+    assert_eq!(h.list().unwrap()[0].provider, "planner");
+    assert!(h.source(&wrong_case, &id, 0, "研究交付.docx").is_err());
+    assert!(app
+        .archive_document(&workspace, CASE, &id, 0, "研究交付.docx")
+        .await
+        .is_err());
+    expert.configured.store(true, Ordering::SeqCst);
+    let report = app
+        .archive_document(&workspace, CASE, &id, 0, "研究交付.docx")
+        .await
+        .unwrap();
+    assert_ne!(material, report);
+    let store = workspace.lock().unwrap();
+    assert_eq!(store.case_word_bytes(CASE, &material).unwrap(), original);
+    app.apply_word_edit(&store, CASE, &id, 0, &[0], Some("经办律师"))
+        .unwrap();
+    let notes =
+        hm_core::word_comments::read_comments(&store.case_word_bytes(CASE, &material).unwrap())
+            .unwrap();
+    assert_eq!(notes[0].text, "依 Q7 核对。");
+    assert_eq!(notes[0].author, "经办律师");
+    assert_eq!(store.case_word_bytes(CASE, &report).unwrap(), original);
+}
+#[tokio::test]
 async fn agent_edit_is_scoped_persisted_and_only_applied_after_confirmation() {
     use sha2::{Digest, Sha256};
     let temp = tempfile::tempdir().unwrap();
@@ -443,6 +601,7 @@ async fn agent_edit_is_scoped_persisted_and_only_applied_after_confirmation() {
 }
 fn req(provider: &str, handle: Option<String>, question: &str) -> Input {
     Input {
+        research_provider: None,
         research_first: false,
         annotate_material: None,
         edit_material: None,

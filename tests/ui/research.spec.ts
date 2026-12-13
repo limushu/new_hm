@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 async function openServices(page: Page) {
+  if (await page.getByRole('dialog', { name: '模型与服务', exact: true }).isVisible()) return;
   const d = page.getByRole('dialog', { name: '案件助手', exact: true });
   const picker = d.getByRole('button', { name: /连接 · / });
   if (await picker.count()) {
@@ -7,6 +8,30 @@ async function openServices(page: Page) {
     await d.getByRole('button', { name: '切换模型与服务' }).click();
   } else await d.getByRole('button', { name: '服务选项' }).click();
 }
+test('主模型可以单独委托远端研究并继续留在当前案件对话', async ({ page }) => {
+  await page.goto('/tests/ui/fixtures/research.html?newUser', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
+  await chat.getByRole('checkbox', { name: '先检索类案' }).check();
+  await chat.getByRole('button', { name: '连接研究服务' }).click();
+  await chat.getByLabel('普通对话问题').fill('研究验收单的证明力');
+  await chat.getByRole('button', { name: '发送给DeepSeek' }).click();
+  await expect(chat.locator('.ca-answer')).toBeVisible();
+  expect(
+    await page.evaluate(
+      () =>
+        Reflect.get(window, 'researchCalls')
+          .filter((c: { name: string }) => c.name === 'model_send')
+          .at(-1).args,
+    ),
+  ).toMatchObject({
+    provider: 'deepseek',
+    researchProvider: 'zhihe-main',
+    researchFirst: true,
+    caseId: 'case-fixture',
+  });
+  await expect(chat.getByRole('checkbox', { name: '先检索类案' })).not.toBeChecked();
+});
 test('普通对话切换模型不会带走前一个服务的内容，中断时保留可辨认的部分答复', async ({ page }) => {
   await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: '案件助手', exact: true }).click();

@@ -43,7 +43,13 @@ struct Thread {
 }
 struct Pending {
     scope: Scope,
+    expert: Option<String>,
     cancel: watch::Sender<bool>,
+}
+impl Pending {
+    fn uses(&self, provider: &str) -> bool {
+        self.scope.provider == provider || self.expert.as_deref() == Some(provider)
+    }
 }
 #[derive(Default)]
 struct State {
@@ -95,6 +101,14 @@ impl ModelChat {
         v.sort_by_key(|(id, _)| *id);
         v
     }
+    fn only_research_expert(&self) -> Option<&str> {
+        let mut experts = self.drivers.values().filter(|d| {
+            let c = d.capabilities();
+            c.installed && c.research_expert.is_some()
+        });
+        let first = experts.next()?;
+        experts.next().is_none().then(|| first.id())
+    }
     pub async fn access(&self, id: &str) -> DriverResult<Access> {
         self.driver(id)?.access().await
     }
@@ -105,8 +119,7 @@ impl ModelChat {
         let driver = self.driver(id)?;
         {
             let mut s = self.lock()?;
-            if s.calls.values().any(|a| a.scope.provider == id) || !s.changing.insert(id.to_owned())
-            {
+            if s.calls.values().any(|a| a.uses(id)) || !s.changing.insert(id.to_owned()) {
                 return Err(err("research_unavailable"));
             }
         }
@@ -135,8 +148,7 @@ impl ModelChat {
         };
         {
             let mut s = self.lock()?;
-            if s.calls.values().any(|a| a.scope.provider == provider)
-                || !s.changing.insert(provider.to_owned())
+            if s.calls.values().any(|a| a.uses(provider)) || !s.changing.insert(provider.to_owned())
             {
                 return Err(err("research_unavailable"));
             }
@@ -163,13 +175,12 @@ impl ModelChat {
             provider: incoming.provider.clone(),
             connection: incoming.connection.clone(),
         };
-        let existing_job = if cap.collect_reply
-            && (incoming.conversation_id.is_some() || incoming.collect_request_id.is_some())
-        {
-            self.job(&scope, incoming.conversation_id.as_deref())?
-        } else {
-            None
-        };
+        let existing_job =
+            if incoming.conversation_id.is_some() || incoming.collect_request_id.is_some() {
+                self.job(&scope, incoming.conversation_id.as_deref())?
+            } else {
+                None
+            };
         if let Some(original) = &incoming.collect_request_id {
             let job = existing_job
                 .as_ref()
@@ -195,6 +206,44 @@ impl ModelChat {
         } else if incoming.decision.is_some() {
             return Err(err("model_choice_changed"));
         }
+        if incoming.collect_request_id.is_some() && incoming.research_provider.is_some() {
+            return Err(err("research_arguments_invalid"));
+        }
+        let instruction = incoming
+            .display
+            .as_ref()
+            .map_or(incoming.input.question.as_str(), |d| d.question.as_str());
+        let implied_expert = existing_job.is_none()
+            && cap.research_expert.is_none()
+            && (incoming.annotate_material.is_some() || incoming.edit_material.is_some())
+            && agent::requests_research(instruction);
+        let requested_expert = if implied_expert && incoming.research_provider.is_none() {
+            Some(
+                self.only_research_expert()
+                    .ok_or_else(|| err("model_research_unavailable"))?,
+            )
+        } else {
+            incoming.research_provider.as_deref()
+        };
+        let delegated = match requested_expert {
+            Some(id) => {
+                let expert = self.driver(id)?;
+                let capabilities = expert.capabilities();
+                if !capabilities.installed || capabilities.research_expert.is_none() {
+                    return Err(err("model_research_unavailable"));
+                }
+                let access = expert.access().await?;
+                let connection = access
+                    .connection
+                    .filter(|_| access.status == "ready")
+                    .ok_or_else(|| err("model_research_connection"))?;
+                Some(agent::ResearchConnection {
+                    provider: id.to_owned(),
+                    connection,
+                })
+            }
+            None => None,
+        };
         if incoming.edit_material.is_some() && incoming.annotate_material.is_some() {
             return Err(err("word_comment_target"));
         }
@@ -237,16 +286,19 @@ impl ModelChat {
         } else {
             None
         };
-        let agent_enabled = existing_job
-            .as_ref()
-            .map_or(incoming.case_agent || review.is_some(), |j| {
-                j.agent.is_some()
-            });
+        let agent_enabled = existing_job.as_ref().map_or(
+            incoming.case_agent || review.is_some() || requested_expert.is_some(),
+            |j| j.agent.is_some(),
+        );
         if agent_enabled {
             reader
                 .ok_or_else(|| err("agent_case_required"))?
                 .check_case(&incoming.case_id)?;
         }
+        let expert = delegated
+            .as_ref()
+            .or_else(|| existing_job.as_ref().and_then(|j| j.active_expert()))
+            .map(|r| r.provider.clone());
         let (tx, rx) = watch::channel(false);
         let (id, mut thread) = {
             let mut s = self.lock()?;
@@ -262,6 +314,11 @@ impl ModelChat {
                 || s.calls.contains_key(&incoming.request_id)
                 || s.calls.values().any(|a| a.scope == scope)
                 || s.changing.contains(&scope.provider)
+                || (cap.history == HistoryMode::ProviderSession
+                    && s.calls.values().any(|a| a.uses(&scope.provider)))
+                || expert.as_ref().is_some_and(|id| {
+                    s.changing.contains(id) || s.calls.values().any(|a| a.uses(id))
+                })
             {
                 return Err(err("research_unavailable"));
             }
@@ -291,8 +348,14 @@ impl ModelChat {
                 .conversation_id
                 .clone()
                 .unwrap_or_else(|| Uuid::new_v4().to_string());
-            s.calls
-                .insert(incoming.request_id.clone(), Pending { scope, cancel: tx });
+            s.calls.insert(
+                incoming.request_id.clone(),
+                Pending {
+                    scope,
+                    expert,
+                    cancel: tx,
+                },
+            );
             (id, existing)
         };
         let _active = Running(self, &incoming.request_id);
@@ -330,18 +393,24 @@ impl ModelChat {
             .unwrap_or(&incoming.request_id);
         let mut job = existing_job.unwrap_or_else(|| jobs::Job {
             agent: agent_enabled.then(|| {
-                agent::Run::start(
+                let instruction = incoming
+                    .display
+                    .as_ref()
+                    .map_or(incoming.input.question.as_str(), |d| &d.question);
+                let mut run = agent::Run::start(
                     request,
                     thread.cursor.clone(),
                     &incoming.input,
                     review,
                     incoming.edit_material.is_some(),
-                    incoming.research_first,
-                    incoming
-                        .display
-                        .as_ref()
-                        .map_or(incoming.input.question.as_str(), |d| &d.question),
-                )
+                    incoming.research_first || requested_expert.is_some(),
+                    instruction,
+                );
+                run.allow_case_reads = incoming.case_agent;
+                if let Some(route) = delegated {
+                    run.delegate(route, &incoming.input);
+                }
+                run
             }),
             view: PendingTurn {
                 request_id: request.clone(),
@@ -378,7 +447,8 @@ impl ModelChat {
                 if matches!(
                     e.code.as_str(),
                     "model_delivery_absent" | "model_turn_ended"
-                ) || (cap.collect_reply && e.code == "main_chat_action")
+                ) || ((cap.collect_reply || job.active_expert().is_some())
+                    && e.code == "main_chat_action")
                 {
                     self.finish_job(&id, request)?;
                 }
@@ -437,6 +507,7 @@ impl ModelChat {
         let output_cursor = report
             .and_then(|r| r.cursor.clone())
             .or_else(|| out.cursor.clone());
+        let output_origin = report.and_then(|r| r.origin.clone());
         let submitted = report.map(|r| r.submitted.clone()).unwrap_or_else(|| {
             job.agent
                 .as_ref()
@@ -492,6 +563,7 @@ impl ModelChat {
                             state: out.state,
                             submitted: &submitted,
                             output_cursor: output_cursor.as_deref(),
+                            output_origin: output_origin.as_ref(),
                             documents: &documents,
                             suggestions: &out.suggestions,
                             steps: &steps,
@@ -548,8 +620,7 @@ fn validate(input: &Input, cap: Capabilities) -> DriverResult<()> {
         return Err(err("model_driver_unavailable"));
     }
     if let Some(original) = &input.collect_request_id {
-        if !cap.collect_reply
-            || Uuid::parse_str(original).is_err()
+        if Uuid::parse_str(original).is_err()
             || original == &input.request_id
             || !input.history.is_empty()
             || !input.input.files.is_empty()

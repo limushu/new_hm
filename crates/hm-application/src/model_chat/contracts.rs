@@ -32,10 +32,13 @@ pub enum HistoryMode {
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Capabilities {
+    /// Name shown when this service is available as a delegated research tool.
+    pub research_expert: Option<&'static str>,
     pub installed: bool,
     pub history: HistoryMode,
     pub text_files: bool,
     pub originals: bool,
+    pub original_extensions: &'static [&'static str],
     pub streaming: bool,
     pub collect_reply: bool,
 }
@@ -58,6 +61,8 @@ impl Access {
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Input {
+    #[serde(default)]
+    pub research_provider: Option<String>,
     #[serde(default)]
     pub research_first: bool,
     #[serde(default)]

@@ -78,6 +78,7 @@ export type Event =
   | { type: 'step'; text: AgentStep }
   | { type: 'delta'; text: string };
 export type Request = {
+  researchProvider?: string;
   researchFirst?: boolean;
   annotateMaterial?: string;
   editMaterial?: string;
@@ -129,11 +130,13 @@ export const modelHistory = {
     nativeInvoke<void>('model_history_receipt', { id, turn, kind }),
 };
 export type Capabilities = {
+  researchExpert: string | null;
   installed: boolean;
   history: 'messages' | 'providerSession';
   streaming: boolean;
   textFiles: boolean;
   originals: boolean;
+  originalExtensions: string[];
   collectReply: boolean;
 };
 export const modelChat = {
