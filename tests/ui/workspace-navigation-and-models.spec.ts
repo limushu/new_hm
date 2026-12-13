@@ -120,6 +120,41 @@ async function desktopPreview(page: Page, documentContent: string | null = null)
                 account: { id: 'fixture' },
                 cloudSyncAvailable: false,
               };
+            if (name === 'digest_wechat_settings') {
+              const state = Reflect.get(window, 'testWechat') ?? {
+                available: false,
+                source: false,
+                binding: null,
+                challenge: null,
+                syncedAt: null,
+                deliveries: [],
+              };
+              const { request } = args as { request: { action: string } };
+              if (request.action === 'begin')
+                state.challenge = {
+                  id: 'fixture-challenge',
+                  expiresAt: new Date(Date.now() + 300000).toISOString(),
+                  scanned: false,
+                  code: '048312',
+                  qrImage:
+                    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/wk8AAAAASUVORK5CYII=',
+                };
+              if (request.action === 'unsubscribe') {
+                state.binding = null;
+                state.source = false;
+              }
+              if (request.action === 'cancel') state.challenge = null;
+              Reflect.set(window, 'testWechat', state);
+              return {
+                ...state,
+                challenge: state.challenge
+                  ? {
+                      ...state.challenge,
+                      qrImage: request.action === 'begin' ? state.challenge.qrImage : null,
+                    }
+                  : null,
+              };
+            }
             if (name === 'model_catalog') return [];
             if (name === 'research_status') return { installed: false, configured: false };
             if (name === 'research_model_profile' || name === 'research_thread') return null;
@@ -157,6 +192,49 @@ async function desktopPreview(page: Page, documentContent: string | null = null)
     documentContent,
   );
 }
+
+test('在定时任务完成公众号扫码和确认，展示实际回执，可取消或退订', async ({ page }) => {
+  await desktopPreview(page);
+  await page.goto('/?preview=1');
+  await page.locator('.sidebar nav').getByRole('button', { name: '定时任务' }).click();
+  const card = page.getByRole('region', { name: '微信提醒', exact: true });
+  await expect(card).toContainText('尚未开放');
+  await expect(card.getByRole('button', { name: '订阅微信提醒' })).toHaveCount(0);
+  await page.evaluate(() => {
+    Reflect.get(window, 'testWechat').available = true;
+    window.dispatchEvent(new Event('focus'));
+  });
+  await card.getByRole('button', { name: '订阅微信提醒', exact: true }).click();
+  const modal = page.getByRole('dialog', { name: '订阅案笺微信提醒' });
+  await expect(modal.getByRole('img')).toBeVisible();
+  await expect(modal.getByLabel('订阅码', { exact: true })).toHaveText('048312');
+  await modal.getByRole('button', { name: '取消此次订阅' }).click();
+  await expect(modal).toHaveCount(0);
+  await card.getByRole('button', { name: '订阅微信提醒', exact: true }).click();
+  await page.evaluate(() => {
+    Reflect.get(window, 'testWechat').challenge.scanned = true;
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect(modal).toContainText('已扫码');
+  await page.evaluate(() => {
+    Object.assign(Reflect.get(window, 'testWechat'), {
+      source: true,
+      binding: 'fixture-binding',
+      challenge: null,
+      deliveries: [{ day: '2026-12-13', state: 'delivered' }],
+    });
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect(modal).toContainText('订阅成功');
+  await modal.getByRole('button', { name: '完成' }).click();
+  await expect(card).toContainText('微信已送达');
+  await card.getByRole('button', { name: '退订微信提醒' }).click();
+  await page
+    .getByRole('dialog', { name: '退订微信提醒' })
+    .getByRole('button', { name: '确认退订' })
+    .click();
+  await expect(card.getByRole('button', { name: '订阅微信提醒', exact: true })).toBeVisible();
+});
 test('笔记本今天侧栏固定助手入口，最近案件在独立区域滚动', async ({ page }) => {
   await desktopPreview(page);
   await page.setViewportSize({ width: 1093, height: 575 });

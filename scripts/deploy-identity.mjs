@@ -7,7 +7,7 @@ import { identityProjectReadiness } from './identity-project-readiness.mjs';
 
 if (!process.argv.includes('--apply')) {
   console.log(
-    'Dry run: prepare account catalog, digest SMS schema and authenticated Edge Functions. No external calls.',
+    'Dry run: prepare account catalog, SMS and WeChat delivery schemas, functions and scheduler.',
   );
 } else {
   const root = resolve(import.meta.dirname, '..');
@@ -20,7 +20,11 @@ if (!process.argv.includes('--apply')) {
     throw new Error('Set SUPABASE_PROJECT_REF and SUPABASE_ACCESS_TOKEN before deployment');
   if (project !== config.projectRef)
     throw new Error('Deployment target must match the reviewed public client project');
-  const migrations = ['202611160001_account_catalog', '202612130001_digest_sms'];
+  const migrations = [
+    '202611160001_account_catalog',
+    '202612130001_digest_sms',
+    '202612130002_digest_wechat',
+  ];
   const query = migrations
     .map((name) =>
       identityMigrationSql(
@@ -42,7 +46,7 @@ if (!process.argv.includes('--apply')) {
     );
   console.log('Account catalog migration applied or already present.');
   await identityProjectReadiness({ projectRef: project, token: access, initializeSmsProof: true });
-  for (const functionName of ['delete-account', 'digest-sms']) {
+  for (const functionName of ['delete-account', 'digest-sms', 'digest-wechat']) {
     const result = spawnSync(
       process.platform === 'win32' ? 'npx.cmd' : 'npx',
       [
@@ -63,6 +67,21 @@ if (!process.argv.includes('--apply')) {
         'Edge Function deployment failed. Catalog migration remains applied and can be retried.',
       );
   }
+  const schedule = readFileSync(
+    resolve(root, 'supabase/digest-wechat-cron.sql'),
+    'utf8',
+  ).replaceAll('__PROJECT_REF__', project);
+  const cron = await fetch(`https://api.supabase.com/v1/projects/${project}/database/query`, {
+    method: 'POST',
+    redirect: 'error',
+    signal: AbortSignal.timeout(60000),
+    headers: { authorization: `Bearer ${access}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ query: schedule, read_only: false }),
+  });
+  if (!cron.ok)
+    throw Error(
+      `WeChat scheduler deployment failed (HTTP ${cron.status}); re-run the hosted deployment.`,
+    );
   const statusPath = resolve(root, 'artifacts/identity/status.json');
   if (existsSync(statusPath)) {
     const status = JSON.parse(readFileSync(statusPath, 'utf8'));
@@ -72,10 +91,12 @@ if (!process.argv.includes('--apply')) {
       backendSchemaDeployed: true,
       deleteFunctionDeployed: true,
       smsFunctionDeployed: true,
+      wechatFunctionDeployed: true,
+      wechatRealDeliveryVerified: false,
     });
     writeFileSync(statusPath, JSON.stringify(status, null, 2) + '\n');
   }
   console.log(
-    'Hosted schema and functions deployed. SMS credentials, approved templates and real delivery require separate verification.',
+    'Hosted reminder functions and scheduler deployed. Check provider permissions, approved templates and real-device receipts before enabling general delivery.',
   );
 }

@@ -13,6 +13,12 @@ const files = [
   ['supabase/functions/digest-sms/handler.ts', 'digest-sms/handler.ts'],
   ['supabase/functions/digest-sms/tencent.ts', 'digest-sms/tencent.ts'],
   ['supabase/functions/digest-sms/index.ts', 'digest-sms/index.ts'],
+  ['supabase/migrations/202612130002_digest_wechat.sql', 'digest-wechat.sql'],
+  ['supabase/digest-wechat-cron.sql', 'digest-wechat-cron.sql'],
+  ...['callback', 'channel', 'handler', 'index'].map((name) => [
+    `supabase/functions/digest-wechat/${name}.ts`,
+    `digest-wechat/${name}.ts`,
+  ]),
   ['docs/managed-identity.md', 'READ-ME.zh-CN.md'],
 ];
 for (const [source, destination] of files) {

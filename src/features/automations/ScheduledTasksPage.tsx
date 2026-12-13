@@ -7,6 +7,7 @@ import { useAction } from '../../components/useAction';
 import { scheduledTasks, type SmsState } from '../../platform/scheduledTasks';
 import { Report, useDailyDigest } from './DigestReport';
 import SmsSubscription from './SmsSubscription';
+import WechatSubscription from './WechatSubscription';
 import './automations.css';
 import { errorMessage } from '../../services/errors';
 import { useSubsystems } from '../../platform/SubsystemProvider';
@@ -102,7 +103,12 @@ export default function ScheduledTasksPage({
               案笺打开或在托盘时执行，当天再次打开会补做。立即生成只更新本机记录。
             </p>
           </article>
-          {supports(manifest, 'account-login') && <SmsSubscription data={data} update={update} />}
+          {supports(manifest, 'account-login') && (
+            <>
+              <WechatSubscription enabled={schedule.enabled} time={schedule.time} />
+              <SmsSubscription data={data} update={update} />
+            </>
+          )}
           <section className="automation-history" aria-label="运行记录">
             <div className="automation-row">
               <h2>运行记录</h2>
@@ -114,7 +120,7 @@ export default function ScheduledTasksPage({
                 return (
                   <div key={run.day} className="automation-run">
                     <Report report={run} openCase={openCase} liveCases={liveCases} />
-                    <small>{delivery ? deliveryNames[delivery.state] : '仅本机'}</small>
+                    <small>{delivery ? deliveryNames[delivery.state] : '已生成摘要'}</small>
                   </div>
                 );
               })

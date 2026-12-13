@@ -84,6 +84,14 @@ fn unavailable() -> DriverError {
     DriverError::invalid_state("sync_unavailable")
 }
 impl SyncState {
+    pub(super) fn check_digest_owner(&self, owner: &str) -> DriverResult<()> {
+        if SyncService::stored_identity(&self.directory)?
+            .is_some_and(|stored| stored.user_id != owner)
+        {
+            return Err(DriverError::invalid_state("sync_account_changed"));
+        }
+        Ok(())
+    }
     fn status(&self) -> DriverResult<SyncStatus> {
         Ok(self.status.lock().map_err(|_| unavailable())?.clone())
     }

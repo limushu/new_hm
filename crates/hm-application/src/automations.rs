@@ -1,11 +1,16 @@
 //! Persisted, device-local schedules. The host supplies the clock and the current workspace.
 mod sms;
+mod subscriptions;
 use chrono::{NaiveDateTime, NaiveTime};
 use hm_core::Task;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 pub use sms::{Counts, DeliveryState, DigestSmsDriver, PendingSms, SmsDelivery, SmsRecipient};
 use std::path::Path;
+pub use subscriptions::{
+    CountSnapshot, DigestSubscriptionDriver, SubscriptionAction, SubscriptionSettings,
+    SubscriptionStatus,
+};
 type Result<T> = hm_core::Result<T>;
 const DAILY: &str = "daily-todos";
 
@@ -54,6 +59,7 @@ impl ScheduledTasks {
             CREATE TABLE IF NOT EXISTS runs(kind TEXT NOT NULL,day TEXT NOT NULL,result TEXT NOT NULL,scheduled INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(kind,day));
             INSERT OR IGNORE INTO schedules VALUES('daily-todos',0,'08:00');")?;
         db.execute_batch(sms::SCHEMA)?;
+        db.execute_batch(subscriptions::SCHEMA)?;
         Ok(Self(db))
     }
     fn schedule(db: &Connection) -> Result<Schedule> {

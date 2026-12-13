@@ -67,6 +67,7 @@ impl IdentityBackend for HostedIdentity {
         if !(path.starts_with("/auth/v1/")
             || path == "/functions/v1/delete-account"
             || path == "/functions/v1/digest-sms"
+            || path == "/functions/v1/digest-wechat"
             || catalog_path)
             || path.contains("..")
             || path.contains('#')
