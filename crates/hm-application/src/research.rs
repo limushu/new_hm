@@ -167,6 +167,7 @@ impl Session {
     }
     fn handshake(config: ConnectionConfig) -> DriverResult<Self> {
         let client = Client::builder()
+            .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(150))

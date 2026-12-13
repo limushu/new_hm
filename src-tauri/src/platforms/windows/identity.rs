@@ -118,6 +118,21 @@ impl IdentityDriver for Login {
     }
 }
 pub(super) fn receive(listener: TcpListener, timeout: Duration) -> DriverResult<String> {
+    receive_callback(listener, timeout, None)
+}
+pub(crate) fn receive_callback(
+    listener: TcpListener,
+    timeout: Duration,
+    state: Option<&str>,
+) -> DriverResult<String> {
+    // The existing account driver registers a fixed callback. ChatGPT registers its actual ephemeral port.
+    let host_port = if state.is_some() {
+        listener.local_addr()?.to_string()
+    } else {
+        "127.0.0.1:47382".to_owned()
+    };
+    let callback = format!("http://{host_port}/auth/callback");
+    listener.set_nonblocking(true)?;
     let until = Instant::now() + timeout;
     while Instant::now() < until {
         match listener.accept() {
@@ -138,7 +153,7 @@ pub(super) fn receive(listener: TcpListener, timeout: Duration) -> DriverResult<
                     }
                     if let Some((k, v)) = h.split_once(':') {
                         if k.eq_ignore_ascii_case("host") {
-                            host = v.trim() == "127.0.0.1:47382"
+                            host = v.trim() == host_port
                         }
                     }
                 }
@@ -147,8 +162,20 @@ pub(super) fn receive(listener: TcpListener, timeout: Duration) -> DriverResult<
                     continue;
                 }
                 if let Some(query) = parts.next().and_then(|s| s.strip_prefix("/auth/callback?")) {
+                    if state.is_some_and(|expected| {
+                        let Ok(url) = tauri::Url::parse(&format!("{callback}?{query}")) else {
+                            return true;
+                        };
+                        let mut states = url.query_pairs().filter(|(k, _)| k == "state");
+                        states.next().is_none_or(|(_, value)| value != expected)
+                            || states.next().is_some()
+                    }) {
+                        let _ = stream
+                            .write_all(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+                        continue;
+                    }
                     let _=stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\nYou can return to Anjian.");
-                    return Ok(format!("{CALLBACK}?{query}"));
+                    return Ok(format!("{callback}?{query}"));
                 }
                 let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
             }

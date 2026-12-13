@@ -89,6 +89,7 @@ async fn download_link(url: Url) -> DriverResult<Vec<u8>> {
     // Use the link issued by this file card without carrying account credentials.
     let failed = |_| failure("model_document_download");
     let client = reqwest::Client::builder()
+        .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(45))
         .build()
@@ -251,6 +252,7 @@ fn build(
         .visible(visible)
         .focused(visible)
         .data_directory(dir)
+        .additional_browser_args("--no-proxy-server")
         .devtools(false)
         .on_navigation(official)
         .on_new_window({

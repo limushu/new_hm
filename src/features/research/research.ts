@@ -1,10 +1,13 @@
 import { nativeInvoke } from '../../platform/ipc';
-export type ModelProvider = 'deepseek' | 'openai' | 'compatible';
+import { modelChat } from '../../services/modelChat';
+export const primaryModels = ['deepseek', 'chatgpt', 'openai', 'compatible'] as const;
+export type ModelProvider = (typeof primaryModels)[number];
 export type Provider = 'zhihe' | ModelProvider;
 export type ModelProfile = { model: string; endpoint: string; connection: string };
 export const labels: Record<Provider, string> = {
   zhihe: '智合 · 数字员工',
   deepseek: 'DeepSeek',
+  chatgpt: 'ChatGPT · 个人套餐',
   openai: 'OpenAI',
   compatible: '自定义模型服务',
 };
@@ -19,9 +22,17 @@ export type Turn = { question: string; answer: string };
 export const invoke = nativeInvoke;
 export const status = () => invoke<{ installed: boolean; configured: boolean }>('research_status');
 export const modelStatus = (provider: Exclude<Provider, 'zhihe'>) =>
-  invoke<string | null>('research_model_status', { provider });
+  modelProfile(provider).then((p) => p?.model ?? null);
 export const modelProfile = (provider: ModelProvider) =>
-  invoke<ModelProfile | null>('research_model_profile', { provider });
+  provider === 'chatgpt'
+    ? modelChat
+        .status(provider)
+        .then((s) =>
+          s.status === 'ready' && s.connection && s.model
+            ? { connection: s.connection, model: s.model, endpoint: '' }
+            : null,
+        )
+    : invoke<ModelProfile | null>('research_model_profile', { provider });
 export function promptKey(t: Tool) {
   const props = t.inputSchema.properties ?? {};
   const strings = Object.keys(props).filter((k) => props[k].type === 'string' && !props[k].enum);

@@ -1,0 +1,353 @@
+//! Windows assembly of the ChatGPT-plan driver. Tokens stay inside the native credential vault.
+use super::{error, ModelCredentials};
+use hm_application::model_chat::{providers::responses, *};
+use hm_runtime::platform::DriverResult as Result;
+use reqwest::{Client, Url};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tauri::{AppHandle, Manager};
+use tokio::sync::{watch, Mutex};
+mod network;
+mod oauth;
+const KEY: &str = "model.chatgpt.plan.v1";
+#[derive(Default, Serialize, Deserialize)]
+struct Profile {
+    host_id: Option<String>,
+    proxy: Option<String>,
+    registration: Option<oauth::Registration>,
+    grant: Option<oauth::Grant>,
+    #[serde(default)]
+    models: Vec<Model>,
+    selected: Option<String>,
+}
+#[derive(Clone, Deserialize, Serialize)]
+pub(crate) struct Model {
+    slug: String,
+    display_name: String,
+}
+#[derive(Deserialize)]
+struct CatalogItem {
+    slug: String,
+    display_name: String,
+    visibility: String,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Settings {
+    account: Option<String>,
+    connected: bool,
+    proxy: Option<String>,
+    detected_proxy: Option<String>,
+    models: Vec<Model>,
+    selected: Option<String>,
+}
+impl Profile {
+    fn route(&self) -> Result<Url> {
+        match &self.proxy {
+            Some(s) => network::proxy_url(s),
+            None => network::detected().ok_or_else(|| error("chatgpt_proxy_required")),
+        }
+    }
+    fn connection(&self) -> Option<String> {
+        let r = self.registration.as_ref()?;
+        let m = self.selected.as_deref()?;
+        self.grant.as_ref()?;
+        Some(format!(
+            "chatgpt-{:x}",
+            Sha256::digest(format!("{}\0{}\0{m}", r.client_id, r.subject))
+        ))
+    }
+    fn settings(&self) -> Settings {
+        Settings {
+            account: self.registration.as_ref().and_then(|r| r.email.clone()),
+            connected: self.grant.is_some(),
+            proxy: self.proxy.clone(),
+            detected_proxy: network::detected().map(|u| u.origin().ascii_serialization()),
+            models: self.models.clone(),
+            selected: self.selected.clone(),
+        }
+    }
+}
+pub(crate) struct ChatGpt {
+    app: AppHandle,
+    gate: Mutex<()>,
+}
+impl ChatGpt {
+    pub(crate) fn new(app: AppHandle) -> Self {
+        Self {
+            app,
+            gate: Mutex::new(()),
+        }
+    }
+    fn load(&self) -> Result<Profile> {
+        self.app
+            .state::<ModelCredentials>()
+            .0
+            .load(KEY)?
+            .map(|s| serde_json::from_str(&s).map_err(|_| error("identity_storage_failed")))
+            .transpose()
+            .map(Option::unwrap_or_default)
+    }
+    fn save(&self, p: &Profile) -> Result<()> {
+        self.app.state::<ModelCredentials>().0.save(
+            KEY,
+            Some(&serde_json::to_string(p).map_err(|_| error("identity_storage_failed"))?),
+        )
+    }
+    pub(crate) fn settings(&self) -> Result<Settings> {
+        Ok(self.load()?.settings())
+    }
+    async fn authorize(&self, p: &mut Profile, different_account: bool) -> Result<()> {
+        let route = p.route()?;
+        let client = network::client(&route)?;
+        let host = p
+            .host_id
+            .get_or_insert_with(|| format!("urn:uuid:{}", uuid::Uuid::new_v4()))
+            .clone();
+        self.save(p)?;
+        let directory = self
+            .app
+            .path()
+            .app_local_data_dir()
+            .map_err(|_| error("identity_storage_failed"))?;
+        let previous = if different_account {
+            None
+        } else {
+            p.registration.as_ref()
+        };
+        let (registration, grant) =
+            oauth::login(&client, &route, directory, &host, previous).await?;
+        if different_account {
+            p.models.clear();
+            p.selected = None;
+        }
+        p.registration = Some(registration);
+        p.grant = Some(grant);
+        self.save(p)?;
+        self.catalog(p, &client).await
+    }
+    pub(crate) async fn configure(
+        &self,
+        proxy: Option<String>,
+        selected: Option<String>,
+    ) -> Result<()> {
+        let _guard = self.gate.lock().await;
+        let mut p = self.load()?;
+        p.proxy = proxy
+            .as_deref()
+            .map(network::proxy_url)
+            .transpose()?
+            .map(|u| u.origin().ascii_serialization());
+        if let Some(slug) = selected {
+            if !p.models.iter().any(|m| m.slug == slug) {
+                return Err(error("research_model_invalid"));
+            }
+            p.selected = Some(slug);
+        }
+        self.save(&p)
+    }
+    async fn fresh(&self, p: &mut Profile, client: &Client) -> Result<String> {
+        let reg = p
+            .registration
+            .as_ref()
+            .ok_or_else(|| error("chatgpt_reauthorize"))?;
+        let grant = p
+            .grant
+            .as_ref()
+            .ok_or_else(|| error("chatgpt_reauthorize"))?;
+        if grant.expires_at > chrono::Utc::now().timestamp() + 90 {
+            return Ok(grant.access.clone());
+        }
+        let replacement = match oauth::refresh(client, &reg.client_id, grant).await {
+            Ok(v) => v,
+            Err(e) => {
+                if matches!(e.code.as_str(), "chatgpt_reauthorize" | "chatgpt_consent") {
+                    p.grant = None;
+                    self.save(p)?;
+                }
+                return Err(e);
+            }
+        };
+        let access = replacement.access.clone();
+        p.grant = Some(replacement);
+        self.save(p)?;
+        Ok(access)
+    }
+    async fn catalog(&self, p: &mut Profile, client: &Client) -> Result<()> {
+        #[derive(Deserialize)]
+        struct Catalog {
+            models: Vec<CatalogItem>,
+        }
+        let access = self.fresh(p, client).await?;
+        let res = client
+            .get("https://api.openai.com/v1/models")
+            .bearer_auth(access)
+            .send()
+            .await
+            .map_err(|_| error("chatgpt_proxy_failed"))?;
+        let catalog: Catalog = oauth::read_json(responses::success(res).await?).await?;
+        let models: Vec<_> = catalog
+            .models
+            .into_iter()
+            .filter(|m| m.visibility == "list" && !m.slug.is_empty())
+            .map(|m| Model {
+                slug: m.slug,
+                display_name: m.display_name,
+            })
+            .collect();
+        p.selected = p
+            .selected
+            .take()
+            .filter(|s| models.iter().any(|m| &m.slug == s))
+            .or_else(|| models.first().map(|m| m.slug.clone()));
+        p.models = models;
+        self.save(p)?;
+        if p.selected.is_none() {
+            return Err(error("chatgpt_no_models"));
+        }
+        Ok(())
+    }
+    pub(crate) async fn reload_models(&self) -> Result<Settings> {
+        let _guard = self.gate.lock().await;
+        let mut p = self.load()?;
+        let client = network::client(&p.route()?)?;
+        self.catalog(&mut p, &client).await?;
+        Ok(p.settings())
+    }
+}
+impl ModelDriver for ChatGpt {
+    fn id(&self) -> &'static str {
+        "chatgpt"
+    }
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            installed: true,
+            history: HistoryMode::Messages,
+            text_files: true,
+            streaming: true,
+            originals: false,
+            original_extensions: &[],
+            collect_reply: false,
+            research_expert: None,
+        }
+    }
+    fn access(&self) -> Async<'_, Access> {
+        Box::pin(async move {
+            let p = self.load()?;
+            Ok(match p.connection() {
+                Some(c) => Access {
+                    status: "ready",
+                    connection: Some(c),
+                    model: p.selected,
+                },
+                None => Access::state("configure"),
+            })
+        })
+    }
+    fn connect(&self) -> Async<'_, ()> {
+        Box::pin(async move {
+            let _guard = self.gate.try_lock().map_err(|_| error("chatgpt_busy"))?;
+            let mut p = self.load()?;
+            self.authorize(&mut p, false).await
+        })
+    }
+    fn disconnect(&self) -> Async<'_, ()> {
+        Box::pin(async move {
+            let _guard = self.gate.lock().await;
+            let mut p = self.load()?;
+            let revoked = if let (Some(reg), Some(grant)) = (&p.registration, &p.grant) {
+                match p.route().and_then(|r| network::client(&r)) {
+                    Ok(client) => oauth::revoke(&client, &reg.client_id, grant).await,
+                    _ => Err(error("chatgpt_revoke_unconfirmed")),
+                }
+            } else {
+                Ok(())
+            };
+            p.grant = None;
+            p.models.clear();
+            p.selected = None;
+            self.save(&p)?;
+            revoked
+        })
+    }
+    fn run<'a>(
+        &'a self,
+        turn: Exchange<'a>,
+        cancel: watch::Receiver<bool>,
+        sink: &'a Sink<'a>,
+    ) -> Async<'a, Outcome> {
+        Box::pin(async move {
+            let (client, access, model) = {
+                let _guard = self.gate.lock().await;
+                let mut p = self.load()?;
+                if p.connection().as_deref() != Some(turn.connection) {
+                    return Err(error("research_endpoint_expired"));
+                }
+                let client = network::client(&p.route()?)?;
+                let access = self.fresh(&mut p, &client).await?;
+                (
+                    client,
+                    access,
+                    p.selected.ok_or_else(|| error("chatgpt_no_models"))?,
+                )
+            };
+            let body = {
+                let app = self.app.state::<crate::AppState>();
+                let store = app.0.lock()?;
+                responses::request(&store, turn.case_id, turn.input, turn.past, &model)?
+            };
+            responses::send(client, &access, body, cancel, sink).await
+        })
+    }
+}
+
+#[tauri::command]
+pub async fn chatgpt_settings(window: tauri::WebviewWindow) -> Result<Settings> {
+    super::local(&window)?;
+    window.state::<std::sync::Arc<ChatGpt>>().settings()
+}
+#[tauri::command]
+pub async fn chatgpt_configure(
+    window: tauri::WebviewWindow,
+    proxy: Option<String>,
+    selected: Option<String>,
+) -> Result<()> {
+    super::local(&window)?;
+    window
+        .state::<std::sync::Arc<ChatGpt>>()
+        .configure(proxy, selected)
+        .await
+}
+#[tauri::command]
+pub async fn chatgpt_models(window: tauri::WebviewWindow) -> Result<Settings> {
+    super::local(&window)?;
+    window
+        .state::<std::sync::Arc<ChatGpt>>()
+        .reload_models()
+        .await
+}
+#[tauri::command]
+pub async fn chatgpt_usage(window: tauri::WebviewWindow) -> Result<()> {
+    super::local(&window)?;
+    let plan = window.state::<std::sync::Arc<ChatGpt>>();
+    let directory = window
+        .path()
+        .app_local_data_dir()
+        .map_err(|_| error("identity_storage_failed"))?;
+    network::browser(
+        &Url::parse("https://chatgpt.com/settings/usage").unwrap(),
+        &plan.load()?.route()?,
+        directory,
+    )
+}
+#[tauri::command]
+pub async fn chatgpt_other_account(window: tauri::WebviewWindow) -> Result<()> {
+    super::local(&window)?;
+    let plan = window.state::<std::sync::Arc<ChatGpt>>();
+    let _guard = plan.gate.try_lock().map_err(|_| error("chatgpt_busy"))?;
+    let mut p = plan.load()?;
+    if p.grant.is_some() {
+        return Err(error("chatgpt_sign_out_first"));
+    }
+    plan.authorize(&mut p, true).await
+}

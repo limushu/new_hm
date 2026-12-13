@@ -9,6 +9,14 @@ import { emptyWorkspace, type CaseFile, type Material } from '../../../src/domai
 const calls: unknown[] = [];
 const savedTurns: { question: string; answer: string; refs: string[] }[] = [];
 let mainStatus = 'closed';
+const plan = {
+  account: null as string | null,
+  connected: false,
+  proxy: null as string | null,
+  detectedProxy: 'http://127.0.0.1:7888',
+  models: [] as { slug: string; display_name: string }[],
+  selected: null as string | null,
+};
 const stops = new Map<string, () => void>();
 const samples = [
   { id: 'file-a', name: '验收条件.docx', caseId: 'case-fixture', kind: 'file', deletedAt: null },
@@ -99,7 +107,7 @@ Object.assign(window, {
         return { label: '案卷材料目录', text: '验收条件.docx', total: 1, truncated: false };
       }
       if (name === 'model_catalog')
-        return ['zhihe-main', 'deepseek', 'openai', 'compatible'].map((id) => [
+        return ['zhihe-main', 'deepseek', 'openai', 'compatible', 'chatgpt'].map((id) => [
           id,
           {
             installed: true,
@@ -117,6 +125,29 @@ Object.assign(window, {
             collectReply: id === 'zhihe-main',
           },
         ]);
+      if (name === 'chatgpt_settings' || name === 'chatgpt_models') return { ...plan };
+      if (name === 'chatgpt_configure') {
+        plan.proxy = args.proxy as string | null;
+        if (args.selected) plan.selected = args.selected as string;
+        calls.push({ name, args });
+        return;
+      }
+      if (name === 'model_status' && args.provider === 'chatgpt')
+        return {
+          status: plan.connected ? 'ready' : 'configure',
+          model: plan.selected,
+          connection: plan.connected ? 'plan-connection' : null,
+        };
+      if (name === 'model_connect' && args.provider === 'chatgpt') {
+        Object.assign(plan, {
+          account: 'tester@example.test',
+          connected: true,
+          selected: 'plan-model',
+          models: [{ slug: 'plan-model', display_name: '测试模型' }],
+        });
+        calls.push({ name, args });
+        return;
+      }
       if (name === 'model_status')
         return args.provider === 'zhihe-main'
           ? {

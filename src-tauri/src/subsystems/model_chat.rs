@@ -3,6 +3,8 @@ use hm_application::model_chat::*;
 use hm_runtime::platform::{DriverError, DriverResult};
 use std::sync::Arc;
 use tauri::{AppHandle, Manager, WebviewWindow};
+#[cfg(windows)]
+pub(crate) mod chatgpt;
 mod completions;
 pub(crate) mod configuration;
 pub(crate) struct ModelCredentials(pub Box<dyn hm_runtime::platform::IdentityDriver>);
@@ -22,6 +24,12 @@ fn local(w: &WebviewWindow) -> DriverResult<()> {
 pub(crate) fn setup(app: &AppHandle) {
     use hm_application::model_chat::providers::profiles::ModelProvider::*;
     let mut drivers: Vec<Arc<dyn ModelDriver>> = vec![Arc::new(website::Website(app.clone()))];
+    #[cfg(windows)]
+    {
+        let plan = Arc::new(chatgpt::ChatGpt::new(app.clone()));
+        app.manage(plan.clone());
+        drivers.push(plan);
+    }
     for (id, p) in [
         ("deepseek", Deepseek),
         ("openai", Openai),

@@ -115,6 +115,33 @@ pub fn build(
     input: &Question,
     past: &[Past],
 ) -> DriverResult<Request> {
+    let config = chat::load(driver, p)?.ok_or_else(|| error("research_not_configured"))?;
+    if chat::describe(p, &config)?.connection != connection {
+        return Err(error("research_endpoint_expired"));
+    }
+    let mut messages = vec![json!({"role":"system","content":chat::BRIEF})];
+    messages.extend(messages_for_case(
+        store,
+        case_id,
+        input,
+        past,
+        p == ModelProvider::Openai,
+    )?);
+    Ok(Request {
+        config,
+        provider: p,
+        messages,
+    })
+}
+
+/// Validate case ownership, attachment digests and the context budget before serialization.
+pub fn messages_for_case(
+    store: &Store,
+    case_id: &str,
+    input: &Question,
+    past: &[Past],
+    originals: bool,
+) -> DriverResult<Vec<Value>> {
     if case_id == uuid::Uuid::nil().to_string() {
         if !input.files.is_empty() || past.iter().any(|t| !t.input.files.is_empty()) {
             return Err(error("research_attachment_invalid"));
@@ -124,14 +151,10 @@ pub fn build(
             .case_header(case_id)
             .map_err(crate::errors::core_error)?;
     }
-    let config = chat::load(driver, p)?.ok_or_else(|| error("research_not_configured"))?;
-    if chat::describe(p, &config)?.connection != connection {
-        return Err(error("research_endpoint_expired"));
-    }
     if past.len() > HISTORY_TURNS || input.question.trim().is_empty() {
         return Err(error("research_arguments_invalid"));
     }
-    let mut messages = vec![json!({"role":"system","content":chat::BRIEF})];
+    let mut messages = Vec::new();
     let mut all_bytes = 0;
     let mut text_bytes = 0;
     for (turn, answer) in past
@@ -150,7 +173,7 @@ pub fn build(
             if !seen.insert(&chosen.id) {
                 return Err(error("research_attachment_invalid"));
             }
-            let (meta, b) = file(store, case_id, &chosen.id, p == ModelProvider::Openai)?;
+            let (meta, b) = file(store, case_id, &chosen.id, originals)?;
             if &meta != chosen {
                 return Err(error("research_attachment_changed"));
             }
@@ -191,11 +214,7 @@ pub fn build(
             messages.push(json!({"role":"assistant","content":a}));
         }
     }
-    Ok(Request {
-        config,
-        provider: p,
-        messages,
-    })
+    Ok(messages)
 }
 
 #[derive(Default)]

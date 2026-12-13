@@ -183,3 +183,20 @@ export const officialChat: Connection = {
   profile: 'official-web',
   login: 'website',
 };
+
+export type ChatGptSettings = {
+  account: string | null;
+  connected: boolean;
+  proxy: string | null;
+  detectedProxy: string | null;
+  models: { slug: string; display_name: string }[];
+  selected: string | null;
+};
+export const chatGptPlan = {
+  settings: () => nativeInvoke<ChatGptSettings>('chatgpt_settings'),
+  configure: (proxy: string | null, selected: string | null) =>
+    nativeInvoke<void>('chatgpt_configure', { proxy, selected }),
+  models: () => nativeInvoke<ChatGptSettings>('chatgpt_models'),
+  usage: () => nativeInvoke<void>('chatgpt_usage'),
+  otherAccount: () => nativeInvoke<void>('chatgpt_other_account'),
+};

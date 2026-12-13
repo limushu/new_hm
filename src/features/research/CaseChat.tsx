@@ -41,6 +41,7 @@ import {
   type WorkDraft,
 } from './caseAssistant';
 import {
+  chatGptPlan,
   modelChat,
   modelHistory,
   officialChat,
@@ -573,6 +574,11 @@ export default function CaseChat({
             <strong>
               {service.label} · {statusText[status]}
             </strong>
+            {service.id === 'chatgpt' && status === 'ready' && (
+              <Button variant="ghost" onClick={() => void a.run(chatGptPlan.usage)}>
+                管理 ChatGPT 套餐用量
+              </Button>
+            )}
             {onServices && (
               <Button
                 variant="ghost"

@@ -6,6 +6,8 @@ import Select from '../../components/Select';
 import { useAction } from '../../components/useAction';
 import { nativeRuntime } from '../../services/repository';
 import { invoke, labels, modelProfile, status, type Provider } from './research';
+import { modelChat } from '../../services/modelChat';
+import ChatGptSettings from './ChatGptSettings';
 export function ConnectionDialog({
   onClose,
   initialProvider = 'zhihe',
@@ -20,6 +22,20 @@ export function ConnectionDialog({
   const [model, setModel] = useState('');
   const [current, setCurrent] = useState('');
   const a = useAction();
+  const [planAvailable, setPlanAvailable] = useState(initialProvider === 'chatgpt');
+  useEffect(() => {
+    let live = true;
+    if (nativeRuntime)
+      void modelChat
+        .catalog()
+        .then((rows) => {
+          if (live) setPlanAvailable(rows.some(([id, c]) => id === 'chatgpt' && c.installed));
+        })
+        .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
   useEffect(() => {
     let live = true;
     setCurrent('');
@@ -28,6 +44,7 @@ export function ConnectionDialog({
     setModel('');
     setModels([]);
     a.setError('');
+    if (provider === 'chatgpt') return;
     const q =
       provider === 'zhihe'
         ? status().then((v) => (v.configured ? '已连接' : ''))
@@ -49,6 +66,7 @@ export function ConnectionDialog({
       live = false;
     };
   }, [provider]);
+  if (provider === 'chatgpt') return <ChatGptSettings onClose={onClose} />;
   return (
     <Dialog
       title="研究服务"
@@ -86,11 +104,13 @@ export function ConnectionDialog({
           value={provider}
           onValueChange={(v) => setProvider(v as Provider)}
         >
-          {Object.entries(labels).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
+          {Object.entries(labels)
+            .filter(([k]) => k !== 'chatgpt' || planAvailable)
+            .map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
         </Select>
       </label>
       {provider === 'compatible' && (

@@ -8,6 +8,39 @@ async function openServices(page: Page) {
     await d.getByRole('button', { name: '切换模型与服务' }).click();
   } else await d.getByRole('button', { name: '服务选项' }).click();
 }
+test('ChatGPT 套餐连接独立保存代理并可在本案委托智合', async ({ page }) => {
+  await page.goto('/tests/ui/fixtures/research.html?newUser', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  await openServices(page);
+  await page.getByRole('combobox', { name: '研究服务', exact: true }).click();
+  await page.getByRole('option', { name: /ChatGPT/ }).click();
+  await page.getByRole('button', { name: '连接研究服务', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'ChatGPT 账号' });
+  await expect(settings.getByPlaceholder('http://127.0.0.1:7888')).toBeVisible();
+  await settings.getByLabel('ChatGPT 本机 HTTP 代理').fill('http://127.0.0.1:9001');
+  await settings.getByRole('button', { name: '使用 ChatGPT 登录' }).click();
+  await expect(settings.getByText(/tester@example.test/)).toBeVisible();
+  await settings.getByRole('button', { name: '保存连接' }).click();
+  const chat = page.getByRole('region', { name: 'ChatGPT · 个人套餐普通对话' });
+  await chat.getByRole('checkbox', { name: '先检索类案' }).check();
+  await chat.getByRole('button', { name: '连接研究服务' }).click();
+  await chat.getByLabel('普通对话问题').fill('检索虚构样案');
+  await chat.getByRole('button', { name: '发送给ChatGPT · 个人套餐' }).click();
+  await expect(chat.locator('.ca-answer')).toBeVisible();
+  const calls = (await page.evaluate(() => Reflect.get(window, 'researchCalls'))) as {
+    name: string;
+    args?: Record<string, unknown>;
+  }[];
+  expect(calls.find((c) => c.name === 'chatgpt_configure')?.args?.proxy).toBe(
+    'http://127.0.0.1:9001',
+  );
+  expect(calls.filter((c) => c.name === 'model_send').at(-1)?.args).toMatchObject({
+    provider: 'chatgpt',
+    researchProvider: 'zhihe-main',
+    caseId: 'case-fixture',
+    connection: 'plan-connection',
+  });
+});
 test('主模型可以单独委托远端研究并继续留在当前案件对话', async ({ page }) => {
   await page.goto('/tests/ui/fixtures/research.html?newUser', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: '案件助手', exact: true }).click();

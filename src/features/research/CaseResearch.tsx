@@ -22,6 +22,7 @@ import {
   labels,
   status,
   modelProfile,
+  primaryModels,
   type ModelProfile,
   type ModelProvider,
   primaryTool,
@@ -71,7 +72,7 @@ function ResearchSurface({
 }
 
 function chatProvider(id?: string) {
-  return (['deepseek', 'openai', 'compatible'] as const).find((p) => p === id);
+  return primaryModels.find((p) => p === id);
 }
 const primaryPreference = 'anjian.assistant.primaryProvider';
 function savedPrimary() {
@@ -239,7 +240,12 @@ export default function CaseResearch({
       modelProfile('openai'),
       modelProfile('compatible'),
       item ? invoke<string | null>('research_thread', { caseId: item.id }) : Promise.resolve(null),
-      modelChat.catalog(),
+      modelChat.catalog().then(async (catalog) => ({
+        catalog,
+        plan: catalog.some(([id, c]) => id === 'chatgpt' && c.installed)
+          ? await modelProfile('chatgpt')
+          : null,
+      })),
       embedded && !choseService.current
         ? modelHistory.list().catch((e) => {
             if (live) a.setError(String(e));
@@ -247,15 +253,16 @@ export default function CaseResearch({
           })
         : Promise.resolve([]),
     ])
-      .then(([s, d, o, shared, url, drivers, sessions]) => {
+      .then(([s, d, o, shared, url, { catalog: drivers, plan }, sessions]) => {
         if (!live) return;
-        setProfiles({ deepseek: d, openai: o, compatible: shared });
+        setProfiles({ deepseek: d, openai: o, compatible: shared, chatgpt: plan });
         setDrivers(Object.fromEntries(drivers));
         const c = {
           zhihe: s.configured ? '数字员工' : '',
           deepseek: d?.model ?? '',
           openai: o?.model ?? '',
           compatible: shared?.model ?? '',
+          chatgpt: plan?.model ?? '',
         };
         setConfigured(c);
         const latest = sessions.find(
@@ -267,7 +274,7 @@ export default function CaseResearch({
         else if (!choseService.current) {
           const web = drivers.some(([id, c]) => id === officialChat.id && c.installed);
           const selected = savedPrimary();
-          const preferred = (['deepseek', 'openai', 'compatible'] as const).find((k) => !!c[k]);
+          const preferred = primaryModels.find((k) => !!c[k]);
           const savedModel = chatProvider(selected ?? undefined);
           const primary =
             selected === officialChat.id && web
@@ -439,6 +446,7 @@ export default function CaseResearch({
                     </option>
                     {Object.entries(labels)
                       .filter(([k]) => !!item || k !== 'zhihe')
+                      .filter(([k]) => k !== 'chatgpt' || drivers[k]?.installed)
                       .map(([k, v]) => (
                         <option key={k} value={k}>
                           {v}

@@ -123,12 +123,20 @@ pub async fn research_files(
     app: AppHandle,
     case_id: String,
     ids: Vec<String>,
-    provider: ModelProvider,
+    provider: String,
 ) -> DriverResult<Vec<FilePreview>> {
+    let originals = app
+        .state::<hm_application::model_chat::ModelChat>()
+        .catalog()
+        .into_iter()
+        .find(|(id, _)| *id == provider)
+        .ok_or_else(|| error("research_model_invalid"))?
+        .1
+        .originals;
     tauri::async_runtime::spawn_blocking(move || {
         let cell = app.state::<crate::AppState>();
         let store = cell.0.lock()?;
-        conversation::preview(&store, &case_id, &ids, provider)
+        conversation::inspect_files(&store, &case_id, &ids, originals)
     })
     .await
     .map_err(|_| error("research_unavailable"))?

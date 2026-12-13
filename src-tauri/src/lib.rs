@@ -320,6 +320,16 @@ pub fn run() {
             subsystems::sync::sync_apply_pending,
             subsystems::sync::sync_resolve,
             subsystems::model_chat::model_catalog,
+            #[cfg(windows)]
+            subsystems::model_chat::chatgpt::chatgpt_settings,
+            #[cfg(windows)]
+            subsystems::model_chat::chatgpt::chatgpt_configure,
+            #[cfg(windows)]
+            subsystems::model_chat::chatgpt::chatgpt_models,
+            #[cfg(windows)]
+            subsystems::model_chat::chatgpt::chatgpt_usage,
+            #[cfg(windows)]
+            subsystems::model_chat::chatgpt::chatgpt_other_account,
             subsystems::model_chat::model_context_budget,
             subsystems::model_chat::model_history_list,
             subsystems::model_chat::model_pending_turn,

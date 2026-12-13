@@ -8,6 +8,8 @@ mod windows;
 use hm_runtime::platform::{DocumentDriver, ExternalOpenDriver, HostDriver, LocalFilesystemDriver};
 use hm_runtime::RuntimeManifest;
 use std::sync::Arc;
+#[cfg(windows)]
+pub(crate) use windows::identity::receive_callback;
 
 pub struct NativeDrivers {
     pub host: Arc<dyn HostDriver>,

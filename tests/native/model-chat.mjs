@@ -237,7 +237,20 @@ try {
   assert.equal(original.size, Buffer.byteLength('青竹'.repeat(1600) + '文件末尾验收代号-山茶七一'));
   await assert.rejects(() => invoke('model_original_file', { caseId: 'other-case', id: material }));
   const catalog = Object.fromEntries(await invoke('model_catalog'));
-  assert.deepEqual(Object.keys(catalog).sort(), ['compatible', 'deepseek', 'openai', 'zhihe-main']);
+  assert.deepEqual(Object.keys(catalog).sort(), [
+    'chatgpt',
+    'compatible',
+    'deepseek',
+    'openai',
+    'zhihe-main',
+  ]);
+  assert.equal(catalog.chatgpt.history, 'messages');
+  const accountSettings = await invoke('chatgpt_settings');
+  assert.equal(typeof accountSettings.connected, 'boolean');
+  assert.ok(!Object.keys(accountSettings).some((k) => /token|grant|secret/i.test(k)));
+  await assert.rejects(() =>
+    invoke('chatgpt_configure', { proxy: 'https://example.com/proxy', selected: null }),
+  );
   assert.equal(catalog['zhihe-main'].history, 'providerSession');
   assert.equal(catalog.compatible.history, 'messages');
   assert.equal((await invoke('model_status', { provider: 'zhihe-main' })).status, 'closed');
