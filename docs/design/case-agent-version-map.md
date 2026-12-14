@@ -1,6 +1,6 @@
 # 案笺版本与需求地图
 
-了解系统分层、设计选择与任务怎样运行，见[案笺 Agent 总体架构](agent-architecture.md)。想看检索与原件操作，见[查卷与证据示例](case-agent-flow.md)。
+了解系统分层、设计选择与任务怎样运行，见[案笺 Agent 总体架构评审稿](https://github.com/limushu/new_hm/blob/5d328d71f9ef17a092106d6e25382cefb2b05e6b/docs/design/agent-architecture.md)。想看检索与原件操作，见[查卷与证据示例](https://github.com/limushu/new_hm/blob/5d328d71f9ef17a092106d6e25382cefb2b05e6b/docs/design/case-agent-flow.md)。
 
 ## Windows 1.10.25
 
