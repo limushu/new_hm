@@ -1,7 +1,7 @@
 {
   "name": "hm-workspace",
   "private": true,
-  "version": "1.10.23",
+  "version": "1.10.24",
   "type": "module",
   "scripts": {
     "tauri": "tauri",
@@ -12,7 +12,7 @@
     "preview": "vite preview --host 127.0.0.1",
     "desktop:dev": "tauri dev",
     "desktop:build": "node scripts/build-desktop.mjs",
-    "check": "tsc -b && cargo fmt --all -- --check",
+    "check": "tsc -b && cargo fmt --all -- --check && node scripts/check-subsystem-boundaries.mjs",
     "format": "prettier --write src tests scripts supabase *.ts *.json index.html .github/workflows/*.yml src-tauri/*.json src-tauri/capabilities/*.json",
     "format:check": "prettier --check src tests scripts supabase *.ts *.json index.html .github/workflows/*.yml src-tauri/*.json src-tauri/capabilities/*.json",
     "check:mobile-boundaries": "node scripts/check-mobile-boundaries.mjs",
@@ -59,6 +59,8 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
     "fflate": "^0.8.2",
+    "jsqr": "1.4.0",
+    "pngjs": "7.0.0",
     "prettier": "3.6.2",
     "typescript": "^7.0.2",
     "vite": "^8.3.4",

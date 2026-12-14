@@ -8,6 +8,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { chromium, expect } from '@playwright/test';
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import { verifyWebReply, verifyWebsiteResume, verifyDelegatedResearch } from './zhihe-webview.mjs';
+import { verifyLivePairing, verifyAgentAutomations } from './agent-automations.mjs';
+import { longWordReview } from './long-word-review.mjs';
 if (process.platform !== 'win32') throw Error('Windows test required');
 const testParent = resolve(process.env.ANJIAN_NATIVE_VERIFY_DIR || '.local');
 mkdirSync(testParent, { recursive: true });
@@ -18,6 +20,7 @@ writeFileSync(join(root, '.portable'), 'isolated smoke workspace');
 mkdirSync(join(root, 'branding'));
 copyFileSync(resolve('src-tauri/icons/icon.ico'), join(root, 'branding/hm-mark.ico'));
 const prompts = [];
+const longReview = longWordReview();
 const originalParagraphs = [
   '约定交货日为三月十日。',
   '送货单记载六台设备。',
@@ -34,12 +37,15 @@ const loopback = createServer(async (req, res) => {
     return;
   }
   try {
+    req.setEncoding('utf8');
     let body = '';
     for await (const chunk of req) body += chunk;
     const payload = JSON.parse(body);
     prompts.push(payload.messages);
     const last = payload.messages.at(-1).content;
     let answer = prompts.length === 1 ? '收到青竹' : '青竹';
+    answer = longReview.reply(last) ?? answer;
+    if (last.includes('自动化验收：核对凭证')) answer = '核对完成';
     if (last.includes('验收六处原生批注')) {
       assert.ok(originalParagraphs.every((p) => last.includes(p)));
       answer = JSON.stringify({
@@ -269,9 +275,11 @@ try {
   await expect(welcome).toHaveCount(0);
   const scheduleNav = page
     .locator('.sidebar nav')
-    .getByRole('button', { name: '定时任务', exact: true });
+    .getByRole('button', { name: '自动化任务', exact: true });
   await scheduleNav.click();
-  const schedulePage = page.getByRole('region', { name: '定时任务', exact: true });
+  const schedulePage = page.getByRole('region', { name: '自动化任务', exact: true });
+  await schedulePage.getByRole('button', { name: '任务模板' }).click();
+  await schedulePage.getByRole('button', { name: '每日待办摘要', exact: true }).click();
   await expect(schedulePage.getByRole('button', { name: '绑定手机号' })).toBeVisible();
   await schedulePage.getByRole('button', { name: '编辑时间' }).click();
   const scheduleEditor = page.getByRole('dialog', { name: '编辑执行时间' });
@@ -291,6 +299,7 @@ try {
   assert.deepEqual(manualDigest.deliveries, []);
   const wechat = schedulePage.getByRole('region', { name: '个人微信提醒', exact: true });
   await expect(wechat.getByRole('button', { name: '扫码连接微信' })).toBeVisible();
+  if (process.env.ANJIAN_LIVE_PAIR_QR === '1') await verifyLivePairing(page, wechat);
   assert.deepEqual(await invoke('personal_wechat', { request: { action: 'status' } }), {
     paired: false,
     enabled: false,
@@ -763,6 +772,8 @@ try {
     await verifyWebsiteResume(reopened, root);
     await verifyDelegatedResearch(page, reopened, root, originalName, source, invoke);
   }
+  await verifyAgentAutomations(page, invoke, id);
+  await longReview.verify(page, invoke, id, root);
   console.log(
     'PASS: archived drop, case mention, desktop coverage, actual process restart and continued original API session.',
   );

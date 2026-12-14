@@ -12,13 +12,22 @@ pub fn read(store: &Store, case: &str, id: &str) -> DriverResult<(FileRef, Vec<u
     }
     let path = store.material_path(id).map_err(crate::errors::core_error)?;
     let file = std::fs::File::open(path).map_err(|_| err("research_attachment_invalid"))?;
-    const LIMIT: u64 = 8 * 1024 * 1024;
+    let word = item.name.to_ascii_lowercase().ends_with(".docx");
+    let limit = if word {
+        hm_core::word_comments::MAX_WORD_BYTES
+    } else {
+        super::context::ATTACHMENT_BYTES as u64
+    };
     let mut bytes = Vec::new();
-    file.take(LIMIT + 1)
+    file.take(limit + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| err("research_attachment_invalid"))?;
-    if bytes.len() as u64 > LIMIT {
-        return Err(err("research_attachment_large"));
+    if bytes.len() as u64 > limit {
+        return Err(err(if word {
+            "word_review_file_large"
+        } else {
+            "model_upload_batch_large"
+        }));
     }
     if bytes.is_empty() {
         return Err(err("research_attachment_empty"));

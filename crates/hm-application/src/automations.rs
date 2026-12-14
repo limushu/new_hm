@@ -1,4 +1,6 @@
 //! Persisted, device-local schedules. The host supplies the clock and the current workspace.
+pub mod agent_tasks;
+mod calendar;
 pub mod personal;
 mod sms;
 mod subscriptions;
@@ -62,6 +64,7 @@ impl ScheduledTasks {
         db.execute_batch(sms::SCHEMA)?;
         db.execute_batch(subscriptions::SCHEMA)?;
         personal::initialize(&db)?;
+        db.execute_batch(agent_tasks::SCHEMA)?;
         Ok(Self(db))
     }
     fn schedule(db: &Connection) -> Result<Schedule> {

@@ -1,160 +1,400 @@
-import { useState } from 'react';
-import { CalendarClock, Clock3, Pause, Play, SlidersHorizontal } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ArrowUpRight,
+  CalendarClock,
+  ChevronDown,
+  ChevronRight,
+  Clock3,
+  ListChecks,
+  Pencil,
+  Plus,
+  Search,
+  X,
+} from 'lucide-react';
 import PageHeader from '../../components/PageHeader';
 import Button from '../../components/Button';
-import Dialog from '../../components/Dialog';
 import { useAction } from '../../components/useAction';
-import { scheduledTasks, type SmsState } from '../../platform/scheduledTasks';
-import { Report, useDailyDigest } from './DigestReport';
-import SmsSubscription from './SmsSubscription';
-import PersonalWechat from './PersonalWechat';
-import './automations.css';
+import type { CaseFile } from '../../domain/types';
+import {
+  agentTasks,
+  type AgentTask,
+  type AgentRun,
+  type TaskState,
+} from '../../platform/agentTasks';
 import { errorMessage } from '../../services/errors';
-import { useSubsystems } from '../../platform/SubsystemProvider';
-import { supports } from '../../platform/subsystems';
+import { useDailyDigest } from './DigestReport';
+import DailyDigestPanel from './DailyDigestPanel';
+import TaskEditor, { repeatNames } from './TaskEditor';
+import { generalChatId } from '../research/caseAssistant';
+import './automations.css';
+import './task-workspace.css';
 
-const deliveryNames: Record<SmsState, string> = {
-  queued: '短信待发送',
-  accepted: '短信已受理，等待送达',
-  checking: '正在核对短信回执',
-  delivered: '短信已送达',
-  failed: '短信投递失败',
-  expired: '已错过短信发送时间',
-  canceled: '已停止短信投递',
-  unconfirmed: '短信送达未确认',
+const filters = { active: '已开启', paused: '已暂停', ended: '已结束', all: '全部' };
+type Pane = { kind: 'daily' | 'new' } | { kind: 'detail' | 'edit'; id: string };
+const runLabels: Record<AgentRun['state'], string> = {
+  running: '执行中',
+  complete: '已完成',
+  length: '已到输出上限',
+  waiting: '等待你回复',
+  interrupted: '已中断',
+  failed: '执行失败',
 };
+const when = (seconds: number) =>
+  new Date(seconds * 1000).toLocaleString('zh-CN', {
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+const weekday = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+function timing(t: AgentTask) {
+  const c = t.spec.calendar;
+  const prefix =
+    c.repeat === 'once'
+      ? c.date
+      : c.repeat === 'weekly'
+        ? '每' + weekday[new Date(c.date + 'T12:00:00').getDay()]
+        : repeatNames[c.repeat];
+  return prefix + ' ' + c.time.slice(0, 5) + (c.zone === 'system' ? '' : ' UTC' + c.zone);
+}
 export default function ScheduledTasksPage({
-  liveCases,
+  cases,
   openCase,
+  openSession,
 }: {
-  liveCases: Set<string>;
+  cases: CaseFile[];
   openCase: (id: string) => void;
+  openSession: (run: AgentRun) => void;
 }) {
-  const { data, update, issue } = useDailyDigest();
-  const { manifest } = useSubsystems();
-  const action = useAction();
-  const [draft, setDraft] = useState<string>(),
-    [notice, setNotice] = useState('');
-  const schedule = data?.schedule;
+  const digest = useDailyDigest();
+  const [items, setItems] = useState<AgentTask[]>([]),
+    [runs, setRuns] = useState<AgentRun[]>([]);
+  const [filter, setFilter] = useState<keyof typeof filters>('active'),
+    [query, setQuery] = useState(''),
+    [pane, setPane] = useState<Pane>();
+  const [issue, setIssue] = useState(''),
+    [loading, setLoading] = useState(true),
+    [menu, setMenu] = useState(false);
+  const action = useAction(),
+    rev = useRef(0),
+    menuRoot = useRef<HTMLDivElement>(null),
+    newButton = useRef<HTMLDivElement>(null);
+  const focused = pane && 'id' in pane ? pane.id : undefined;
+  const refresh = useCallback(async () => {
+    const seq = ++rev.current;
+    try {
+      const [tasks, history] = await Promise.all([
+        agentTasks.list(),
+        focused ? agentTasks.runs(focused) : Promise.resolve([]),
+      ]);
+      if (seq === rev.current) {
+        setItems(tasks);
+        setRuns(history);
+        setIssue('');
+      }
+    } catch (e) {
+      if (seq === rev.current) setIssue(errorMessage(e));
+    } finally {
+      if (seq === rev.current) setLoading(false);
+    }
+  }, [focused]);
+  useEffect(() => {
+    setRuns([]);
+    void refresh();
+    const stop = agentTasks.watch(() => {
+      void refresh();
+      window.dispatchEvent(new Event('anjian:chat-history-changed'));
+    });
+    window.addEventListener('focus', refresh);
+    return () => {
+      ++rev.current;
+      window.removeEventListener('focus', refresh);
+      void stop.then(
+        (off) => off(),
+        () => {},
+      );
+    };
+  }, [refresh]);
+  useEffect(() => {
+    if (!menu) return;
+    const outside = (e: PointerEvent) => {
+      if (!menuRoot.current?.contains(e.target as Node)) setMenu(false);
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenu(false);
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [menu]);
+  const close = () => {
+    setPane(undefined);
+    newButton.current?.querySelector('button')?.focus();
+  };
+  const open = (p: Pane) => {
+    setMenu(false);
+    setPane(p);
+  };
+  const task = items.find((t) => t.id === focused);
+  const label = (id: string) =>
+    cases.find((c) => c.id === id)?.title ||
+    (id === generalChatId ? '独立工作区' : '案件已移出工作区');
+  const matches = (state: TaskState, text: string) =>
+    (filter === 'all' || state === filter) &&
+    text.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
+  const visible = items.filter((t) =>
+    matches(t.state, t.spec.name + ' ' + t.spec.prompt + ' ' + label(t.spec.caseId)),
+  );
+  const daily = digest.data?.schedule;
+  const showDaily =
+    !!daily && matches(daily.enabled ? 'active' : 'paused', '每日待办摘要 微信 短信');
   return (
-    <section aria-label="定时任务" className="workspace-page automation-page">
-      <PageHeader title="定时任务" />
-      {!data && !issue && <p role="status">正在读取任务…</p>}
-      {(issue || action.error || data?.backgroundError) && (
-        <p className="error-message" role="alert">
-          {action.error || issue || errorMessage(data?.backgroundError)}
-        </p>
-      )}
-      {data && schedule && (
-        <>
-          <article className="automation-plan">
-            <div className="automation-row">
-              <div className="automation-title">
-                <span className="automation-symbol">
-                  <CalendarClock />
-                </span>
-                <div>
-                  <h2>每日待办摘要</h2>
-                  <p>汇总各案件中尚未完成的待办。</p>
+    <section aria-label="自动化任务" className={'task-workspace' + (pane ? ' with-pane' : '')}>
+      <div className="task-main">
+        <div className="task-list-wrap">
+          <PageHeader
+            title="自动化任务"
+            actions={
+              <div className="task-new" ref={menuRoot}>
+                <div className="task-split" ref={newButton}>
+                  <Button icon={Plus} onClick={() => open({ kind: 'new' })}>
+                    新建
+                  </Button>
+                  <Button
+                    aria-label="任务模板"
+                    aria-expanded={menu}
+                    icon={ChevronDown}
+                    onClick={() => setMenu((v) => !v)}
+                  />
                 </div>
-              </div>
-              <Button icon={SlidersHorizontal} onClick={() => setDraft(schedule.time)}>
-                编辑时间
-              </Button>
-            </div>
-            <dl className="automation-facts">
-              <div>
-                <dt>执行计划</dt>
-                <dd>每天 {schedule.time}</dd>
-              </div>
-              <div>
-                <dt>下次执行 · 本机时间</dt>
-                <dd>{schedule.enabled ? data.nextRun || '等待调度' : '已暂停'}</dd>
-              </div>
-            </dl>
-            <div className="automation-actions">
-              <Button
-                variant={schedule.enabled ? 'secondary' : 'primary'}
-                icon={schedule.enabled ? Pause : Play}
-                disabled={action.busy}
-                onClick={() =>
-                  void action.run(async () => {
-                    update(await scheduledTasks.configure(!schedule.enabled, schedule.time));
-                    setNotice(schedule.enabled ? '每日任务已暂停。' : '每日任务已启用。');
-                  })
-                }
-              >
-                {schedule.enabled ? '暂停任务' : '启用任务'}
-              </Button>
-              <Button
-                variant="ghost"
-                disabled={action.busy}
-                onClick={() =>
-                  void action.run(async () => {
-                    update(await scheduledTasks.run());
-                    setNotice('已生成本机摘要。');
-                  })
-                }
-              >
-                立即生成
-              </Button>
-            </div>
-            <p className="automation-help">
-              案笺打开或在托盘时执行，当天再次打开会补做。立即生成只更新本机记录。
-            </p>
-          </article>
-          {supports(manifest, 'personal-wechat') && <PersonalWechat schedule={schedule} />}
-          {supports(manifest, 'account-login') && <SmsSubscription data={data} update={update} />}
-          <section className="automation-history" aria-label="运行记录">
-            <div className="automation-row">
-              <h2>运行记录</h2>
-              <small>最近 14 个执行日</small>
-            </div>
-            {data.runs.length ? (
-              data.runs.map((run) => {
-                const delivery = data.deliveries.find((d) => d.day === run.day);
-                return (
-                  <div key={run.day} className="automation-run">
-                    <Report report={run} openCase={openCase} liveCases={liveCases} />
-                    <small>{delivery ? deliveryNames[delivery.state] : '已生成摘要'}</small>
+                {menu && (
+                  <div className="task-menu">
+                    <button onClick={() => open({ kind: 'daily' })}>
+                      <ListChecks />
+                      每日待办摘要
+                    </button>
                   </div>
-                );
-              })
-            ) : (
-              <div className="automation-empty">
-                <Clock3 />
-                <p>还没有运行记录。点击「立即生成」可以先查看今天的摘要。</p>
+                )}
               </div>
-            )}
-          </section>
-          {notice && (
-            <p className="field-hint" role="status">
-              {notice}
+            }
+          />
+          <div className="task-filters" role="group" aria-label="任务状态">
+            {(Object.keys(filters) as (keyof typeof filters)[]).map((k) => (
+              <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}>
+                {filters[k]}
+              </button>
+            ))}
+          </div>
+          <label className="task-search">
+            <Search aria-hidden="true" />
+            <input
+              aria-label="搜索自动化任务"
+              type="search"
+              placeholder="搜索自动化任务"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+          {(issue || digest.issue) && (
+            <p className="error-message" role="alert">
+              {issue || digest.issue} <button onClick={() => void refresh()}>重试</button>
             </p>
           )}
-          {draft !== undefined && (
-            <Dialog
-              title="编辑执行时间"
-              onClose={() => setDraft(undefined)}
-              submitLabel="保存时间"
-              submitDisabled={!draft}
-              onSubmit={async () => {
-                update(await scheduledTasks.configure(schedule.enabled, draft));
-                setNotice('已保存执行时间。');
-              }}
-            >
-              <label>
-                每天执行的本机时间
-                <input
-                  required
-                  type="time"
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                />
-              </label>
-            </Dialog>
+          {loading && (
+            <p className="field-hint" role="status">
+              正在读取任务…
+            </p>
           )}
-        </>
+          {showDaily && daily && (
+            <button
+              className={'task-list-row' + (pane?.kind === 'daily' ? ' selected' : '')}
+              onClick={() => open({ kind: 'daily' })}
+            >
+              <span className="task-icon">
+                <ListChecks />
+              </span>
+              <span>
+                <strong>每日待办摘要</strong>
+                <small>每天 {daily.time} · 全部案件</small>
+              </span>
+              <span className="task-row-status">{daily.enabled ? '已开启' : '已暂停'}</span>
+              <ChevronRight />
+            </button>
+          )}
+          {visible.map((t) => (
+            <button
+              key={t.id}
+              className={'task-list-row' + (focused === t.id ? ' selected' : '')}
+              onClick={() => open({ kind: 'detail', id: t.id })}
+            >
+              <span className="task-icon">
+                <Clock3 />
+              </span>
+              <span>
+                <strong>{t.spec.name}</strong>
+                <small>
+                  {timing(t)} · {label(t.spec.caseId)}
+                </small>
+              </span>
+              <span className="task-row-status">{filters[t.state]}</span>
+              <ChevronRight />
+            </button>
+          ))}
+          {!loading && !issue && !digest.issue && !visible.length && !showDaily && (
+            <div className="task-empty">
+              <span className="task-empty-icon">
+                <CalendarClock />
+              </span>
+              <p>
+                {query.trim()
+                  ? '没有找到匹配的任务'
+                  : filter === 'all'
+                    ? '还没有自动化任务'
+                    : '没有' + filters[filter] + '的自动化任务'}
+              </p>
+              {query.trim() ? (
+                <Button onClick={() => setQuery('')}>清除搜索</Button>
+              ) : (
+                <Button onClick={() => open({ kind: 'new' })}>新建自动化任务</Button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+      {pane && (
+        <aside
+          className="task-pane"
+          aria-label={
+            pane.kind === 'new'
+              ? '新建自动化任务'
+              : pane.kind === 'edit'
+                ? '编辑自动化任务'
+                : '任务详情'
+          }
+        >
+          <header className="task-pane-head">
+            <h2>
+              {pane.kind === 'new'
+                ? '新建自动化任务'
+                : pane.kind === 'edit'
+                  ? '编辑自动化任务'
+                  : pane.kind === 'daily'
+                    ? '每日待办摘要'
+                    : '任务详情'}
+            </h2>
+            <Button variant="ghost" icon={X} aria-label="关闭任务面板" onClick={close} />
+          </header>
+          {(pane.kind === 'new' || (pane.kind === 'edit' && task)) && (
+            <TaskEditor
+              key={pane.kind + (focused ?? '')}
+              task={pane.kind === 'edit' ? task : undefined}
+              cases={cases}
+              close={close}
+              saved={async (id) => {
+                setQuery('');
+                setFilter('all');
+                open({ kind: 'detail', id });
+                await refresh();
+              }}
+            />
+          )}
+          {pane.kind === 'daily' && (
+            <div className="task-fields">
+              <DailyDigestPanel
+                liveCases={new Set(cases.map((c) => c.id))}
+                openCase={openCase}
+                digest={digest}
+              />
+            </div>
+          )}
+          {pane.kind === 'detail' && task && (
+            <div className="task-fields task-info">
+              <div className="task-title">
+                <h3>{task.spec.name}</h3>
+                <Button
+                  icon={Pencil}
+                  variant="ghost"
+                  aria-label="编辑任务"
+                  onClick={() => open({ kind: 'edit', id: task.id })}
+                />
+              </div>
+              <p className="task-prompt">{task.spec.prompt}</p>
+              <dl>
+                <div>
+                  <dt>工作区</dt>
+                  <dd>{label(task.spec.caseId)}</dd>
+                </div>
+                <div>
+                  <dt>执行位置</dt>
+                  <dd>{task.spec.reuse ? '新建会话并复用' : '每次新建会话'}</dd>
+                </div>
+                <div>
+                  <dt>执行计划</dt>
+                  <dd>{timing(task)}</dd>
+                </div>
+                <div>
+                  <dt>下次执行 · 本机时间</dt>
+                  <dd>
+                    {task.state === 'active' && task.nextAt
+                      ? when(task.nextAt)
+                      : filters[task.state]}
+                  </dd>
+                </div>
+              </dl>
+              <div className="automation-actions">
+                <Button
+                  disabled={action.busy || runs.some((r) => r.state === 'running')}
+                  onClick={() =>
+                    void action.run(async () => {
+                      await agentTasks.run(task.id);
+                      await refresh();
+                    })
+                  }
+                >
+                  立即运行
+                </Button>
+                {task.state !== 'ended' && (
+                  <Button
+                    variant="ghost"
+                    disabled={action.busy}
+                    onClick={() =>
+                      void action.run(async () => {
+                        await agentTasks.enable(task.id, task.state === 'paused');
+                        await refresh();
+                      })
+                    }
+                  >
+                    {task.state === 'active' ? '暂停任务' : '恢复任务'}
+                  </Button>
+                )}
+              </div>
+              {action.error && (
+                <p role="alert" className="error-message">
+                  {action.error}
+                </p>
+              )}
+              <h4>运行记录</h4>
+              {!runs.length && <p className="field-hint">首次执行后，结果会出现在这里。</p>}
+              {runs.map((r) => (
+                <div className="task-run" key={r.id}>
+                  <div>
+                    <strong>{runLabels[r.state]}</strong>
+                    <small>{when(r.started)}</small>
+                    {r.issue && <p>{errorMessage(r.issue)}</p>}
+                  </div>
+                  {r.session && (
+                    <Button variant="ghost" icon={ArrowUpRight} onClick={() => openSession(r)}>
+                      打开会话
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </aside>
       )}
     </section>
   );

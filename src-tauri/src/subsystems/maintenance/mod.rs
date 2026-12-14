@@ -18,6 +18,20 @@ pub(super) fn setup(
     app: &mut tauri::App,
     workers: &hm_runtime::WorkerScope,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let task_app = app.handle().clone();
+    workers.spawn_periodic(
+        std::time::Duration::from_secs(3),
+        std::time::Duration::from_secs(10),
+        move || {
+            let problem = super::automations::tasks::due(&task_app)
+                .err()
+                .unwrap_or_default();
+            super::health::report(
+                &task_app,
+                BTreeMap::from([("automationTaskError".into(), problem)]),
+            );
+        },
+    )?;
     let handle = app.handle().clone();
     workers.spawn_periodic(
         std::time::Duration::ZERO,

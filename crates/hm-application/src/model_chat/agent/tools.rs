@@ -17,15 +17,12 @@ pub trait CaseReader: Send + Sync {
 impl CaseReader for WorkspaceCell {
     fn review_target(&self, case: &str, id: &str) -> DriverResult<(super::super::FileRef, String)> {
         let store = self.lock()?;
-        let (target, _) = super::super::originals::read(&store, case, id)?;
+        let (target, bytes) = super::super::originals::read(&store, case, id)?;
         if !target.name.to_ascii_lowercase().ends_with(".docx") {
             return Err(super::super::err("word_comment_target"));
         }
-        let (_, _, body) = store.read_case_attachment(case, id).map_err(core_error)?;
-        Ok((
-            target,
-            String::from_utf8(body).map_err(|_| super::super::err("word_comment_format"))?,
-        ))
+        let text = Store::word_review_text(&bytes).map_err(core_error)?;
+        Ok((target, text))
     }
     fn preview_word(
         &self,

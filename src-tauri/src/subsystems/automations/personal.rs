@@ -1,5 +1,5 @@
 //! Assemble the local schedule, per-workspace consent, model tool and device transport.
-use super::{local, Automations};
+use super::{local, workspace_owner as owner, Automations};
 use crate::platforms::NativeDrivers;
 use crate::subsystems::{identity::verified, sync::SyncState};
 use hm_application::{
@@ -37,13 +37,6 @@ fn driver(app: &AppHandle) -> Result<Arc<dyn PersonalInboxDriver>, String> {
         .personal_inbox
         .clone()
         .ok_or_else(|| "personal_wechat_unavailable".into())
-}
-pub(super) fn owner(app: &AppHandle) -> Result<String, String> {
-    let id = verified(app, |s| s.local_account_id()).map_err(|e| e.code)?;
-    let sync = app.state::<SyncState>();
-    let owner = id.unwrap_or_else(|| "local".into());
-    sync.check_digest_owner(&owner).map_err(|e| e.code)?;
-    Ok(owner)
 }
 fn status(app: &AppHandle) -> Result<Value, String> {
     let d = driver(app)?;

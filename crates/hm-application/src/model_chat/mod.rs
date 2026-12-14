@@ -8,6 +8,7 @@ pub mod documents;
 pub mod excerpt;
 pub mod history;
 mod jobs;
+mod scheduled;
 pub use jobs::PendingTurn;
 pub mod originals;
 pub mod providers;
@@ -263,6 +264,7 @@ impl ModelChat {
         } else {
             None
         };
+        let mut review_sections = None;
         let review = if let Some((file, body)) = review {
             if incoming
                 .input
@@ -277,10 +279,14 @@ impl ModelChat {
                 return Err(err("word_edit_single_target"));
             }
             incoming.input.files.clear();
-            let instruction = incoming
-                .display
-                .as_ref()
-                .map_or(incoming.input.question.as_str(), |d| d.question.as_str());
+            let instruction = incoming.input.question.as_str();
+            let (body, sections) = agent::ReviewSections::prepare(
+                instruction,
+                body,
+                cap.history,
+                incoming.edit_material.is_some(),
+            )?;
+            review_sections = sections;
             incoming.input.question =
                 format!("{instruction}\n\n本机读取《{}》正文\n{body}", file.name);
             Some(file)
@@ -408,6 +414,7 @@ impl ModelChat {
                     instruction,
                 );
                 run.allow_case_reads = incoming.case_agent;
+                run.review_sections = review_sections;
                 if let Some(route) = delegated {
                     run.delegate(route, &incoming.input);
                 }

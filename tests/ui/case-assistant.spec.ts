@@ -77,7 +77,7 @@ test('同一会话内完成选择、继续追问并从失效的旧回执恢复',
   await chat.getByLabel('继续追问').fill('旧回执');
   await chat.getByRole('button', { name: '发送给智合' }).click();
   await page.evaluate(() => Reflect.set(window, 'missingReceipt', true));
-  await chat.getByRole('button', { name: '取回上次答复' }).click();
+  await expect(chat.getByRole('log').getByRole('alert')).toContainText('当前会话没有待接收的答复');
   await chat.getByLabel('继续追问').fill('继续工作');
   await expect(chat.getByRole('button', { name: '发送给智合' })).toBeEnabled();
   await expect(chat.getByText('查看智合工作台')).toHaveCount(0);

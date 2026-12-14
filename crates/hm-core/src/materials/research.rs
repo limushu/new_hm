@@ -1,6 +1,7 @@
+use crate::word_comments::MAX_WORD_BYTES;
 use crate::{Error, Result, Store};
 use quick_xml::{events::Event, Reader};
-use std::io::Read;
+use std::io::{Cursor, Read, Seek};
 
 const MAX_FILE: u64 = 8 * 1024 * 1024;
 fn invalid() -> Error {
@@ -11,25 +12,29 @@ fn too_large() -> Error {
 }
 
 impl Store {
+    pub fn word_review_text(bytes: &[u8]) -> Result<String> {
+        read_word_body(Cursor::new(bytes))
+    }
+
     pub fn validate_word_original(bytes: &[u8]) -> Result<()> {
-        if bytes.len() > 32 * 1024 * 1024 {
-            return Err(too_large());
+        if bytes.len() as u64 > MAX_WORD_BYTES {
+            return Err(Error::Validation("word_review_file_large".into()));
         }
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|_| invalid())?;
         if !zip.file_names().any(|n| n == "[Content_Types].xml") {
             return Err(invalid());
         }
         let entry = zip.by_name("word/document.xml").map_err(|_| invalid())?;
-        if entry.size() > 32 * 1024 * 1024 {
-            return Err(too_large());
+        if entry.size() > MAX_WORD_BYTES {
+            return Err(Error::Validation("word_review_xml_large".into()));
         }
         let mut xml = Vec::new();
         entry
-            .take(32 * 1024 * 1024 + 1)
+            .take(MAX_WORD_BYTES + 1)
             .read_to_end(&mut xml)
             .map_err(|_| invalid())?;
-        if xml.len() > 32 * 1024 * 1024 {
-            return Err(too_large());
+        if xml.len() as u64 > MAX_WORD_BYTES {
+            return Err(Error::Validation("word_review_xml_large".into()));
         }
         let mut parser = Reader::from_reader(xml.as_slice());
         let mut document = false;
@@ -77,24 +82,14 @@ impl Store {
             ));
         }
         let f = std::fs::File::open(self.material_path(id)?)?;
+        if ext == "docx" {
+            if f.metadata()?.len() > MAX_WORD_BYTES {
+                return Err(Error::Validation("word_review_file_large".into()));
+            }
+            return Ok((item.name, "text/plain", read_word_body(f)?.into_bytes()));
+        }
         if f.metadata()?.len() > MAX_FILE {
             return Err(too_large());
-        }
-        if ext == "docx" {
-            let mut zip = zip::ZipArchive::new(f).map_err(|_| invalid())?;
-            let entry = zip.by_name("word/document.xml").map_err(|_| invalid())?;
-            if entry.size() > MAX_FILE {
-                return Err(too_large());
-            }
-            let mut xml = String::new();
-            entry
-                .take(MAX_FILE + 1)
-                .read_to_string(&mut xml)
-                .map_err(|_| invalid())?;
-            if xml.len() as u64 > MAX_FILE {
-                return Err(too_large());
-            }
-            return Ok((item.name, "text/plain", word_body(&xml)?.into_bytes()));
         }
         let mut bytes = Vec::new();
         f.take(MAX_FILE + 1).read_to_end(&mut bytes)?;
@@ -112,6 +107,25 @@ impl Store {
         };
         Ok((item.name, mime, bytes))
     }
+}
+
+fn read_word_body(source: impl Read + Seek) -> Result<String> {
+    let mut archive = zip::ZipArchive::new(source).map_err(|_| invalid())?;
+    let document = archive
+        .by_name("word/document.xml")
+        .map_err(|_| invalid())?;
+    if document.size() > MAX_WORD_BYTES {
+        return Err(Error::Validation("word_review_xml_large".into()));
+    }
+    let mut xml = String::new();
+    document
+        .take(MAX_WORD_BYTES + 1)
+        .read_to_string(&mut xml)
+        .map_err(|_| invalid())?;
+    if xml.len() as u64 > MAX_WORD_BYTES {
+        return Err(Error::Validation("word_review_xml_large".into()));
+    }
+    word_body(&xml)
 }
 
 fn word_body(xml: &str) -> Result<String> {
@@ -144,7 +158,7 @@ fn word_body(xml: &str) -> Result<String> {
             _ => {}
         }
         if body.len() > 2 * 1024 * 1024 {
-            return Err(too_large());
+            return Err(Error::Validation("word_review_text_large".into()));
         }
     }
     if body.trim().is_empty() {

@@ -1,6 +1,10 @@
 import CaseResearch from './features/research/CaseResearch';
 import AssistantMark from './components/AssistantMark';
-import type { CaseChatEntry, ComposerDraft } from './features/research/caseAssistant';
+import {
+  generalChatId,
+  type CaseChatEntry,
+  type ComposerDraft,
+} from './features/research/caseAssistant';
 import { observeViewport } from './platform/viewport';
 import { compactViewport } from './platform/layout';
 import BrandMark from './components/BrandMark';
@@ -54,7 +58,7 @@ import { useBackNavigation } from './components/useBackNavigation';
 export default function App() {
   useSystemBack();
   const { manifest } = useSubsystems();
-  const hasSchedules = nativeRuntime && supports(manifest, 'daily-task-digest');
+  const hasSchedules = nativeRuntime && supports(manifest, 'agent-task-scheduling');
   useEffect(() => observeViewport(window, document.documentElement), []);
   const [data, setData] = useState<Workspace>(emptyWorkspace);
   const [page, setPage] = useState('today');
@@ -98,6 +102,7 @@ export default function App() {
   const [draft, setDraft] = useState<CaseFile | null>(null);
   const [loading, setLoading] = useState(true);
   const [assistant, setAssistant] = useState(false);
+  const [generalEntry, setGeneralEntry] = useState<CaseChatEntry>();
   const [caseTab, setCaseTab] = useState('overview');
   const [chatEntry, setChatEntry] = useState<CaseChatEntry>();
   const [chatDrafts] = useState(() => new Map<string, ComposerDraft>());
@@ -320,7 +325,7 @@ export default function App() {
               aria-current={page === 'automations' && !openItem ? 'page' : undefined}
               onClick={() => navigatePage('automations')}
             >
-              <CalendarClock /> 定时任务
+              <CalendarClock /> 自动化任务
             </button>
           )}
           <button
@@ -397,7 +402,7 @@ export default function App() {
         )}
         <div className="mobile-utilities">
           {hasSchedules && compact && (
-            <button aria-label="定时任务" onClick={() => navigatePage('automations')}>
+            <button aria-label="自动化任务" onClick={() => navigatePage('automations')}>
               <CalendarClock />
             </button>
           )}
@@ -467,8 +472,20 @@ export default function App() {
         </RetainedView>
         {page === 'automations' && hasSchedules && (
           <ScheduledTasksPage
-            liveCases={new Set(activeCases.map((c) => c.id))}
+            cases={activeCases}
             openCase={navigateCase}
+            openSession={(run) => {
+              if (!run.session) return;
+              const entry = {
+                provider: run.provider,
+                connection: run.connection,
+                sessionId: run.session,
+              };
+              if (run.caseId === generalChatId) {
+                setGeneralEntry(entry);
+                setAssistant(true);
+              } else navigateCase(run.caseId, 'conversations', undefined, entry);
+            }}
           />
         )}
         <RetainedView active={page === 'settings'}>
@@ -526,14 +543,19 @@ export default function App() {
       {assistant && (
         <CaseResearch
           drafts={chatDrafts}
+          entry={generalEntry}
           onEnterCase={(id, entry) => {
             if (!activeCases.some((c) => c.id === id)) throw Error('这个案件目前不在工作区。');
             navigateCase(id, 'conversations', undefined, entry);
+            setGeneralEntry(undefined);
             setAssistant(false);
           }}
           data={data}
           save={save}
-          onDismiss={() => setAssistant(false)}
+          onDismiss={() => {
+            setGeneralEntry(undefined);
+            setAssistant(false);
+          }}
         />
       )}
     </div>

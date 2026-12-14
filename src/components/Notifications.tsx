@@ -66,7 +66,7 @@ export default function Notifications({
             onTasks();
           }}
         >
-          管理定时任务
+          管理自动化任务
         </button>
       )}
       <h3 className="minor-heading">待确认提醒</h3>

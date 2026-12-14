@@ -13,6 +13,7 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      - run: node scripts/check-subsystem-boundaries.mjs
       - run: npm run format:check
       - run: npm run docs:check
       - run: npm run icons:check
