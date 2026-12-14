@@ -20,6 +20,7 @@ export function useContextBudget(
   paused: boolean,
   workspaceRead = false,
   wechat?: WechatIntent,
+  specialized = false,
 ) {
   const draft = useMemo(
     () => ({
@@ -28,6 +29,7 @@ export function useContextBudget(
       connection: service.profile,
       conversationId,
       caseAgent,
+      specialized,
       workspaceRead,
       wechat,
       textBytes: new TextEncoder().encode(composeAssistantText(question, refs)).length,
@@ -39,6 +41,7 @@ export function useContextBudget(
       service.profile,
       conversationId,
       caseAgent,
+      specialized,
       workspaceRead,
       wechat,
       question,

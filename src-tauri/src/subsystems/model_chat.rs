@@ -44,7 +44,12 @@ pub(crate) fn setup(app: &AppHandle) {
         .state::<hm_core::StorageLocation>()
         .data_directory
         .join("assistant-history.sqlite3");
-    app.manage(ModelChat::new(drivers).with_history(path));
+    let manifest = app.state::<crate::platforms::NativeDrivers>().manifest();
+    app.manage(
+        ModelChat::new(drivers)
+            .with_manifest(&manifest)
+            .with_history(path),
+    );
 }
 #[tauri::command(async)]
 pub fn case_assistant_tool(
@@ -64,7 +69,7 @@ pub fn model_context_budget(
 ) -> DriverResult<context::ContextBudget> {
     local(&window)?;
     if draft.workspace_read {
-        super::automations::workspace_owner(window.app_handle()).map_err(|code| error(&code))?;
+        super::sync::workspace_owner(window.app_handle())?;
     }
     window
         .state::<ModelChat>()
@@ -277,12 +282,8 @@ pub async fn model_send(
 ) -> DriverResult<Reply> {
     local(&window)?;
     let state = window.state::<ModelChat>();
-    if window
-        .state::<crate::platforms::NativeDrivers>()
-        .personal_inbox
-        .is_none()
-    {
-        request.wechat = WechatIntent::None;
+    if request.wechat == WechatIntent::Draft && !can_draft(window.app_handle()) {
+        return Err(error("agent_wechat_unavailable"));
     }
     let owner = if request.wechat == WechatIntent::Draft
         || request.workspace_read
@@ -290,10 +291,9 @@ pub async fn model_send(
     {
         let app = window.app_handle().clone();
         Some(
-            tauri::async_runtime::spawn_blocking(move || super::automations::workspace_owner(&app))
+            tauri::async_runtime::spawn_blocking(move || super::sync::workspace_owner(&app))
                 .await
-                .map_err(|_| error("identity_service_unavailable"))?
-                .map_err(|code| error(&code))?,
+                .map_err(|_| error("identity_service_unavailable"))??,
         )
     } else {
         None
@@ -308,20 +308,13 @@ pub async fn model_send(
                     .as_deref()
                     .filter(|_| !matches!(event, Event::Delta(_)))
                 {
-                    if super::automations::workspace_owner(window.app_handle()).as_deref()
-                        != Ok(expected)
-                    {
+                    if super::sync::workspace_owner(window.app_handle())? != expected {
                         return Err(error("sync_account_changed"));
                     }
                 }
                 if let (Event::Step(step), Some(owner)) = (&event, &owner) {
                     if let Some(draft) = &step.message {
-                        super::automations::personal::register_draft(
-                            window.app_handle(),
-                            owner,
-                            &draft.id,
-                        )
-                        .map_err(DriverError::io)?;
+                        register_message(window.app_handle(), owner, &draft.id)?;
                     }
                 }
                 on_text
@@ -331,4 +324,29 @@ pub async fn model_send(
             Some(&workspace.0),
         )
         .await
+}
+
+fn can_draft(app: &AppHandle) -> bool {
+    app.state::<super::RuntimeState>()
+        .manifest
+        .subsystems
+        .iter()
+        .any(|s| {
+            s.state == hm_runtime::Availability::Ready
+                && s.capabilities
+                    .contains(&hm_runtime::Capability::PersonalWechat)
+        })
+}
+
+#[cfg(desktop)]
+fn register_message(app: &AppHandle, owner: &str, draft: &str) -> DriverResult<()> {
+    if !can_draft(app) {
+        return Err(error("agent_wechat_unavailable"));
+    }
+    super::automations::personal::register_draft(app, owner, draft).map_err(DriverError::io)
+}
+
+#[cfg(mobile)]
+fn register_message(_: &AppHandle, _: &str, _: &str) -> DriverResult<()> {
+    Err(error("agent_wechat_unavailable"))
 }

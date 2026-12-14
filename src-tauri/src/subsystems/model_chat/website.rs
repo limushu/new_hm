@@ -23,7 +23,7 @@ impl ModelDriver for Website {
             research_expert: Some("智合"),
             installed: cfg!(windows),
             history: HistoryMode::ProviderSession,
-            background_tasks: false,
+            background_tasks: cfg!(windows),
             text_files: true,
             originals: true,
             original_extensions: &[
@@ -42,6 +42,49 @@ impl ModelDriver for Website {
                 model: None,
                 window_tokens: None,
             })
+        })
+    }
+    #[cfg(windows)]
+    fn choices<'a>(&'a self, connection: &'a str) -> Async<'a, Vec<ModelChoice>> {
+        Box::pin(async move {
+            if self.access().await?.connection.as_deref() != Some(connection) {
+                return Err(error("research_endpoint_expired"));
+            }
+            Ok(vec![ModelChoice {
+                id: web::managed_route(&self.window()?).await?,
+                name: "主站自动选择".into(),
+                connection: connection.into(),
+            }])
+        })
+    }
+    #[cfg(windows)]
+    fn access_for<'a>(&'a self, model: Option<&'a str>) -> Async<'a, Access> {
+        Box::pin(async move {
+            let access = self.access().await?;
+            if let (Some(route), "ready") = (model, access.status) {
+                if web::managed_route(&self.window()?).await? != route {
+                    return Err(error("research_endpoint_expired"));
+                }
+            }
+            Ok(access)
+        })
+    }
+    #[cfg(windows)]
+    fn scheduled_access<'a>(&'a self, model: Option<&'a str>) -> Async<'a, Access> {
+        Box::pin(async move {
+            let route = model.ok_or_else(|| error("research_model_invalid"))?;
+            let restore = async {
+                loop {
+                    let access = self.access_for(Some(route)).await?;
+                    if access.status != "loading" {
+                        return Ok(access);
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+                }
+            };
+            tokio::time::timeout(std::time::Duration::from_secs(12), restore)
+                .await
+                .map_err(|_| error("model_connection_required"))?
         })
     }
     fn connect(&self) -> Async<'_, ()> {

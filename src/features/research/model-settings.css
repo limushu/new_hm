@@ -5,9 +5,40 @@
   font-weight: var(--weight-strong);
   color: var(--text);
 }
+.model-settings-dialog .dialog-body > fieldset > fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
 .model-settings-dialog .model-directory-back {
   font-size: var(--text-xs);
   padding-inline: 8px;
+}
+.model-provider-switch {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+  padding: 0 0 12px;
+}
+.model-provider-switch button {
+  min-height: 34px;
+  border: 0;
+  padding: 5px 10px;
+  background: transparent;
+  border-radius: 7px;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.model-provider-switch button:hover,
+.model-provider-switch button[aria-pressed='true'] {
+  color: var(--text);
+  background: var(--wash);
+}
+.model-provider-switch button[aria-pressed='true'] {
+  font-weight: var(--weight-strong);
 }
 .model-directory {
   display: grid;

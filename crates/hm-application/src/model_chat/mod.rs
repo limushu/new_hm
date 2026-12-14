@@ -66,11 +66,16 @@ struct State {
 }
 #[derive(Default)]
 pub struct ModelChat {
+    device_features: String,
     history: Option<history::HistoryStore>,
     drivers: HashMap<&'static str, Arc<dyn ModelDriver>>,
     state: Mutex<State>,
 }
 impl ModelChat {
+    pub fn with_manifest(mut self, manifest: &hm_runtime::RuntimeManifest) -> Self {
+        self.device_features = agent::capabilities::device_features(manifest);
+        self
+    }
     pub fn with_history(mut self, path: std::path::PathBuf) -> Self {
         self.history = Some(history::HistoryStore::new(path));
         self
@@ -446,6 +451,16 @@ impl ModelChat {
             .as_ref()
             .unwrap_or(&incoming.request_id);
         let mut job = existing_job.unwrap_or_else(|| jobs::Job {
+            guidance: if review.is_none() && requested_expert.is_none() {
+                agent::capabilities::Scope::new(
+                    incoming.case_agent,
+                    incoming.workspace_read,
+                    incoming.wechat,
+                )
+                .instructions(&self.device_features)
+            } else {
+                String::new()
+            },
             tool_owner: incoming.tool_owner.clone(),
             agent: agent_enabled.then(|| {
                 let instruction = incoming
@@ -565,13 +580,9 @@ impl ModelChat {
             .and_then(|r| r.cursor.clone())
             .or_else(|| out.cursor.clone());
         let output_origin = report.and_then(|r| r.origin.clone());
-        let submitted = report.map(|r| r.submitted.clone()).unwrap_or_else(|| {
-            job.agent
-                .as_ref()
-                .map_or(&incoming.input, |r| &r.input)
-                .question
-                .clone()
-        });
+        let submitted = report
+            .map(|r| r.submitted.clone())
+            .unwrap_or_else(|| job.primary_input().into_owned().question);
         let mut steps = job.agent.map(|r| r.steps).unwrap_or_default();
         steps.extend(job.view.choices.iter().map(|choice| agent::Step {
             message: None,

@@ -63,6 +63,7 @@ import { errorMessage } from '../../services/errors';
 import type { OpenWord } from '../materials/WordWorkspace';
 import DocumentSplit from '../materials/DocumentSplit';
 import AssistantGuide from './AssistantGuide';
+import { productHint } from './caseCapabilities';
 const WordWorkspace = lazy(() => import('../materials/WordWorkspace'));
 import AssistantAnswer from './AssistantAnswer';
 import TurnChoice from './TurnChoice';
@@ -140,7 +141,7 @@ export default function CaseChat({
     () => window.matchMedia('(min-width: 1180px)').matches,
   );
   const [word, setWord] = useState<OpenWord | null>(null);
-  const [guide, setGuide] = useState(false);
+  const [guide, setGuide] = useState<string>();
   const documentState = useChatDocuments();
   const workspaceMenu = !word && !embedded && workspaceExpanded;
   const workspaceToggle = useRef<HTMLButtonElement>(null);
@@ -345,6 +346,7 @@ export default function CaseChat({
     send,
     collect,
   } = chat;
+  const hint = !pending && !uncertain && productHint(question);
   const contextBudget = useContextBudget(
     caseId,
     service,
@@ -356,6 +358,8 @@ export default function CaseChat({
     !!pending || chat.opening || !visible,
     workspaceRead,
     canMessage ? wechatIntent(question) : undefined,
+    !!researchProvider ||
+      refs.some((r) => r.key === 'file:' + reviewId || r.key === 'file:' + editId),
   );
   useEffect(() => {
     if (visible && stream.current && (turns.length || pending))
@@ -963,6 +967,17 @@ export default function CaseChat({
                 ))}
               </div>
             )}
+            {hint && (
+              <button
+                type="button"
+                className="ca-capability-hint"
+                title={hint.name}
+                onClick={() => setGuide(hint.name)}
+              >
+                <span>功能入口 · {hint.path}</span>
+                <ArrowUpRight size={14} />
+              </button>
+            )}
             {(a.error || chat.connectionError) && (
               <div role="alert" className="ca-error">
                 {a.error || chat.connectionError}
@@ -1049,7 +1064,7 @@ export default function CaseChat({
                     }}
                     manage={onManageService || (() => void a.run(open))}
                     more={onServices}
-                    guide={() => setGuide(true)}
+                    guide={() => setGuide('')}
                     usage={
                       openUsage && status === 'ready' ? () => void a.run(openUsage) : undefined
                     }
@@ -1226,7 +1241,9 @@ export default function CaseChat({
           </>
         )}
       </div>
-      {guide && <AssistantGuide close={() => setGuide(false)} />}
+      {guide !== undefined && (
+        <AssistantGuide initialQuery={guide} close={() => setGuide(undefined)} />
+      )}
       {confirmRegister && (
         <Dialog
           title="查阅在办案件台账"

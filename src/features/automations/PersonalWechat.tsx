@@ -348,7 +348,9 @@ export default function PersonalWechat({
               <option value="model">由模型调用发送技能</option>
             </Select>
           </label>
-          {useModel && <TaskModelFields value={choice} change={setChoice} ready={setModelReady} />}
+          {useModel && (
+            <TaskModelFields digest value={choice} change={setChoice} ready={setModelReady} />
+          )}
           <p>
             每天 {schedule.time}{' '}
             发送逾期、今日、以后和未定日期的数量。请保持电脑联网、案笺打开或驻留托盘。微信会话失效后，在机器人会话里发一句话可重新激活。

@@ -6,7 +6,9 @@ pub(in crate::model_chat) fn wechat_guidance(
 ) -> Option<&'static str> {
     use super::super::WechatIntent;
     match intent {
-        WechatIntent::Describe => Some("案笺在本机提供本人微信消息能力，通过已绑定的微信 ClawBot 投递。入口是「自动化任务 → 微信提醒」。对话可生成待确认的消息，逐条确认后才投递。定时任务可在保存时单独授权发送完整结果。普通问答请直接回答，本轮无需拟稿。"),
+        WechatIntent::Describe => {
+            Some("用户提及微信。如询问产品功能，请按案笺功能索引说明入口和条件。本轮无需拟稿。")
+        }
         WechatIntent::Draft => Some(WECHAT_GUIDE),
         WechatIntent::None => None,
     }
@@ -80,10 +82,13 @@ impl Run {
         self.input.question.push_str(&content);
         Ok(step)
     }
-    pub(super) fn message_step(&mut self, text: String) -> DriverResult<Step> {
-        if !self.wechat_draft {
+    pub(super) fn message_step(&mut self, tool: Tool) -> DriverResult<Step> {
+        if !self.grants().permits(&tool) {
             return Err(err("agent_wechat_unavailable"));
         }
+        let Tool::DraftWechat { text } = tool else {
+            return Err(err("research_arguments_invalid"));
+        };
         if text.trim().is_empty() || text.chars().count() > 12000 {
             return Err(err("agent_message_size"));
         }

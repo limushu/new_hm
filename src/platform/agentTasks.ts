@@ -37,7 +37,7 @@ function request<T>(action: string, fields: Record<string, unknown> = {}) {
   return nativeInvoke<T>('automation_tasks', { request: { action, ...fields } });
 }
 export const agentTasks = {
-  providers: () => request<string[]>('providers'),
+  providers: (digest: boolean) => request<string[]>(digest ? 'digestProviders' : 'providers'),
   list: () => request<AgentTask[]>('list'),
   runs: (id: string) => request<AgentRun[]>('runs', { id }),
   save: (id: string | null, spec: TaskDefinition) => request<string>('save', { id, spec }),

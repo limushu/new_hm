@@ -20,14 +20,24 @@ fn requests_delivery(answer: &str) -> bool {
     serde_json::from_str::<SkillCall>(json)
         .is_ok_and(|c| c.tool == "send_daily_digest_to_my_wechat")
 }
+fn supports_digest(caps: super::Capabilities) -> bool {
+    caps.installed && caps.background_tasks && caps.history == HistoryMode::Messages
+}
 impl ModelChat {
+    pub fn digest_providers(&self) -> Vec<&'static str> {
+        self.catalog()
+            .into_iter()
+            .filter_map(|(id, caps)| supports_digest(caps).then_some(id))
+            .collect()
+    }
+
     pub async fn digest_planner(&self, route: &Planner) -> DriverResult<&dyn ModelDriver> {
         let driver = self.driver(&route.provider)?;
         let caps = driver.capabilities();
-        if !caps.background_tasks || caps.history != HistoryMode::Messages || !caps.installed {
+        if !supports_digest(caps) {
             return Err(err("personal_model_unavailable"));
         }
-        let access = driver.access_for(route.model.as_deref()).await?;
+        let access = driver.scheduled_access(route.model.as_deref()).await?;
         if access.status != "ready" || access.connection.as_ref() != Some(&route.connection) {
             return Err(err("personal_model_unavailable"));
         }

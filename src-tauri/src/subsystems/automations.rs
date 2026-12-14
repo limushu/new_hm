@@ -41,11 +41,7 @@ impl Automations {
     }
 }
 pub(super) fn workspace_owner(app: &AppHandle) -> Result<String, String> {
-    let owner = super::identity::local_owner(app).map_err(|e| e.code)?;
-    app.state::<super::sync::SyncState>()
-        .check_digest_owner(&owner)
-        .map_err(|e| e.code)?;
-    Ok(owner)
+    super::sync::workspace_owner(app).map_err(|e| e.code)
 }
 pub fn tick(app: &AppHandle, manual: bool) -> Result<(), String> {
     let state = app.state::<Automations>();

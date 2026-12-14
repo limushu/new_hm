@@ -161,7 +161,30 @@ async function desktopPreview(page: Page, documentContent: string | null = null)
                 });
               return state;
             }
-            if (name === 'automation_tasks') return [];
+            if (name === 'automation_tasks') {
+              const { request } = args as { request: { action: string; spec?: unknown } };
+              if (request.action === 'providers') return ['deepseek', 'zhihe-main'];
+              if (request.action === 'digestProviders') return ['deepseek'];
+              if (request.action === 'save') {
+                Reflect.set(window, 'savedAutomation', request.spec);
+                return 'saved';
+              }
+              return [];
+            }
+            if (name === 'model_status' && Reflect.get(window, 'taskModels')) {
+              const { provider } = args as { provider: string };
+              if (provider === 'zhihe-main')
+                return Reflect.get(window, 'webReady')
+                  ? { status: 'ready', connection: 'official-web', model: null }
+                  : { status: 'login', connection: null, model: null };
+              return { status: 'ready', connection: 'api', model: 'fixture-chat' };
+            }
+            if (name === 'model_choices') {
+              const { provider, connection } = args as { provider: string; connection: string };
+              return provider === 'zhihe-main'
+                ? [{ id: 'device-route', name: '主站自动选择', connection }]
+                : [{ id: 'fixture-chat', name: 'fixture-chat', connection }];
+            }
             if (name === 'model_catalog') return [];
             if (name === 'research_status') return { installed: false, configured: false };
             if (name === 'research_model_profile' || name === 'research_thread') return null;
@@ -199,6 +222,42 @@ async function desktopPreview(page: Page, documentContent: string | null = null)
     documentContent,
   );
 }
+
+test('自定义任务在连接智合后选中托管模型，保存真实连接和路由', async ({ page }, info) => {
+  await desktopPreview(page);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/?preview=1');
+  await page.evaluate(() => Reflect.set(window, 'taskModels', true));
+  await page.locator('.sidebar nav').getByRole('button', { name: '自动化任务' }).click();
+  await page.getByRole('button', { name: '新建', exact: true }).click();
+  await page.getByLabel('任务名称').fill('按周核对');
+  await page.getByLabel('任务内容').fill('查阅授权案件台账');
+  const provider = page.getByRole('combobox', { name: '模型供应商' });
+  const model = page.getByRole('combobox', { name: '具体模型' });
+  const create = page.getByRole('button', { name: '创建', exact: true });
+  await expect(model).toContainText('fixture-chat');
+  await provider.click();
+  await page.getByRole('option', { name: /智合/ }).click();
+  await expect(create).toBeDisabled();
+  await expect(model).toContainText('请先连接供应商');
+  await page.getByRole('button', { name: '管理连接' }).click();
+  const account = page.getByRole('dialog', { name: '智合账号' });
+  await expect(account).toBeVisible();
+  await page.evaluate(() => Reflect.set(window, 'webReady', true));
+  await account.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(model).toContainText('主站自动选择');
+  await expect(create).toBeEnabled();
+  await page.screenshot({ path: info.outputPath('task-web.png') });
+  await create.click();
+  await expect
+    .poll(() => page.evaluate(() => Reflect.get(window, 'savedAutomation')))
+    .toMatchObject({
+      provider: 'zhihe-main',
+      model: 'device-route',
+      connection: 'official-web',
+      name: '按周核对',
+    });
+});
 
 test('本机微信扫码和手机确认后可独立授权定时技能、查看受理状态及断开', async ({ page }) => {
   await desktopPreview(page);
@@ -331,6 +390,10 @@ test('模型配置从本案进入对应服务，可返回目录查看连接并�
   await page.getByRole('button', { name: '服务选项' }).click();
   await page.getByRole('button', { name: '连接设置', exact: true }).click();
   await expect(page.getByRole('dialog', { name: '智合账号' })).toContainText('主站普通对话与研究');
+  const switcher = page.getByRole('navigation', { name: '切换模型供应商' });
+  await switcher.getByRole('button', { name: 'DeepSeek' }).click();
+  await expect(page.getByRole('dialog', { name: 'DeepSeek', exact: true })).toBeVisible();
+  await switcher.getByRole('button', { name: '智合', exact: true }).click();
   await page.getByRole('button', { name: '所有服务' }).click();
   const directory = page.locator('.model-settings-dialog');
   await expect(directory.getByRole('region', { name: '主办模型' }).getByRole('button')).toHaveCount(
@@ -363,24 +426,31 @@ test('在输入框切换服务保留草稿，模型窗口与正在编辑的预�
   await page.goto('/tests/ui/fixtures/research.html?newUser');
   await page.getByRole('button', { name: '案件助手', exact: true }).click();
   const deep = page.getByRole('region', { name: 'DeepSeek普通对话' });
+  const question = deep.getByLabel('普通对话问题');
+  await question.fill('案笺的微信提醒在哪里设置？');
+  await deep.getByRole('button', { name: '功能入口 · 自动化任务 → 微信提醒' }).click();
+  const help = page.getByRole('dialog', { name: '功能地图与使用指南' });
+  await expect(help).toContainText('逐条确认');
+  await expect(help).not.toContainText('管理对象信息');
+  await help.locator('.dialog-close').click();
+  await expect(question).toHaveValue('案笺的微信提醒在哪里设置？');
   await deep.getByLabel('普通对话问题').fill('保留原来的草稿');
+  await expect(deep.locator('.ca-capability-hint')).toHaveCount(0);
   await deep
     .locator('.ca-composer')
     .getByRole('button', { name: /DeepSeek连接/ })
     .click();
   const menu = page.getByRole('group', { name: '选择对话模型' });
   await expect(menu).toBeInViewport();
-  await menu.getByRole('button', { name: /DeepSeek/ }).click();
+  await menu.getByRole('button', { name: '选择 DeepSeek 的模型' }).click();
   await expect(menu.getByRole('button', { name: 'fixture-review' })).toBeVisible();
-  await menu.getByRole('button', { name: '返回模型供应商' }).click();
+  await expect(menu.getByRole('button', { name: '返回模型供应商' })).toHaveCount(0);
   await menu.screenshot({ path: info.outputPath('model-picker.png') });
   await menu.getByRole('button', { name: '智合', exact: true }).click();
-  await menu.getByRole('button', { name: '主站普通对话', exact: true }).click();
   const other = page.getByRole('region', { name: '智合普通对话' });
   await expect(other.getByLabel('普通对话问题')).toHaveValue('');
   await other.getByRole('button', { name: /智合连接/ }).click();
-  await menu.getByRole('button', { name: /DeepSeek/ }).click();
-  await menu.getByRole('button', { name: 'synthetic-chat', exact: true }).click();
+  await menu.getByRole('button', { name: 'DeepSeek', exact: true }).click();
   await expect(deep.getByLabel('普通对话问题')).toHaveValue('保留原来的草稿');
   await deep.getByRole('button', { name: '发送给DeepSeek' }).click();
   await expect(deep.getByRole('button', { name: '模型上下文，8%' })).toBeVisible();
@@ -459,6 +529,13 @@ test('主导航管理任务和短信，铃铛直接返回，需求地图可查�
   await expect(scheduler).toHaveCount(0);
   await page.getByRole('button', { name: '功能地图与使用指南' }).click();
   const guide = page.getByRole('dialog', { name: '功能地图与使用指南' });
+  await guide.getByRole('button', { name: '功能索引' }).click();
+  const search = guide.getByRole('searchbox', { name: '搜索案笺功能' });
+  await search.fill('chatrob');
+  await expect(guide).toContainText('自动化任务 → 微信提醒');
+  await search.fill('核销');
+  await expect(guide).toContainText('案件 → 费用');
+  await expect(guide).not.toContainText('ClawBot');
   await guide.getByRole('button', { name: '版本与计划' }).click();
   await expect(guide).toContainText('AUTO-01 每日待办摘要');
   await expect(guide).toContainText('AUTO-02 手机短信投递');

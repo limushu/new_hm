@@ -53,7 +53,11 @@ const loopback = createServer(async (req, res) => {
     answer = longReview.reply(last) ?? answer;
     if (last.includes('自动化验收：核对凭证'))
       answer = payload.model === 'fixture-task' ? '核对完成' : '运行模型不匹配';
-    if (last.includes('ClawBot 能做什么') && last.includes('定时任务可在保存时单独授权'))
+    if (
+      last.includes('ClawBot 能做什么') &&
+      last.includes('自动化任务 → 微信提醒') &&
+      last.includes('逐条确认')
+    )
       answer = '可在自动化任务的微信提醒里连接，向本人投递。';
     if (last.includes('验收早安') && last.includes('draft_wechat')) {
       answer = last.includes('核对示例借条与转账材料')
@@ -457,6 +461,15 @@ try {
     ['system', 'user', 'assistant', 'user'],
   );
   assert.equal(prompts[1][1].content, '请记住青竹');
+  assert.ok(prompts[1].at(-1).content.includes('案笺（Anjian）'));
+  assert.ok(prompts[1].at(-1).content.includes('自动化任务 → 微信提醒'));
+  if (process.platform === 'win32') {
+    const device = prompts[1]
+      .at(-1)
+      .content.split('\n')
+      .find((line) => line.startsWith('本机报告的设备能力'));
+    assert.ok(device?.includes('打开方式') && device.includes('本人微信'));
+  }
   assert(!JSON.stringify(prompts).includes('借款合同'));
   await chat.getByRole('button', { name: '提取待办' }).last().click();
   await chat.getByLabel('待办事项').fill('本机虚构验收待办');

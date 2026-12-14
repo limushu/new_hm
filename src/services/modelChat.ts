@@ -37,6 +37,7 @@ export type ContextDraft = {
   workspaceRead?: boolean;
   wechat?: WechatIntent;
   textBytes: number;
+  specialized?: boolean;
   files: FileRef[];
 };
 export type Interaction = {
