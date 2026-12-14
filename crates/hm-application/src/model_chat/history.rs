@@ -57,6 +57,7 @@ pub struct SavedTurn {
     )]
     pub file_errors: std::collections::BTreeMap<String, String>,
 }
+#[derive(Clone)]
 pub struct HistoryStore {
     path: PathBuf,
 }
@@ -79,6 +80,9 @@ impl HistoryStore {
         CREATE TABLE IF NOT EXISTS output_positions(seq INTEGER PRIMARY KEY REFERENCES turns(seq) ON DELETE CASCADE,cursor TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS output_origins(seq INTEGER PRIMARY KEY REFERENCES turns(seq) ON DELETE CASCADE,provider TEXT NOT NULL,connection TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS assistant_jobs(session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE, request_id TEXT UNIQUE NOT NULL, data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS assistant_attempts(
+            attempt_id TEXT PRIMARY KEY, request_id TEXT NOT NULL, session_id TEXT NOT NULL,
+            case_id TEXT NOT NULL, provider TEXT NOT NULL, connection TEXT NOT NULL, owner TEXT);
         CREATE TABLE IF NOT EXISTS word_drafts(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,digest TEXT NOT NULL,content BLOB NOT NULL,PRIMARY KEY(seq,name));
         CREATE TABLE IF NOT EXISTS output_errors(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(seq,name));
         CREATE TABLE IF NOT EXISTS output_times(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,timing TEXT NOT NULL,PRIMARY KEY(seq,name));
@@ -105,15 +109,6 @@ impl HistoryStore {
             );
         }
         Ok(Some(thread))
-    }
-    pub(super) fn contains_request(&self, id: &str) -> DriverResult<bool> {
-        self.open()?
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM turns WHERE request_id=?)",
-                [id],
-                |row| row.get(0),
-            )
-            .map_err(storage)
     }
     pub(super) fn append(
         &self,

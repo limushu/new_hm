@@ -56,13 +56,19 @@ impl ScheduledTasks {
         if !paired || target.as_deref().is_some_and(|target| target != binding) {
             return Err(Error::Validation("personal_binding_changed".into()));
         }
-        let paused: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM agent_runs r JOIN agent_tasks t ON t.id=r.task
-            WHERE r.id=? AND (t.owner<>? OR t.state='paused'))",
-            params![id, owner],
-            |r| r.get(0),
-        )?;
-        if paused {
+        let scheduled: Option<bool> = tx
+            .query_row(
+                "SELECT r.state='running' AND t.owner=?1 AND t.state<>'paused'
+             FROM agent_runs r JOIN agent_tasks t ON t.id=r.task WHERE r.id=?2",
+                params![owner, id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        // Only an interactive draft can be explicitly retried after a rejection.
+        if scheduled.is_some() && state != "queued" {
+            return Ok(Some(state));
+        }
+        if state == "queued" && scheduled != Some(true) {
             tx.execute(
                 "UPDATE personal_messages SET state='canceled' WHERE id=?",
                 [id],
@@ -83,11 +89,6 @@ impl ScheduledTasks {
             "UPDATE personal_messages SET state=? WHERE id=? AND owner=? AND state='sending'",
             params![result.key(), id, owner],
         )?;
-        Ok(())
-    }
-
-    pub fn stop_queued_message(&self, owner: &str, id: &str) -> Result<()> {
-        self.0.execute("UPDATE personal_messages SET state='canceled' WHERE owner=? AND id=? AND state='queued'",params![owner,id])?;
         Ok(())
     }
 }

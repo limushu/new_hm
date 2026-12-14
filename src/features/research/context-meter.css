@@ -39,7 +39,16 @@
   padding-top: 9px;
   border-top: 1px solid var(--line);
 }
-.ca-meter-local summary {
+.ca-meter-steps {
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.ca-meter-steps section {
+  margin-block: 8px;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--line-strong);
+}
+.ca-meter-steps summary {
   cursor: pointer;
   color: var(--muted);
 }

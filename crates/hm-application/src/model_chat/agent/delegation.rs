@@ -50,7 +50,7 @@ impl Run {
         original: &Question,
     ) {
         let guidance = if self.allow_case_reads {
-            PROMPT_PREFIX
+            PROMPT_PREFIX.as_str()
         } else {
             "只使用已选引用。\n用户问题\n"
         };

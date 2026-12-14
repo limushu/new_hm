@@ -14,6 +14,12 @@ export type Access = {
 export type FileRef = { id: string; name: string; mime: string; size: number; digest: string };
 export type Input = { question: string; files: FileRef[] };
 export type History = Input & { answer: string };
+type ModelUsage = {
+  inputTokens: number;
+  outputTokens?: number | null;
+  totalTokens?: number | null;
+  windowTokens: number | null;
+};
 export type ContextBudget = {
   mode: 'messages' | 'providerSession';
   limitBytes: number;
@@ -21,12 +27,22 @@ export type ContextBudget = {
   historyBytes: number;
   includedTurns: number;
   omittedTurns: number;
-  lastModel: {
-    inputTokens: number;
-    outputTokens?: number | null;
-    totalTokens?: number | null;
-    windowTokens: number | null;
-  } | null;
+  lastModel: ModelUsage | null;
+  directoryBytes: number;
+  toolBytes: number;
+  fileTextBytes: number;
+  specialized: boolean;
+  lastSteps: {
+    delegated: boolean;
+    providerSession: boolean;
+    inputBytes: number;
+    historyBytes: number;
+    includedTurns: number;
+    omittedTurns: number;
+    toolTurns: number;
+    files: { name: string; version: string }[];
+    usage: ModelUsage | null;
+  }[];
 };
 export type ContextDraft = {
   caseId: string;

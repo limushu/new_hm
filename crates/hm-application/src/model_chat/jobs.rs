@@ -26,6 +26,8 @@ pub struct ChoiceReceipt {
 // checkpoint and the exact approved input stay in the device's history store.
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Job {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contexts: Vec<super::context::StepContext>,
     /// Persist the exact guidance used on submission. Old receipts are never
     /// retrofitted with a newer directory when resuming a provider session.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -111,6 +113,7 @@ impl ModelChat {
             return Ok(None);
         };
         let job = Job {
+            contexts: vec![],
             guidance: String::new(),
             tool_owner: None,
             agent: None,

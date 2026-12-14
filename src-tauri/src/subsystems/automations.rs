@@ -17,7 +17,10 @@ fn open(app: &tauri::App) -> Result<ScheduledTasks, Box<dyn std::error::Error>> 
         .data_directory
         .join("automations");
     std::fs::create_dir_all(&dir)?;
-    let schedules = ScheduledTasks::open(&dir.join("schedules.sqlite3"))?;
+    let model = app.state::<hm_application::model_chat::ModelChat>();
+    let history = model.history().map_err(|e| e.code)?;
+    let mut schedules =
+        ScheduledTasks::open(&dir.join("schedules.sqlite3"))?.with_agent_history(history);
     schedules.recover_personal()?;
     schedules.recover_agent_tasks()?;
     Ok(schedules)

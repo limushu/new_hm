@@ -68,6 +68,40 @@ impl Size {
     }
 }
 
+/// A receipt describes what the application passed to a driver. No prompts,
+/// quotes, credentials or private provider checkpoints are copied here.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StepContext {
+    pub delegated: bool,
+    pub provider_session: bool,
+    pub input_bytes: usize,
+    pub history_bytes: usize,
+    pub included_turns: usize,
+    pub omitted_turns: usize,
+    pub tool_turns: usize,
+    pub files: Vec<Reference>,
+    pub usage: Option<ModelUsage>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Reference {
+    pub name: String,
+    pub version: String,
+}
+
+impl StepContext {
+    pub(super) fn add_reference(&mut self, name: &str, digest: &str) {
+        let reference = Reference {
+            name: name.into(),
+            version: digest.chars().take(12).collect(),
+        };
+        if !self.files.contains(&reference) {
+            self.files.push(reference);
+        }
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContextBudget {
@@ -78,10 +112,47 @@ pub struct ContextBudget {
     pub included_turns: usize,
     pub omitted_turns: usize,
     pub last_model: Option<ModelUsage>,
+    pub last_steps: Vec<StepContext>,
+    pub specialized: bool,
+    pub directory_bytes: usize,
+    pub tool_bytes: usize,
+    pub file_text_bytes: usize,
     #[serde(skip)]
     required_file_bytes: usize,
 }
 impl ContextBudget {
+    pub(super) fn receipt(
+        &self,
+        input: &Question,
+        past: &[Past],
+        earlier: usize,
+        delegated: bool,
+        usage: Option<ModelUsage>,
+    ) -> StepContext {
+        let web = self.mode == HistoryMode::ProviderSession;
+        let mut receipt = StepContext {
+            delegated,
+            provider_session: web,
+            input_bytes: self.input_bytes,
+            history_bytes: self.history_bytes,
+            included_turns: self.included_turns,
+            omitted_turns: if web || delegated {
+                0
+            } else {
+                self.omitted_turns.saturating_add(earlier)
+            },
+            tool_turns: past.len().saturating_sub(self.included_turns),
+            files: Vec::new(),
+            usage,
+        };
+        for file in std::iter::once(input)
+            .chain(past.iter().rev().map(|t| &t.input))
+            .flat_map(|q| &q.files)
+        {
+            receipt.add_reference(&file.name, &file.digest);
+        }
+        receipt
+    }
     pub(super) fn check(&self) -> DriverResult<()> {
         if self.input_bytes > self.limit_bytes {
             return Err(err("model_context_too_long"));
@@ -127,6 +198,11 @@ pub(super) fn plan(mode: HistoryMode, past: &[Past], tools: &[Past], draft: Size
         included_turns: kept,
         omitted_turns: if web { 0 } else { past.len() - kept },
         last_model: None,
+        last_steps: Vec::new(),
+        specialized: false,
+        directory_bytes: 0,
+        tool_bytes: required.text.saturating_sub(draft.text),
+        file_text_bytes: 0,
         required_file_bytes: required.files,
     }
 }
@@ -182,6 +258,8 @@ impl ModelChat {
             bytes = bytes.saturating_add(guide.len() + 1);
         }
         let mut size = Size::input(bytes, &draft.files, mode);
+        let file_text_bytes = size.text.saturating_sub(bytes);
+        let mut directory_bytes = 0;
         if !draft.specialized {
             let directory = agent::capabilities::Scope::new(
                 draft.case_agent,
@@ -190,14 +268,24 @@ impl ModelChat {
             )
             .instructions(&self.device_features);
             if size.fit_directory(mode, &directory) {
-                size.text += directory.len();
+                directory_bytes = directory.len();
+                size.text += directory_bytes;
             }
         }
+        let preview = |past: &[Past]| {
+            let mut budget = plan(mode, past, &[], size);
+            budget.specialized = draft.specialized;
+            budget.directory_bytes = directory_bytes;
+            budget.file_text_bytes = file_text_bytes;
+            budget.tool_bytes = bytes.saturating_sub(draft.text_bytes);
+            budget
+        };
         let Some(id) = draft.conversation_id else {
-            return Ok(plan(mode, &[], &[], size));
+            return Ok(preview(&[]));
         };
         let measure = |t: &super::Thread| {
-            let mut budget = plan(mode, &t.past, &[], size);
+            let mut budget = preview(&t.past);
+            budget.last_steps.clone_from(&t.last_steps);
             if mode == HistoryMode::Messages {
                 budget.omitted_turns += t.earlier_turns.unwrap_or(0);
             }

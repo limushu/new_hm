@@ -51,8 +51,13 @@ const loopback = createServer(async (req, res) => {
     const last = payload.messages.at(-1).content;
     let answer = prompts.length === 1 ? '收到青竹' : '青竹';
     answer = longReview.reply(last) ?? answer;
-    if (last.includes('自动化验收：核对凭证'))
-      answer = payload.model === 'fixture-task' ? '核对完成' : '运行模型不匹配';
+    if (last.includes('自动化验收：核对凭证') && payload.model === 'fixture-task') {
+      if (last.includes('本案未完成待办按计划日期排列') && last.includes('核对示例借条与转账材料'))
+        answer = '核对完成，已查阅本案未完成待办。';
+      else if (last.includes('"tool":"tasks"'))
+        answer = JSON.stringify({ tool: 'tasks', offset: 0 });
+      else answer = '没有找到本案任务。';
+    }
     if (
       last.includes('ClawBot 能做什么') &&
       last.includes('自动化任务 → 微信提醒') &&
@@ -240,6 +245,26 @@ try {
     // navigation at its declared viewport; narrow layouts have separate checks.
     await page.setViewportSize({ width: 1440, height: 960 });
     await page.waitForFunction(() => !!window.__TAURI_INTERNALS__);
+  }
+  async function shutdown() {
+    await invoke('quit_app').catch(() => {});
+    await expect
+      .poll(
+        () => {
+          try {
+            process.kill(pid, 0);
+            return false;
+          } catch {
+            return true;
+          }
+        },
+        { timeout: 15000 },
+      )
+      .toBe(true);
+    await browser.close().catch(() => {});
+    browser = null;
+    page = null;
+    pid = null;
   }
   await launch();
   const loc = await invoke('storage_info');
@@ -454,6 +479,8 @@ try {
   await expect(breakdown).toContainText('256 输入 + 14 输出 tokens');
   await expect(breakdown.getByRole('progressbar', { name: '本机发送预算' })).toBeVisible();
   await expect(breakdown).toContainText('带入最近 2 轮');
+  await breakdown.getByText('上轮实际请求 · 1 步').click();
+  await expect(breakdown.getByText('带入历史 1 轮，省略 0 轮')).toBeVisible();
   await page.keyboard.press('Escape');
   assert.equal(prompts.length, 2);
   assert.deepEqual(
@@ -513,24 +540,7 @@ try {
     );
   }
   await invoke('set_setting', { key: 'theme', value: 'light' });
-  await invoke('quit_app').catch(() => {});
-  await expect
-    .poll(
-      () => {
-        try {
-          process.kill(pid, 0);
-          return false;
-        } catch {
-          return true;
-        }
-      },
-      { timeout: 15000 },
-    )
-    .toBe(true);
-  await browser.close().catch(() => {});
-  browser = null;
-  page = null;
-  pid = null;
+  await shutdown();
   await launch();
   await page.getByRole('button', { name: '案件', exact: true }).first().waitFor();
   await page.getByRole('button', { name: '案件', exact: true }).first().click();
@@ -579,6 +589,14 @@ try {
   );
   assert.equal(latest.steps[2].source.id, material);
   assert.equal(latest.steps[2].source.offset, 2400);
+  assert.match(latest.steps[2].source.version, /^[a-f0-9]{12}$/);
+  await reopened.getByRole('button', { name: /模型上下文，270 tokens/ }).click();
+  const meter = reopened.getByRole('region', { name: '上下文用量明细' });
+  await meter.getByText('上轮实际请求 · 4 步').click();
+  await expect(meter.locator('.ca-meter-steps section').last()).toContainText(
+    latest.steps[2].source.version,
+  );
+  await page.keyboard.press('Escape');
   assert.equal(latest.question, '查阅本机摘录并核对末尾代号');
   await trail
     .getByRole('button', { name: /本机摘录.md/ })
@@ -799,7 +817,7 @@ try {
     await verifyWebsiteResume(reopened, root);
     await verifyDelegatedResearch(page, reopened, root, originalName, source, invoke);
   }
-  await verifyAgentAutomations(page, invoke, id);
+  const automation = await verifyAgentAutomations(page, invoke, id);
   await longReview.verify(page, invoke, id, root);
   const activeChat = page.getByRole('tabpanel', { name: '案件助手', exact: true });
   await activeChat.getByLabel('继续追问').fill('请汇总所有在办案件并发到我的微信，验收早安。');
@@ -844,6 +862,37 @@ try {
   );
   console.log(
     'PASS: archived drop, case mention, desktop coverage, actual process restart and continued original API session.',
+  );
+  // Model the crash window after the immutable answer has committed and
+  // before the worker records its result. Only touch this portable fixture.
+  const previousCount = prompts.length;
+  await shutdown();
+  const { DatabaseSync } = await import('node:sqlite');
+  const schedules = new DatabaseSync(join(root, 'data', 'automations', 'schedules.sqlite3'));
+  try {
+    const update = schedules.prepare(
+      "UPDATE agent_runs SET state='running',session=NULL WHERE id=? AND task=? AND state='complete'",
+    );
+    assert.equal(update.run(automation.run, automation.task).changes, 1);
+    schedules.prepare('UPDATE agent_tasks SET session=NULL WHERE id=?').run(automation.task);
+  } finally {
+    schedules.close();
+  }
+  await launch();
+  await page.locator('.sidebar nav').getByRole('button', { name: '自动化任务' }).click();
+  const tasks = page.getByRole('region', { name: '自动化任务', exact: true });
+  await tasks.getByRole('button', { name: '已结束', exact: true }).click();
+  await tasks.getByRole('button', { name: /自动核对交付证据/ }).click();
+  await expect(tasks.locator('.task-run').getByText('已完成', { exact: true })).toHaveCount(2);
+  const runs = await invoke('automation_tasks', {
+    request: { action: 'runs', id: automation.task },
+  });
+  assert.equal(runs.length, 2);
+  assert.equal(runs[0].id, automation.run);
+  assert.equal(runs[0].session, automation.session);
+  assert.equal(prompts.length, previousCount);
+  console.log(
+    'PASS: restarted after the answer commit, recovered the exact task and session without another model call.',
   );
 } finally {
   finishFirstAnswer();

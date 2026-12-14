@@ -18,7 +18,36 @@ pub struct RegisterCase {
     pub last_record: Option<(String, String)>,
 }
 
+#[derive(Serialize)]
+pub struct PendingTaskPage {
+    pub tasks: Vec<(Option<String>, String)>,
+    pub next_offset: Option<usize>,
+}
+
 impl Store {
+    /// Scope before reading. Only the title and plan date leave this query.
+    pub fn case_pending_tasks(&self, case: &str, offset: usize) -> Result<PendingTaskPage> {
+        const LIMIT: usize = 10;
+        let mut query = self.connection.prepare(
+            "SELECT t.due_date,t.title FROM tasks t JOIN cases c ON c.id=t.case_id
+             WHERE t.case_id=?1 AND c.deleted_at IS NULL AND t.completed=0
+             ORDER BY t.due_date IS NULL,t.due_date,t.created_at,t.id LIMIT ?2 OFFSET ?3",
+        )?;
+        let mut tasks = query
+            .query_map(
+                params![
+                    case,
+                    (LIMIT + 1) as i64,
+                    i64::try_from(offset).unwrap_or(i64::MAX)
+                ],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let next_offset = (tasks.len() > LIMIT).then(|| offset.saturating_add(LIMIT));
+        tasks.truncate(LIMIT);
+        Ok(PendingTaskPage { tasks, next_offset })
+    }
+
     /// Read only active-case facts. The ordering is stable even when several cases share a deadline.
     pub fn active_case_register(&self, offset: usize) -> Result<RegisterPage> {
         let tx = self.connection.unchecked_transaction()?;

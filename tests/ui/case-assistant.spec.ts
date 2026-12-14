@@ -13,7 +13,7 @@ test('用量环区分本轮文字与模型回执，中文草稿和窄屏可核�
   const panel = page.getByRole('region', { name: '上下文用量明细' });
 
   await expect(panel).toContainText('16,384 / 32,768 字节');
-  await expect(panel).toContainText('智合网页连接未提供模型 token 用量');
+  await expect(panel).toContainText('此连接由服务端维护历史，未返回模型用量');
   const box = await panel.boundingBox();
   expect(box!.x).toBeGreaterThanOrEqual(0);
   expect(box!.x + box!.width).toBeLessThanOrEqual(390);

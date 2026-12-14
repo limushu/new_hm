@@ -78,7 +78,13 @@ export async function verifyAgentAutomations(page, invoke, caseId) {
     .poll(async () => (await history()).filter((r) => r.state === 'complete').length)
     .toBe(2);
   assert.equal((await history())[0].session, first.session);
-  assert.equal((await invoke('model_history_open', { id: first.session })).length, 2);
+  const turns = await invoke('model_history_open', { id: first.session });
+  assert.equal(turns.length, 2);
+  for (const turn of turns)
+    assert.deepEqual(
+      turn.steps.map((s) => s.label),
+      ['查阅本案待办'],
+    );
   await view.getByRole('button', { name: '已结束', exact: true }).click();
   await view.getByLabel('搜索自动化任务').fill(taskName);
   await expect(view.getByRole('button', { name: new RegExp(taskName) })).toBeVisible();
@@ -88,6 +94,7 @@ export async function verifyAgentAutomations(page, invoke, caseId) {
   await expect(chat.locator('.ca-answer').last()).toContainText('核对完成');
   await expect(chat.locator('.ca-model-trigger')).toContainText('fixture-task');
   console.log(
-    'PASS: created through the task drawer, fired on the Windows clock, resumed the same case conversation and opened both turns.',
+    'PASS: created through the task drawer, fired on the Windows clock, read pending tasks with the shared tool, resumed the same case conversation and opened both turns.',
   );
+  return { task: saved.id, run: (await history())[0].id, session: first.session };
 }

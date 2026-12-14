@@ -62,26 +62,18 @@ async fn execute(app: &AppHandle, owner: &str, claim: Claim) -> Result<(), Strin
         }
         Err(e) => Err(e),
     };
-    if let (Some(binding), Ok(reply)) = (&claim.spec.wechat_binding, &result) {
-        if reply.state == hm_application::model_chat::Finish::Complete
-            && reply.history_saved == Some(true)
-        {
-            let handle = app.clone();
-            let account = owner.to_owned();
-            let id = claim.id.clone();
-            let binding = binding.to_string();
-            let answer = reply.answer.clone();
-            let sent = tauri::async_runtime::spawn_blocking(move || {
-                super::personal::send_message(&handle, &account, &binding, &id, &answer)
-            })
-            .await;
-            if !matches!(sent, Ok(Ok(_))) {
-                app.state::<Automations>()
-                    .lock()?
-                    .stop_queued_message(owner, &claim.id)
-                    .map_err(|e| e.to_string())?;
-            }
-        }
+    if let Some((binding, answer)) = claim.delivery(&result) {
+        let handle = app.clone();
+        let account = owner.to_owned();
+        let id = claim.id.clone();
+        let binding = binding.to_string();
+        let answer = answer.to_owned();
+        // finish_agent_task reconciles the durable delivery receipt even
+        // when the worker exits without returning a result.
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            super::personal::send_message(&handle, &account, &binding, &id, &answer)
+        })
+        .await;
     }
     app.state::<Automations>()
         .lock()?

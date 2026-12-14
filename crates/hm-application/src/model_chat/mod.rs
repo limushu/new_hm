@@ -9,6 +9,7 @@ pub mod excerpt;
 pub mod history;
 mod jobs;
 mod scheduled;
+pub(crate) mod task_runtime;
 pub use jobs::PendingTurn;
 pub mod originals;
 pub mod providers;
@@ -43,6 +44,8 @@ struct Thread {
     earlier_turns: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_usage: Option<context::ModelUsage>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    last_steps: Vec<context::StepContext>,
     touched: u64,
 }
 struct Pending {
@@ -360,11 +363,6 @@ impl ModelChat {
             if s.dispatched.contains(&incoming.request_id) {
                 return Err(err("model_request_repeated"));
             }
-            if let (Some(_), Some(history)) = (&incoming.display, &self.history) {
-                if history.contains_request(&incoming.request_id)? {
-                    return Err(err("model_request_repeated"));
-                }
-            }
             if s.calls.len() >= 8
                 || s.calls.contains_key(&incoming.request_id)
                 || s.calls.values().any(|a| a.scope == scope)
@@ -397,6 +395,7 @@ impl ModelChat {
                     past: incoming.history.clone(),
                     earlier_turns: Some(0),
                     last_usage: None,
+                    last_steps: vec![],
                     touched: 0,
                 },
             };
@@ -425,6 +424,21 @@ impl ModelChat {
         if access.connection.as_deref() != Some(&incoming.connection) {
             return Err(err("research_endpoint_expired"));
         }
+        // Before any externally visible effect, reject a stale resume that
+        // raced a commit or a cancellation while checking the connection.
+        if let Some(current) = &existing_job {
+            let latest = self
+                .job(&thread.scope, Some(&id))?
+                .filter(|j| j.view.request_id == current.view.request_id)
+                .ok_or_else(|| err("model_reply_unavailable"))?;
+            if latest.checkpoint != current.checkpoint
+                || latest.view.interaction != current.view.interaction
+                || latest.agent.as_ref().map(|r| &r.request)
+                    != current.agent.as_ref().map(|r| &r.request)
+            {
+                return Err(err("model_choice_changed"));
+            }
+        }
         events(Event::Ready)?;
         if *rx.borrow() {
             return Ok(Reply {
@@ -438,7 +452,11 @@ impl ModelChat {
                 suggestions: vec![],
             });
         }
-        // An interrupted acknowledgement does not make replaying the provider call safe.
+        // The attempt id is new even when collecting a prior request. Only
+        // the original request id is used for provider recovery and receipts.
+        if let Some(history) = self.history.as_ref().filter(|_| incoming.display.is_some()) {
+            history.claim_attempt(&incoming, &id)?;
+        }
         {
             let mut s = self.lock()?;
             if s.dispatched.len() >= 256 {
@@ -451,6 +469,7 @@ impl ModelChat {
             .as_ref()
             .unwrap_or(&incoming.request_id);
         let mut job = existing_job.unwrap_or_else(|| jobs::Job {
+            contexts: vec![],
             guidance: if review.is_none() && requested_expert.is_none() {
                 agent::capabilities::Scope::new(
                     incoming.case_agent,
@@ -593,6 +612,7 @@ impl ModelChat {
         }));
         thread.cursor = out.cursor;
         thread.last_usage = out.usage;
+        thread.last_steps = job.contexts;
         if cap.history == HistoryMode::Messages {
             thread.past.push(Past {
                 input: incoming.input,

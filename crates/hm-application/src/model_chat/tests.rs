@@ -1,4 +1,5 @@
 use super::*;
+mod task_runtime;
 use std::sync::atomic::{AtomicBool, Ordering};
 const CASE: &str = "11111111-1111-4111-8111-111111111111";
 
@@ -927,6 +928,11 @@ async fn next_request_matches_the_budget_after_restart_and_does_not_borrow_anoth
         )
     );
     assert_eq!(next.last_model.unwrap().input_tokens, 400);
+    assert_eq!(next.last_steps.len(), 1);
+    let first = &next.last_steps[0];
+    assert_eq!(first.input_bytes, 72000 + next.directory_bytes);
+    assert_eq!(first.included_turns, 0);
+    assert_eq!(first.usage.as_ref().unwrap().input_tokens, 400);
     assert!(app
         .context_budget(draft(&Uuid::new_v4().to_string()), None)
         .is_err());
@@ -1143,6 +1149,8 @@ async fn long_conversation_keeps_recent_context_available() {
         )
         .unwrap();
     assert_eq!((budget.included_turns, budget.omitted_turns), (32, 6));
+    assert_eq!(budget.last_steps[0].included_turns, 32);
+    assert_eq!(budget.last_steps[0].omitted_turns, 5);
 }
 #[tokio::test]
 async fn device_history_survives_restart_without_crossing_case_or_connection() {

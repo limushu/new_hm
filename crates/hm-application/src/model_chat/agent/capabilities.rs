@@ -1,5 +1,5 @@
 //! Product knowledge is shared with the in-app guide. It cannot grant tools.
-use super::{Run, Tool};
+use super::{registry::Grant, Run};
 use crate::model_chat::WechatIntent;
 use hm_runtime::{Availability, Capability, RuntimeManifest};
 use std::sync::LazyLock;
@@ -83,35 +83,21 @@ impl Scope {
         }
     }
 
-    // All actions must have an explicit rule, including new Tool variants.
-    pub(super) fn permits(self, tool: &Tool) -> bool {
-        match tool {
-            Tool::CaseRegister { .. } => self.register,
-            Tool::DraftWechat { .. } => self.message_draft,
-            Tool::Materials { .. } | Tool::Read { .. } | Tool::Overview | Tool::Timeline => {
-                self.case_read
-            }
+    pub(super) fn allows(self, grant: Grant) -> bool {
+        match grant {
+            Grant::CaseRead => self.case_read,
+            Grant::RegisterRead => self.register,
+            Grant::WechatDraft => self.message_draft,
         }
     }
-
     pub(super) fn any(self) -> bool {
-        self.register || self.message_draft || self.case_read
+        !self.discover().is_empty()
     }
-
     pub fn instructions(self, device: &str) -> String {
         let mut text = INDEX.clone();
         text.push_str(device);
         text.push_str("本轮可申请的案笺工具仅限");
-        let mut tools = Vec::new();
-        if self.case_read {
-            tools.push("查阅本案");
-        }
-        if self.register {
-            tools.push("在办台账");
-        }
-        if self.message_draft {
-            tools.push("本人微信草稿");
-        }
+        let tools: Vec<_> = self.discover().into_iter().map(Grant::label).collect();
         if tools.is_empty() {
             text.push_str("普通问答，不可调用本机工具");
         } else {
@@ -137,6 +123,7 @@ impl Run {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Tool;
     use super::*;
     #[test]
     fn directory_is_bounded_unique_and_separate_from_grants() {

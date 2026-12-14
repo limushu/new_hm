@@ -165,11 +165,55 @@ async function desktopPreview(page: Page, documentContent: string | null = null)
               const { request } = args as { request: { action: string; spec?: unknown } };
               if (request.action === 'providers') return ['deepseek', 'zhihe-main'];
               if (request.action === 'digestProviders') return ['deepseek'];
+              if (request.action === 'list') return Reflect.get(window, 'fixtureTasks') ?? [];
+              if (request.action === 'runs') return Reflect.get(window, 'fixtureRuns') ?? [];
               if (request.action === 'save') {
                 Reflect.set(window, 'savedAutomation', request.spec);
                 return 'saved';
               }
               return [];
+            }
+            if (Reflect.get(window, 'fixtureRuns')) {
+              if (name === 'model_history_open') return [];
+              if (name === 'model_pending_turn') {
+                const { conversationId } = args as { conversationId: string };
+                const row = Reflect.get(window, 'fixtureRuns').find(
+                  (run: { session: string }) => run.session === conversationId,
+                );
+                if (!row || row.state === 'complete') return null;
+                return {
+                  requestId: row.id,
+                  conversationId,
+                  text: '复核今日待办',
+                  labels: [],
+                  interaction:
+                    row.state === 'waiting'
+                      ? {
+                          id: 'sort',
+                          prompt: '按什么顺序整理？',
+                          options: ['案件名称', '截止时间'],
+                          multiple: false,
+                        }
+                      : null,
+                };
+              }
+              if (name === 'model_send') {
+                const { request } = args as {
+                  request: { collectRequestId: string; conversationId: string };
+                };
+                Reflect.get(window, 'continuedRuns').push(request);
+                const row = Reflect.get(window, 'fixtureRuns').find(
+                  (run: { id: string }) => run.id === request.collectRequestId,
+                );
+                if (!row || row.session !== request.conversationId) throw 'model_thread_changed';
+                row.state = 'complete';
+                return {
+                  conversationId: row.session,
+                  historySaved: true,
+                  state: 'complete',
+                  answer: '已完成待办复核 ' + row.id,
+                };
+              }
             }
             if (name === 'model_status' && Reflect.get(window, 'taskModels')) {
               const { provider } = args as { provider: string };
@@ -222,6 +266,75 @@ async function desktopPreview(page: Page, documentContent: string | null = null)
     documentContent,
   );
 }
+
+test('运行记录区分等人、接收答复和投递未确认，继续入口跟随原请求', async ({ page }) => {
+  await desktopPreview(page);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/?preview=1');
+  await page.evaluate(() => {
+    const common = {
+      caseId: '00000000-0000-0000-0000-000000000000',
+      provider: 'deepseek',
+      connection: 'api',
+    };
+    Reflect.set(window, 'taskModels', true);
+    Reflect.set(window, 'continuedRuns', []);
+    Reflect.set(window, 'fixtureTasks', [
+      {
+        id: 'demo',
+        state: 'active',
+        nextAt: 1800000000,
+        spec: {
+          ...common,
+          name: '整理案卷进度',
+          prompt: '复核今日待办',
+          calendar: { repeat: 'daily', time: '09:00:00', zone: 'system' },
+          reuse: true,
+        },
+      },
+    ]);
+    Reflect.set(
+      window,
+      'fixtureRuns',
+      ['partial', 'waiting', 'receiving'].map((state, index) => ({
+        ...common,
+        id: String(index),
+        session: 'session-' + index,
+        state,
+        started: 1799000000 - index * 86400,
+        issue: null,
+        delivery: index === 0 ? 'unconfirmed' : null,
+      })),
+    );
+  });
+  await page.locator('.sidebar nav').getByRole('button', { name: '自动化任务' }).click();
+  await page.getByRole('button', { name: /整理案卷进度/ }).click();
+  const details = page.getByRole('complementary', { name: '任务详情' });
+  const partial = details.locator('.task-run').filter({ hasText: '发送结果未确认' });
+  await expect(partial).toContainText('答复已保存，投递未完成');
+  await expect(partial).not.toContainText('已完成');
+  await expect(partial.getByRole('button', { name: '打开会话' })).toBeEnabled();
+  await expect(details.getByRole('button', { name: '继续回答' })).toBeEnabled();
+  await expect(details.getByRole('button', { name: '继续接收' })).toBeEnabled();
+  await details.getByRole('button', { name: '继续回答' }).click();
+  await page.getByText('截止时间', { exact: true }).click();
+  await page.getByRole('button', { name: '提交选择' }).click();
+  await expect(page.getByText('已完成待办复核 1', { exact: true })).toBeVisible();
+  await page.locator('.ca-icon[aria-label="关闭"]').click();
+  await expect(details.getByRole('button', { name: '继续回答' })).toHaveCount(0);
+  await expect(details.getByText('已完成', { exact: true })).toHaveCount(1);
+  await details.getByRole('button', { name: '继续接收' }).click();
+  await expect(page.getByText('已完成待办复核 2', { exact: true })).toBeVisible();
+  await page.locator('.ca-icon[aria-label="关闭"]').click();
+  await expect(details.getByText('已完成', { exact: true })).toHaveCount(2);
+  const requests = await page.evaluate(() => Reflect.get(window, 'continuedRuns'));
+  expect(requests).toMatchObject([
+    { collectRequestId: '1', conversationId: 'session-1', decision: { id: 'sort', selected: [1] } },
+    { collectRequestId: '2', conversationId: 'session-2' },
+  ]);
+  expect(requests[1].decision).toBeUndefined();
+  await expect(partial).toContainText('投递未完成');
+});
 
 test('自定义任务在连接智合后选中托管模型，保存真实连接和路由', async ({ page }, info) => {
   await desktopPreview(page);
@@ -375,6 +488,9 @@ for (const theme of ['light', 'dark']) {
       const question = turn.locator('.ca-question');
       const answer = turn.locator('.ca-answer-bubble');
       await expect(answer).toHaveCSS('border-top-style', 'solid');
+      await expect(question).toHaveCSS('font-size', '14px');
+      await expect(answer.locator('.ca-answer')).toHaveCSS('font-size', '14px');
+      expect((await turn.boundingBox())!.height).toBeLessThan(180);
       await expect(question).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
       expect((await answer.boundingBox())!.x).toBeLessThan((await question.boundingBox())!.x);
     }
@@ -382,7 +498,7 @@ for (const theme of ['light', 'dark']) {
   });
 }
 
-test('模型配置从本案进入对应服务，可返回目录查看连接并用已存密钥选模型', async ({ page }, info) => {
+test('模型配置从本案进入对应服务，切换供应商保持草稿并用已存密钥选模型', async ({ page }, info) => {
   await page.setViewportSize({ width: 1100, height: 650 });
   await page.goto('/tests/ui/fixtures/research.html');
   await page.getByRole('button', { name: '案件助手', exact: true }).click();
@@ -394,7 +510,14 @@ test('模型配置从本案进入对应服务，可返回目录查看连接并�
   await switcher.getByRole('button', { name: 'DeepSeek' }).click();
   await expect(page.getByRole('dialog', { name: 'DeepSeek', exact: true })).toBeVisible();
   await switcher.getByRole('button', { name: '智合', exact: true }).click();
-  await page.getByRole('button', { name: '所有服务' }).click();
+  await switcher.getByRole('button', { name: 'OpenAI API' }).click();
+  const draft = page.getByLabel('API 密钥', { exact: true });
+  await draft.fill('fixture-key');
+  await switcher.getByRole('button', { name: '智合', exact: true }).click();
+  await switcher.getByRole('button', { name: 'OpenAI API' }).click();
+  await expect(draft).toHaveValue('fixture-key');
+  await expect(draft).toHaveAttribute('type', 'password');
+  await page.evaluate(() => (document.documentElement.dataset.theme = 'light'));
   const directory = page.locator('.model-settings-dialog');
   await expect(directory.getByRole('region', { name: '主办模型' }).getByRole('button')).toHaveCount(
     4,
@@ -403,7 +526,14 @@ test('模型配置从本案进入对应服务，可返回目录查看连接并�
     2,
   );
   await directory.screenshot({ path: info.outputPath('model-settings.png') });
-  await directory.getByRole('button', { name: /DeepSeek.*已连接/ }).click();
+  await switcher.getByRole('button', { name: 'DeepSeek' }).click();
+  await expect(switcher.getByRole('button', { name: 'DeepSeek' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.setViewportSize({ width: 390, height: 760 });
+  await expect.poll(() => directory.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  await page.setViewportSize({ width: 1100, height: 650 });
   const editor = page.getByRole('dialog', { name: 'DeepSeek', exact: true });
   await expect(editor.getByLabel('API 密钥')).toHaveValue('');
   await editor.getByRole('button', { name: '读取可用模型' }).click();
@@ -457,8 +587,12 @@ test('在输入框切换服务保留草稿，模型窗口与正在编辑的预�
   await deep.getByLabel('继续追问').fill('后续草稿');
   await deep.getByRole('button', { name: /模型上下文，本机/ }).click();
   const breakdown = page.getByRole('region', { name: '上下文用量明细' });
-  await expect(breakdown).toContainText('上一轮模型实测8%');
+  await expect(breakdown).toContainText('上轮最后一次模型回执8%');
   await expect(breakdown).toContainText('窗口容量 8,000 tokens');
+  await expect(breakdown).toContainText('其中功能索引 320 字节');
+  await breakdown.getByText('上轮实际请求 · 1 步').click();
+  await expect(breakdown.getByText('带入历史 0 轮，省略 0 轮')).toBeVisible();
+  await expect(breakdown).toContainText('带入最近 1 轮');
   await expect(breakdown.getByRole('progressbar', { name: '本机发送预算' })).toBeVisible();
 });
 test('侧栏可引用、改名、取消删除及确认回收，当前草稿保持一致', async ({ page }) => {

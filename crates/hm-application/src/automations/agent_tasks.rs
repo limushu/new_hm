@@ -1,9 +1,10 @@
 //! Durable local schedules, shared by interactive commands and the background worker.
 pub use super::calendar::{Calendar, Repeat};
+mod recovery;
 #[cfg(test)]
 mod tests;
 use super::ScheduledTasks;
-use crate::model_chat::{Finish, Reply};
+use crate::model_chat::{task_runtime::Progress, Reply};
 use chrono::{DateTime, Utc};
 use hm_core::{Error, Result};
 use hm_runtime::platform::DriverResult;
@@ -60,11 +61,44 @@ pub struct Run {
     pub provider: String,
     pub connection: String,
 }
+impl Run {
+    fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: r.get(0)?,
+            started: r.get(1)?,
+            state: r.get(2)?,
+            session: r.get(3)?,
+            issue: r.get(4)?,
+            case_id: r.get(5)?,
+            provider: r.get(6)?,
+            connection: r.get(7)?,
+            delivery: r.get(8)?,
+        })
+    }
+}
 pub struct Claim {
     pub id: String,
     pub task: String,
     pub spec: Definition,
     pub session: Option<String>,
+}
+impl Claim {
+    /// The host only receives an authorized target and a saved answer.
+    /// Binding, active owner, pause and send lease are rechecked at dispatch.
+    pub fn delivery<'a>(&self, result: &'a DriverResult<Reply>) -> Option<(Uuid, &'a str)> {
+        let binding = self.spec.wechat_binding?;
+        let reply = result.as_ref().ok()?;
+        if !matches!(Progress::from_reply(reply), Ok(Some(Progress::Complete)))
+            || reply.answer.trim().is_empty()
+            || self
+                .session
+                .as_ref()
+                .is_some_and(|s| Some(s) != reply.conversation_id.as_ref())
+        {
+            return None;
+        }
+        Some((binding, &reply.answer))
+    }
 }
 fn invalid(message: &str) -> Error {
     Error::Validation(message.into())
@@ -229,21 +263,19 @@ impl ScheduledTasks {
             "SELECT id,started,state,session,issue,case_id,provider,connection,(SELECT state FROM personal_messages m WHERE m.id=agent_runs.id)
              FROM agent_runs WHERE task=? ORDER BY started DESC,rowid DESC LIMIT 30",
         )?;
-        let runs = stmt
-            .query_map([task], |r| {
-                Ok(Run {
-                    id: r.get(0)?,
-                    started: r.get(1)?,
-                    delivery: r.get(8)?,
-                    state: r.get(2)?,
-                    session: r.get(3)?,
-                    issue: r.get(4)?,
-                    case_id: r.get(5)?,
-                    provider: r.get(6)?,
-                    connection: r.get(7)?,
-                })
-            })?
+        let mut runs: Vec<Run> = stmt
+            .query_map([task], Run::from_row)?
             .collect::<rusqlite::Result<_>>()?;
+        self.refresh_progress(owner, &mut runs);
+        for run in &mut runs {
+            if run.state == "complete" {
+                match run.delivery.as_deref() {
+                    None | Some("accepted") => {}
+                    Some("queued" | "sending") => run.state = "delivering".into(),
+                    Some(_) => run.state = "partial".into(),
+                }
+            }
+        }
         Ok(runs)
     }
     /// Claim and advance the calendar before contacting a provider. A crash never replays a submission.
@@ -320,55 +352,70 @@ impl ScheduledTasks {
         }))
     }
     pub fn record_agent_session(&self, run: &str, session: &str) -> Result<()> {
-        self.0.execute(
-            "UPDATE agent_runs SET session=? WHERE id=? AND state='running' AND session IS NULL",
+        let count = self.0.execute(
+            "UPDATE agent_runs SET session=?1 WHERE id=?2 AND state='running' AND (session IS NULL OR session=?1)",
             params![session, run],
         )?;
+        if count != 1 {
+            return Err(invalid("model_thread_changed"));
+        }
         Ok(())
     }
     pub fn finish_agent_task(&mut self, claim: &Claim, result: &DriverResult<Reply>) -> Result<()> {
-        let (state, session, issue) = match result {
-            Ok(r) if r.history_saved == Some(false) => {
-                ("failed", None, Some("model_history_unavailable"))
-            }
-            Ok(r) => {
-                let state = match r.state {
-                    Finish::Complete => "complete",
-                    Finish::Length => "length",
-                    Finish::Waiting => "waiting",
-                    Finish::Stopped => "interrupted",
-                };
-                (state, r.conversation_id.as_deref(), None)
-            }
-            Err(e) => ("failed", None, Some(e.code.as_str())),
+        let (mut state, mut session, mut issue) = match result {
+            Ok(r) => match Progress::from_reply(r) {
+                Ok(Some(progress)) => (progress.key(), r.conversation_id.as_deref(), None),
+                Ok(None) => ("interrupted", r.conversation_id.as_deref(), None),
+                Err(e) => ("failed", None, Some(e.code)),
+            },
+            Err(e) => ("failed", None, Some(e.code.clone())),
         };
         let tx = self.0.transaction()?;
-        let changed = tx.execute(
-            "UPDATE agent_runs SET state=?,session=COALESCE(?,session),issue=?
-             WHERE id=? AND state='running'",
-            params![state, session, issue, claim.id],
-        )?;
-        if state != "complete" {
-            tx.execute(
-                "UPDATE personal_messages SET state='canceled' WHERE id=? AND state='queued'",
-                [&claim.id],
-            )?;
+        // A connection error can follow a durable submission. Reuse the
+        // verified pending session so the next tick cannot resubmit it.
+        let recovered = if issue.is_some() || state == "interrupted" {
+            self.1
+                .as_ref()
+                .and_then(|store| store.receipts().ok())
+                .and_then(|h| Run::pending_receipt(&tx, &claim.id, &h).ok().flatten())
+        } else {
+            None
+        };
+        if let Some(run) = &recovered {
+            state = &run.state;
+            session = run.session.as_deref();
+            issue = None;
         }
-        if changed == 1 && claim.spec.reuse && session.is_some() {
+        let changed = tx.execute(
+            "UPDATE agent_runs SET state=?1,session=COALESCE(?2,session),issue=?3
+             WHERE id=?4 AND task=?5 AND state='running'
+               AND (session IS NULL OR ?2 IS NULL OR session=?2)",
+            params![state, session, issue, claim.id, claim.task],
+        )?;
+        if changed == 0 {
+            if tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM agent_runs WHERE id=? AND state='running')",
+                [&claim.id],
+                |r| r.get::<_, bool>(0),
+            )? {
+                return Err(invalid("model_thread_changed"));
+            }
+            return Ok(());
+        }
+        // An error before dispatch is distinct from losing the acknowledgement
+        // after a driver acquired its lease. Neither permits an automatic retry.
+        tx.execute(
+            "UPDATE personal_messages SET state=CASE state WHEN 'sending' THEN 'unconfirmed' ELSE 'canceled' END
+             WHERE id=? AND state IN ('queued','sending')",
+            [&claim.id],
+        )?;
+        if claim.spec.reuse && session.is_some() {
             tx.execute(
                 "UPDATE agent_tasks SET session=? WHERE id=?",
                 params![session, claim.task],
             )?;
         }
         tx.commit()?;
-        Ok(())
-    }
-    pub fn recover_agent_tasks(&self) -> Result<()> {
-        self.0.execute("UPDATE personal_messages SET state='canceled' WHERE state='queued' AND id IN (SELECT id FROM agent_runs)",[])?;
-        self.0.execute(
-            "UPDATE agent_runs SET state='interrupted',issue='上次退出时任务仍在执行，请先查看会话历史'
-             WHERE state='running'", []
-        )?;
         Ok(())
     }
 }

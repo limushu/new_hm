@@ -53,7 +53,7 @@ pub struct AutomationStatus {
     pub background_error: Option<String>,
 }
 
-pub struct ScheduledTasks(Connection);
+pub struct ScheduledTasks(Connection, Option<crate::model_chat::history::HistoryStore>);
 impl ScheduledTasks {
     pub fn open(path: &Path) -> Result<Self> {
         let db = Connection::open(path)?;
@@ -65,7 +65,14 @@ impl ScheduledTasks {
         db.execute_batch(subscriptions::SCHEMA)?;
         personal::initialize(&db)?;
         db.execute_batch(agent_tasks::SCHEMA)?;
-        Ok(Self(db))
+        Ok(Self(db, None))
+    }
+    pub fn with_agent_history(
+        mut self,
+        history: &crate::model_chat::history::HistoryStore,
+    ) -> Self {
+        self.1 = Some(history.clone());
+        self
     }
     fn schedule(db: &Connection) -> Result<Schedule> {
         Ok(db.query_row(
