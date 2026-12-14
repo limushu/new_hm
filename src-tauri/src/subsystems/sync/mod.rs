@@ -83,8 +83,14 @@ pub struct SyncState {
 fn unavailable() -> DriverError {
     DriverError::invalid_state("sync_unavailable")
 }
+/// Both interactive and scheduled operations must match the local workspace.
+pub(super) fn workspace_owner(app: &AppHandle) -> DriverResult<String> {
+    let owner = super::identity::local_owner(app)?;
+    app.state::<SyncState>().check_workspace_owner(&owner)?;
+    Ok(owner)
+}
 impl SyncState {
-    pub(super) fn check_digest_owner(&self, owner: &str) -> DriverResult<()> {
+    pub(super) fn check_workspace_owner(&self, owner: &str) -> DriverResult<()> {
         if SyncService::stored_identity(&self.directory)?
             .is_some_and(|stored| stored.user_id != owner)
         {

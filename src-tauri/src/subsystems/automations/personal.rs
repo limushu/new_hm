@@ -96,7 +96,7 @@ pub(super) fn send_message(
         if current != expected {
             return Err(DriverError::invalid_state("sync_account_changed"));
         }
-        app.state::<SyncState>().check_digest_owner(current)?;
+        app.state::<SyncState>().check_workspace_owner(current)?;
         let existing = state
             .lock()
             .map_err(DriverError::io)?
@@ -265,7 +265,7 @@ fn dispatch(app: &AppHandle, d: &dyn PersonalInboxDriver, owner_id: &str) -> Res
         .map_err(|_| "personal_wechat_busy")?;
     let today = chrono::Local::now().date_naive().to_string();
     let result = with_local_owner(app, |current| {
-        app.state::<SyncState>().check_digest_owner(current)?;
+        app.state::<SyncState>().check_workspace_owner(current)?;
         let started = state
             .lock()
             .map_err(DriverError::io)?
