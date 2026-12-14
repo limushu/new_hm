@@ -165,6 +165,8 @@ async function desktopPreview(page: Page, documentContent: string | null = null)
               const { request } = args as { request: { action: string; spec?: unknown } };
               if (request.action === 'providers') return ['deepseek', 'zhihe-main'];
               if (request.action === 'digestProviders') return ['deepseek'];
+              if (request.action === 'list') return Reflect.get(window, 'fixtureTasks') ?? [];
+              if (request.action === 'runs') return Reflect.get(window, 'fixtureRuns') ?? [];
               if (request.action === 'save') {
                 Reflect.set(window, 'savedAutomation', request.spec);
                 return 'saved';
@@ -222,6 +224,55 @@ async function desktopPreview(page: Page, documentContent: string | null = null)
     documentContent,
   );
 }
+
+test('运行记录区分等人、接收答复和投递未确认，继续入口跟随原请求', async ({ page }) => {
+  await desktopPreview(page);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/?preview=1');
+  await page.evaluate(() => {
+    const common = {
+      caseId: '00000000-0000-0000-0000-000000000000',
+      provider: 'deepseek',
+      connection: 'api',
+    };
+    Reflect.set(window, 'fixtureTasks', [
+      {
+        id: 'demo',
+        state: 'active',
+        nextAt: 1800000000,
+        spec: {
+          ...common,
+          name: '整理案卷进度',
+          prompt: '复核今日待办',
+          calendar: { repeat: 'daily', time: '09:00:00', zone: 'system' },
+          reuse: true,
+        },
+      },
+    ]);
+    Reflect.set(
+      window,
+      'fixtureRuns',
+      ['partial', 'waiting', 'receiving'].map((state, index) => ({
+        ...common,
+        id: String(index),
+        session: 'session-' + index,
+        state,
+        started: 1799000000 - index * 86400,
+        issue: null,
+        delivery: index === 0 ? 'unconfirmed' : null,
+      })),
+    );
+  });
+  await page.locator('.sidebar nav').getByRole('button', { name: '自动化任务' }).click();
+  await page.getByRole('button', { name: /整理案卷进度/ }).click();
+  const details = page.getByRole('complementary', { name: '任务详情' });
+  const partial = details.locator('.task-run').filter({ hasText: '发送结果未确认' });
+  await expect(partial).toContainText('答复已保存，投递未完成');
+  await expect(partial).not.toContainText('已完成');
+  await expect(partial.getByRole('button', { name: '打开会话' })).toBeEnabled();
+  await expect(details.getByRole('button', { name: '继续回答' })).toBeEnabled();
+  await expect(details.getByRole('button', { name: '继续接收' })).toBeEnabled();
+});
 
 test('自定义任务在连接智合后选中托管模型，保存真实连接和路由', async ({ page }, info) => {
   await desktopPreview(page);

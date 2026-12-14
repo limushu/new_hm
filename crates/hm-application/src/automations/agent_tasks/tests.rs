@@ -1,9 +1,10 @@
 use super::*;
+use crate::model_chat::Finish;
 fn reply(state: Finish, saved: bool, id: &str) -> DriverResult<Reply> {
     Ok(Reply {
         steps: vec![],
         state,
-        answer: String::new(),
+        answer: "已保存的答复".into(),
         documents: vec![],
         conversation_id: Some(id.into()),
         history_saved: Some(saved),
@@ -198,4 +199,67 @@ fn full_text_notifications_require_a_saved_binding_and_completed_run() {
         db.agent_runs("owner", &id).unwrap()[0].delivery.as_deref(),
         Some("canceled")
     );
+}
+
+#[test]
+fn scheduled_delivery_checks_answer_and_never_replays_a_closed_run() {
+    use crate::automations::personal::SendResult;
+    let now = at("2026-12-10T00:00:00Z");
+    let binding = Uuid::new_v4();
+    let mut db = ScheduledTasks::open(Path::new(":memory:")).unwrap();
+    db.pair_inbox("owner", binding).unwrap();
+    let mut spec = plan(Repeat::Daily);
+    spec.wechat_binding = Some(binding);
+    let id = db.save_agent_task("owner", None, spec, now).unwrap();
+    let complete = reply(Finish::Complete, true, "session");
+    for expected in ["failed", "unconfirmed", "canceled"] {
+        let claim = db
+            .claim_agent_task("owner", Some(&id), now)
+            .unwrap()
+            .unwrap();
+        assert_eq!(claim.delivery(&complete), Some((binding, "已保存的答复")));
+        let mut blank = reply(Finish::Complete, true, "session");
+        blank.as_mut().unwrap().answer.clear();
+        for inaccessible in [
+            blank,
+            reply(Finish::Waiting, true, "session"),
+            reply(Finish::Length, true, "session"),
+            reply(Finish::Stopped, true, "session"),
+            reply(Finish::Complete, false, "session"),
+        ] {
+            assert!(claim.delivery(&inaccessible).is_none());
+        }
+        if claim.session.is_some() {
+            assert!(claim
+                .delivery(&reply(Finish::Complete, true, "another"))
+                .is_none());
+        }
+        if expected == "canceled" {
+            db.enable_agent_task("owner", &id, false, now).unwrap();
+        }
+        let acquire = |db: &mut ScheduledTasks| {
+            db.claim_message("owner", &claim.id, &binding.to_string())
+                .unwrap()
+        };
+        if expected == "canceled" {
+            assert_eq!(acquire(&mut db).as_deref(), Some("canceled"));
+        } else {
+            assert!(acquire(&mut db).is_none());
+            if expected == "failed" {
+                db.finish_message("owner", &claim.id, &SendResult::Failed)
+                    .unwrap();
+                assert_eq!(acquire(&mut db).as_deref(), Some("failed"));
+            }
+        }
+        db.finish_agent_task(&claim, &complete).unwrap();
+        db.finish_agent_task(&claim, &reply(Finish::Waiting, true, "different"))
+            .unwrap();
+        db.finish_message("owner", &claim.id, &SendResult::Accepted)
+            .unwrap();
+        assert_eq!(acquire(&mut db).as_deref(), Some(expected));
+        let runs = db.agent_runs("owner", &id).unwrap();
+        assert_eq!(runs[0].state, "partial");
+        assert_eq!(runs[0].delivery.as_deref(), Some(expected));
+        assert_eq!(runs[0].session.as_deref(), Some("session"));
+    }
 }

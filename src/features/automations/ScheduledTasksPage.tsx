@@ -41,6 +41,9 @@ const runLabels: Record<AgentRun['state'], string> = {
   complete: '已完成',
   length: '已到输出上限',
   waiting: '等待你回复',
+  receiving: '待接收答复',
+  delivering: '答复已保存，正在投递',
+  partial: '答复已保存，投递未完成',
   interrupted: '已中断',
   failed: '执行失败',
 };
@@ -444,7 +447,11 @@ export default function ScheduledTasksPage({
                   </div>
                   {r.session && (
                     <Button variant="ghost" icon={ArrowUpRight} onClick={() => openSession(r)}>
-                      打开会话
+                      {r.state === 'waiting'
+                        ? '继续回答'
+                        : r.state === 'receiving'
+                          ? '继续接收'
+                          : '打开会话'}
                     </Button>
                   )}
                 </div>

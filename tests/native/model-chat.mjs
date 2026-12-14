@@ -241,6 +241,26 @@ try {
     await page.setViewportSize({ width: 1440, height: 960 });
     await page.waitForFunction(() => !!window.__TAURI_INTERNALS__);
   }
+  async function shutdown() {
+    await invoke('quit_app').catch(() => {});
+    await expect
+      .poll(
+        () => {
+          try {
+            process.kill(pid, 0);
+            return false;
+          } catch {
+            return true;
+          }
+        },
+        { timeout: 15000 },
+      )
+      .toBe(true);
+    await browser.close().catch(() => {});
+    browser = null;
+    page = null;
+    pid = null;
+  }
   await launch();
   const loc = await invoke('storage_info');
   assert.equal(loc.portable, true);
@@ -513,24 +533,7 @@ try {
     );
   }
   await invoke('set_setting', { key: 'theme', value: 'light' });
-  await invoke('quit_app').catch(() => {});
-  await expect
-    .poll(
-      () => {
-        try {
-          process.kill(pid, 0);
-          return false;
-        } catch {
-          return true;
-        }
-      },
-      { timeout: 15000 },
-    )
-    .toBe(true);
-  await browser.close().catch(() => {});
-  browser = null;
-  page = null;
-  pid = null;
+  await shutdown();
   await launch();
   await page.getByRole('button', { name: '案件', exact: true }).first().waitFor();
   await page.getByRole('button', { name: '案件', exact: true }).first().click();
@@ -799,7 +802,7 @@ try {
     await verifyWebsiteResume(reopened, root);
     await verifyDelegatedResearch(page, reopened, root, originalName, source, invoke);
   }
-  await verifyAgentAutomations(page, invoke, id);
+  const automation = await verifyAgentAutomations(page, invoke, id);
   await longReview.verify(page, invoke, id, root);
   const activeChat = page.getByRole('tabpanel', { name: '案件助手', exact: true });
   await activeChat.getByLabel('继续追问').fill('请汇总所有在办案件并发到我的微信，验收早安。');
@@ -844,6 +847,37 @@ try {
   );
   console.log(
     'PASS: archived drop, case mention, desktop coverage, actual process restart and continued original API session.',
+  );
+  // Model the crash window after the immutable answer has committed and
+  // before the worker records its result. Only touch this portable fixture.
+  const previousCount = prompts.length;
+  await shutdown();
+  const { DatabaseSync } = await import('node:sqlite');
+  const schedules = new DatabaseSync(join(root, 'data', 'automations', 'schedules.sqlite3'));
+  try {
+    const update = schedules.prepare(
+      "UPDATE agent_runs SET state='running',session=NULL WHERE id=? AND task=? AND state='complete'",
+    );
+    assert.equal(update.run(automation.run, automation.task).changes, 1);
+    schedules.prepare('UPDATE agent_tasks SET session=NULL WHERE id=?').run(automation.task);
+  } finally {
+    schedules.close();
+  }
+  await launch();
+  await page.locator('.sidebar nav').getByRole('button', { name: '自动化任务' }).click();
+  const tasks = page.getByRole('region', { name: '自动化任务', exact: true });
+  await tasks.getByRole('button', { name: '已结束', exact: true }).click();
+  await tasks.getByRole('button', { name: /自动核对交付证据/ }).click();
+  await expect(tasks.locator('.task-run').getByText('已完成', { exact: true })).toHaveCount(2);
+  const runs = await invoke('automation_tasks', {
+    request: { action: 'runs', id: automation.task },
+  });
+  assert.equal(runs.length, 2);
+  assert.equal(runs[0].id, automation.run);
+  assert.equal(runs[0].session, automation.session);
+  assert.equal(prompts.length, previousCount);
+  console.log(
+    'PASS: restarted after the answer commit, recovered the exact task and session without another model call.',
   );
 } finally {
   finishFirstAnswer();

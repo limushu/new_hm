@@ -25,7 +25,16 @@ export type AgentTask = {
 export type AgentRun = {
   id: string;
   started: number;
-  state: 'running' | 'complete' | 'length' | 'waiting' | 'interrupted' | 'failed';
+  state:
+    | 'running'
+    | 'complete'
+    | 'length'
+    | 'waiting'
+    | 'receiving'
+    | 'delivering'
+    | 'partial'
+    | 'interrupted'
+    | 'failed';
   session: string | null;
   issue: string | null;
   delivery?: string | null;

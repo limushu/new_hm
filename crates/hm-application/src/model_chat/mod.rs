@@ -9,6 +9,7 @@ pub mod excerpt;
 pub mod history;
 mod jobs;
 mod scheduled;
+pub(crate) mod task_runtime;
 pub use jobs::PendingTurn;
 pub mod originals;
 pub mod providers;
@@ -360,11 +361,6 @@ impl ModelChat {
             if s.dispatched.contains(&incoming.request_id) {
                 return Err(err("model_request_repeated"));
             }
-            if let (Some(_), Some(history)) = (&incoming.display, &self.history) {
-                if history.contains_request(&incoming.request_id)? {
-                    return Err(err("model_request_repeated"));
-                }
-            }
             if s.calls.len() >= 8
                 || s.calls.contains_key(&incoming.request_id)
                 || s.calls.values().any(|a| a.scope == scope)
@@ -425,6 +421,21 @@ impl ModelChat {
         if access.connection.as_deref() != Some(&incoming.connection) {
             return Err(err("research_endpoint_expired"));
         }
+        // Before any externally visible effect, reject a stale resume that
+        // raced a commit or a cancellation while checking the connection.
+        if let Some(current) = &existing_job {
+            let latest = self
+                .job(&thread.scope, Some(&id))?
+                .filter(|j| j.view.request_id == current.view.request_id)
+                .ok_or_else(|| err("model_reply_unavailable"))?;
+            if latest.checkpoint != current.checkpoint
+                || latest.view.interaction != current.view.interaction
+                || latest.agent.as_ref().map(|r| &r.request)
+                    != current.agent.as_ref().map(|r| &r.request)
+            {
+                return Err(err("model_choice_changed"));
+            }
+        }
         events(Event::Ready)?;
         if *rx.borrow() {
             return Ok(Reply {
@@ -438,7 +449,11 @@ impl ModelChat {
                 suggestions: vec![],
             });
         }
-        // An interrupted acknowledgement does not make replaying the provider call safe.
+        // The attempt id is new even when collecting a prior request. Only
+        // the original request id is used for provider recovery and receipts.
+        if let Some(history) = self.history.as_ref().filter(|_| incoming.display.is_some()) {
+            history.claim_attempt(&incoming, &id)?;
+        }
         {
             let mut s = self.lock()?;
             if s.dispatched.len() >= 256 {

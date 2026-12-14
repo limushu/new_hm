@@ -90,4 +90,5 @@ export async function verifyAgentAutomations(page, invoke, caseId) {
   console.log(
     'PASS: created through the task drawer, fired on the Windows clock, resumed the same case conversation and opened both turns.',
   );
+  return { task: saved.id, run: (await history())[0].id, session: first.session };
 }
