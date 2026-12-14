@@ -1,5 +1,5 @@
 import { nativeInvoke } from '../../platform/ipc';
-import { modelChat } from '../../services/modelChat';
+import { modelChat, chatGptPlan } from '../../services/modelChat';
 export const primaryModels = ['deepseek', 'chatgpt', 'openai', 'compatible'] as const;
 export type ModelProvider = (typeof primaryModels)[number];
 export type Provider = 'zhihe' | ModelProvider;
@@ -33,6 +33,21 @@ export const modelProfile = (provider: ModelProvider) =>
             : null,
         )
     : invoke<ModelProfile | null>('research_model_profile', { provider });
+export async function selectDefaultModel(
+  provider: ModelProvider,
+  profile: ModelProfile,
+  model: string,
+) {
+  if (provider === 'chatgpt') await chatGptPlan.select(profile.connection, model);
+  else
+    await invoke('research_model_save', {
+      provider,
+      token: '',
+      endpoint: profile.endpoint,
+      model,
+      expectedConnection: profile.connection,
+    });
+}
 export function promptKey(t: Tool) {
   const props = t.inputSchema.properties ?? {};
   const strings = Object.keys(props).filter((k) => props[k].type === 'string' && !props[k].enum);

@@ -23,7 +23,7 @@ pub fn dispatch(app: &AppHandle) -> Result<(), String> {
         .claim_sms(now.timestamp())
         .map_err(|e| e.to_string())?;
     let Some(job) = job else { return Ok(()) };
-    let result = verified(app, |id| {
+    let result = crate::subsystems::identity::serialized(app, |id| {
         ScheduledTasks::dispatch_sms(id, &job, &now.date_naive().to_string())
             .map_err(|s| DriverError::invalid_state(&s))
     });

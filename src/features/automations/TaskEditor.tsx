@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react';
-import { SlidersHorizontal } from 'lucide-react';
+import { useSubsystems } from '../../platform/SubsystemProvider';
+import { supports } from '../../platform/subsystems';
+import { personalWechat, type InboxStatus } from '../../platform/scheduledTasks';
+import { PairWechat } from './PersonalWechat';
+import Select from '../../components/Select';
 import Button from '../../components/Button';
 import { dateKey } from '../../domain/calendar';
 import type { CaseFile } from '../../domain/types';
@@ -12,8 +16,7 @@ import {
 } from '../../platform/agentTasks';
 import { errorMessage } from '../../services/errors';
 import { generalChatId } from '../research/caseAssistant';
-import { ConnectionDialog } from '../research/ResearchSettings';
-import { connectedTaskModels } from './taskModels';
+import TaskModelFields from './TaskModelFields';
 
 export const repeatNames: Record<Repeat, string> = {
   once: '仅一次',
@@ -90,47 +93,42 @@ export default function TaskEditor({
   saved: (id: string) => void;
 }) {
   const [draft, setDraft] = useState<TaskDefinition>(() => task?.spec ?? initial());
-  const [models, setModels] = useState<Awaited<ReturnType<typeof connectedTaskModels>>>([]);
-  const [loading, setLoading] = useState(true),
-    [settings, setSettings] = useState(false),
-    [issue, setIssue] = useState(''),
-    [busy, setBusy] = useState(false);
+  const [modelReady, setModelReady] = useState(false);
+  const { manifest } = useSubsystems();
+  const wechat = supports(manifest, 'personal-wechat');
+  const [inbox, setInbox] = useState<InboxStatus>();
+  const [pairing, setPairing] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [channelIssue, setChannelIssue] = useState('');
   useEffect(() => {
-    if (settings) return;
+    if (!wechat) return;
     let live = true;
-    setLoading(true);
-    void connectedTaskModels()
-      .then((rows) => {
-        if (!live) return;
-        setModels(rows);
-        setDraft((d) =>
-          !d.provider && rows.length
-            ? { ...d, provider: rows[0].provider, connection: rows[0].connection }
-            : d,
-        );
-      })
-      .catch((e) => {
-        if (live) setIssue(errorMessage(e));
-      })
-      .finally(() => {
-        if (live) setLoading(false);
-      });
+    personalWechat.status().then(
+      (value) => {
+        if (live) {
+          setInbox(value);
+          setChannelIssue('');
+        }
+      },
+      (e) => {
+        if (live) setChannelIssue(errorMessage(e));
+      },
+    );
     return () => {
       live = false;
     };
-  }, [settings]);
+  }, [wechat, revision]);
+  const [issue, setIssue] = useState(''),
+    [busy, setBusy] = useState(false);
   const patch = (v: Partial<TaskDefinition>) => setDraft((d) => ({ ...d, ...v }));
   const calendar = (v: Partial<TaskCalendar>) =>
     setDraft((d) => ({ ...d, calendar: { ...d.calendar, ...v } }));
-  const current = models.find(
-    (m) => m.provider === draft.provider && m.connection === draft.connection,
-  );
   return (
     <form
       className="task-form"
       onSubmit={async (e) => {
         e.preventDefault();
-        if (busy || !current) return;
+        if (busy || !modelReady) return;
         setBusy(true);
         setIssue('');
         try {
@@ -165,81 +163,106 @@ export default function TaskEditor({
             onChange={(e) => patch({ prompt: e.target.value })}
           />
         </label>
-        <div className="task-field-group">
-          <label>
-            执行位置
-            <select
-              aria-label="执行位置"
-              value={draft.reuse ? 'reuse' : 'fresh'}
-              onChange={(e) => patch({ reuse: e.target.value === 'reuse' })}
-            >
-              <option value="reuse">新建会话并复用</option>
-              <option value="fresh">每次新建会话</option>
-            </select>
-          </label>
-          <label>
-            关联工作区
-            <select
-              aria-label="关联工作区"
-              value={draft.caseId}
-              onChange={(e) => patch({ caseId: e.target.value })}
-            >
-              <option value={generalChatId}>独立工作区</option>
-              {cases.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.title || '未命名案件'}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            执行模型
-            <select
-              aria-label="执行模型"
-              value={current?.provider ?? ''}
-              disabled={!models.length}
-              onChange={(e) => {
-                const m = models.find((row) => row.provider === e.target.value);
-                if (m) patch({ provider: m.provider, connection: m.connection });
-              }}
-            >
-              {!current && (
-                <option value="">{loading ? '读取连接中…' : '请选择已连接的模型'}</option>
-              )}
-              {models.map((m) => (
-                <option key={m.provider} value={m.provider}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        {!loading && !current && (
-          <Button variant="ghost" icon={SlidersHorizontal} onClick={() => setSettings(true)}>
-            配置执行模型
-          </Button>
-        )}
-        {draft.caseId !== generalChatId && (
-          <p className="field-hint">执行时，助手可以查阅所选案件的材料。</p>
-        )}
-        <fieldset className="task-when">
-          <legend>运行时间</legend>
-          <div className="task-field-group">
-            <label>
-              重复
-              <select
-                aria-label="重复"
-                value={draft.calendar.repeat}
-                onChange={(e) => calendar({ repeat: e.target.value as Repeat })}
+        <fieldset className="task-section">
+          <legend>工作范围</legend>
+          <div className="task-grid">
+            <label className="task-field">
+              关联工作区
+              <Select
+                aria-label="关联工作区"
+                value={draft.workspaceRead ? 'portfolio' : draft.caseId}
+                onValueChange={(id) =>
+                  patch({
+                    caseId: id === 'portfolio' ? generalChatId : id,
+                    workspaceRead: id === 'portfolio',
+                  })
+                }
               >
-                {Object.entries(repeatNames).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
+                <option value={generalChatId}>独立会话</option>
+                <option value="portfolio">在办案件台账</option>
+                {cases.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.title || '未命名案件'}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
-            <label>
+            <label className="task-field">
+              执行位置
+              <Select
+                aria-label="执行位置"
+                value={draft.reuse ? 'reuse' : 'fresh'}
+                onValueChange={(v) => patch({ reuse: v === 'reuse' })}
+              >
+                <option value="reuse">复用任务会话</option>
+                <option value="fresh">每次新建会话</option>
+              </Select>
+            </label>
+          </div>
+          {draft.workspaceRead && (
+            <p className="field-hint">执行时可向所选模型提供进行中案件的节点、记录和待办。</p>
+          )}
+        </fieldset>
+        <TaskModelFields value={draft} change={patch} ready={setModelReady} />
+        {wechat && (
+          <fieldset className="task-section">
+            <legend>结果通知</legend>
+            <label className="task-wechat-option">
+              <input
+                type="checkbox"
+                checked={!!draft.wechatBinding}
+                disabled={!draft.wechatBinding && !inbox?.binding}
+                onChange={(e) => patch({ wechatBinding: e.target.checked ? inbox?.binding : null })}
+              />
+              完成后发送到本人微信
+            </label>
+            {draft.wechatBinding && (
+              <p className="field-hint">
+                保存后，每次运行都会把完整答复发给这次绑定的微信，可随时关闭。
+              </p>
+            )}
+            {inbox && !inbox.paired && (
+              <Button variant="ghost" onClick={() => setPairing(true)}>
+                扫码连接本人微信
+              </Button>
+            )}
+            {channelIssue && (
+              <p role="status">
+                {channelIssue}{' '}
+                <button type="button" onClick={() => setRevision((r) => r + 1)}>
+                  重试
+                </button>
+              </p>
+            )}
+            {pairing && (
+              <PairWechat
+                onClose={() => setPairing(false)}
+                onPaired={() => {
+                  setPairing(false);
+                  setRevision((r) => r + 1);
+                }}
+              />
+            )}
+          </fieldset>
+        )}
+        <fieldset className="task-section">
+          <legend>运行时间</legend>
+          <div className="task-grid">
+            <label className="task-field">
+              重复
+              <Select
+                aria-label="重复"
+                value={draft.calendar.repeat}
+                onValueChange={(value) => calendar({ repeat: value as Repeat })}
+              >
+                {Object.entries(repeatNames).map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <label className="task-field">
               {draft.calendar.repeat === 'once' ? '日期' : '开始日期'}
               <input
                 type="date"
@@ -248,7 +271,7 @@ export default function TaskEditor({
                 onChange={(e) => calendar({ date: e.target.value })}
               />
             </label>
-            <label>
+            <label className="task-field">
               时间
               <input
                 type="time"
@@ -262,22 +285,22 @@ export default function TaskEditor({
                 }
               />
             </label>
-            <label>
+            <label className="task-field">
               时区
-              <select
+              <Select
                 aria-label="时区"
                 value={draft.calendar.zone}
-                onChange={(e) => calendar({ zone: e.target.value })}
+                onValueChange={(zone) => calendar({ zone })}
               >
                 <option value="system">
-                  系统时区 · {Intl.DateTimeFormat().resolvedOptions().timeZone}
+                  系统 · {Intl.DateTimeFormat().resolvedOptions().timeZone}
                 </option>
                 {zones.map((z) => (
                   <option key={z} value={z}>
                     UTC{z}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           </div>
         </fieldset>
@@ -295,14 +318,11 @@ export default function TaskEditor({
         <Button
           type="submit"
           variant="primary"
-          disabled={busy || !draft.name.trim() || !draft.prompt.trim() || !current}
+          disabled={busy || !draft.name.trim() || !draft.prompt.trim() || !modelReady}
         >
           {busy ? '正在保存…' : task ? '保存修改' : '创建'}
         </Button>
       </footer>
-      {settings && (
-        <ConnectionDialog initialProvider="compatible" onClose={() => setSettings(false)} />
-      )}
     </form>
   );
 }

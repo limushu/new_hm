@@ -4,7 +4,7 @@
 
 面向独立执业律师的本地工作应用：案件、办理流程、材料归档、日程、联系人和简单收支。无需登录，离线使用。技术栈为 Tauri 2、React/TypeScript、Rust、SQLite。
 
-Windows x64 稳定版为 **1.10.23**，支持从旧版检查更新。新增独立定时任务页和个人微信提醒。短信正式通道待配置。[下载 1.10.23](https://github.com/limushu/new_hm/releases/tag/v1.10.23) · [安装与升级说明](docs/windows-release.md) · [版本与需求地图](docs/design/case-agent-version-map.md)。
+Windows x64 可在「设置 → 版本与更新」升级。支持自定义自动化任务、个人微信待办提醒及本地 Word 分段批注。短信正式通道待配置。[下载当前稳定版](https://github.com/limushu/new_hm/releases/latest) · [安装与升级说明](docs/windows-release.md) · [版本与需求地图](docs/design/case-agent-version-map.md)。
 
 Android ARM64 测试版面向 Redmi K60，已完成签名、SDK 与模拟器场景验证，Redmi 真机待试用。iOS **1.8.9（44.1）** 可供 TestFlight 内部测试员安装。对象、属性、关联、费用和界面为各平台共用，macOS 尚待发布验收。[Android 测试版适配](docs/android-release.md)。
 

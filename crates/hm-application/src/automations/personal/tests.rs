@@ -109,3 +109,65 @@ fn restart_recovers_planning_but_never_repeats_an_uncertain_send() {
     db.forget_inbox().unwrap();
     assert!(db.inbox().unwrap().is_none());
 }
+
+#[test]
+fn confirmed_message_has_one_target_and_is_not_replayed_after_an_unknown_receipt() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("messages.db");
+    let mut tasks = ScheduledTasks::open(&path).unwrap();
+    let binding = Uuid::new_v4();
+    let key = binding.to_string();
+    tasks.pair_inbox("alice", binding).unwrap();
+    tasks.register_message_draft("alice", "morning").unwrap();
+    assert!(tasks.message_state("bob", "morning").unwrap().is_none());
+    assert!(tasks.claim_message("bob", "morning", &key).is_err());
+    assert!(tasks
+        .claim_message("alice", "morning", &Uuid::new_v4().to_string())
+        .is_err());
+    assert!(tasks
+        .claim_message("alice", "morning", &key)
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        tasks
+            .claim_message("alice", "morning", &key)
+            .unwrap()
+            .as_deref(),
+        Some("sending")
+    );
+    drop(tasks);
+    let mut tasks = ScheduledTasks::open(&path).unwrap();
+    tasks.recover_personal().unwrap();
+    assert_eq!(
+        tasks
+            .claim_message("alice", "morning", &key)
+            .unwrap()
+            .as_deref(),
+        Some("unconfirmed")
+    );
+    tasks.register_message_draft("alice", "again").unwrap();
+    let new = Uuid::new_v4();
+    tasks.pair_inbox("alice", new).unwrap();
+    assert!(tasks
+        .claim_message("alice", "again", &new.to_string())
+        .is_err());
+    tasks.register_message_draft("alice", "confirmed").unwrap();
+    let key = new.to_string();
+    assert!(tasks
+        .claim_message("alice", "confirmed", &key)
+        .unwrap()
+        .is_none());
+    let driver = SelfInbox(Mutex::default());
+    let receipt = driver.send_to_self(&key, "confirmed", "早安！");
+    tasks
+        .finish_message("alice", "confirmed", &receipt)
+        .unwrap();
+    assert_eq!(
+        tasks
+            .claim_message("alice", "confirmed", &key)
+            .unwrap()
+            .as_deref(),
+        Some("accepted")
+    );
+    assert_eq!(driver.0.into_inner().unwrap(), ["早安！"]);
+}

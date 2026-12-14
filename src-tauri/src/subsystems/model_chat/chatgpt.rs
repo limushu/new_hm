@@ -64,6 +64,15 @@ impl Profile {
             Sha256::digest(format!("{}\0{}\0{m}", r.client_id, r.subject))
         ))
     }
+    fn select_for_request(&mut self, model: Option<&str>) -> Result<()> {
+        if let Some(id) = model {
+            if !self.models.iter().any(|m| m.slug == id) {
+                return Err(error("research_model_invalid"));
+            }
+            self.selected = Some(id.to_owned());
+        }
+        Ok(())
+    }
     fn window(&self) -> Option<u64> {
         let model = self
             .models
@@ -241,6 +250,7 @@ impl ModelDriver for ChatGpt {
         Capabilities {
             installed: true,
             history: HistoryMode::Messages,
+            background_tasks: true,
             text_files: true,
             streaming: true,
             originals: false,
@@ -250,8 +260,38 @@ impl ModelDriver for ChatGpt {
         }
     }
     fn access(&self) -> Async<'_, Access> {
+        self.access_for(None)
+    }
+    fn choices<'a>(&'a self, connection: &'a str) -> Async<'a, Vec<ModelChoice>> {
         Box::pin(async move {
-            let p = self.load()?;
+            let mut p = self.load()?;
+            if p.connection().as_deref() != Some(connection) {
+                return Err(error("research_endpoint_expired"));
+            }
+            let models = std::mem::take(&mut p.models);
+            models
+                .into_iter()
+                .map(|m| {
+                    p.selected = Some(m.slug.clone());
+                    Ok(ModelChoice {
+                        connection: p
+                            .connection()
+                            .ok_or_else(|| error("model_connection_required"))?,
+                        name: if m.display_name.is_empty() {
+                            m.slug.clone()
+                        } else {
+                            m.display_name
+                        },
+                        id: m.slug,
+                    })
+                })
+                .collect()
+        })
+    }
+    fn access_for<'a>(&'a self, model: Option<&'a str>) -> Async<'a, Access> {
+        Box::pin(async move {
+            let mut p = self.load()?;
+            p.select_for_request(model)?;
             Ok(match p.connection() {
                 Some(c) => Access {
                     status: "ready",
@@ -300,17 +340,17 @@ impl ModelDriver for ChatGpt {
             let (client, access, window_tokens, model) = {
                 let _guard = self.gate.lock().await;
                 let mut p = self.load()?;
+                let saved_model = p.selected.clone();
+                p.select_for_request(turn.model)?;
                 if p.connection().as_deref() != Some(turn.connection) {
                     return Err(error("research_endpoint_expired"));
                 }
+                let window = p.window();
+                let selected = std::mem::replace(&mut p.selected, saved_model)
+                    .ok_or_else(|| error("chatgpt_no_models"))?;
                 let client = network::client(&p.route()?)?;
                 let access = self.fresh(&mut p, &client).await?;
-                (
-                    client,
-                    access,
-                    p.window(),
-                    p.selected.ok_or_else(|| error("chatgpt_no_models"))?,
-                )
+                (client, access, window, selected)
             };
             let body = {
                 let app = self.app.state::<crate::AppState>();

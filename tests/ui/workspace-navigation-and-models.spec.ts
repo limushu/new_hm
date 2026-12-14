@@ -204,8 +204,7 @@ test('本机微信扫码和手机确认后可独立授权定时技能、查看�
   await desktopPreview(page);
   await page.goto('/?preview=1');
   await page.locator('.sidebar nav').getByRole('button', { name: '自动化任务' }).click();
-  await page.getByRole('button', { name: '任务模板' }).click();
-  await page.getByRole('button', { name: '每日待办摘要', exact: true }).click();
+  await page.getByRole('button', { name: '微信提醒', exact: true }).click();
   const card = page.getByRole('region', { name: '个人微信提醒', exact: true });
   await card.getByRole('button', { name: '扫码连接微信' }).click();
   const modal = page.getByRole('dialog', { name: '连接本人的微信' });
@@ -371,15 +370,17 @@ test('在输入框切换服务保留草稿，模型窗口与正在编辑的预�
     .click();
   const menu = page.getByRole('group', { name: '选择对话模型' });
   await expect(menu).toBeInViewport();
-  await menu.getByRole('button', { name: '更换此服务的模型' }).click();
+  await menu.getByRole('button', { name: /DeepSeek/ }).click();
   await expect(menu.getByRole('button', { name: 'fixture-review' })).toBeVisible();
-  await menu.getByRole('button', { name: '返回所有服务' }).click();
+  await menu.getByRole('button', { name: '返回模型供应商' }).click();
   await menu.screenshot({ path: info.outputPath('model-picker.png') });
-  await menu.getByRole('button', { name: /智合 · 主站普通对话/ }).click();
+  await menu.getByRole('button', { name: '智合', exact: true }).click();
+  await menu.getByRole('button', { name: '主站普通对话', exact: true }).click();
   const other = page.getByRole('region', { name: '智合普通对话' });
   await expect(other.getByLabel('普通对话问题')).toHaveValue('');
   await other.getByRole('button', { name: /智合连接/ }).click();
   await menu.getByRole('button', { name: /DeepSeek/ }).click();
+  await menu.getByRole('button', { name: 'synthetic-chat', exact: true }).click();
   await expect(deep.getByLabel('普通对话问题')).toHaveValue('保留原来的草稿');
   await deep.getByRole('button', { name: '发送给DeepSeek' }).click();
   await expect(deep.getByRole('button', { name: '模型上下文，8%' })).toBeVisible();
@@ -475,4 +476,29 @@ test('主导航管理任务和短信，铃铛直接返回，需求地图可查�
     page.locator('.mobile-utilities').getByRole('button', { name: '自动化任务' }),
   ).toBeInViewport();
   expect(await scheduler.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test('在办案件须授权查阅，微信草稿须确认投递，刷新回执不会重复发送', async ({ page }) => {
+  await page.goto('/tests/ui/fixtures/research.html?newUser');
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
+  await chat.getByLabel('普通对话问题').fill('请汇总所有在办案件并发到我的微信');
+  await chat.getByRole('button', { name: '发送给DeepSeek' }).click();
+  const confirm = page.getByRole('dialog', { name: '查阅在办案件台账' });
+  await confirm.getByRole('button', { name: '查阅并发送' }).click();
+  const draft = chat.getByRole('region', { name: '微信消息草稿' });
+  await expect(draft).toContainText('早安，今日有一项待办。');
+  const sends = () =>
+    page.evaluate(
+      () =>
+        Reflect.get(window, 'researchCalls').filter(
+          (c: { name: string }) => c.name === 'personal_wechat',
+        ).length,
+    );
+  expect(await sends()).toBe(0);
+  await draft.getByRole('button', { name: '确认发送' }).click();
+  await expect(draft).toContainText('微信已受理');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(draft.getByRole('button', { name: '确认发送' })).toHaveCount(0);
+  expect(await sends()).toBe(1);
 });

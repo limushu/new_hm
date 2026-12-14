@@ -1,7 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
   modelChat,
-  chatGptPlan,
   modelHistory,
   type Connection,
   type Decision,
@@ -9,6 +8,8 @@ import {
   type ModelStatus,
 } from '../../services/modelChat';
 import { errorMessage, isOperationError } from '../../services/errors';
+import { modelActions } from '../../services/modelPresentation';
+import { wechatIntent } from './chatToolIntent';
 import { archiveChatDocument } from './chatDocuments';
 import {
   recentChat,
@@ -22,6 +23,8 @@ import {
 export function useModelConversation({
   caseId,
   caseAgent = false,
+  workspaceRead = false,
+  canMessage = false,
   reviewTarget,
   editTarget,
   researchProvider,
@@ -39,6 +42,8 @@ export function useModelConversation({
 }: {
   caseId: string;
   caseAgent?: boolean;
+  workspaceRead?: boolean;
+  canMessage?: boolean;
   reviewTarget?: string;
   researchProvider?: string;
   editTarget?: string;
@@ -61,6 +66,7 @@ export function useModelConversation({
   const [stopping, setStopping] = useState(false);
   const [connectionError, setConnectionError] = useState('');
   const active = useRef<{ id: string; ready: boolean; stopped: boolean } | null>(null);
+  const [activeModel, setActiveModel] = useState<string>();
   const [windowTokens, setWindowTokens] = useState<number | null>(null);
   const [status, setStatus] = useState<ModelStatus>('closed'),
     [question, setQuestion] = useState(initialQuestion),
@@ -139,12 +145,16 @@ export function useModelConversation({
       checking = true;
       clearTimeout(timer);
       try {
-        let a = await modelChat.status(service.id);
+        const scope = sessionId
+          ? { caseId, connection: service.profile, session: sessionId }
+          : undefined;
+        let a = await modelChat.status(service.id, scope);
+        const refreshWindow = modelActions(service.id).refreshWindow;
         if (
           a.status === 'ready' &&
           a.connection === service.profile &&
           !a.windowTokens &&
-          service.id === 'chatgpt' &&
+          refreshWindow &&
           !checkedCatalog
         ) {
           checkedCatalog = true;
@@ -153,10 +163,8 @@ export function useModelConversation({
             setConnectionError('');
           }
           try {
-            const saved = await chatGptPlan.settings();
-            if (live && saved.catalogMetadataCurrent === false) {
-              await chatGptPlan.models();
-              a = await modelChat.status(service.id);
+            if (live && (await refreshWindow())) {
+              a = await modelChat.status(service.id, scope);
             }
           } catch {
             /* Upgrade old catalogs without blocking an existing conversation. */
@@ -165,13 +173,14 @@ export function useModelConversation({
         const s = a.status === 'ready' && a.connection !== service.profile ? 'configure' : a.status;
         if (live) {
           setStatus(s);
+          setActiveModel(s === 'ready' ? (a.model ?? undefined) : undefined);
           setWindowTokens(s === 'ready' ? (a.windowTokens ?? null) : null);
           if (s === 'ready') setConnectionError('');
         }
       } catch (error) {
         if (live) {
           setStatus('loading');
-          if (isOperationError(error) && error.code === 'main_chat_profile')
+          if (isOperationError(error) && error.code === 'model_profile_unavailable')
             setConnectionError(errorMessage(error));
         }
       }
@@ -185,7 +194,7 @@ export function useModelConversation({
       clearTimeout(timer);
       window.removeEventListener('focus', poll);
     };
-  }, [service.id, service.profile, website]);
+  }, [service.id, service.profile, website, caseId, sessionId]);
   useEffect(
     () => () => {
       const r = active.current;
@@ -234,7 +243,12 @@ export function useModelConversation({
     setConnectionError('');
     setStatus('closed');
   }
-  async function runTurn(original?: PendingReply, decision?: Decision, suggestion?: string) {
+  async function runTurn(
+    original?: PendingReply,
+    decision?: Decision,
+    suggestion?: string,
+    allowRegister = workspaceRead,
+  ) {
     const text = original?.text ?? suggestion ?? question.trim();
     if (!text || opening || status !== 'ready' || (!original && uncertain) || active.current)
       return;
@@ -312,6 +326,8 @@ export function useModelConversation({
           ...(!original && annotate ? { annotateMaterial: annotate } : {}),
           ...(!original && edit ? { editMaterial: edit } : {}),
           ...(caseAgent ? { caseAgent: true } : {}),
+          ...(allowRegister ? { workspaceRead: true } : {}),
+          wechat: canMessage ? wechatIntent(text) : undefined,
           ...(!original && researchProvider ? { researchProvider, researchFirst: true } : {}),
           provider: service.id,
           connection: service.profile,
@@ -400,7 +416,7 @@ export function useModelConversation({
         }
       }
     } catch (e) {
-      const dailyLimit = isOperationError(e) && e.code === 'main_chat_daily_limit';
+      const dailyLimit = isOperationError(e) && e.code === 'model_quota_exhausted';
       const missing =
         dailyLimit ||
         (isOperationError(e) &&
@@ -408,13 +424,12 @@ export function useModelConversation({
             'model_reply_unavailable',
             'model_delivery_absent',
             'model_turn_ended',
-            'main_chat_action',
+            'model_action_required',
           ].includes(e.code));
       if (
-        website &&
         handle &&
         isOperationError(e) &&
-        ['main_chat_changed', 'model_turn_pending'].includes(e.code)
+        ['model_conversation_changed', 'model_turn_pending'].includes(e.code)
       )
         setReconcile(true);
       const definitelyUnsent =
@@ -425,7 +440,7 @@ export function useModelConversation({
       }
       const hasPartialTurn = !!received.trim() && (!accepted || missing);
       if (hasPartialTurn) replace([...turns, turn(received, 'interrupted')]);
-      if (website && isOperationError(e) && e.code === 'main_chat_login') setStatus('login');
+      if (isOperationError(e) && e.code === 'model_login_required') setStatus('login');
       if (missing) {
         setToCollect(undefined);
         if (!turns.length) {
@@ -451,7 +466,7 @@ export function useModelConversation({
         !missing &&
         !rref.stopped &&
         isOperationError(e) &&
-        e.code === 'main_chat_uncertain' &&
+        e.code === 'model_reply_pending' &&
         attempts.current < 4
       ) {
         return;
@@ -513,6 +528,7 @@ export function useModelConversation({
   }
   return {
     steps,
+    activeModel,
     windowTokens,
     status,
     opening,
@@ -528,7 +544,8 @@ export function useModelConversation({
     paused,
     turnIssue,
     uncertain,
-    send: (suggestion?: string) => runTurn(undefined, undefined, suggestion),
+    send: (suggestion?: string, allowRegister = workspaceRead) =>
+      runTurn(undefined, undefined, suggestion, allowRegister),
     interaction: toCollect?.interaction,
     selectedChoices: toCollect?.choices,
     waitingQuestion: toCollect?.text,

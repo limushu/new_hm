@@ -4,6 +4,27 @@ use hm_runtime::platform::DriverResult;
 use sha2::{Digest, Sha256};
 use std::io::Read;
 
+/// Prepare only the selected, still-current originals within the combined upload budget.
+pub fn read_selected(
+    store: &Store,
+    case: &str,
+    selected: &[FileRef],
+) -> DriverResult<Vec<(FileRef, Vec<u8>)>> {
+    let mut total = 0usize;
+    selected
+        .iter()
+        .map(|expected| {
+            let (file, bytes) = read(store, case, &expected.id)?;
+            expected.verify_current(&file)?;
+            total = total.saturating_add(bytes.len());
+            if total > super::context::ATTACHMENT_BYTES {
+                return Err(err("model_upload_batch_large"));
+            }
+            Ok((file, bytes))
+        })
+        .collect()
+}
+
 /// Return the bytes of a live material exactly as archived, including the original DOCX/PDF container.
 pub fn read(store: &Store, case: &str, id: &str) -> DriverResult<(FileRef, Vec<u8>)> {
     let item = store.material(id).map_err(crate::errors::core_error)?;
@@ -59,4 +80,39 @@ pub fn read(store: &Store, case: &str, id: &str) -> DriverResult<(FileRef, Vec<u
         },
         bytes,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_replaced_or_foreign_original_cannot_leave_the_archive() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&tmp.path().join("workspace.db")).unwrap();
+        let case = uuid::Uuid::new_v4().to_string();
+        store.seed_example(&case).unwrap();
+        let target = hm_core::MaterialTarget {
+            case_id: case.clone(),
+            proceeding_id: None,
+            parent_id: None,
+            stage_id: None,
+            record_id: None,
+        };
+        let id = store
+            .import_reader(&target, "意见.txt", &mut &b"first"[..])
+            .unwrap();
+        let (expected, _) = read(&store, &case, &id).unwrap();
+        let selected = [expected];
+        assert_eq!(
+            read_selected(&store, &case, &selected).unwrap()[0].1,
+            b"first"
+        );
+        assert!(read_selected(&store, &uuid::Uuid::new_v4().to_string(), &selected).is_err());
+        std::fs::write(store.material_path(&id).unwrap(), b"other").unwrap();
+        assert_eq!(
+            read_selected(&store, &case, &selected).unwrap_err().code,
+            "research_attachment_changed"
+        );
+    }
 }

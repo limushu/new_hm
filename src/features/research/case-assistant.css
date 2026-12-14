@@ -2020,10 +2020,16 @@
   background: transparent;
   color: var(--muted);
 }
-.ca-model-menu > .ca-picker-models {
-  margin-block: 1px 4px;
-  color: var(--text);
-  background: var(--wash);
+.ca-picker-heading strong {
+  flex: 1;
+  padding-inline: 4px;
+}
+.ca-provider-tail {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: var(--text-xs);
 }
 .ca-model-menu > button,
 .ca-model-actions button,
@@ -2128,4 +2134,25 @@
     max-width: 5em;
     line-height: 1.2;
   }
+}
+.ca-wechat-draft {
+  max-width: 42rem;
+  padding: 1rem 1.1rem;
+  margin-block: 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.ca-wechat-draft header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.ca-wechat-draft header {
+  font-weight: 600;
+}
+.ca-message-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
 }

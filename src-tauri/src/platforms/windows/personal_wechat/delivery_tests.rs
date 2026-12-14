@@ -31,7 +31,7 @@ fn request(stream: &TcpStream) -> (String, Value) {
 }
 
 #[test]
-fn personal_wechat_schedule_uses_persisted_activation_and_only_sends_counts_once() {
+fn personal_wechat_sends_authorized_counts_and_confirmed_drafts_once_each() {
     let server = TcpListener::bind("127.0.0.1:0").unwrap();
     let origin = format!("http://{}", server.local_addr().unwrap());
     let transport = std::thread::spawn(move || {
@@ -41,6 +41,7 @@ fn personal_wechat_schedule_uses_persisted_activation_and_only_sends_counts_once
                 json!({"msgs":[{"message_type":1,"from_user_id":"owner","to_user_id":"bot","context_token":"own-context"},{"message_type":1,"from_user_id":"stranger","context_token":"other-context"}],"get_updates_buf":"next"}),
             ),
             ("sendmessage", json!({"message_id":"7712345678901234567"})),
+            ("sendmessage", json!({"ret":0})),
         ] {
             let (mut stream, _) = server.accept().unwrap();
             let (line, body) = request(&stream);
@@ -49,10 +50,18 @@ fn personal_wechat_schedule_uses_persisted_activation_and_only_sends_counts_once
                 let msg = &body["msg"];
                 assert_eq!(msg["to_user_id"], "owner");
                 assert_eq!(msg["context_token"], "own-context");
-                assert_eq!(
+                if response.get("ret").is_some() {
+                    assert_eq!(msg["client_id"], "draft-fixture");
+                    assert_eq!(
+                        msg["item_list"][0]["text_item"]["text"],
+                        "早安！今天核对示例借条。"
+                    );
+                } else {
+                    assert_eq!(
                     msg["item_list"][0]["text_item"]["text"],
                     "案笺每日待办 · 2026-12-14\n逾期 0 项，今天 1 项，以后 0 项，未定日期 0 项。"
                 );
+                }
                 assert!(!body.to_string().contains("private"));
             }
             let body = response.to_string();
@@ -120,5 +129,18 @@ fn personal_wechat_schedule_uses_persisted_activation_and_only_sends_counts_once
     tasks.finish_personal(&job.id, &job.send(&driver)).unwrap();
     assert_eq!(tasks.personal_receipts(&key).unwrap()[0].state, "accepted");
     assert!(tasks.claim_personal("local", &day, true).unwrap().is_none());
+    let draft = "draft-fixture";
+    tasks.register_message_draft("local", draft).unwrap();
+    assert_eq!(tasks.claim_message("local", draft, &key).unwrap(), None);
+    let receipt = driver.send_to_self(&key, draft, "早安！今天核对示例借条。");
+    assert_eq!(receipt, SendResult::Accepted);
+    tasks.finish_message("local", draft, &receipt).unwrap();
+    assert_eq!(
+        tasks
+            .claim_message("local", draft, &key)
+            .unwrap()
+            .as_deref(),
+        Some("accepted")
+    );
     transport.join().unwrap();
 }

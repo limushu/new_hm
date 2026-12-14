@@ -38,11 +38,20 @@ export async function verifyAgentAutomations(page, invoke, caseId) {
   const taskName = '自动核对交付证据';
   await editor.getByLabel('任务名称').fill(taskName);
   await editor.getByLabel('任务内容').fill('自动化验收：核对凭证。');
-  await editor.getByLabel('关联工作区').selectOption(caseId);
-  await editor.getByLabel('执行模型').selectOption('compatible');
+  async function select(field, value) {
+    await editor.getByRole('combobox', { name: field, exact: true }).click();
+    await editor
+      .getByRole('listbox', { name: field + '选项' })
+      .locator('[role="option"][data-value="' + value + '"]')
+      .click();
+  }
+  await select('关联工作区', caseId);
+  await select('模型供应商', 'compatible');
+  await editor.getByRole('combobox', { name: '具体模型' }).click();
+  await editor.getByRole('option', { name: 'fixture-task', exact: true }).click();
   // Use the Windows clock so this exercises the worker without invoking run manually.
   const time = new Date(Date.now() + 20000);
-  await editor.getByLabel('时区', { exact: true }).selectOption('+00:00');
+  await select('时区', '+00:00');
   await editor.getByLabel('日期', { exact: true }).fill(time.toISOString().slice(0, 10));
   await editor.getByLabel('时间', { exact: true }).fill(time.toISOString().slice(11, 19));
   await editor.getByRole('button', { name: '创建', exact: true }).click();
@@ -51,9 +60,17 @@ export async function verifyAgentAutomations(page, invoke, caseId) {
   await expect(details.getByRole('button', { name: '打开会话' })).toBeVisible({ timeout: 55000 });
   const rows = await invoke('automation_tasks', { request: { action: 'list' } });
   const saved = rows.find((t) => t.spec.name === taskName);
+  assert.equal(saved.spec.model, 'fixture-task');
+  assert.equal((await invoke('model_status', { provider: 'compatible' })).model, 'fixture-law');
   assert.equal(saved.state, 'ended');
   const history = () => invoke('automation_tasks', { request: { action: 'runs', id: saved.id } });
   const [first] = await history();
+  const snapshots = await Promise.all(
+    Array.from({ length: 24 }, (_, i) =>
+      i % 2 ? history() : invoke('automation_tasks', { request: { action: 'list' } }),
+    ),
+  );
+  assert.ok(snapshots.every((snapshot) => Array.isArray(snapshot) && snapshot.length > 0));
   assert.equal(first.state, 'complete');
   assert.equal(first.caseId, caseId);
   await details.getByRole('button', { name: '立即运行' }).click();
@@ -69,6 +86,7 @@ export async function verifyAgentAutomations(page, invoke, caseId) {
   const chat = page.getByRole('tabpanel', { name: '案件助手', exact: true });
   await expect(chat.locator('.ca-answer')).toHaveCount(2);
   await expect(chat.locator('.ca-answer').last()).toContainText('核对完成');
+  await expect(chat.locator('.ca-model-trigger')).toContainText('fixture-task');
   console.log(
     'PASS: created through the task drawer, fired on the Windows clock, resumed the same case conversation and opened both turns.',
   );

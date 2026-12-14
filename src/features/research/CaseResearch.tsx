@@ -16,19 +16,14 @@ import {
   type CaseChatEntry,
   type ComposerDraft,
 } from './caseAssistant';
-import {
-  chatGptPlan,
-  modelChat,
-  modelHistory,
-  officialChat,
-  type Capabilities,
-} from '../../services/modelChat';
+import { modelChat, modelHistory, officialChat, type Capabilities } from '../../services/modelChat';
 import {
   invoke,
   labels,
   status,
   modelProfile,
   primaryModels,
+  selectDefaultModel,
   type ModelProfile,
   type ModelProvider,
   primaryTool,
@@ -359,7 +354,8 @@ export default function CaseResearch({
   const serviceOptions = [
     {
       id: officialChat.id,
-      name: '智合 · 主站普通对话',
+      name: '智合',
+      fixed: '主站普通对话',
       model: '',
       disabled: drivers[officialChat.id]?.installed === false,
     },
@@ -372,45 +368,36 @@ export default function CaseResearch({
         disabled: drivers[id]?.installed === false,
       })),
     ...(item
-      ? [{ id: 'zhihe', name: labels.zhihe, model: configured.zhihe || '', disabled: false }]
+      ? [
+          {
+            id: 'zhihe',
+            name: '智合',
+            fixed: '数字员工',
+            model: configured.zhihe || '',
+            disabled: false,
+          },
+        ]
       : []),
   ];
   function chooseFromComposer(id: string) {
     selectService(id);
     if (id !== officialChat.id && !configured[id as Provider]) setSettings(true);
   }
-  const activeProvider = mainDraft ? officialChat.id : provider;
-  const editableProfile =
-    !mainDraft &&
-    provider !== 'zhihe' &&
-    profiles[provider]?.connection === chatConnection &&
-    !!chatConnection;
-  async function availableModels() {
-    if (!editableProfile) return [];
-    if (provider === 'chatgpt') {
-      const saved = await chatGptPlan.settings();
-      return saved.models.map((m) => ({ id: m.slug, name: m.display_name || m.slug }));
-    }
-    const ids = await invoke<string[]>('research_models', {
-      provider,
-      token: '',
-      endpoint: profiles[provider]?.endpoint,
-    });
-    return ids.map((id) => ({ id, name: id }));
+  async function availableModels(service: string) {
+    const id = chatProvider(service);
+    const profile = id && profiles[id];
+    if (!profile) return [];
+    return modelChat.choices(service, profile.connection);
   }
-  async function chooseModel(id: string) {
-    if (!editableProfile) throw Error('当前连接已变更，请重新选择。');
-    if (provider === 'chatgpt') await chatGptPlan.select(chatConnection!, id);
-    else
-      await invoke('research_model_save', {
-        provider,
-        token: '',
-        endpoint: profiles[provider]?.endpoint,
-        model: id,
-        expectedConnection: chatConnection,
-      });
-    selectService(activeProvider);
-    setRevision((n) => n + 1);
+  async function chooseModel(service: string, model: string) {
+    const id = chatProvider(service);
+    const profile = id && profiles[id];
+    if (!id || !profile) throw Error('请先连接供应商。');
+    if (profile.model !== model) {
+      await selectDefaultModel(id, profile, model);
+      setRevision((n) => n + 1);
+    }
+    selectService(service);
   }
   const review = (p: Provider, answer: string) => {
     const q = '请复核这份初稿。哪些结论有依据，哪些需要补证或重新核对？';
@@ -561,7 +548,7 @@ export default function CaseResearch({
               onClose={embedded ? undefined : closeAssistant}
               onServices={() => setShowServices(true)}
               serviceOptions={serviceOptions}
-              modelChoices={editableProfile ? availableModels : undefined}
+              modelChoices={availableModels}
               chooseModel={chooseModel}
               onSelectService={chooseFromComposer}
               onManageService={() => setSettings(true)}
@@ -603,7 +590,7 @@ export default function CaseResearch({
                   onClose={embedded ? undefined : closeAssistant}
                   onServices={() => setShowServices(true)}
                   serviceOptions={serviceOptions}
-                  modelChoices={editableProfile ? availableModels : undefined}
+                  modelChoices={availableModels}
                   chooseModel={chooseModel}
                   onSelectService={chooseFromComposer}
                   onManageService={() => setSettings(true)}

@@ -71,7 +71,7 @@ pub trait Page {
     async fn submit(&self, t: &Target<'_>) -> DriverResult<()>;
     async fn anchor(&self, t: &Target<'_>) -> DriverResult<Readout>;
     async fn claim_daily_allowance(&self, _t: &Target<'_>) -> DriverResult<()> {
-        Err(error("main_chat_action"))
+        Err(error("model_action_required"))
     }
     async fn resume(&self, t: &Target<'_>) -> DriverResult<()>;
     async fn receive(&self, t: &Target<'_>) -> DriverResult<Readout>;
@@ -121,7 +121,7 @@ impl Delivery {
         let mut anchor = page.anchor(&self.target()).await?;
         if anchor.state == "dailyAllowance" {
             if self.allowance_requested {
-                return Err(error("main_chat_uncertain"));
+                return Err(error("model_reply_pending"));
             }
             self.allowance_requested = true;
             (exchange.record)(&self.encode()?, CheckpointAction::Progress)?;
@@ -133,7 +133,7 @@ impl Delivery {
             || self.target().cid.is_some_and(|cid| cid != anchor.cid)
             || anchor.count != self.target().count + 1
         {
-            return Err(error("main_chat_uncertain"));
+            return Err(error("model_reply_pending"));
         }
         self.remote = Some(anchor.cid);
         (exchange.record)(&self.encode()?, CheckpointAction::Progress)
@@ -174,7 +174,7 @@ impl Conversation {
             || r.question.trim().is_empty()
             || r.question.len() > WEB_TEXT_BYTES
         {
-            return Err(error("main_chat_changed"));
+            return Err(error("model_conversation_changed"));
         }
         d.question = r.question;
         Ok(Some((
@@ -191,7 +191,7 @@ impl Conversation {
                 serde_json::from_str::<Thread>(h)
                     .ok()
                     .filter(|p| p.case_id == case_id && valid_id(&p.remote) && valid_id(&p.round))
-                    .ok_or_else(|| error("main_chat_changed"))
+                    .ok_or_else(|| error("model_conversation_changed"))
             })
             .transpose()
     }
@@ -200,7 +200,7 @@ impl Conversation {
     ) -> DriverResult<(String, usize, &str)> {
         let p = Self::previous(Some(&source.cursor), &source.case_id)?
             .filter(|p| p.count > 0 && (source.pinned || source.ordinal < p.count))
-            .ok_or_else(|| error("main_chat_changed"))?;
+            .ok_or_else(|| error("model_conversation_changed"))?;
         Ok((
             p.remote,
             if source.pinned {
@@ -314,7 +314,7 @@ impl Conversation {
             || r.answer.trim().is_empty()
             || r.answer.len() > 256 * 1024
         {
-            return Err(error("main_chat_uncertain"));
+            return Err(error("model_reply_pending"));
         }
         let checkpoint = Thread {
             handle: delivery
@@ -492,6 +492,7 @@ mod tests {
             request_id: "choice-test",
             case_id: "8d87d04e-ceba-471f-a107-44d0c72c2109",
             connection: "test",
+            model: None,
             input: &question,
             past: &[],
             cursor: None,
@@ -546,6 +547,7 @@ mod tests {
             request_id: "one",
             case_id: &case,
             connection: "test",
+            model: None,
             input: &question,
             past: &[],
             cursor: None,

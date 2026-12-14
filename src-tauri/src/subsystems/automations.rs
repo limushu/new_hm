@@ -40,9 +40,8 @@ impl Automations {
             .map_err(|_| "定时任务暂时不可用".into())
     }
 }
-fn workspace_owner(app: &AppHandle) -> Result<String, String> {
-    let id = super::identity::verified(app, |s| s.local_account_id()).map_err(|e| e.code)?;
-    let owner = id.unwrap_or_else(|| "local".into());
+pub(super) fn workspace_owner(app: &AppHandle) -> Result<String, String> {
+    let owner = super::identity::local_owner(app).map_err(|e| e.code)?;
     app.state::<super::sync::SyncState>()
         .check_digest_owner(&owner)
         .map_err(|e| e.code)?;
@@ -53,7 +52,6 @@ pub fn tick(app: &AppHandle, manual: bool) -> Result<(), String> {
     let scope = if !manual && state.lock()?.inbox().map_err(|e| e.to_string())?.is_some() {
         match workspace_owner(app) {
             Ok(owner) => Some(owner),
-            Err(e) if e == "identity_busy" => return Err(e),
             Err(_) => None,
         }
     } else {

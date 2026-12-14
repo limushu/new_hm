@@ -10,10 +10,11 @@ import {
   type InboxStatus,
   type PairingResult,
 } from '../../platform/scheduledTasks';
-import { connectedTaskModels } from './taskModels';
+import TaskModelFields from './TaskModelFields';
+import Select from '../../components/Select';
 import { errorMessage } from '../../services/errors';
 
-const receipt: Record<string, string> = {
+export const wechatReceipts: Record<string, string> = {
   queued: '等待发送',
   planning: '助手准备中',
   sending: '正在发送',
@@ -27,7 +28,7 @@ const receipt: Record<string, string> = {
   model_failed: '模型未完成技能调用',
 };
 type Scan = Extract<PairingResult, { stage: 'scan' }>;
-function PairWechat({ onClose, onPaired }: { onClose: () => void; onPaired: () => void }) {
+export function PairWechat({ onClose, onPaired }: { onClose: () => void; onPaired: () => void }) {
   const [challenge, setChallenge] = useState<Scan>(),
     [stage, setStage] = useState('starting'),
     [pin, setPin] = useState(''),
@@ -163,8 +164,9 @@ export default function PersonalWechat({
     [notice, setNotice] = useState('');
   const [dialog, setDialog] = useState<'pair' | 'authorize' | 'unlink'>(),
     [busy, setBusy] = useState(false);
-  const [models, setModels] = useState<(DigestPlanner & { name: string })[]>([]),
-    [choice, setChoice] = useState('');
+  const [useModel, setUseModel] = useState(false);
+  const [choice, setChoice] = useState<DigestPlanner>({ provider: '', connection: '' });
+  const [modelReady, setModelReady] = useState(false);
   const serial = useRef(0);
   const read = async () => {
     const seq = ++serial.current;
@@ -194,20 +196,6 @@ export default function PersonalWechat({
       );
     };
   }, []);
-  useEffect(() => {
-    if (dialog !== 'authorize') return;
-    let live = true;
-    void connectedTaskModels()
-      .then((rows) => {
-        if (live) setModels(rows);
-      })
-      .catch((e) => {
-        if (live) setIssue(errorMessage(e));
-      });
-    return () => {
-      live = false;
-    };
-  }, [dialog]);
   const act = async (work: () => Promise<void>) => {
     if (busy) return;
     setBusy(true);
@@ -251,7 +239,8 @@ export default function PersonalWechat({
               <Button
                 disabled={busy}
                 onClick={() => {
-                  setChoice(status.planner?.provider ?? '');
+                  setUseModel(!!status.planner);
+                  setChoice(status.planner ?? { provider: '', connection: '' });
                   setDialog('authorize');
                 }}
               >
@@ -273,7 +262,7 @@ export default function PersonalWechat({
             onClick={() =>
               void act(async () => {
                 const result = await personalWechat.test();
-                setNotice('测试消息 · ' + (receipt[result.state] || result.state));
+                setNotice('测试消息 · ' + (wechatReceipts[result.state] || result.state));
               })
             }
           >
@@ -297,12 +286,12 @@ export default function PersonalWechat({
       {latest && (
         <details className="wechat-receipts">
           <summary>
-            最近微信提醒 · {latest.day} · {receipt[latest.state] || latest.state}
+            最近微信提醒 · {latest.day} · {wechatReceipts[latest.state] || latest.state}
           </summary>
           <ul>
             {status.receipts.map((r) => (
               <li key={r.day}>
-                {r.day} · {receipt[r.state] || r.state}
+                {r.day} · {wechatReceipts[r.state] || r.state}
               </li>
             ))}
           </ul>
@@ -342,37 +331,29 @@ export default function PersonalWechat({
           title="授权定时发送到本人微信"
           onClose={() => setDialog(undefined)}
           submitLabel="保存授权"
+          submitDisabled={useModel && !modelReady}
           onSubmit={async () => {
-            const model = models.find((m) => m.provider === choice);
-            if (choice && !model) throw Error('请选择已连接的模型');
-            await personalWechat.authorize(
-              true,
-              model ? { provider: model.provider, connection: model.connection } : null,
-            );
+            await personalWechat.authorize(true, useModel ? choice : null);
             await read();
           }}
         >
           <label>
             执行方式
-            <select value={choice} onChange={(e) => setChoice(e.target.value)}>
-              <option value="">本机直接发送</option>
-              {choice && !models.some((m) => m.provider === choice) && (
-                <option value={choice} disabled>
-                  等待模型连接
-                </option>
-              )}
-              {models.map((m) => (
-                <option value={m.provider} key={m.provider}>
-                  由 {m.name} 调用发送技能
-                </option>
-              ))}
-            </select>
+            <Select
+              aria-label="执行方式"
+              value={useModel ? 'model' : 'direct'}
+              onValueChange={(v) => setUseModel(v === 'model')}
+            >
+              <option value="direct">本机直接发送</option>
+              <option value="model">由模型调用发送技能</option>
+            </Select>
           </label>
+          {useModel && <TaskModelFields value={choice} change={setChoice} ready={setModelReady} />}
           <p>
             每天 {schedule.time}{' '}
             发送逾期、今日、以后和未定日期的数量。请保持电脑联网、案笺打开或驻留托盘。微信会话失效后，在机器人会话里发一句话可重新激活。
           </p>
-          {choice && <p>所选模型会收到日期和四项数量，并可调用本机发送技能一次。</p>}
+          {useModel && <p>所选模型会收到日期和四项数量，并可调用本机发送技能一次。</p>}
         </Dialog>
       )}
     </section>

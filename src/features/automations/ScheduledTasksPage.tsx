@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Clock3,
   ListChecks,
+  MessageCircle,
   Pencil,
   Plus,
   Search,
@@ -24,13 +25,17 @@ import {
 import { errorMessage } from '../../services/errors';
 import { useDailyDigest } from './DigestReport';
 import DailyDigestPanel from './DailyDigestPanel';
+import { useSubsystems } from '../../platform/SubsystemProvider';
+import { supports } from '../../platform/subsystems';
+import PersonalWechat, { wechatReceipts } from './PersonalWechat';
+import { labels, type Provider } from '../research/research';
 import TaskEditor, { repeatNames } from './TaskEditor';
 import { generalChatId } from '../research/caseAssistant';
 import './automations.css';
 import './task-workspace.css';
 
 const filters = { active: '已开启', paused: '已暂停', ended: '已结束', all: '全部' };
-type Pane = { kind: 'daily' | 'new' } | { kind: 'detail' | 'edit'; id: string };
+type Pane = { kind: 'daily' | 'new' | 'wechat' } | { kind: 'detail' | 'edit'; id: string };
 const runLabels: Record<AgentRun['state'], string> = {
   running: '执行中',
   complete: '已完成',
@@ -67,6 +72,7 @@ export default function ScheduledTasksPage({
   openSession: (run: AgentRun) => void;
 }) {
   const digest = useDailyDigest();
+  const { manifest } = useSubsystems();
   const [items, setItems] = useState<AgentTask[]>([]),
     [runs, setRuns] = useState<AgentRun[]>([]);
   const [filter, setFilter] = useState<keyof typeof filters>('active'),
@@ -93,7 +99,11 @@ export default function ScheduledTasksPage({
         setIssue('');
       }
     } catch (e) {
-      if (seq === rev.current) setIssue(errorMessage(e));
+      if (seq === rev.current) {
+        setIssue(errorMessage(e));
+        setItems([]);
+        setRuns([]);
+      }
     } finally {
       if (seq === rev.current) setLoading(false);
     }
@@ -159,6 +169,15 @@ export default function ScheduledTasksPage({
             title="自动化任务"
             actions={
               <div className="task-new" ref={menuRoot}>
+                {supports(manifest, 'personal-wechat') && (
+                  <Button
+                    variant="ghost"
+                    icon={MessageCircle}
+                    onClick={() => open({ kind: 'wechat' })}
+                  >
+                    微信提醒
+                  </Button>
+                )}
                 <div className="task-split" ref={newButton}>
                   <Button icon={Plus} onClick={() => open({ kind: 'new' })}>
                     新建
@@ -200,7 +219,15 @@ export default function ScheduledTasksPage({
           </label>
           {(issue || digest.issue) && (
             <p className="error-message" role="alert">
-              {issue || digest.issue} <button onClick={() => void refresh()}>重试</button>
+              {issue || digest.issue}{' '}
+              <button
+                onClick={() => {
+                  void refresh();
+                  digest.retry();
+                }}
+              >
+                重试
+              </button>
             </p>
           )}
           {loading && (
@@ -272,7 +299,9 @@ export default function ScheduledTasksPage({
               ? '新建自动化任务'
               : pane.kind === 'edit'
                 ? '编辑自动化任务'
-                : '任务详情'
+                : pane.kind === 'wechat'
+                  ? '微信提醒'
+                  : '任务详情'
           }
         >
           <header className="task-pane-head">
@@ -283,7 +312,9 @@ export default function ScheduledTasksPage({
                   ? '编辑自动化任务'
                   : pane.kind === 'daily'
                     ? '每日待办摘要'
-                    : '任务详情'}
+                    : pane.kind === 'wechat'
+                      ? '微信提醒'
+                      : '任务详情'}
             </h2>
             <Button variant="ghost" icon={X} aria-label="关闭任务面板" onClick={close} />
           </header>
@@ -300,6 +331,24 @@ export default function ScheduledTasksPage({
                 await refresh();
               }}
             />
+          )}
+          {pane.kind === 'wechat' && (
+            <div className="task-fields">
+              {daily ? (
+                <>
+                  <PersonalWechat schedule={daily} />
+                  <Button
+                    variant="ghost"
+                    icon={CalendarClock}
+                    onClick={() => open({ kind: 'daily' })}
+                  >
+                    每日待办时间与启停
+                  </Button>
+                </>
+              ) : (
+                <p role="status">{digest.issue || '正在读取提醒设置…'}</p>
+              )}
+            </div>
           )}
           {pane.kind === 'daily' && (
             <div className="task-fields">
@@ -325,11 +374,18 @@ export default function ScheduledTasksPage({
               <dl>
                 <div>
                   <dt>工作区</dt>
-                  <dd>{label(task.spec.caseId)}</dd>
+                  <dd>{task.spec.workspaceRead ? '在办案件台账' : label(task.spec.caseId)}</dd>
                 </div>
                 <div>
                   <dt>执行位置</dt>
                   <dd>{task.spec.reuse ? '新建会话并复用' : '每次新建会话'}</dd>
+                </div>
+                <div>
+                  <dt>执行模型</dt>
+                  <dd>
+                    {labels[task.spec.provider as Provider] || task.spec.provider} ·{' '}
+                    {task.spec.model || '原任务连接'}
+                  </dd>
                 </div>
                 <div>
                   <dt>执行计划</dt>
@@ -384,6 +440,7 @@ export default function ScheduledTasksPage({
                     <strong>{runLabels[r.state]}</strong>
                     <small>{when(r.started)}</small>
                     {r.issue && <p>{errorMessage(r.issue)}</p>}
+                    {r.delivery && <p>本人微信 · {wechatReceipts[r.delivery] || r.delivery}</p>}
                   </div>
                   {r.session && (
                     <Button variant="ghost" icon={ArrowUpRight} onClick={() => openSession(r)}>

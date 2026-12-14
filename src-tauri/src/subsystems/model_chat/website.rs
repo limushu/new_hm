@@ -23,6 +23,7 @@ impl ModelDriver for Website {
             research_expert: Some("智合"),
             installed: cfg!(windows),
             history: HistoryMode::ProviderSession,
+            background_tasks: false,
             text_files: true,
             originals: true,
             original_extensions: &[
@@ -89,18 +90,10 @@ impl ModelDriver for Website {
                 use base64::{engine::general_purpose::STANDARD, Engine};
                 let state = app.state::<crate::AppState>();
                 let store = state.0.lock()?;
-                let mut total = 0;
                 let mut names = std::collections::HashSet::new();
-                refs.into_iter()
-                    .map(|expected| {
-                        let (file, bytes) = originals::read(&store, &case, &expected.id)?;
-                        if file != expected {
-                            return Err(error("research_attachment_changed"));
-                        }
-                        total += bytes.len();
-                        if total > hm_application::model_chat::context::ATTACHMENT_BYTES {
-                            return Err(error("model_upload_batch_large"));
-                        }
+                originals::read_selected(&store, &case, &refs)?
+                    .into_iter()
+                    .map(|(file, bytes)| {
                         if !names.insert(file.name.to_lowercase()) {
                             return Err(error("main_chat_file_names"));
                         }

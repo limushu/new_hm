@@ -21,6 +21,11 @@ import {
   X,
 } from 'lucide-react';
 import { useBackNavigation } from '../../components/useBackNavigation';
+import Dialog from '../../components/Dialog';
+import { useSubsystems } from '../../platform/SubsystemProvider';
+import { supports } from '../../platform/subsystems';
+import { asksForCaseRegister, wechatIntent } from './chatToolIntent';
+import WechatDraft from './WechatDraft';
 import AssistantMark from '../../components/AssistantMark';
 import { useAction } from '../../components/useAction';
 import { useModelConversation } from './useModelConversation';
@@ -38,13 +43,13 @@ import {
   type WorkDraft,
 } from './caseAssistant';
 import {
-  chatGptPlan,
   modelChat,
   modelHistory,
   officialChat,
   type ModelStatus,
   type Connection,
 } from '../../services/modelChat';
+import { modelActions } from '../../services/modelPresentation';
 import ChatComposer from './ChatComposer';
 import ComposerModelPicker, { type ServiceOption } from './ComposerModelPicker';
 import { useContextBudget } from './ContextMeter';
@@ -117,8 +122,8 @@ export default function CaseChat({
   onClose?: () => void;
   onServices?: () => void;
   serviceOptions?: ServiceOption[];
-  modelChoices?: () => Promise<{ id: string; name: string }[]>;
-  chooseModel?: (id: string) => Promise<void>;
+  modelChoices?: (provider: string) => Promise<{ id: string; name: string }[]>;
+  chooseModel?: (provider: string, id: string) => Promise<void>;
   onSelectService?: (id: string) => void;
   onManageService?: () => void;
   navigation?: AssistantNavigation;
@@ -127,6 +132,10 @@ export default function CaseChat({
     openLabel = website ? '打开智合官方登录页' : '配置模型连接',
     detailsLabel = website ? '继续登录' : '查看模型连接';
   const [caseAgent, setCaseAgent] = useState(() => !!work && canReadCaseFiles(caseId));
+  const [workspaceRead, setWorkspaceRead] = useState(false);
+  const [confirmRegister, setConfirmRegister] = useState(false);
+  const { manifest } = useSubsystems();
+  const canMessage = supports(manifest, 'personal-wechat');
   const [workspaceExpanded, setWorkspaceMenu] = useState(
     () => window.matchMedia('(min-width: 1180px)').matches,
   );
@@ -294,6 +303,8 @@ export default function CaseChat({
   );
   const editing = archive.busy || voiceActive;
   const chat = useModelConversation({
+    workspaceRead,
+    canMessage,
     wordMaterials: files.filter((f) => /\.docx$/i.test(f.name)),
     editTarget: refs.some((r) => r.key === 'file:' + editId) ? editId : undefined,
     reviewTarget: refs.some((r) => r.key === 'file:' + reviewId) ? reviewId : undefined,
@@ -343,6 +354,8 @@ export default function CaseChat({
     refs,
     turns.length,
     !!pending || chat.opening || !visible,
+    workspaceRead,
+    canMessage ? wechatIntent(question) : undefined,
   );
   useEffect(() => {
     if (visible && stream.current && (turns.length || pending))
@@ -413,6 +426,7 @@ export default function CaseChat({
       );
   }
   const activeQuestion = pending || chat.waitingQuestion || chat.turnIssue?.question || '';
+  const openUsage = modelActions(service.id).usage;
   const empty = !turns.length && !activeQuestion;
   const streamingAnswer = useDeferredValue(partial);
   const historyButton = navigation && (
@@ -639,6 +653,17 @@ export default function CaseChat({
                         <AssistantAnswer text={t.answer} />
                       </div>
                       <AgentSteps steps={t.steps} openMaterial={work ? openMaterial : undefined} />
+                      {chat.handle &&
+                        t.steps?.map(
+                          (step) =>
+                            step.message && (
+                              <WechatDraft
+                                key={step.message.id}
+                                session={chat.handle!}
+                                draft={step.message}
+                              />
+                            ),
+                        )}
                       {work &&
                         chat.handle &&
                         t.steps
@@ -1007,12 +1032,13 @@ export default function CaseChat({
                 modelPicker={
                   <ComposerModelPicker
                     label={service.label}
+                    activeModel={chat.activeModel}
                     provider={service.id}
                     options={serviceOptions || []}
                     modelChoices={modelChoices}
-                    chooseModel={async (id) => {
+                    chooseModel={async (provider, id) => {
                       navigation?.drafts.set(currentDraftKey, { question, refs });
-                      await chooseModel?.(id);
+                      await chooseModel?.(provider, id);
                     }}
                     state={statusText[status]}
                     ready={status === 'ready'}
@@ -1025,9 +1051,7 @@ export default function CaseChat({
                     more={onServices}
                     guide={() => setGuide(true)}
                     usage={
-                      service.id === 'chatgpt' && status === 'ready'
-                        ? () => void a.run(chatGptPlan.usage)
-                        : undefined
+                      openUsage && status === 'ready' ? () => void a.run(openUsage) : undefined
                     }
                     disconnect={
                       website && ['ready', 'login', 'loading'].includes(status)
@@ -1067,13 +1091,14 @@ export default function CaseChat({
                 originals={capabilities?.originalExtensions ?? []}
                 service={service.label}
                 caseAgent={caseAgent}
+                workspaceRead={workspaceRead}
                 onMode={
                   work
                     ? () => {
                         rememberCaseFileAccess(caseId, !caseAgent);
                         setCaseAgent(!caseAgent);
                       }
-                    : undefined
+                    : () => setWorkspaceRead(!workspaceRead)
                 }
                 refs={refs}
                 setRefs={setRefs}
@@ -1090,7 +1115,10 @@ export default function CaseChat({
                   !chat.opening &&
                   !!question.trim()
                 }
-                send={() => void a.run(send)}
+                send={() => {
+                  if (!workspaceRead && asksForCaseRegister(question)) setConfirmRegister(true);
+                  else void a.run(send);
+                }}
                 stop={chat.stop}
                 caseTitle={work?.item.title}
               />
@@ -1199,6 +1227,18 @@ export default function CaseChat({
         )}
       </div>
       {guide && <AssistantGuide close={() => setGuide(false)} />}
+      {confirmRegister && (
+        <Dialog
+          title="查阅在办案件台账"
+          submitLabel="查阅并发送"
+          onClose={() => setConfirmRegister(false)}
+          onSubmit={async () => {
+            await a.run(() => send(undefined, true));
+          }}
+        >
+          <p>本轮可向当前模型提供进行中案件的名称、节点、工作记录摘录和待办日期。</p>
+        </Dialog>
+      )}
     </section>
   );
 }

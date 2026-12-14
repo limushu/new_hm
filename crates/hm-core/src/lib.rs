@@ -3,6 +3,7 @@ pub use backup::{
     BackupArchive, PreparedBackup, PreparedSyncSnapshot, SyncSnapshot, SyncSnapshotManifest,
 };
 mod case_overview;
+pub mod case_register;
 pub mod case_system;
 mod example;
 mod ledger;

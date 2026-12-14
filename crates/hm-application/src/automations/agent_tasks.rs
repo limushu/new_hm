@@ -3,8 +3,10 @@ pub use super::calendar::{Calendar, Repeat};
 #[cfg(test)]
 mod tests;
 use super::ScheduledTasks;
+use crate::model_chat::{Finish, Reply};
 use chrono::{DateTime, Utc};
 use hm_core::{Error, Result};
+use hm_runtime::platform::DriverResult;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -23,10 +25,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS single_agent_run ON agent_runs(task) WHERE sta
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Definition {
+    #[serde(default)]
+    pub workspace_read: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wechat_binding: Option<Uuid>,
     pub name: String,
     pub prompt: String,
     pub case_id: Uuid,
     pub provider: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     pub connection: String,
     pub reuse: bool,
     pub calendar: Calendar,
@@ -44,6 +52,7 @@ pub struct Automation {
 pub struct Run {
     pub id: String,
     pub started: i64,
+    pub delivery: Option<String>,
     pub state: String,
     pub session: Option<String>,
     pub issue: Option<String>,
@@ -124,12 +133,25 @@ impl ScheduledTasks {
             || spec.prompt.chars().count() > 8000
             || spec.provider.is_empty()
             || spec.connection.is_empty()
+            || spec.model.as_deref().is_some_and(|id| {
+                id.trim().is_empty() || id.len() > 180 || id.chars().any(char::is_control)
+            })
         {
             return Err(invalid("请填写任务名称、指令，并选择已连接的模型"));
         }
         let tx = self
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(binding) = spec.wechat_binding {
+            let paired: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM personal_inbox WHERE binding=? AND owner=?)",
+                params![binding.to_string(), owner],
+                |r| r.get(0),
+            )?;
+            if !paired {
+                return Err(invalid("personal_binding_changed"));
+            }
+        }
         let old = id.map(|id| load(&tx, owner, id)).transpose()?;
         let id = id
             .map(str::to_owned)
@@ -139,6 +161,9 @@ impl ScheduledTasks {
             t.spec.case_id == spec.case_id
                 && t.spec.provider == spec.provider
                 && t.spec.connection == spec.connection
+                && t.spec.model == spec.model
+                && t.spec.workspace_read == spec.workspace_read
+                && t.spec.wechat_binding == spec.wechat_binding
                 && t.spec.reuse
                 && spec.reuse
         });
@@ -201,7 +226,7 @@ impl ScheduledTasks {
     pub fn agent_runs(&self, owner: &str, task: &str) -> Result<Vec<Run>> {
         load(&self.0, owner, task)?;
         let mut stmt = self.0.prepare(
-            "SELECT id,started,state,session,issue,case_id,provider,connection
+            "SELECT id,started,state,session,issue,case_id,provider,connection,(SELECT state FROM personal_messages m WHERE m.id=agent_runs.id)
              FROM agent_runs WHERE task=? ORDER BY started DESC,rowid DESC LIMIT 30",
         )?;
         let runs = stmt
@@ -209,6 +234,7 @@ impl ScheduledTasks {
                 Ok(Run {
                     id: r.get(0)?,
                     started: r.get(1)?,
+                    delivery: r.get(8)?,
                     state: r.get(2)?,
                     session: r.get(3)?,
                     issue: r.get(4)?,
@@ -279,6 +305,12 @@ impl ScheduledTasks {
                 task.spec.connection
             ],
         )?;
+        if let Some(binding) = task.spec.wechat_binding {
+            tx.execute(
+                "INSERT INTO personal_messages(id,owner,binding,state) VALUES(?,?,?,'queued')",
+                params![id, owner, binding.to_string()],
+            )?;
+        }
         tx.commit()?;
         Ok(Some(Claim {
             id,
@@ -294,19 +326,34 @@ impl ScheduledTasks {
         )?;
         Ok(())
     }
-    pub fn finish_agent_task(
-        &mut self,
-        claim: &Claim,
-        state: &str,
-        session: Option<&str>,
-        issue: Option<&str>,
-    ) -> Result<()> {
+    pub fn finish_agent_task(&mut self, claim: &Claim, result: &DriverResult<Reply>) -> Result<()> {
+        let (state, session, issue) = match result {
+            Ok(r) if r.history_saved == Some(false) => {
+                ("failed", None, Some("model_history_unavailable"))
+            }
+            Ok(r) => {
+                let state = match r.state {
+                    Finish::Complete => "complete",
+                    Finish::Length => "length",
+                    Finish::Waiting => "waiting",
+                    Finish::Stopped => "interrupted",
+                };
+                (state, r.conversation_id.as_deref(), None)
+            }
+            Err(e) => ("failed", None, Some(e.code.as_str())),
+        };
         let tx = self.0.transaction()?;
         let changed = tx.execute(
             "UPDATE agent_runs SET state=?,session=COALESCE(?,session),issue=?
              WHERE id=? AND state='running'",
             params![state, session, issue, claim.id],
         )?;
+        if state != "complete" {
+            tx.execute(
+                "UPDATE personal_messages SET state='canceled' WHERE id=? AND state='queued'",
+                [&claim.id],
+            )?;
+        }
         if changed == 1 && claim.spec.reuse && session.is_some() {
             tx.execute(
                 "UPDATE agent_tasks SET session=? WHERE id=?",
@@ -317,6 +364,7 @@ impl ScheduledTasks {
         Ok(())
     }
     pub fn recover_agent_tasks(&self) -> Result<()> {
+        self.0.execute("UPDATE personal_messages SET state='canceled' WHERE state='queued' AND id IN (SELECT id FROM agent_runs)",[])?;
         self.0.execute(
             "UPDATE agent_runs SET state='interrupted',issue='上次退出时任务仍在执行，请先查看会话历史'
              WHERE state='running'", []

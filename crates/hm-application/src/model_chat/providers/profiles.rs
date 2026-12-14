@@ -67,6 +67,16 @@ pub struct ModelConfig {
     pub window_tokens: Option<u64>,
 }
 impl ModelConfig {
+    fn select_for_request(&mut self, model: Option<&str>) -> DriverResult<()> {
+        if let Some(id) = model.filter(|id| *id != self.model) {
+            if id.trim().is_empty() || id.len() > 180 || id.chars().any(char::is_control) {
+                return Err(error("research_model_invalid"));
+            }
+            self.model = id.to_owned();
+            self.window_tokens = None;
+        }
+        Ok(())
+    }
     pub(super) fn context_window(&self, provider: ModelProvider) -> Option<u64> {
         self.window_tokens
             .filter(|n| *n > 0)
@@ -153,7 +163,51 @@ pub(super) fn load(d: &dyn IdentityDriver, p: ModelProvider) -> DriverResult<Opt
         .transpose()
 }
 pub fn profile(d: &dyn IdentityDriver, p: ModelProvider) -> DriverResult<Option<ModelProfile>> {
-    load(d, p)?.map(|c| describe(p, &c)).transpose()
+    profile_for(d, p, None)
+}
+pub(super) fn config_for(
+    d: &dyn IdentityDriver,
+    p: ModelProvider,
+    model: Option<&str>,
+) -> DriverResult<Option<ModelConfig>> {
+    load(d, p)?
+        .map(|mut config| {
+            config.select_for_request(model)?;
+            Ok(config)
+        })
+        .transpose()
+}
+pub fn profile_for(
+    d: &dyn IdentityDriver,
+    p: ModelProvider,
+    model: Option<&str>,
+) -> DriverResult<Option<ModelProfile>> {
+    config_for(d, p, model)?
+        .map(|c| describe(p, &c))
+        .transpose()
+}
+pub fn choices(
+    d: &dyn IdentityDriver,
+    p: ModelProvider,
+    expected: &str,
+) -> DriverResult<Vec<crate::model_chat::ModelChoice>> {
+    let mut config = load(d, p)?.ok_or_else(|| error("research_not_configured"))?;
+    if describe(p, &config)?.connection != expected {
+        return Err(error("research_endpoint_expired"));
+    }
+    let base = p.base(config.endpoint.as_deref())?;
+    model_metadata(&base, &config.token)?
+        .into_iter()
+        .map(|(id, window)| {
+            config.select_for_request(Some(&id))?;
+            config.window_tokens = window;
+            Ok(crate::model_chat::ModelChoice {
+                connection: describe(p, &config)?.connection,
+                name: id.clone(),
+                id,
+            })
+        })
+        .collect()
 }
 pub(super) fn describe(p: ModelProvider, c: &ModelConfig) -> DriverResult<ModelProfile> {
     use sha2::{Digest, Sha256};

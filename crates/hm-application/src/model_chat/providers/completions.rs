@@ -111,11 +111,12 @@ pub fn build(
     driver: &dyn IdentityDriver,
     case_id: &str,
     p: ModelProvider,
-    connection: &str,
+    (connection, model): (&str, Option<&str>),
     input: &Question,
     past: &[Past],
 ) -> DriverResult<Request> {
-    let config = chat::load(driver, p)?.ok_or_else(|| error("research_not_configured"))?;
+    let config =
+        chat::config_for(driver, p, model)?.ok_or_else(|| error("research_not_configured"))?;
     if chat::describe(p, &config)?.connection != connection {
         return Err(error("research_endpoint_expired"));
     }
@@ -174,9 +175,7 @@ pub fn messages_for_case(
                 return Err(error("research_attachment_invalid"));
             }
             let (meta, b) = file(store, case_id, &chosen.id, originals)?;
-            if &meta != chosen {
-                return Err(error("research_attachment_changed"));
-            }
+            chosen.verify_current(&meta)?;
             all_bytes += b.len();
             if all_bytes > MAX_WIRE {
                 return Err(error("research_attachment_large"));
@@ -427,7 +426,7 @@ mod tests {
             files: files.into_iter().map(|v| v.file).collect(),
         };
         let wire = serde_json::to_string(
-            &build(&s, &cred, &a.case_id, p, &conn, &q, &[])
+            &build(&s, &cred, &a.case_id, p, (&conn, None), &q, &[])
                 .unwrap()
                 .messages,
         )
@@ -442,11 +441,11 @@ mod tests {
                 && !wire.contains("SECRET_OTHER_CASE")
                 && !wire.contains("never-send-this-title")
         );
-        assert!(build(&s, &cred, &a.case_id, p, "changed-account", &q, &[]).is_err());
+        assert!(build(&s, &cred, &a.case_id, p, ("changed-account", None), &q, &[]).is_err());
         std::fs::write(s.material_path(&id).unwrap(), "changed since confirmation").unwrap();
-        assert!(build(&s, &cred, &a.case_id, p, &conn, &q, &[]).is_err());
+        assert!(build(&s, &cred, &a.case_id, p, (&conn, None), &q, &[]).is_err());
         q.files.clear();
-        assert!(build(&s, &cred, &a.case_id, p, &conn, &q, &[]).is_ok());
+        assert!(build(&s, &cred, &a.case_id, p, (&conn, None), &q, &[]).is_ok());
     }
     #[test]
     fn fragments_split_inside_utf8_and_across_sse_records() {
