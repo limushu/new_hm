@@ -1,5 +1,7 @@
 # 设计入口
 
+智能体从[案笺 Agent 总体架构](agent-architecture.md)开始阅读。先看系统总图、运行时序与任务恢复，再查[版本与需求地图](case-agent-version-map.md)中的交付状态。
+
 当前全局方向见[视觉原则](visual-principles.md)：克制、舒适、耐看，精致但不抢眼。后续页面调整以此、[按钮规范](buttons.md)和[字体规范](typography.md)为基准；下方保留历史设计过程，具体实现与发布状态见[内测记录](../app-store/README.md)。
 
 本轮可执行规则见[外观选择与全屏布局](appearance-layout.md)：案件操作栏贴底、自选强调色、统一安全区与 iOS 原生表面。
