@@ -27,6 +27,8 @@ pub struct ChoiceReceipt {
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Job {
     #[serde(default)]
+    pub tool_owner: Option<String>,
+    #[serde(default)]
     pub agent: Option<super::agent::Run>,
     pub view: PendingTurn,
     pub scope: Scope,
@@ -35,6 +37,21 @@ pub(super) struct Job {
 }
 
 impl ModelChat {
+    /// Resolve the scope of a suspended, explicitly authorized workspace tool.
+    pub fn pending_tool_owner(&self, input: &super::Input) -> DriverResult<Option<String>> {
+        let Some(id) = input.collect_request_id.as_deref() else {
+            return Ok(None);
+        };
+        let scope = Scope {
+            case_id: input.case_id.clone(),
+            provider: input.provider.clone(),
+            connection: input.connection.clone(),
+        };
+        Ok(self
+            .job(&scope, input.conversation_id.as_deref())?
+            .filter(|job| job.view.request_id == id)
+            .and_then(|job| job.tool_owner))
+    }
     /// Adopt only the immediate successor of a verified local checkpoint.
     /// This is a read-only recovery for sessions created by older releases.
     pub async fn recover_next(
@@ -90,6 +107,7 @@ impl ModelChat {
             return Ok(None);
         };
         let job = Job {
+            tool_owner: None,
             agent: None,
             view: PendingTurn {
                 request_id: request.clone(),

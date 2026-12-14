@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useId, useMemo, useState, type CSSProperties } from 'react';
 import { usePopover } from '../../components/usePopover';
-import { modelChat, type Connection, type ContextBudget } from '../../services/modelChat';
+import {
+  modelChat,
+  type Connection,
+  type ContextBudget,
+  type WechatIntent,
+} from '../../services/modelChat';
 import { composeAssistantText, type ContextPart } from './caseAssistant';
 import './context-meter.css';
 
@@ -13,6 +18,8 @@ export function useContextBudget(
   refs: ContextPart[],
   turnCount: number,
   paused: boolean,
+  workspaceRead = false,
+  wechat?: WechatIntent,
 ) {
   const draft = useMemo(
     () => ({
@@ -21,10 +28,22 @@ export function useContextBudget(
       connection: service.profile,
       conversationId,
       caseAgent,
+      workspaceRead,
+      wechat,
       textBytes: new TextEncoder().encode(composeAssistantText(question, refs)).length,
       files: refs.flatMap((part) => (part.file ? [part.file] : [])),
     }),
-    [caseId, service.id, service.profile, conversationId, caseAgent, question, refs],
+    [
+      caseId,
+      service.id,
+      service.profile,
+      conversationId,
+      caseAgent,
+      workspaceRead,
+      wechat,
+      question,
+      refs,
+    ],
   );
   const [result, setResult] = useState<{
     draft: typeof draft;

@@ -134,24 +134,46 @@ pub struct ContextDraft {
     pub connection: String,
     pub conversation_id: Option<String>,
     pub case_agent: bool,
+    #[serde(default)]
+    pub workspace_read: bool,
+    #[serde(default)]
+    pub wechat: super::WechatIntent,
     pub text_bytes: usize,
     pub files: Vec<FileRef>,
 }
 impl ModelChat {
     /// No provider call and no document reads. Only a matching session checkpoint
     /// can contribute history or a previous model measurement.
-    pub fn context_budget(&self, draft: ContextDraft) -> DriverResult<ContextBudget> {
+    pub fn context_budget(
+        &self,
+        draft: ContextDraft,
+        reader: Option<&dyn agent::CaseReader>,
+    ) -> DriverResult<ContextBudget> {
         let mode = self.driver(&draft.provider)?.capabilities().history;
         let scope = Scope {
             case_id: draft.case_id,
             provider: draft.provider,
             connection: draft.connection,
         };
-        let bytes = draft.text_bytes.saturating_add(if draft.case_agent {
+        let mut bytes = draft.text_bytes.saturating_add(if draft.case_agent {
             agent::PROMPT_PREFIX.len()
+        } else if draft.workspace_read || draft.wechat != super::WechatIntent::None {
+            agent::TOOL_QUESTION.len()
         } else {
             0
         });
+        if draft.workspace_read {
+            let (_, context) = agent::register_context(
+                reader.ok_or_else(|| err("agent_case_required"))?,
+                &scope.case_id,
+            )?;
+            bytes = bytes
+                .saturating_add(agent::REGISTER_GUIDE.len() + 1)
+                .saturating_add(context.len());
+        }
+        if let Some(guide) = agent::wechat_guidance(draft.wechat) {
+            bytes = bytes.saturating_add(guide.len() + 1);
+        }
         let size = Size::input(bytes, &draft.files, mode);
         let Some(id) = draft.conversation_id else {
             return Ok(plan(mode, &[], &[], size));

@@ -57,6 +57,27 @@ async fn execute(app: &AppHandle, owner: &str, claim: Claim) -> Result<(), Strin
         Ok(()) => model.run_scheduled(&claim, &workspace.0, &guard).await,
         Err(e) => Err(e),
     };
+    if let (Some(binding), Ok(reply)) = (&claim.spec.wechat_binding, &result) {
+        if reply.state == hm_application::model_chat::Finish::Complete
+            && reply.history_saved == Some(true)
+        {
+            let handle = app.clone();
+            let account = owner.to_owned();
+            let id = claim.id.clone();
+            let binding = binding.to_string();
+            let answer = reply.answer.clone();
+            let sent = tauri::async_runtime::spawn_blocking(move || {
+                super::personal::send_message(&handle, &account, &binding, &id, &answer)
+            })
+            .await;
+            if !matches!(sent, Ok(Ok(_))) {
+                app.state::<Automations>()
+                    .lock()?
+                    .stop_queued_message(owner, &claim.id)
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+    }
     app.state::<Automations>()
         .lock()?
         .finish_agent_task(&claim, &result)
@@ -91,7 +112,10 @@ pub fn due(app: &AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub async fn automation_tasks(window: WebviewWindow, request: Action) -> Result<Value, String> {
     let app = local(&window)?;
-    let owner = workspace_owner(app)?;
+    let host = app.clone();
+    let owner = tauri::async_runtime::spawn_blocking(move || workspace_owner(&host))
+        .await
+        .map_err(|_| "identity_service_unavailable".to_owned())??;
     let state = app.state::<Automations>();
     let now = Utc::now();
     match request {

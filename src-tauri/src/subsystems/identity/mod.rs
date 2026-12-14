@@ -17,6 +17,33 @@ pub(crate) fn verified<T>(
         .map_err(|_| DriverError::invalid_state("identity_busy"))?;
     action(&service)
 }
+/// Wait for in-flight identity work on a blocking worker. A local read is not a competing login.
+pub(crate) fn serialized<T>(
+    app: &AppHandle,
+    action: impl FnOnce(&IdentityService) -> Result<T, DriverError>,
+) -> Result<T, DriverError> {
+    let state = app.state::<IdentityState>();
+    let service = state
+        .0
+        .lock()
+        .map_err(|_| DriverError::invalid_state("identity_service_unavailable"))?;
+    action(&service)
+}
+pub(crate) fn with_local_owner<T>(
+    app: &AppHandle,
+    action: impl FnOnce(&str) -> Result<T, DriverError>,
+) -> Result<T, DriverError> {
+    serialized(app, |service| {
+        action(
+            &service
+                .local_account_id()?
+                .unwrap_or_else(|| "local".into()),
+        )
+    })
+}
+pub(crate) fn local_owner(app: &AppHandle) -> Result<String, DriverError> {
+    with_local_owner(app, |owner| Ok(owner.to_owned()))
+}
 pub fn setup(
     app: &tauri::App,
     driver: Box<dyn IdentityDriver>,
@@ -48,7 +75,9 @@ async fn run<T: Send + 'static>(
 }
 #[tauri::command]
 pub async fn identity_status(app: AppHandle) -> Result<IdentitySnapshot, DriverError> {
-    run(app, IdentityService::snapshot).await
+    tauri::async_runtime::spawn_blocking(move || serialized(&app, IdentityService::snapshot))
+        .await
+        .map_err(|_| DriverError::invalid_state("identity_service_unavailable"))?
 }
 #[tauri::command]
 pub async fn identity_sign_in(

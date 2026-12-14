@@ -18,6 +18,7 @@ const plan = {
   models: [] as { slug: string; display_name: string }[],
   selected: null as string | null,
 };
+let draftState = 'draft';
 const stops = new Map<string, () => void>();
 const samples = [
   { id: 'file-a', name: '验收条件.docx', caseId: 'case-fixture', kind: 'file', deletedAt: null },
@@ -48,6 +49,7 @@ Object.assign(window, {
           subsystems: [
             { id: 'recording', state: 'ready', capabilities: ['record-audio'] },
             { id: 'speech', state: 'ready', capabilities: ['transcribe-audio'] },
+            { id: 'maintenance', state: 'ready', capabilities: ['personal-wechat'] },
           ],
         };
       if (name === 'start_dictation') {
@@ -241,6 +243,12 @@ Object.assign(window, {
       }
       if (name === 'research_status') return { installed: true, configured: true };
       if (name === 'research_models') return ['synthetic-chat', 'fixture-review'];
+      if (name === 'model_choices')
+        return ['synthetic-chat', 'fixture-review'].map((id) => ({
+          id,
+          name: id,
+          connection: id === 'synthetic-chat' ? 'fixture-connection' : 'fixture-review-connection',
+        }));
       if (name === 'research_model_save') {
         calls.push({ name, args });
         return;
@@ -266,6 +274,34 @@ Object.assign(window, {
           sample: '虚构材料摘录',
         }));
       }
+      if (name === 'personal_wechat') {
+        const action = args.request as {
+          action: string;
+          id?: string;
+          binding?: string;
+          session?: string;
+        };
+        if (action.action === 'status')
+          return {
+            paired: true,
+            binding: 'fixture-binding',
+            active: true,
+            enabled: false,
+            receipts: [],
+          };
+        if (action.action === 'message_status') return draftState;
+        if (
+          action.action === 'send_draft' &&
+          action.id === 'fixture-draft' &&
+          action.binding === 'fixture-binding' &&
+          action.session === 'fixture-api'
+        ) {
+          calls.push({ name, args: action });
+          draftState = 'accepted';
+          return draftState;
+        }
+        throw Error('Unexpected personal_wechat action');
+      }
       if (name === 'model_stop') {
         stops.get(String(args.requestId))?.();
         return true;
@@ -277,6 +313,21 @@ Object.assign(window, {
         const id = String(requestId);
         calls.push({ name, args: payload });
         channel.onmessage({ type: 'ready' });
+        if (payload.wechat === 'draft') {
+          return {
+            state: 'complete',
+            answer: '微信消息已拟好，请核对正文后确认发送。',
+            conversationId: 'fixture-api',
+            steps: [
+              {
+                label: '准备微信消息',
+                detail: '本人微信',
+                source: null,
+                message: { id: 'fixture-draft', text: '早安，今日有一项待办。' },
+              },
+            ],
+          };
+        }
         channel.onmessage({ type: 'delta', text: '第一段。' });
         const mode = Reflect.get(window, 'researchStreamMode');
         if (mode === 'fail') throw Error('模拟连接中断');

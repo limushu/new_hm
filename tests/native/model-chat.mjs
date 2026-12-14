@@ -32,6 +32,12 @@ const originalParagraphs = [
 let finishFirstAnswer;
 const firstAnswer = new Promise((resolve) => (finishFirstAnswer = resolve));
 const loopback = createServer(async (req, res) => {
+  if (req.method === 'GET' && req.url === '/v1/models') {
+    res
+      .writeHead(200, { 'Content-Type': 'application/json' })
+      .end(JSON.stringify({ data: [{ id: 'fixture-law' }, { id: 'fixture-task' }] }));
+    return;
+  }
   if (req.method !== 'POST' || req.url !== '/v1/chat/completions') {
     res.writeHead(404).end();
     return;
@@ -45,7 +51,15 @@ const loopback = createServer(async (req, res) => {
     const last = payload.messages.at(-1).content;
     let answer = prompts.length === 1 ? '收到青竹' : '青竹';
     answer = longReview.reply(last) ?? answer;
-    if (last.includes('自动化验收：核对凭证')) answer = '核对完成';
+    if (last.includes('自动化验收：核对凭证'))
+      answer = payload.model === 'fixture-task' ? '核对完成' : '运行模型不匹配';
+    if (last.includes('ClawBot 能做什么') && last.includes('定时任务可在保存时单独授权'))
+      answer = '可在自动化任务的微信提醒里连接，向本人投递。';
+    if (last.includes('验收早安') && last.includes('draft_wechat')) {
+      answer = last.includes('核对示例借条与转账材料')
+        ? JSON.stringify({ tool: 'draft_wechat', text: '早安！今天请核对示例借条与转账材料。' })
+        : '没有读取到已授权的案件台账。';
+    }
     if (last.includes('验收六处原生批注')) {
       assert.ok(originalParagraphs.every((p) => last.includes(p)));
       answer = JSON.stringify({
@@ -774,6 +788,47 @@ try {
   }
   await verifyAgentAutomations(page, invoke, id);
   await longReview.verify(page, invoke, id, root);
+  const activeChat = page.getByRole('tabpanel', { name: '案件助手', exact: true });
+  await activeChat.getByLabel('继续追问').fill('请汇总所有在办案件并发到我的微信，验收早安。');
+  await activeChat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  const scope = page.getByRole('dialog', { name: '查阅在办案件台账' });
+  await scope.getByRole('button', { name: '查阅并发送', exact: true }).click();
+  const draft = activeChat.getByRole('region', { name: '微信消息草稿' });
+  await expect(draft).toContainText('早安！今天请核对示例借条与转账材料。');
+  await expect(draft.getByRole('button', { name: '扫码连接本人微信' })).toBeVisible();
+  const taskSession = (await invoke('model_history_list')).find((s) =>
+    s.title.includes('自动化验收'),
+  );
+  const recorded = (await invoke('model_history_open', { id: taskSession.id })).at(-1);
+  assert.equal(recorded.steps[0].label, '查阅在办案件台账');
+  const draftId = recorded.steps.at(-1).message.id;
+  assert.equal(
+    await invoke('personal_wechat', { request: { action: 'message_status', id: draftId } }),
+    'draft',
+  );
+  await assert.rejects(
+    invoke('personal_wechat', {
+      request: {
+        action: 'send_draft',
+        session: taskSession.id,
+        id: draftId,
+        binding: crypto.randomUUID(),
+      },
+    }),
+  );
+  assert.equal(
+    await invoke('personal_wechat', { request: { action: 'message_status', id: draftId } }),
+    'draft',
+  );
+  await activeChat.getByLabel('继续追问').fill('ClawBot 能做什么？');
+  await activeChat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await expect(activeChat.locator('.ca-answer').last()).toContainText(
+    '可在自动化任务的微信提醒里连接，向本人投递。',
+  );
+  await expect(activeChat.getByRole('region', { name: '微信消息草稿' })).toHaveCount(1);
+  console.log(
+    'PASS: confirmed portfolio scope, model saw the actual ledger, a bound-only WeChat draft is saved without transmitting.',
+  );
   console.log(
     'PASS: archived drop, case mention, desktop coverage, actual process restart and continued original API session.',
   );

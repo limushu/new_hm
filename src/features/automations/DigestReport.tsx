@@ -11,6 +11,7 @@ export function useDailyDigest() {
   const [data, setData] = useState<ScheduledTaskStatus>();
   const [issue, setIssue] = useState('');
   const serial = useRef(0);
+  const [revision, setRevision] = useState(0);
   const update = (next: ScheduledTaskStatus) => {
     serial.current++;
     setData(next);
@@ -57,8 +58,8 @@ export function useDailyDigest() {
       live = false;
       stops.forEach((stop) => stop());
     };
-  }, []);
-  return { data, update, issue };
+  }, [revision]);
+  return { data, update, issue, retry: () => setRevision((n) => n + 1) };
 }
 export function Report({
   report,

@@ -8,6 +8,9 @@ export type TaskDefinition = {
   name: string;
   prompt: string;
   caseId: string;
+  model?: string | null;
+  workspaceRead?: boolean;
+  wechatBinding?: string | null;
   provider: string;
   connection: string;
   reuse: boolean;
@@ -25,6 +28,7 @@ export type AgentRun = {
   state: 'running' | 'complete' | 'length' | 'waiting' | 'interrupted' | 'failed';
   session: string | null;
   issue: string | null;
+  delivery?: string | null;
   caseId: string;
   provider: string;
   connection: string;

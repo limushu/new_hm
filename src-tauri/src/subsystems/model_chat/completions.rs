@@ -40,6 +40,20 @@ impl ModelDriver for Completions {
         }
     }
     fn access(&self) -> Async<'_, Access> {
+        self.access_for(None)
+    }
+    fn choices<'a>(&'a self, connection: &'a str) -> Async<'a, Vec<ModelChoice>> {
+        Box::pin(async move {
+            let (app, p, expected) = (self.app.clone(), self.provider, connection.to_owned());
+            tauri::async_runtime::spawn_blocking(move || {
+                chat::choices(app.state::<ModelCredentials>().0.as_ref(), p, &expected)
+            })
+            .await
+            .map_err(|_| error("research_unavailable"))?
+        })
+    }
+    fn access_for<'a>(&'a self, model: Option<&'a str>) -> Async<'a, Access> {
+        let model = model.map(str::to_owned);
         Box::pin(async move {
             let app = self.app.clone();
             let p = self.provider;
@@ -48,15 +62,17 @@ impl ModelDriver for Completions {
                 if !service.0.installed() {
                     return Ok(Access::state("unsupported"));
                 }
-                Ok(match chat::profile(service.0.as_ref(), p)? {
-                    Some(v) => Access {
-                        status: "ready",
-                        connection: Some(v.connection),
-                        model: Some(v.model),
-                        window_tokens: v.window_tokens,
+                Ok(
+                    match chat::profile_for(service.0.as_ref(), p, model.as_deref())? {
+                        Some(v) => Access {
+                            status: "ready",
+                            connection: Some(v.connection),
+                            model: Some(v.model),
+                            window_tokens: v.window_tokens,
+                        },
+                        None => Access::state("configure"),
                     },
-                    None => Access::state("configure"),
-                })
+                )
             })
             .await
             .map_err(|_| error("research_unavailable"))?
@@ -102,6 +118,7 @@ impl ModelDriver for Completions {
                 turn.input.clone(),
                 turn.past.to_vec(),
             );
+            let model = turn.model.map(str::to_owned);
             let req = tauri::async_runtime::spawn_blocking(move || {
                 let state = app.state::<crate::AppState>();
                 let store = state.0.lock()?;
@@ -111,7 +128,7 @@ impl ModelDriver for Completions {
                     service.0.as_ref(),
                     &case,
                     provider,
-                    &connection,
+                    (&connection, model.as_deref()),
                     &input,
                     &past,
                 )

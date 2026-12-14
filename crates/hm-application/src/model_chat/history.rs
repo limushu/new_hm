@@ -209,6 +209,16 @@ impl HistoryStore {
             .map_err(storage)?;
         rows.collect::<rusqlite::Result<_>>().map_err(storage)
     }
+    pub fn message_draft(
+        &self,
+        session: &str,
+        draft: &str,
+    ) -> DriverResult<super::agent::MessageDraft> {
+        let db = self.open()?;
+        let json: Option<String> = db.query_row("SELECT json_extract(step.value,'$.message') FROM turn_agent_steps a JOIN turns t USING(seq),json_each(a.steps) step WHERE t.session_id=? AND json_extract(step.value,'$.message.id')=? LIMIT 1",
+            [session,draft],|r|r.get(0)).optional().map_err(storage)?;
+        serde_json::from_str(&json.ok_or_else(|| err("agent_message_missing"))?).map_err(storage)
+    }
     pub fn turns(&self, id: &str) -> DriverResult<Vec<SavedTurn>> {
         let db = self.open()?;
         let mut query=db.prepare("SELECT question,answer,refs,state,receipts,documents,

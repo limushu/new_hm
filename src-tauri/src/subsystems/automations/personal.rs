@@ -1,7 +1,7 @@
 //! Assemble the local schedule, per-workspace consent, model tool and device transport.
 use super::{local, workspace_owner as owner, Automations};
 use crate::platforms::NativeDrivers;
-use crate::subsystems::{identity::verified, sync::SyncState};
+use crate::subsystems::{identity::with_local_owner, sync::SyncState};
 use hm_application::{
     automations::personal::{PersonalInboxDriver, Planner},
     model_chat::ModelChat,
@@ -17,6 +17,14 @@ use uuid::Uuid;
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Action {
     Status,
+    MessageStatus {
+        id: String,
+    },
+    SendDraft {
+        session: String,
+        id: String,
+        binding: Uuid,
+    },
     Start,
     Poll {
         id: String,
@@ -52,13 +60,60 @@ fn status(app: &AppHandle) -> Result<Value, String> {
         .state::<crate::subsystems::health::RuntimeHealth>()
         .snapshot()?;
     Ok(
-        json!({"paired":true,"active":d.active(&i.binding)?,"enabled":i.enabled,"planner":i.planner,
+        json!({"paired":true,"binding":i.binding,"active":d.active(&i.binding)?,"enabled":i.enabled,"planner":i.planner,
         "problem":health.get("personalWechatError").filter(|s|!s.is_empty()),
         "receipts":state.lock()?.personal_receipts(&i.binding).map_err(|e|e.to_string())?}),
     )
 }
 fn notify(app: &AppHandle) {
     let _ = app.emit("daily-digest-changed", ());
+}
+pub(in crate::subsystems) fn register_draft(
+    app: &AppHandle,
+    owner: &str,
+    id: &str,
+) -> Result<(), String> {
+    app.state::<Automations>()
+        .lock()?
+        .register_message_draft(owner, id)
+        .map_err(|e| e.to_string())
+}
+/// Both confirmed chat drafts and explicitly authorized task results pass through this gate.
+pub(super) fn send_message(
+    app: &AppHandle,
+    expected: &str,
+    binding: &str,
+    id: &str,
+    text: &str,
+) -> Result<String, String> {
+    let state = app.state::<Automations>();
+    let d = driver(app)?;
+    let _gate = state
+        .personal_send
+        .lock()
+        .map_err(|_| "personal_wechat_busy")?;
+    with_local_owner(app, |current| {
+        if current != expected {
+            return Err(DriverError::invalid_state("sync_account_changed"));
+        }
+        app.state::<SyncState>().check_digest_owner(current)?;
+        let existing = state
+            .lock()
+            .map_err(DriverError::io)?
+            .claim_message(current, id, binding)
+            .map_err(hm_application::errors::core_error)?;
+        if let Some(status) = existing {
+            return Ok(status);
+        }
+        let result = d.send_to_self(binding, id, text);
+        state
+            .lock()
+            .map_err(DriverError::io)?
+            .finish_message(current, id, &result)
+            .map_err(DriverError::io)?;
+        Ok(result.key().to_owned())
+    })
+    .map_err(|e| e.detail.unwrap_or(e.code))
 }
 fn edit(app: &AppHandle, a: Action) -> Result<Value, String> {
     let d = driver(app)?;
@@ -69,6 +124,29 @@ fn edit(app: &AppHandle, a: Action) -> Result<Value, String> {
     let state = app.state::<Automations>();
     match a {
         Action::Status => unreachable!(),
+        Action::MessageStatus { id } => Ok(json!(state
+            .lock()?
+            .message_state(&owner_id, &id)
+            .map_err(|e| e.to_string())?)),
+        Action::SendDraft {
+            session,
+            id,
+            binding,
+        } => {
+            let draft = app
+                .state::<ModelChat>()
+                .history()
+                .map_err(|e| e.code)?
+                .message_draft(&session, &id)
+                .map_err(|e| e.code)?;
+            Ok(json!(send_message(
+                app,
+                &owner_id,
+                &binding.to_string(),
+                &id,
+                &draft.text
+            )?))
+        }
         Action::Start => Ok(json!(d.start(&owner_id)?)),
         Action::Cancel { id } => {
             d.cancel(&id);
@@ -186,15 +264,12 @@ fn dispatch(app: &AppHandle, d: &dyn PersonalInboxDriver, owner_id: &str) -> Res
         .lock()
         .map_err(|_| "personal_wechat_busy")?;
     let today = chrono::Local::now().date_naive().to_string();
-    let result = verified(app, |identity| {
-        let current = identity
-            .local_account_id()?
-            .unwrap_or_else(|| "local".into());
-        app.state::<SyncState>().check_digest_owner(&current)?;
+    let result = with_local_owner(app, |current| {
+        app.state::<SyncState>().check_digest_owner(current)?;
         let started = state
             .lock()
             .map_err(DriverError::io)?
-            .begin_personal_send(&job, &current, &today)
+            .begin_personal_send(&job, current, &today)
             .map_err(DriverError::io)?;
         // The daily task database stays available while the network call is in flight.
         if started {

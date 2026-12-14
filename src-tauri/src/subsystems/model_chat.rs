@@ -63,7 +63,12 @@ pub fn model_context_budget(
     draft: context::ContextDraft,
 ) -> DriverResult<context::ContextBudget> {
     local(&window)?;
-    window.state::<ModelChat>().context_budget(draft)
+    if draft.workspace_read {
+        super::automations::workspace_owner(window.app_handle()).map_err(|code| error(&code))?;
+    }
+    window
+        .state::<ModelChat>()
+        .context_budget(draft, Some(&window.state::<crate::AppState>().0))
 }
 #[tauri::command(async)]
 pub fn model_pending_turn(
@@ -205,9 +210,36 @@ pub fn model_catalog(window: WebviewWindow) -> DriverResult<Vec<(&'static str, C
     Ok(window.state::<ModelChat>().catalog())
 }
 #[tauri::command]
-pub async fn model_status(window: WebviewWindow, provider: String) -> DriverResult<Access> {
+pub async fn model_status(
+    window: WebviewWindow,
+    provider: String,
+    case_id: Option<String>,
+    connection: Option<String>,
+    session: Option<String>,
+) -> DriverResult<Access> {
     local(&window)?;
-    window.state::<ModelChat>().access(&provider).await
+    let state = window.state::<ModelChat>();
+    match (case_id, connection, session) {
+        (Some(case), Some(connection), Some(session)) => {
+            state
+                .session_access(&case, &provider, &connection, &session)
+                .await
+        }
+        (None, None, None) => state.access(&provider).await,
+        _ => Err(error("research_arguments_invalid")),
+    }
+}
+#[tauri::command]
+pub async fn model_choices(
+    window: WebviewWindow,
+    provider: String,
+    connection: String,
+) -> DriverResult<Vec<ModelChoice>> {
+    local(&window)?;
+    window
+        .state::<ModelChat>()
+        .model_choices(&provider, &connection)
+        .await
 }
 #[tauri::command]
 pub async fn model_connect(window: WebviewWindow, provider: String) -> DriverResult<()> {
@@ -240,16 +272,58 @@ pub fn model_stop(window: WebviewWindow, request_id: String) -> DriverResult<boo
 #[tauri::command]
 pub async fn model_send(
     window: WebviewWindow,
-    request: Input,
+    mut request: Input,
     on_text: tauri::ipc::Channel<Event>,
 ) -> DriverResult<Reply> {
     local(&window)?;
     let state = window.state::<ModelChat>();
+    if window
+        .state::<crate::platforms::NativeDrivers>()
+        .personal_inbox
+        .is_none()
+    {
+        request.wechat = WechatIntent::None;
+    }
+    let owner = if request.wechat == WechatIntent::Draft
+        || request.workspace_read
+        || state.pending_tool_owner(&request)?.is_some()
+    {
+        let app = window.app_handle().clone();
+        Some(
+            tauri::async_runtime::spawn_blocking(move || super::automations::workspace_owner(&app))
+                .await
+                .map_err(|_| error("identity_service_unavailable"))?
+                .map_err(|code| error(&code))?,
+        )
+    } else {
+        None
+    };
+    request.tool_owner = owner.clone();
     let workspace = window.state::<crate::AppState>();
     state
         .send_with_reader(
             request,
-            &move |event| {
+            &|event| {
+                if let Some(expected) = owner
+                    .as_deref()
+                    .filter(|_| !matches!(event, Event::Delta(_)))
+                {
+                    if super::automations::workspace_owner(window.app_handle()).as_deref()
+                        != Ok(expected)
+                    {
+                        return Err(error("sync_account_changed"));
+                    }
+                }
+                if let (Event::Step(step), Some(owner)) = (&event, &owner) {
+                    if let Some(draft) = &step.message {
+                        super::automations::personal::register_draft(
+                            window.app_handle(),
+                            owner,
+                            &draft.id,
+                        )
+                        .map_err(DriverError::io)?;
+                    }
+                }
                 on_text
                     .send(event)
                     .map_err(|_| error("research_interrupted"))

@@ -27,7 +27,7 @@ impl ModelChat {
         if !caps.background_tasks || caps.history != HistoryMode::Messages || !caps.installed {
             return Err(err("personal_model_unavailable"));
         }
-        let access = driver.access().await?;
+        let access = driver.access_for(route.model.as_deref()).await?;
         if access.status != "ready" || access.connection.as_ref() != Some(&route.connection) {
             return Err(err("personal_model_unavailable"));
         }
@@ -53,6 +53,7 @@ impl ModelChat {
         };
         let case = uuid::Uuid::nil().to_string();
         let exchange = Exchange {
+            model: route.model.as_deref(),
             request_id: &job.id,
             case_id: &case,
             connection: &route.connection,
@@ -157,6 +158,7 @@ mod tests {
                 undated: 0,
             },
             planner: Some(Planner {
+                model: None,
                 provider: "test".into(),
                 connection: "mine".into(),
             }),

@@ -34,6 +34,8 @@ struct Scope {
 }
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Thread {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    model: Option<String>,
     scope: Scope,
     cursor: Option<String>,
     past: Vec<Past>,
@@ -114,6 +116,31 @@ impl ModelChat {
     pub async fn access(&self, id: &str) -> DriverResult<Access> {
         self.driver(id)?.access().await
     }
+    pub async fn model_choices(
+        &self,
+        id: &str,
+        connection: &str,
+    ) -> DriverResult<Vec<ModelChoice>> {
+        self.driver(id)?.choices(connection).await
+    }
+    pub async fn session_access(
+        &self,
+        case: &str,
+        id: &str,
+        connection: &str,
+        session: &str,
+    ) -> DriverResult<Access> {
+        let scope = Scope {
+            case_id: case.into(),
+            provider: id.into(),
+            connection: connection.into(),
+        };
+        let model = self
+            .history()?
+            .checkpoint(session, &scope)?
+            .and_then(|t| t.model);
+        self.driver(id)?.access_for(model.as_deref()).await
+    }
     pub async fn connect(&self, id: &str) -> DriverResult<()> {
         self.driver(id)?.connect().await
     }
@@ -165,9 +192,18 @@ impl ModelChat {
     }
     pub async fn send_with_reader(
         &self,
+        incoming: Input,
+        events: &Sink<'_>,
+        reader: Option<&dyn agent::CaseReader>,
+    ) -> DriverResult<Reply> {
+        self.send_with_model(incoming, events, reader, None).await
+    }
+    async fn send_with_model(
+        &self,
         mut incoming: Input,
         events: &Sink<'_>,
         reader: Option<&dyn agent::CaseReader>,
+        model: Option<&str>,
     ) -> DriverResult<Reply> {
         let driver = self.driver(&incoming.provider)?;
         let cap = driver.capabilities();
@@ -188,6 +224,9 @@ impl ModelChat {
                 .as_ref()
                 .filter(|j| &j.view.request_id == original)
                 .ok_or_else(|| err("model_reply_unavailable"))?;
+            if job.tool_owner.is_some() && job.tool_owner != incoming.tool_owner {
+                return Err(err("sync_account_changed"));
+            }
             if let Some(choice) = &incoming.decision {
                 let valid = job
                     .view
@@ -294,10 +333,14 @@ impl ModelChat {
             None
         };
         let agent_enabled = existing_job.as_ref().map_or(
-            incoming.case_agent || review.is_some() || requested_expert.is_some(),
+            incoming.case_agent
+                || incoming.workspace_read
+                || incoming.wechat != WechatIntent::None
+                || review.is_some()
+                || requested_expert.is_some(),
             |j| j.agent.is_some(),
         );
-        if agent_enabled {
+        if agent_enabled && incoming.case_id != Uuid::nil().to_string() {
             reader
                 .ok_or_else(|| err("agent_case_required"))?
                 .check_case(&incoming.case_id)?;
@@ -343,6 +386,7 @@ impl ModelChat {
                 .filter(|t| t.scope == scope)
                 .ok_or_else(|| err("model_thread_changed"))?,
                 None => Thread {
+                    model: model.map(str::to_owned),
                     scope: scope.clone(),
                     cursor: None,
                     past: incoming.history.clone(),
@@ -366,7 +410,10 @@ impl ModelChat {
             (id, existing)
         };
         let _active = Running(self, &incoming.request_id);
-        let access = driver.access().await?;
+        if model.is_some() && model != thread.model.as_deref() {
+            return Err(err("model_thread_changed"));
+        }
+        let access = driver.access_for(thread.model.as_deref()).await?;
         if access.status != "ready" {
             return Err(err("model_connection_required"));
         }
@@ -399,6 +446,7 @@ impl ModelChat {
             .as_ref()
             .unwrap_or(&incoming.request_id);
         let mut job = existing_job.unwrap_or_else(|| jobs::Job {
+            tool_owner: incoming.tool_owner.clone(),
             agent: agent_enabled.then(|| {
                 let instruction = incoming
                     .display
@@ -418,6 +466,7 @@ impl ModelChat {
                 if let Some(route) = delegated {
                     run.delegate(route, &incoming.input);
                 }
+                run.enable_tools(incoming.workspace_read, incoming.wechat, &incoming.input);
                 run
             }),
             view: PendingTurn {
@@ -525,6 +574,7 @@ impl ModelChat {
         });
         let mut steps = job.agent.map(|r| r.steps).unwrap_or_default();
         steps.extend(job.view.choices.iter().map(|choice| agent::Step {
+            message: None,
             label: "已选研究方向".into(),
             detail: format!("{} · {}", choice.prompt, choice.selected.join("、")),
             source: None,

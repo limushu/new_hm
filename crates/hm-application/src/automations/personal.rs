@@ -11,7 +11,9 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
       enabled INTEGER NOT NULL DEFAULT 0, planner TEXT);
       CREATE TABLE IF NOT EXISTS personal_delivery(
       id TEXT PRIMARY KEY,binding TEXT NOT NULL,day TEXT NOT NULL,counts TEXT NOT NULL,state TEXT NOT NULL,
-      UNIQUE(binding,day));")?;
+      UNIQUE(binding,day));
+      CREATE TABLE IF NOT EXISTS personal_messages(
+        id TEXT PRIMARY KEY,owner TEXT NOT NULL,binding TEXT,state TEXT NOT NULL);")?;
     Ok(())
 }
 pub(super) fn pause(db: &Connection) -> Result<()> {
@@ -37,6 +39,8 @@ pub(super) fn enqueue(db: &Connection, digest: &Digest, owner: Option<&str>) -> 
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Planner {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     pub provider: String,
     pub connection: String,
 }
@@ -211,7 +215,8 @@ impl ScheduledTasks {
     pub fn recover_personal(&self) -> Result<()> {
         self.0.execute_batch(
             "UPDATE personal_delivery SET state='unconfirmed' WHERE state='sending';
-            UPDATE personal_delivery SET state='queued' WHERE state='planning';",
+            UPDATE personal_delivery SET state='queued' WHERE state='planning';
+            UPDATE personal_messages SET state='unconfirmed' WHERE state='sending';",
         )?;
         Ok(())
     }
@@ -288,5 +293,6 @@ impl ScheduledTasks {
         Ok(())
     }
 }
+mod messages;
 #[cfg(test)]
 mod tests;

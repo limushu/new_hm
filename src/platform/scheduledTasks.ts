@@ -49,8 +49,9 @@ export const scheduledTasks = {
   watch: (notify: () => void) => watchNativeEvent('daily-digest-changed', notify),
 };
 
-export type DigestPlanner = { provider: string; connection: string };
+export type DigestPlanner = { model?: string | null; provider: string; connection: string };
 export type InboxStatus = {
+  binding?: string;
   problem?: string | null;
   paired: boolean;
   enabled: boolean;
@@ -62,6 +63,12 @@ export type PairingResult =
   | { stage: 'scan'; id: string; content: string }
   | { stage: 'waiting' | 'scanned' | 'pin' | 'connected' | 'expired' };
 export const personalWechat = {
+  messageStatus: (id: string) =>
+    nativeInvoke<string | null>('personal_wechat', { request: { action: 'message_status', id } }),
+  sendDraft: (session: string, id: string, binding: string) =>
+    nativeInvoke<string>('personal_wechat', {
+      request: { action: 'send_draft', session, id, binding },
+    }),
   status: () => nativeInvoke<InboxStatus>('personal_wechat', { request: { action: 'status' } }),
   start: () => nativeInvoke<PairingResult>('personal_wechat', { request: { action: 'start' } }),
   poll: (id: string, pin?: string) =>

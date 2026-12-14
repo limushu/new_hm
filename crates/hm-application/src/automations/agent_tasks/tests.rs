@@ -16,6 +16,9 @@ fn at(s: &str) -> DateTime<Utc> {
 }
 fn plan(repeat: Repeat) -> Definition {
     Definition {
+        workspace_read: false,
+        wechat_binding: None,
+        model: None,
         name: " 核对进展 ".into(),
         prompt: "整理交付情况".into(),
         case_id: Uuid::nil(),
@@ -155,5 +158,44 @@ fn task_state_and_reusable_session_follow_the_actual_model_receipt() {
             .session
             .as_deref(),
         Some("saved")
+    );
+}
+
+#[test]
+fn full_text_notifications_require_a_saved_binding_and_completed_run() {
+    let mut db = ScheduledTasks::open(Path::new(":memory:")).unwrap();
+    let now = at("2026-12-10T00:00:00Z");
+    let binding = Uuid::new_v4();
+    let mut spec = plan(Repeat::Daily);
+    let id = db
+        .save_agent_task("owner", None, spec.clone(), now)
+        .unwrap();
+    let manual = db
+        .claim_agent_task("owner", Some(&id), now)
+        .unwrap()
+        .unwrap();
+    assert!(db.message_state("owner", &manual.id).unwrap().is_none());
+    db.finish_agent_task(&manual, &reply(Finish::Complete, true, "session"))
+        .unwrap();
+    spec.wechat_binding = Some(binding);
+    assert!(db
+        .save_agent_task("owner", Some(&id), spec.clone(), now)
+        .is_err());
+    db.pair_inbox("owner", binding).unwrap();
+    db.save_agent_task("owner", Some(&id), spec, now).unwrap();
+    let due = db
+        .claim_agent_task("owner", None, at("2026-12-11T00:30:00Z"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        db.message_state("owner", &due.id).unwrap().as_deref(),
+        Some("queued")
+    );
+    assert!(db.message_state("other", &due.id).unwrap().is_none());
+    db.finish_agent_task(&due, &reply(Finish::Length, true, "session"))
+        .unwrap();
+    assert_eq!(
+        db.agent_runs("owner", &id).unwrap()[0].delivery.as_deref(),
+        Some("canceled")
     );
 }

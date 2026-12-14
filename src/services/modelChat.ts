@@ -3,6 +3,8 @@ import { nativeInvoke } from '../platform/ipc';
 
 // Platform boundary shared by the ordinary case chat and attachment review.
 export type ModelStatus = 'closed' | 'login' | 'loading' | 'configure' | 'ready' | 'unsupported';
+export type WechatIntent = 'describe' | 'draft';
+export type ModelChoice = { id: string; name: string; connection: string };
 export type Access = {
   status: ModelStatus;
   connection: string | null;
@@ -32,6 +34,8 @@ export type ContextDraft = {
   connection: string;
   conversationId: string | null;
   caseAgent: boolean;
+  workspaceRead?: boolean;
+  wechat?: WechatIntent;
   textBytes: number;
   files: FileRef[];
 };
@@ -44,6 +48,7 @@ export type Interaction = {
 };
 export type Decision = { id: string; selected: number[] };
 export type AgentStep = {
+  message?: { id: string; text: string };
   edit?: { material: string; digest: string } & (
     | { changes: { before: string; after: string }[]; comments?: never }
     | { comments: { quote: string; comment: string }[]; changes?: never }
@@ -88,6 +93,8 @@ export type Request = {
   annotateMaterial?: string;
   editMaterial?: string;
   caseAgent?: boolean;
+  workspaceRead?: boolean;
+  wechat?: WechatIntent;
   display?: { question: string; refs: string[] };
   provider: string;
   connection: string;
@@ -165,7 +172,10 @@ export const modelChat = {
   original: (caseId: string, id: string) =>
     nativeInvoke<FileRef>('model_original_file', { caseId, id }),
   catalog: () => nativeInvoke<[string, Capabilities][]>('model_catalog'),
-  status: (provider: string) => nativeInvoke<Access>('model_status', { provider }),
+  choices: (provider: string, connection: string) =>
+    nativeInvoke<ModelChoice[]>('model_choices', { provider, connection }),
+  status: (provider: string, session?: { caseId: string; connection: string; session: string }) =>
+    nativeInvoke<Access>('model_status', { provider, ...session }),
   connect: (provider: string) => nativeInvoke<void>('model_connect', { provider }),
   disconnect: (provider: string) => nativeInvoke<void>('model_disconnect', { provider }),
   reset: (caseId: string, provider: string, connection: string) =>

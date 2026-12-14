@@ -15,6 +15,9 @@ async fn scheduling_respects_driver_consent_and_case_scope_independently_of_hist
     ]);
     assert_eq!(service.scheduled_providers(), ["headless"]);
     let mut def = Definition {
+        wechat_binding: None,
+        workspace_read: false,
+        model: None,
         name: "摘要".into(),
         prompt: "整理待办".into(),
         case_id: CASE.parse().unwrap(),
@@ -660,6 +663,9 @@ async fn agent_edit_is_scoped_persisted_and_only_applied_after_confirmation() {
 }
 fn req(provider: &str, handle: Option<String>, question: &str) -> Input {
     Input {
+        tool_owner: None,
+        workspace_read: false,
+        wechat: super::WechatIntent::None,
         research_provider: None,
         research_first: false,
         annotate_material: None,
@@ -689,6 +695,7 @@ async fn pending_interaction_survives_restart_is_scoped_and_does_not_resubmit() 
             .with_history(dir.path().join("thread.db"))
     };
     let mut input = req("interactive", None, "choose");
+    input.tool_owner = Some("workspace-owner".into());
     input.display = Some(history::DisplayQuestion {
         question: "我的提问".into(),
         refs: vec!["案卷".into()],
@@ -721,6 +728,15 @@ async fn pending_interaction_survives_restart_is_scoped_and_does_not_resubmit() 
     unrelated.conversation_id = None;
     assert!(app.send(unrelated, &sink).await.is_ok());
     alternate.collect_request_id = Some(pending.request_id.clone());
+    assert_eq!(
+        app.pending_tool_owner(&alternate).unwrap().as_deref(),
+        Some("workspace-owner")
+    );
+    alternate.tool_owner = Some("other-owner".into());
+    assert!(
+        matches!(app.send(alternate.clone(),&sink).await,Err(e) if e.code=="sync_account_changed")
+    );
+    alternate.tool_owner = input.tool_owner.clone();
     alternate.decision = Some(Decision {
         id: "expired".into(),
         selected: vec![0],
@@ -836,18 +852,20 @@ async fn next_request_matches_the_budget_after_restart_and_does_not_borrow_anoth
         connection: "p".into(),
         conversation_id: Some(session.clone()),
         case_agent: false,
+        workspace_read: false,
+        wechat: super::WechatIntent::None,
         text_bytes: long.len(),
         files: vec![],
     };
     let app = make();
-    let next = app.context_budget(draft(CASE)).unwrap();
+    let next = app.context_budget(draft(CASE), None).unwrap();
     assert_eq!(
         (next.input_bytes, next.included_turns, next.omitted_turns),
         (72000, 0, 1)
     );
     assert_eq!(next.last_model.unwrap().input_tokens, 400);
     assert!(app
-        .context_budget(draft(&Uuid::new_v4().to_string()))
+        .context_budget(draft(&Uuid::new_v4().to_string()), None)
         .is_err());
     let mut followup = req("metered", Some(session.clone()), &long);
     followup.display = Some(history::DisplayQuestion {
@@ -858,7 +876,7 @@ async fn next_request_matches_the_budget_after_restart_and_does_not_borrow_anoth
     assert_eq!(driver.seen.lock().unwrap().last().unwrap().1, 0);
     assert_eq!(app.history().unwrap().turns(&session).unwrap().len(), 2);
     assert!(app
-        .context_budget(draft(&Uuid::new_v4().to_string()))
+        .context_budget(draft(&Uuid::new_v4().to_string()), None)
         .is_err());
 }
 
@@ -1045,15 +1063,20 @@ async fn long_conversation_keeps_recent_context_available() {
     }
     assert_eq!(d.seen.lock().unwrap().last().unwrap().1, 32);
     let budget = s
-        .context_budget(context::ContextDraft {
-            case_id: CASE.into(),
-            provider: "a".into(),
-            connection: "p".into(),
-            conversation_id: handle,
-            case_agent: false,
-            text_bytes: 5,
-            files: vec![],
-        })
+        .context_budget(
+            context::ContextDraft {
+                case_id: CASE.into(),
+                provider: "a".into(),
+                connection: "p".into(),
+                conversation_id: handle,
+                case_agent: false,
+                workspace_read: false,
+                wechat: super::WechatIntent::None,
+                text_bytes: 5,
+                files: vec![],
+            },
+            None,
+        )
         .unwrap();
     assert_eq!((budget.included_turns, budget.omitted_turns), (32, 6));
 }

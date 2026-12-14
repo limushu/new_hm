@@ -60,9 +60,27 @@ fn observe(
     tool: &Tool,
     known: &[Material],
 ) -> DriverResult<Observation> {
-    let header = store.case_header(case).map_err(core_error)?;
+    if !matches!(tool, Tool::CaseRegister { .. }) {
+        store.case_header(case).map_err(core_error)?;
+    }
     match tool {
+        Tool::CaseRegister { offset } => {
+            let page = store.active_case_register(*offset).map_err(core_error)?;
+            let date = chrono::Local::now().date_naive();
+            let mut result = Observation::notice(
+                "查阅在办案件台账",
+                &format!(
+                    "共 {} 个进行中案件，本页 {} 个",
+                    page.total,
+                    page.cases.len()
+                ),
+            );
+            result.text = format!("本机日期 {date}。tasks 为最早五项未完成的待办及计划日期，events 为最近三个节点，last_record 为最近工作记录。缺失信息须标为待核实。\n{}", serde_json::to_string(&page).map_err(|_|super::err("research_protocol_invalid"))?);
+            Ok(result)
+        }
+        Tool::DraftWechat { .. } => Err(super::err("research_arguments_invalid")),
         Tool::Overview => {
+            let header = store.case_header(case).map_err(core_error)?;
             let notes = store
                 .case_details()
                 .map_err(core_error)?

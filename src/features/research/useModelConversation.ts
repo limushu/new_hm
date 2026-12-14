@@ -9,6 +9,7 @@ import {
 } from '../../services/modelChat';
 import { errorMessage, isOperationError } from '../../services/errors';
 import { modelActions } from '../../services/modelPresentation';
+import { wechatIntent } from './chatToolIntent';
 import { archiveChatDocument } from './chatDocuments';
 import {
   recentChat,
@@ -22,6 +23,8 @@ import {
 export function useModelConversation({
   caseId,
   caseAgent = false,
+  workspaceRead = false,
+  canMessage = false,
   reviewTarget,
   editTarget,
   researchProvider,
@@ -39,6 +42,8 @@ export function useModelConversation({
 }: {
   caseId: string;
   caseAgent?: boolean;
+  workspaceRead?: boolean;
+  canMessage?: boolean;
   reviewTarget?: string;
   researchProvider?: string;
   editTarget?: string;
@@ -61,6 +66,7 @@ export function useModelConversation({
   const [stopping, setStopping] = useState(false);
   const [connectionError, setConnectionError] = useState('');
   const active = useRef<{ id: string; ready: boolean; stopped: boolean } | null>(null);
+  const [activeModel, setActiveModel] = useState<string>();
   const [windowTokens, setWindowTokens] = useState<number | null>(null);
   const [status, setStatus] = useState<ModelStatus>('closed'),
     [question, setQuestion] = useState(initialQuestion),
@@ -139,7 +145,10 @@ export function useModelConversation({
       checking = true;
       clearTimeout(timer);
       try {
-        let a = await modelChat.status(service.id);
+        const scope = sessionId
+          ? { caseId, connection: service.profile, session: sessionId }
+          : undefined;
+        let a = await modelChat.status(service.id, scope);
         const refreshWindow = modelActions(service.id).refreshWindow;
         if (
           a.status === 'ready' &&
@@ -155,7 +164,7 @@ export function useModelConversation({
           }
           try {
             if (live && (await refreshWindow())) {
-              a = await modelChat.status(service.id);
+              a = await modelChat.status(service.id, scope);
             }
           } catch {
             /* Upgrade old catalogs without blocking an existing conversation. */
@@ -164,6 +173,7 @@ export function useModelConversation({
         const s = a.status === 'ready' && a.connection !== service.profile ? 'configure' : a.status;
         if (live) {
           setStatus(s);
+          setActiveModel(s === 'ready' ? (a.model ?? undefined) : undefined);
           setWindowTokens(s === 'ready' ? (a.windowTokens ?? null) : null);
           if (s === 'ready') setConnectionError('');
         }
@@ -184,7 +194,7 @@ export function useModelConversation({
       clearTimeout(timer);
       window.removeEventListener('focus', poll);
     };
-  }, [service.id, service.profile, website]);
+  }, [service.id, service.profile, website, caseId, sessionId]);
   useEffect(
     () => () => {
       const r = active.current;
@@ -233,7 +243,12 @@ export function useModelConversation({
     setConnectionError('');
     setStatus('closed');
   }
-  async function runTurn(original?: PendingReply, decision?: Decision, suggestion?: string) {
+  async function runTurn(
+    original?: PendingReply,
+    decision?: Decision,
+    suggestion?: string,
+    allowRegister = workspaceRead,
+  ) {
     const text = original?.text ?? suggestion ?? question.trim();
     if (!text || opening || status !== 'ready' || (!original && uncertain) || active.current)
       return;
@@ -311,6 +326,8 @@ export function useModelConversation({
           ...(!original && annotate ? { annotateMaterial: annotate } : {}),
           ...(!original && edit ? { editMaterial: edit } : {}),
           ...(caseAgent ? { caseAgent: true } : {}),
+          ...(allowRegister ? { workspaceRead: true } : {}),
+          wechat: canMessage ? wechatIntent(text) : undefined,
           ...(!original && researchProvider ? { researchProvider, researchFirst: true } : {}),
           provider: service.id,
           connection: service.profile,
@@ -511,6 +528,7 @@ export function useModelConversation({
   }
   return {
     steps,
+    activeModel,
     windowTokens,
     status,
     opening,
@@ -526,7 +544,8 @@ export function useModelConversation({
     paused,
     turnIssue,
     uncertain,
-    send: (suggestion?: string) => runTurn(undefined, undefined, suggestion),
+    send: (suggestion?: string, allowRegister = workspaceRead) =>
+      runTurn(undefined, undefined, suggestion, allowRegister),
     interaction: toCollect?.interaction,
     selectedChoices: toCollect?.choices,
     waitingQuestion: toCollect?.text,

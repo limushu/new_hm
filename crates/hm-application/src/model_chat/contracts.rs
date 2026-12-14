@@ -72,9 +72,25 @@ impl Access {
         }
     }
 }
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WechatIntent {
+    #[default]
+    None,
+    Describe,
+    Draft,
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Input {
+    /// Set by the host after resolving the current workspace. Never accepted from IPC.
+    #[serde(skip)]
+    pub tool_owner: Option<String>,
+    #[serde(default)]
+    pub workspace_read: bool,
+    #[serde(default)]
+    pub wechat: super::WechatIntent,
     #[serde(default)]
     pub research_provider: Option<String>,
     #[serde(default)]
@@ -153,6 +169,7 @@ pub enum CheckpointAction {
 }
 pub type CheckpointSink<'a> = dyn Fn(&str, CheckpointAction) -> DriverResult<()> + Send + Sync + 'a;
 pub struct Exchange<'a> {
+    pub model: Option<&'a str>,
     pub request_id: &'a str,
     pub case_id: &'a str,
     pub connection: &'a str,
@@ -204,10 +221,42 @@ pub enum Event {
 }
 pub type Sink<'a> = dyn Fn(Event) -> DriverResult<()> + Send + Sync + 'a;
 pub type Async<'a, T> = Pin<Box<dyn Future<Output = DriverResult<T>> + Send + 'a>>;
+#[derive(Serialize)]
+pub struct ModelChoice {
+    pub id: String,
+    pub name: String,
+    pub connection: String,
+}
 pub trait ModelDriver: Send + Sync {
     fn id(&self) -> &'static str;
     fn capabilities(&self) -> Capabilities;
     fn access(&self) -> Async<'_, Access>;
+    fn access_for<'a>(&'a self, model: Option<&'a str>) -> Async<'a, Access> {
+        Box::pin(async move {
+            let access = self.access().await?;
+            if model.is_some() && access.model.as_deref() != model {
+                return Err(super::err("research_model_invalid"));
+            }
+            Ok(access)
+        })
+    }
+    fn choices<'a>(&'a self, connection: &'a str) -> Async<'a, Vec<ModelChoice>> {
+        Box::pin(async move {
+            let access = self.access().await?;
+            if access.connection.as_deref() != Some(connection) {
+                return Err(super::err("research_endpoint_expired"));
+            }
+            Ok(access
+                .model
+                .into_iter()
+                .map(|id| ModelChoice {
+                    name: id.clone(),
+                    id,
+                    connection: connection.to_owned(),
+                })
+                .collect())
+        })
+    }
     fn connect(&self) -> Async<'_, ()>;
     fn disconnect(&self) -> Async<'_, ()>;
     /// Older jobs may have recorded dispatch only in the provider checkpoint.

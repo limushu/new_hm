@@ -1,6 +1,11 @@
 //! A model proposes one read at a time. The application owns scope, execution,
 //! source identity and budgets, independently of the model transport.
+mod assistant_tools;
 mod delegation;
+pub use assistant_tools::MessageDraft;
+pub(super) use assistant_tools::{
+    register_context, wechat_guidance, REGISTER_GUIDE, TOOL_QUESTION, WECHAT_GUIDE,
+};
 mod review_sections;
 pub(crate) use review_sections::ReviewSections;
 mod tools;
@@ -23,6 +28,15 @@ pub(super) const PROMPT_PREFIX: &str = r#"请继续使用当前会话已有的�
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "tool", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Tool {
+    #[serde(rename = "case_register")]
+    CaseRegister {
+        #[serde(default)]
+        offset: usize,
+    },
+    #[serde(rename = "draft_wechat")]
+    DraftWechat {
+        text: String,
+    },
     Materials {
         #[serde(default)]
         query: String,
@@ -48,6 +62,8 @@ pub struct Source {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Step {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<MessageDraft>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edit: Option<EditProposal>,
     pub label: String,
@@ -135,6 +151,19 @@ impl TurnRunner<'_> {
                     suggestions: vec![],
                 });
             }
+            if let Some(run) = job.agent.as_mut().filter(|run| {
+                run.workspace_read
+                    && run.steps.is_empty()
+                    && run.review.is_none()
+                    && run.review_after_research.is_none()
+                    && run.delegation.is_none()
+            }) {
+                let step = run.prime_register(
+                    self.reader.ok_or_else(|| err("agent_case_required"))?,
+                    &job.scope.case_id,
+                )?;
+                (self.events)(Event::Step(Box::new(step)))?;
+            }
             let agent = job.agent.as_ref();
             let delegated = agent.and_then(Run::active_delegation);
             let driver = match delegated {
@@ -206,6 +235,7 @@ impl TurnRunner<'_> {
                 &local_past
             };
             let exchange = Exchange {
+                model: self.thread.model.as_deref().filter(|_| delegated.is_none()),
                 request_id: agent.map_or(job.view.request_id.as_str(), |r| r.request.as_str()),
                 case_id: &job.scope.case_id,
                 connection: delegated.map_or(&job.scope.connection, |d| &d.route.connection),
@@ -333,6 +363,7 @@ impl TurnRunner<'_> {
                                 .push_str(" 已审阅全部分段，本次列出前 32 项建议。");
                         }
                         run.steps.push(Step {
+                            message: None,
                             label: label.into(),
                             detail: target.name.clone(),
                             source: Some(Source {
@@ -385,6 +416,24 @@ impl TurnRunner<'_> {
                 if out.state != Finish::Complete {
                     return Ok(out);
                 }
+                if run.wechat_draft && run.review_after_research.is_none() && run.review.is_none() {
+                    if run.retried_message {
+                        return Err(err("agent_wechat_draft_required"));
+                    }
+                    run.retried_message = true;
+                    run.past.push(super::Past {
+                        input: run.input.clone(),
+                        answer: out.answer,
+                    });
+                    run.input=Question{question:format!("{WECHAT_GUIDE}\n请将已准备的内容作为给本人微信的消息草稿交回案笺。\n用户原话：{}",job.view.text),files:vec![]};
+                    run.cursor = out.cursor;
+                    run.request = uuid::Uuid::new_v4().to_string();
+                    job.checkpoint.clear();
+                    if self.driver.capabilities().collect_reply {
+                        self.chat.record_job(self.thread, job, self.durable)?;
+                    }
+                    continue;
+                }
                 let Some(target) = run.review_after_research.take() else {
                     if let Some(report) = &run.research {
                         out.documents.clone_from(&report.documents);
@@ -394,6 +443,7 @@ impl TurnRunner<'_> {
                     return Ok(out);
                 };
                 let step = Step {
+                    message: None,
                     edit: None,
                     source: None,
                     label: "完成研究，准备原件审阅".into(),
@@ -436,12 +486,27 @@ impl TurnRunner<'_> {
                 (self.events)(Event::Step(Box::new(step)))?;
                 continue;
             }
-            if run.at_limit() || out.state == Finish::Length {
+            if (run.at_limit() && !matches!(&next, Action::Call(Tool::DraftWechat { .. })))
+                || out.state == Finish::Length
+            {
                 out.answer = String::from("本轮查阅已结束，模型未给出完整结论。你可以展开查阅记录核对材料，再缩小问题继续。");
                 out.state = Finish::Complete;
                 return Ok(out);
             }
-            if !run.allow_case_reads {
+            if let Action::Call(Tool::DraftWechat { text }) = next {
+                let step = run.message_step(text)?;
+                out.answer = "微信消息已拟好，请核对正文后确认发送。".into();
+                out.documents.clear();
+                out.suggestions.clear();
+                (self.events)(Event::Step(Box::new(step)))?;
+                return Ok(out);
+            }
+            let permitted = match &next {
+                Action::Call(Tool::CaseRegister { .. }) => run.workspace_read,
+                Action::Invalid => run.allow_case_reads || run.workspace_read || run.wechat_draft,
+                _ => run.allow_case_reads,
+            };
+            if !permitted {
                 return Err(err("agent_case_read_disabled"));
             }
             if mode == HistoryMode::ProviderSession
@@ -478,6 +543,12 @@ pub struct Observation {
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Run {
+    #[serde(default)]
+    workspace_read: bool,
+    #[serde(default)]
+    wechat_draft: bool,
+    #[serde(default)]
+    retried_message: bool,
     #[serde(default = "enabled")]
     pub allow_case_reads: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -599,6 +670,9 @@ impl Run {
         };
         Self {
             allow_case_reads: true,
+            workspace_read: false,
+            wechat_draft: false,
+            retried_message: false,
             review_sections: None,
             delegation: None,
             review,
@@ -694,6 +768,7 @@ impl Observation {
     fn notice(label: &str, detail: &str) -> Self {
         Self {
             step: Step {
+                message: None,
                 edit: None,
                 label: label.into(),
                 detail: detail.into(),
