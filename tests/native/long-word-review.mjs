@@ -77,10 +77,9 @@ export function longWordReview() {
     await expect(proposal.getByRole('checkbox')).toHaveCount(2, { timeout: 60000 });
     await expect(proposal.getByRole('button', { name: '写入所选批注（0）' })).toBeDisabled();
     assert.ok(seen.length > 1 && seen.every((part) => Buffer.byteLength(part) <= 128 * 1024));
-    assert.deepEqual(
-      seen.flatMap((s) => s.match(/第\d+笔交付记录[^。]+。/g) ?? []),
-      rows,
-    );
+    const receivedRows = seen.flatMap((s) => s.match(/第\d+笔交付记录[^。]+。/g) ?? []);
+    assert.equal(receivedRows.length, rows.length);
+    rows.forEach((row, i) => assert.equal(receivedRows[i], row, `交付记录第 ${i + 1} 行`));
     const original = await invoke('open_word_document', { source });
     assert.deepEqual(Buffer.from(original.content, 'base64'), Buffer.from(bytes));
     await proposal.getByRole('button', { name: '全选', exact: true }).click();

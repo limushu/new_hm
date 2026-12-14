@@ -37,6 +37,7 @@ const loopback = createServer(async (req, res) => {
     return;
   }
   try {
+    req.setEncoding('utf8');
     let body = '';
     for await (const chunk of req) body += chunk;
     const payload = JSON.parse(body);
