@@ -9,6 +9,19 @@
 .task-workspace.with-pane {
   grid-template-columns: minmax(0, 1.25fr) minmax(23rem, 1fr);
 }
+.main-content:has(> .task-workspace) {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--safe-top));
+}
+.main-content > .task-workspace {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+}
+.main-content:has(> .task-workspace) > :not(.task-workspace) {
+  flex-shrink: 0;
+}
 .task-main {
   min-width: 0;
   overflow: auto;

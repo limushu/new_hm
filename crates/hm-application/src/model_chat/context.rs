@@ -56,6 +56,11 @@ impl Size {
     pub(super) fn question(input: &Question, mode: HistoryMode) -> Self {
         Self::input(input.question.len(), &input.files, mode)
     }
+    /// Product guidance has lower priority than explicit references, local
+    /// tool protocols and the user's question. Never truncate any of those.
+    pub(super) fn fit_directory(self, mode: HistoryMode, directory: &str) -> bool {
+        self.text.saturating_add(directory.len()) <= text_limit(mode)
+    }
     fn turn(turn: &Past) -> Self {
         let mut size = Self::question(&turn.input, HistoryMode::Messages);
         size.text = size.text.saturating_add(turn.answer.len());
@@ -129,6 +134,8 @@ pub(super) fn plan(mode: HistoryMode, past: &[Past], tools: &[Past], draft: Size
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContextDraft {
+    #[serde(default)]
+    pub specialized: bool,
     pub case_id: String,
     pub provider: String,
     pub connection: String,
@@ -174,7 +181,18 @@ impl ModelChat {
         if let Some(guide) = agent::wechat_guidance(draft.wechat) {
             bytes = bytes.saturating_add(guide.len() + 1);
         }
-        let size = Size::input(bytes, &draft.files, mode);
+        let mut size = Size::input(bytes, &draft.files, mode);
+        if !draft.specialized {
+            let directory = agent::capabilities::Scope::new(
+                draft.case_agent,
+                draft.workspace_read,
+                draft.wechat,
+            )
+            .instructions(&self.device_features);
+            if size.fit_directory(mode, &directory) {
+                size.text += directory.len();
+            }
+        }
         let Some(id) = draft.conversation_id else {
             return Ok(plan(mode, &[], &[], size));
         };

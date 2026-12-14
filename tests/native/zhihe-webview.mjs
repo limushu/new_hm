@@ -60,6 +60,7 @@ async function openFixtureHome(view, url) {
     }
   }
 }
+let submittedQuestions;
 export async function verifyWebReply(page, dialog, root) {
   await dialog.getByRole('button', { name: /连接 · / }).click();
   await dialog.getByRole('button', { name: '服务选项' }).click();
@@ -233,6 +234,11 @@ export async function verifyWebReply(page, dialog, root) {
     await chat.getByRole('button', { name: '继续接收' }).click();
     await expect(chat.locator('.ca-answer').last()).toHaveText('青竹', { timeout: 25000 });
     assert.equal(await view.locator('html').getAttribute('data-clicks'), '2');
+    submittedQuestions = await view.locator('.user-message__bubble').allTextContents();
+    assert.equal(submittedQuestions.length, 2);
+    assert.ok(submittedQuestions[0].includes('案笺（Anjian）'));
+    assert.ok(submittedQuestions[0].endsWith('请核对上传的 Word 原件'));
+    assert.ok(submittedQuestions[1].endsWith('是哪两个字？'));
     await expect(chat.locator('.research-turn')).toHaveCount(2);
     deliverFile();
     await expect(chat.getByRole('button', { name: /虚构检索报告.*已存入本案材料/ })).toBeVisible({
@@ -375,8 +381,8 @@ export async function verifyWebsiteResume(dialog, root) {
         contentType: 'text/html; charset=utf-8',
         body:
           '<main class="message-list__inner">' +
-          row('history-0', '请核对上传的 Word 原件', '原件字节完整') +
-          row('history-1', '是哪两个字？', '青竹') +
+          row('history-0', submittedQuestions[0], '原件字节完整') +
+          row('history-1', submittedQuestions[1], '青竹') +
           '</main>' +
           (restored === 1
             ? composer.replace(
@@ -587,9 +593,7 @@ export async function verifyDelegatedResearch(page, panel, root, originalName, s
       timeout: 15000,
     });
     await panel.getByRole('button', { name: /连接 · / }).click();
-    await panel.getByRole('button', { name: '服务选项' }).click();
-    await page.getByRole('combobox', { name: '研究服务', exact: true }).click();
-    await page.getByRole('option', { name: /自定义模型服务/ }).click();
+    await panel.getByRole('button', { name: '自定义模型服务', exact: true }).click();
     const chat = panel.getByRole('region', { name: '自定义模型服务普通对话' });
     const input = chat.getByRole('textbox', { name: /^(普通对话问题|继续追问)$/ });
     await input.fill('@' + originalName);
@@ -613,6 +617,45 @@ export async function verifyDelegatedResearch(page, panel, root, originalName, s
     assert.ok(after.comments.some((c) => c.text === '主模型依据 Q7 建议核对签收凭证。'));
     console.log(
       'PASS: primary model planned and reviewed one isolated expert task; the original acquired a real Word comment only after user approval.',
+    );
+    await openFixtureHome(view, home);
+    const tasks = (action, fields = {}) =>
+      invoke('automation_tasks', { request: { action, ...fields } });
+    assert.ok((await tasks('providers')).includes('zhihe-main'));
+    assert.ok(!(await tasks('digestProviders')).includes('zhihe-main'));
+    await page.locator('.sidebar nav').getByRole('button', { name: '自动化任务' }).click();
+    const workspace = page.getByRole('region', { name: '自动化任务', exact: true });
+    await workspace.getByRole('button', { name: '新建', exact: true }).click();
+    const editor = workspace.getByRole('complementary', { name: '新建自动化任务' });
+    const taskName = '主站定时核验';
+    const prompt = '请说明费用核销的入口。';
+    await editor.getByLabel('任务名称').fill(taskName);
+    await editor.getByLabel('任务内容').fill(prompt);
+    await editor.getByRole('combobox', { name: '模型供应商' }).click();
+    await editor.getByRole('option', { name: '智合', exact: true }).click();
+    await expect(editor.getByRole('combobox', { name: '具体模型' })).toContainText('主站自动选择');
+    const time = new Date(Date.now() + 20000);
+    await editor.getByRole('combobox', { name: '时区', exact: true }).click();
+    await editor.locator('[role="option"][data-value="+00:00"]').click();
+    await editor.getByLabel('日期', { exact: true }).fill(time.toISOString().slice(0, 10));
+    await editor.getByLabel('时间', { exact: true }).fill(time.toISOString().slice(11, 19));
+    await editor.getByRole('button', { name: '创建', exact: true }).click();
+    const details = workspace.getByRole('complementary', { name: '任务详情' });
+    await expect(details.getByRole('heading', { name: taskName })).toBeVisible();
+    const task = (await tasks('list')).find((t) => t.spec.name === taskName);
+    assert.equal(task.spec.provider, 'zhihe-main');
+    await expect
+      .poll(async () => (await tasks('runs', { id: task.id }))[0]?.state, { timeout: 55000 })
+      .toBe('complete');
+    assert.equal((await tasks('list')).find((t) => t.id === task.id).state, 'ended');
+    const [run] = await tasks('runs', { id: task.id });
+    const [turn] = await invoke('model_history_open', { id: run.session });
+    assert.equal(turn.question, prompt);
+    assert.equal(turn.answer, '专家验收结果 Q7');
+    assert.equal(sent.length, 2);
+    assert.ok(sent[1].includes('案件 → 费用') && sent[1].endsWith(prompt));
+    console.log(
+      'PASS: the custom task used the managed website route once, received the product directory and preserved the plain prompt in history.',
     );
   } finally {
     await browser.close();

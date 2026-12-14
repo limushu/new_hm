@@ -51,7 +51,6 @@ export default function ChatGptSettings({
     <Dialog
       title="ChatGPT 账号"
       className="model-settings-dialog"
-      headerActions={back}
       onClose={() => {
         if (!action.busy) onClose();
       }}
@@ -69,6 +68,7 @@ export default function ChatGptSettings({
         }
       }}
     >
+      <fieldset disabled={action.busy}>{back}</fieldset>
       <div className="model-account-line">
         <UserRound size={20} />
         <div>

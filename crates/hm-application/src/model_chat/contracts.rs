@@ -231,6 +231,11 @@ pub trait ModelDriver: Send + Sync {
     fn id(&self) -> &'static str;
     fn capabilities(&self) -> Capabilities;
     fn access(&self) -> Async<'_, Access>;
+    /// Verify an unattended run without displaying login UI. A driver restoring
+    /// a local session may wait for it and require a pinned route.
+    fn scheduled_access<'a>(&'a self, model: Option<&'a str>) -> Async<'a, Access> {
+        self.access_for(model)
+    }
     fn access_for<'a>(&'a self, model: Option<&'a str>) -> Async<'a, Access> {
         Box::pin(async move {
             let access = self.access().await?;

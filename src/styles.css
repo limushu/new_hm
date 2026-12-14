@@ -978,8 +978,21 @@ body[data-sync-applying='true']::after {
 }
 .guide-page-switch {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.35rem;
   padding-block: 0.3rem 0.6rem;
+}
+.capability-directory section {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.capability-directory section h3,
+.capability-directory section p {
+  margin: 4px 0;
+}
+.capability-directory section span {
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 .guide-page-switch button {
   color: var(--muted);

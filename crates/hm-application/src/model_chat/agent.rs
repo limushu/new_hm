@@ -6,6 +6,7 @@ pub use assistant_tools::MessageDraft;
 pub(super) use assistant_tools::{
     register_context, wechat_guidance, REGISTER_GUIDE, TOOL_QUESTION, WECHAT_GUIDE,
 };
+pub(super) mod capabilities;
 mod review_sections;
 pub(crate) use review_sections::ReviewSections;
 mod tools;
@@ -164,6 +165,13 @@ impl TurnRunner<'_> {
                 )?;
                 (self.events)(Event::Step(Box::new(step)))?;
             }
+            if !job.guidance.is_empty() && job.checkpoint.is_empty() {
+                let mode = self.driver.capabilities().history;
+                let input = job.agent.as_ref().map_or(&job.input, |r| &r.input);
+                if !super::context::Size::question(input, mode).fit_directory(mode, &job.guidance) {
+                    job.guidance.clear();
+                }
+            }
             let agent = job.agent.as_ref();
             let delegated = agent.and_then(Run::active_delegation);
             let driver = match delegated {
@@ -208,9 +216,8 @@ impl TurnRunner<'_> {
                 *last = Some(accepted);
                 (self.events)(Event::Submitted(job.view.conversation_id.clone()))
             };
-            let input = delegated
-                .and_then(|d| d.brief.as_ref())
-                .unwrap_or_else(|| agent.map_or(&job.input, |r| &r.input));
+            let primary = job.primary_input();
+            let input = delegated.and_then(|d| d.brief.as_ref()).unwrap_or(&primary);
             let tools = agent
                 .filter(|_| delegated.is_none() && mode == HistoryMode::Messages)
                 .map_or(&[][..], |r| r.past.as_slice());
@@ -493,20 +500,15 @@ impl TurnRunner<'_> {
                 out.state = Finish::Complete;
                 return Ok(out);
             }
-            if let Action::Call(Tool::DraftWechat { text }) = next {
-                let step = run.message_step(text)?;
+            if let Action::Call(tool @ Tool::DraftWechat { .. }) = next {
+                let step = run.message_step(tool)?;
                 out.answer = "微信消息已拟好，请核对正文后确认发送。".into();
                 out.documents.clear();
                 out.suggestions.clear();
                 (self.events)(Event::Step(Box::new(step)))?;
                 return Ok(out);
             }
-            let permitted = match &next {
-                Action::Call(Tool::CaseRegister { .. }) => run.workspace_read,
-                Action::Invalid => run.allow_case_reads || run.workspace_read || run.wechat_draft,
-                _ => run.allow_case_reads,
-            };
-            if !permitted {
+            if !run.grants().any() {
                 return Err(err("agent_case_read_disabled"));
             }
             if mode == HistoryMode::ProviderSession
@@ -709,6 +711,9 @@ impl Run {
         original: &str,
     ) -> DriverResult<Step> {
         let call = match &action {
+            Action::Call(tool) if !self.grants().permits(tool) => {
+                return Err(err("agent_case_read_disabled"));
+            }
             Action::Call(tool) => {
                 serde_json::to_string(tool).map_err(|_| err("research_protocol_invalid"))?
             }

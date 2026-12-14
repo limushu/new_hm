@@ -26,6 +26,10 @@ pub struct ChoiceReceipt {
 // checkpoint and the exact approved input stay in the device's history store.
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Job {
+    /// Persist the exact guidance used on submission. Old receipts are never
+    /// retrofitted with a newer directory when resuming a provider session.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub guidance: String,
     #[serde(default)]
     pub tool_owner: Option<String>,
     #[serde(default)]
@@ -107,6 +111,7 @@ impl ModelChat {
             return Ok(None);
         };
         let job = Job {
+            guidance: String::new(),
             tool_owner: None,
             agent: None,
             view: PendingTurn {
@@ -246,6 +251,23 @@ impl ModelChat {
     }
 }
 impl Job {
+    pub(super) fn primary_input(&self) -> std::borrow::Cow<'_, Question> {
+        use std::borrow::Cow;
+        let input = self.agent.as_ref().map_or(&self.input, |r| &r.input);
+        if self.guidance.is_empty()
+            || self
+                .agent
+                .as_ref()
+                .is_some_and(|r| r.request != self.view.request_id)
+        {
+            return Cow::Borrowed(input);
+        }
+        Cow::Owned(Question {
+            question: format!("{}{}", self.guidance, input.question),
+            files: input.files.clone(),
+        })
+    }
+
     pub(super) fn active_expert(&self) -> Option<&super::agent::ResearchConnection> {
         self.agent.as_ref()?.active_delegation().map(|d| &d.route)
     }

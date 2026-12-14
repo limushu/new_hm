@@ -185,7 +185,7 @@ export default function CaseResearch({
     },
   };
   const [open, setOpen] = useState(embedded || !!onDismiss),
-    [settings, setSettings] = useState(false),
+    [settings, setSettings] = useState<boolean | Provider>(false),
     [revision, setRevision] = useState(0);
   const [configured, setConfigured] = useState<Partial<Record<Provider, string>>>({}),
     [provider, setProvider] = useState<Provider>(() => chatProvider(entry?.provider) ?? 'zhihe');
@@ -371,8 +371,8 @@ export default function CaseResearch({
       ? [
           {
             id: 'zhihe',
-            name: '智合',
-            fixed: '数字员工',
+            name: '智合 · 数字员工',
+            fixed: 'MCP',
             model: configured.zhihe || '',
             disabled: false,
           },
@@ -380,8 +380,11 @@ export default function CaseResearch({
       : []),
   ];
   function chooseFromComposer(id: string) {
+    if (id !== officialChat.id && !configured[id as Provider]) {
+      setSettings(id as Provider);
+      return;
+    }
     selectService(id);
-    if (id !== officialChat.id && !configured[id as Provider]) setSettings(true);
   }
   async function availableModels(service: string) {
     const id = chatProvider(service);
@@ -865,7 +868,9 @@ export default function CaseResearch({
       )}
       {settings && (
         <ConnectionDialog
-          initialProvider={mainDraft ? 'zhihe-main' : provider}
+          initialProvider={
+            typeof settings === 'string' ? settings : mainDraft ? 'zhihe-main' : provider
+          }
           onClose={() => {
             setSettings(false);
             setPreview(false);

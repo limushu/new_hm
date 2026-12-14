@@ -14,6 +14,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 #[serde(tag = "action", rename_all = "camelCase")]
 pub enum Action {
     Providers,
+    DigestProviders,
     List,
     Runs {
         id: String,
@@ -54,7 +55,11 @@ async fn execute(app: &AppHandle, owner: &str, claim: Claim) -> Result<(), Strin
         Ok(())
     };
     let result = match guard(Event::Ready) {
-        Ok(()) => model.run_scheduled(&claim, &workspace.0, &guard).await,
+        Ok(()) => {
+            model
+                .run_scheduled(&claim, owner, &workspace.0, &guard)
+                .await
+        }
         Err(e) => Err(e),
     };
     if let (Some(binding), Ok(reply)) = (&claim.spec.wechat_binding, &result) {
@@ -120,6 +125,7 @@ pub async fn automation_tasks(window: WebviewWindow, request: Action) -> Result<
     let now = Utc::now();
     match request {
         Action::Providers => Ok(json!(app.state::<ModelChat>().scheduled_providers())),
+        Action::DigestProviders => Ok(json!(app.state::<ModelChat>().digest_providers())),
         Action::List => Ok(json!(state
             .lock()?
             .agent_tasks(&owner)

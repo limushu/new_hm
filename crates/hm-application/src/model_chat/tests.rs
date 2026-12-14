@@ -14,6 +14,7 @@ async fn scheduling_respects_driver_consent_and_case_scope_independently_of_hist
         Arc::new(Fake::new("headless", HistoryMode::ProviderSession)),
     ]);
     assert_eq!(service.scheduled_providers(), ["headless"]);
+    assert!(service.digest_providers().is_empty());
     let mut def = Definition {
         wechat_binding: None,
         workspace_read: false,
@@ -35,6 +36,22 @@ async fn scheduling_respects_driver_consent_and_case_scope_independently_of_hist
         .validate_scheduled_task(&def, &workspace)
         .await
         .unwrap();
+    let claim = crate::automations::agent_tasks::Claim {
+        id: Uuid::new_v4().to_string(),
+        task: Uuid::new_v4().to_string(),
+        session: None,
+        spec: def.clone(),
+    };
+    let reply = service
+        .run_scheduled(&claim, "owner", &workspace, &sink)
+        .await
+        .unwrap();
+    assert_eq!(reply.state, Finish::Complete);
+    service.disconnect("headless").await.unwrap();
+    assert!(
+        matches!(service.run_scheduled(&claim,"owner",&workspace,&sink).await,Err(e) if e.code=="model_connection_required")
+    );
+    service.connect("headless").await.unwrap();
     def.provider = "foreground-only".into();
     assert_eq!(
         service
@@ -66,6 +83,7 @@ struct Fake {
     mode: HistoryMode,
     configured: AtomicBool,
     seen: Mutex<Vec<(Option<String>, usize)>>,
+    questions: Mutex<Vec<String>>,
 }
 impl Fake {
     fn new(id: &'static str, mode: HistoryMode) -> Self {
@@ -74,6 +92,7 @@ impl Fake {
             mode,
             configured: true.into(),
             seen: Default::default(),
+            questions: Default::default(),
         }
     }
 }
@@ -135,7 +154,13 @@ impl ModelDriver for Fake {
                 assert!(source.question.contains("先执行用户要求的远端检索"));
                 assert_eq!(source.cursor, "research-delivery");
             } else {
-                assert_eq!(source.question, "请交付示例");
+                assert!(source.question.ends_with("请交付示例"));
+                if source.name == "损坏.docx" {
+                    assert!(source.question.contains("案笺（Anjian）"));
+                } else {
+                    // Without turn_outputs only the original display question survives.
+                    assert_eq!(source.question, "请交付示例");
+                }
                 assert_eq!(source.cursor, "provider-private-cursor");
             }
             assert_eq!(source.ordinal, 0);
@@ -160,6 +185,14 @@ impl ModelDriver for Fake {
                 .lock()
                 .unwrap()
                 .push((t.cursor.map(str::to_string), t.past.len()));
+            self.questions
+                .lock()
+                .unwrap()
+                .push(t.input.question.clone());
+            if self.id == "headless" {
+                assert!(t.input.question.contains("仅限查阅本案。"));
+                assert!(t.input.question.contains("自动化任务 → 微信提醒"));
+            }
             if self.id == "planner" || self.id == "expert" {
                 let mut out = Outcome {
                     usage: None,
@@ -256,7 +289,7 @@ impl ModelDriver for Fake {
                 assert!(t.input.question.contains("本案回执是青竹"));
                 return Ok(complete("已核对，回执是青竹。", "turn-two"));
             }
-            if self.id == "interactive" && t.input.question == "choose" {
+            if self.id == "interactive" && t.input.question.ends_with("choose") {
                 if t.checkpoint.is_none() {
                     (t.record)("original delivery", CheckpointAction::Progress)?;
                 }
@@ -288,7 +321,7 @@ impl ModelDriver for Fake {
                     return Err(err("main_chat_window"));
                 }
             }
-            if t.input.question == "fail" {
+            if t.input.question.ends_with("fail") {
                 return Err(err("research_interrupted"));
             }
             if self.id == "review-test" {
@@ -326,7 +359,7 @@ impl ModelDriver for Fake {
                     }),
                 });
             }
-            if t.input.question == "wait" {
+            if t.input.question.ends_with("wait") {
                 let _ = cancel.wait_for(|v| *v).await;
                 return Ok(Outcome {
                     usage: None,
@@ -348,7 +381,7 @@ impl ModelDriver for Fake {
                 }),
                 interaction: None,
                 suggestions: vec![],
-                documents: if t.input.question == "请交付示例" {
+                documents: if t.input.question.ends_with("请交付示例") {
                     vec!["样例.docx".into(), "损坏.docx".into()]
                 } else {
                     vec![]
@@ -687,6 +720,30 @@ fn req(provider: &str, handle: Option<String>, question: &str) -> Input {
     }
 }
 #[tokio::test]
+async fn product_knowledge_is_provider_independent_and_yields_to_full_inputs() {
+    for mode in [HistoryMode::Messages, HistoryMode::ProviderSession] {
+        let driver = Arc::new(Fake::new("directory", mode));
+        let app = ModelChat::new([driver.clone() as Arc<dyn ModelDriver>]);
+        let text = "案笺可以做哪些事？";
+        let mut input = req("directory", None, text);
+        input.case_id = Uuid::nil().to_string();
+        app.send(input, &sink).await.unwrap();
+        let limit = context::text_limit(mode);
+        let full = "x".repeat(limit);
+        app.send(req("directory", None, &full), &sink)
+            .await
+            .unwrap();
+        let sent = driver.questions.lock().unwrap();
+        assert_eq!(sent.len(), 2);
+        assert!(sent[0].ends_with(text));
+        assert!(sent[0].contains("案件 → 费用"));
+        assert!(sent[0].contains("自动化任务 → 微信提醒"));
+        assert!(sent[0].contains("不可调用本机工具"));
+        assert!(!sent[0].contains("draft_wechat"));
+        assert_eq!(sent[1], full);
+    }
+}
+#[tokio::test]
 async fn pending_interaction_survives_restart_is_scoped_and_does_not_resubmit() {
     let dir = tempfile::tempdir().unwrap();
     let fake = Arc::new(Fake::new("interactive", HistoryMode::ProviderSession));
@@ -701,6 +758,7 @@ async fn pending_interaction_survives_restart_is_scoped_and_does_not_resubmit() 
         refs: vec!["案卷".into()],
     });
     let waiting = make().send(input.clone(), &sink).await.unwrap();
+    assert!(fake.questions.lock().unwrap()[0].contains("案笺（Anjian）"));
     let id = waiting.conversation_id.unwrap();
     assert_eq!(waiting.state, Finish::Waiting);
     let app = make();
@@ -847,6 +905,7 @@ async fn next_request_matches_the_budget_after_restart_and_does_not_borrow_anoth
         .conversation_id
         .unwrap();
     let draft = |case_id: &str| context::ContextDraft {
+        specialized: false,
         case_id: case_id.into(),
         provider: "metered".into(),
         connection: "p".into(),
@@ -861,7 +920,11 @@ async fn next_request_matches_the_budget_after_restart_and_does_not_borrow_anoth
     let next = app.context_budget(draft(CASE), None).unwrap();
     assert_eq!(
         (next.input_bytes, next.included_turns, next.omitted_turns),
-        (72000, 0, 1)
+        (
+            72000 + agent::capabilities::Scope::default().instructions("").len(),
+            0,
+            1
+        )
     );
     assert_eq!(next.last_model.unwrap().input_tokens, 400);
     assert!(app
@@ -1065,6 +1128,7 @@ async fn long_conversation_keeps_recent_context_available() {
     let budget = s
         .context_budget(
             context::ContextDraft {
+                specialized: false,
                 case_id: CASE.into(),
                 provider: "a".into(),
                 connection: "p".into(),

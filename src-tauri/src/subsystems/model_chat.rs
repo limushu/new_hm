@@ -44,7 +44,12 @@ pub(crate) fn setup(app: &AppHandle) {
         .state::<hm_core::StorageLocation>()
         .data_directory
         .join("assistant-history.sqlite3");
-    app.manage(ModelChat::new(drivers).with_history(path));
+    let manifest = app.state::<crate::platforms::NativeDrivers>().manifest();
+    app.manage(
+        ModelChat::new(drivers)
+            .with_manifest(&manifest)
+            .with_history(path),
+    );
 }
 #[tauri::command(async)]
 pub fn case_assistant_tool(

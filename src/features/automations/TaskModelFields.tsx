@@ -13,24 +13,31 @@ export default function TaskModelFields({
   value,
   change,
   ready,
+  digest = false,
 }: {
   value: DigestPlanner;
   change: (v: DigestPlanner) => void;
   ready: (v: boolean) => void;
+  digest?: boolean;
 }) {
   const [services, setServices] = useState<Awaited<ReturnType<typeof taskProviders>>>([]);
-  const [choices, setChoices] = useState<ModelChoice[]>([]);
+  const [catalog, setCatalog] = useState<{
+    service: (typeof services)[number];
+    choices: ModelChoice[];
+  }>();
   const [settings, setSettings] = useState(false);
   const [revision, setRevision] = useState(0);
   const [issue, setIssue] = useState('');
   const [loading, setLoading] = useState(true);
   const service = services.find((s) => s.provider === value.provider);
   const access = service?.access;
+  const choices = catalog && catalog.service === service ? catalog.choices : [];
   useEffect(() => {
     let live = true;
     setLoading(true);
+    setServices([]);
     setIssue('');
-    void taskProviders()
+    void taskProviders(digest)
       .then((rows) => {
         if (!live) return;
         setServices(rows);
@@ -41,6 +48,14 @@ export default function TaskModelFields({
               provider: first.provider,
               connection: first.access?.connection ?? '',
               model: first.access?.model,
+            });
+        } else if (!value.connection) {
+          const status = rows.find((row) => row.provider === value.provider)?.access;
+          if (status?.connection)
+            change({
+              provider: value.provider,
+              connection: status.connection,
+              model: status.model,
             });
         }
       })
@@ -53,24 +68,30 @@ export default function TaskModelFields({
     return () => {
       live = false;
     };
-  }, [revision]);
+  }, [revision, digest]);
   useEffect(() => {
     let live = true;
-    setChoices([]);
+    setCatalog(undefined);
     if (access?.status !== 'ready' || !access.connection || !service) return;
     const fallback = access.model
       ? [{ id: access.model, name: access.model, connection: access.connection }]
       : [];
-    setChoices(fallback);
+    if (fallback.length) setCatalog({ service, choices: fallback });
     setIssue('');
     void modelChat
       .choices(service.provider, access.connection)
       .then((list) => {
-        if (live)
-          setChoices([
+        if (!live) return;
+        setCatalog({
+          service,
+          choices: [
             ...list,
             ...fallback.filter((current) => !list.some((item) => item.id === current.id)),
-          ]);
+          ],
+        });
+        const [only] = list;
+        if (!value.model && list.length === 1 && only.connection === value.connection)
+          change({ provider: service.provider, connection: only.connection, model: only.id });
       })
       .catch((e) => {
         if (live) setIssue(errorMessage(e));
@@ -80,9 +101,9 @@ export default function TaskModelFields({
     };
   }, [service]);
   const selected = choices.find(
-    (m) => m.connection === value.connection && (!value.model || m.id === value.model),
+    (m) => m.connection === value.connection && m.id === (value.model || access?.model),
   );
-  const valid = !!selected && access?.status === 'ready';
+  const valid = !loading && !!selected && access?.status === 'ready';
   useEffect(() => {
     ready(valid);
     return () => ready(false);
@@ -100,8 +121,10 @@ export default function TaskModelFields({
           模型供应商
           <Select
             aria-label="模型供应商"
+            disabled={loading}
             value={value.provider}
             onValueChange={(id) => {
+              setIssue('');
               const a = services.find((s) => s.provider === id)?.access;
               change({ provider: id, connection: a?.connection ?? '', model: a?.model });
             }}
@@ -120,7 +143,7 @@ export default function TaskModelFields({
           <Select
             aria-label="具体模型"
             value={selected?.id ?? ''}
-            disabled={!choices.length}
+            disabled={loading || !choices.length}
             onValueChange={(id) => {
               const m = choices.find((m) => m.id === id);
               if (m) change({ provider: value.provider, connection: m.connection, model: m.id });
@@ -145,6 +168,25 @@ export default function TaskModelFields({
           </Select>
         </label>
       </div>
+      {!issue && !loading && service && access?.status !== 'ready' && (
+        <p className="field-hint">
+          {access?.status === 'loading' ? '正在恢复连接。' : '请在“管理连接”中连接此供应商。'}{' '}
+          <button type="button" className="inline-link" onClick={() => setRevision((n) => n + 1)}>
+            刷新状态
+          </button>
+        </p>
+      )}
+      {!loading &&
+        value.connection &&
+        value.model &&
+        access?.status === 'ready' &&
+        catalog?.service === service &&
+        choices.length > 0 &&
+        !selected && (
+          <p className="field-hint" role="status">
+            原连接或模型已更改，请重新选择具体模型。
+          </p>
+        )}
       {issue && (
         <p className="field-hint" role="status">
           读取模型目录失败。{issue}{' '}
@@ -155,7 +197,11 @@ export default function TaskModelFields({
       )}
       {settings && (
         <ConnectionDialog
-          initialProvider={primaryModels.find((id) => id === value.provider)}
+          initialProvider={
+            value.provider === 'zhihe-main'
+              ? value.provider
+              : primaryModels.find((id) => id === value.provider)
+          }
           onClose={() => {
             setSettings(false);
             setRevision((n) => n + 1);

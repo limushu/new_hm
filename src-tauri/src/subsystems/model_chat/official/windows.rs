@@ -174,9 +174,43 @@ fn profile_dir(app: &AppHandle) -> DriverResult<PathBuf> {
 const REMEMBERED: &str = "remember-login";
 
 fn remember(dir: &Path) -> DriverResult<()> {
-    std::fs::File::create(dir.join(REMEMBERED))
-        .map(|_| ())
+    std::fs::write(dir.join(REMEMBERED), uuid::Uuid::new_v4().to_string())
         .map_err(|_| failure("model_profile_unavailable"))
+}
+
+// Only the local login generation is persisted, never a cookie or a remote
+// model name. The web service manages the model for this route.
+fn managed_route(dir: &Path) -> DriverResult<String> {
+    let marker = dir.join(REMEMBERED);
+    let id = std::fs::read_to_string(&marker).map_err(|_| failure("model_login_required"))?;
+    if id.is_empty() {
+        // Older installations used a zero-byte marker. Called under the
+        // window lifecycle lock so concurrent readers see the same upgrade.
+        remember(dir)?;
+        return std::fs::read_to_string(marker).map_err(|_| failure("model_profile_unavailable"));
+    }
+    uuid::Uuid::parse_str(&id).map_err(|_| failure("model_profile_unavailable"))?;
+    Ok(id)
+}
+
+pub(super) fn current_route(app: &AppHandle) -> DriverResult<String> {
+    managed_route(&profile_dir(app)?)
+}
+
+#[test]
+fn task_route_follows_the_remembered_login() {
+    let profile = tempfile::tempdir().unwrap();
+    let dir = profile.path();
+    assert!(managed_route(dir).is_err());
+    std::fs::write(dir.join(REMEMBERED), []).unwrap();
+    let old = managed_route(dir).unwrap();
+    assert_eq!(managed_route(dir).unwrap(), old);
+    std::fs::remove_file(dir.join(REMEMBERED)).unwrap();
+    assert!(managed_route(dir).is_err());
+    remember(dir).unwrap();
+    assert_ne!(managed_route(dir).unwrap(), old);
+    std::fs::write(dir.join(REMEMBERED), "damaged").unwrap();
+    assert!(managed_route(dir).is_err());
 }
 
 pub(super) fn remembered_view(app: &AppHandle) -> DriverResult<Option<OfficialPage>> {

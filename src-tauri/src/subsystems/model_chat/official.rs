@@ -95,6 +95,14 @@ pub(crate) async fn status(window: WebviewWindow) -> DriverResult<&'static str> 
     #[cfg(not(windows))]
     Ok("unsupported")
 }
+#[cfg(windows)]
+pub(super) async fn managed_route(window: &WebviewWindow) -> DriverResult<String> {
+    check(window)?;
+    let account = window.state::<MainAccount>();
+    let _lifecycle = account.window_lifecycle.lock().await;
+    windows::current_route(window.app_handle())
+}
+
 pub(crate) async fn close_account(window: WebviewWindow) -> DriverResult<()> {
     check(&window)?;
     let account = window.state::<MainAccount>();
@@ -133,6 +141,13 @@ pub(super) async fn submit(
             .session
             .try_lock()
             .map_err(|_| failure("research_unavailable"))?;
+        // A disconnect/reconnect between validation and dispatch invalidates
+        // the unattended route. Check again under the same lock as logout.
+        if let Some(route) = turn.model {
+            if managed_route(&window).await? != route {
+                return Err(failure("research_endpoint_expired"));
+            }
+        }
         let mut page = windows::chat_view(window.app_handle())?;
         page.set_files(files);
         if turn.checkpoint.is_none() {

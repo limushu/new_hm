@@ -35,7 +35,7 @@ impl ModelChat {
         if !caps.installed || !caps.background_tasks {
             return Err(err("automation_model_unsupported"));
         }
-        let access = driver.access_for(model).await?;
+        let access = driver.scheduled_access(model).await?;
         if access.status != "ready" || access.connection.as_deref() != Some(connection) {
             return Err(err("model_connection_required"));
         }
@@ -46,6 +46,7 @@ impl ModelChat {
     pub async fn run_scheduled(
         &self,
         claim: &Claim,
+        owner: &str,
         reader: &dyn CaseReader,
         events: &Sink<'_>,
     ) -> DriverResult<Reply> {
@@ -54,7 +55,7 @@ impl ModelChat {
         self.check_scheduled_connection(&spec.provider, &spec.connection, spec.model.as_deref())
             .await?;
         let request = Input {
-            tool_owner: None,
+            tool_owner: Some(owner.to_owned()),
             workspace_read: spec.workspace_read,
             wechat: super::WechatIntent::None,
             case_id: spec.case_id.to_string(),

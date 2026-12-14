@@ -28,7 +28,7 @@ import DailyDigestPanel from './DailyDigestPanel';
 import { useSubsystems } from '../../platform/SubsystemProvider';
 import { supports } from '../../platform/subsystems';
 import PersonalWechat, { wechatReceipts } from './PersonalWechat';
-import { labels, type Provider } from '../research/research';
+import { taskModelName, taskProviderName } from './taskModels';
 import TaskEditor, { repeatNames } from './TaskEditor';
 import { generalChatId } from '../research/caseAssistant';
 import './automations.css';
@@ -383,8 +383,8 @@ export default function ScheduledTasksPage({
                 <div>
                   <dt>执行模型</dt>
                   <dd>
-                    {labels[task.spec.provider as Provider] || task.spec.provider} ·{' '}
-                    {task.spec.model || '原任务连接'}
+                    {taskProviderName(task.spec.provider)} ·{' '}
+                    {taskModelName(task.spec.provider, task.spec.model)}
                   </dd>
                 </div>
                 <div>

@@ -22,7 +22,7 @@ import { errorMessage } from '../../services/errors';
 import ChatGptSettings from './ChatGptSettings';
 import './model-settings.css';
 
-type ServiceId = Provider | 'zhihe-main';
+export type ServiceId = Provider | 'zhihe-main';
 const serviceInfo = {
   chatgpt: { name: 'ChatGPT', method: '个人套餐 · 本机代理', icon: LogIn },
   deepseek: { name: 'DeepSeek', method: 'API 密钥', icon: KeyRound },
@@ -71,7 +71,7 @@ async function listServices(): Promise<ServiceRow[]> {
     }),
   );
 }
-function ServiceList({ open }: { open: (id: ServiceId) => void }) {
+function useServiceList(showDirectory: boolean) {
   const [rows, setRows] = useState<ServiceRow[]>([]);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -89,12 +89,22 @@ function ServiceList({ open }: { open: (id: ServiceId) => void }) {
     return () => {
       live = false;
     };
-  }, [retry]);
+  }, [retry, showDirectory]);
+  return { rows, error, retryLoad: () => setRetry((value) => value + 1) };
+}
+function ServiceList({
+  open,
+  directory,
+}: {
+  open: (id: ServiceId) => void;
+  directory: ReturnType<typeof useServiceList>;
+}) {
+  const { rows, error, retryLoad } = directory;
   if (error)
     return (
       <div role="alert">
         {error}{' '}
-        <Button variant="ghost" onClick={() => setRetry(retry + 1)}>
+        <Button variant="ghost" onClick={retryLoad}>
           重新读取
         </Button>
       </div>
@@ -148,6 +158,7 @@ export function ConnectionDialog({
   initialProvider?: ServiceId;
 }) {
   const [selected, setSelected] = useState<ServiceId | undefined>(initialProvider);
+  const directory = useServiceList(!selected);
   if (!selected)
     return (
       <Dialog
@@ -156,18 +167,32 @@ export function ConnectionDialog({
         showFooter={false}
         onClose={onClose}
       >
-        <ServiceList open={setSelected} />
+        <ServiceList open={setSelected} directory={directory} />
       </Dialog>
     );
   const back = (
-    <Button
-      className="model-directory-back"
-      variant="ghost"
-      icon={ChevronLeft}
-      onClick={() => setSelected(undefined)}
-    >
-      所有服务
-    </Button>
+    <nav aria-label="切换模型供应商" className="model-provider-switch">
+      <Button
+        className="model-directory-back"
+        variant="ghost"
+        icon={ChevronLeft}
+        onClick={() => setSelected(undefined)}
+      >
+        所有服务
+      </Button>
+      {directory.rows.map(({ id, state }) => (
+        <button
+          type="button"
+          key={id}
+          aria-pressed={selected === id}
+          disabled={state === 'unsupported'}
+          title={state === 'unsupported' ? connectionLabels.unsupported : undefined}
+          onClick={() => setSelected(id)}
+        >
+          {serviceInfo[id].name}
+        </button>
+      ))}
+    </nav>
   );
   if (selected === 'chatgpt') return <ChatGptSettings onClose={onClose} back={back} />;
   if (selected === 'zhihe-main') return <WebsiteSettings onClose={onClose} back={back} />;
@@ -201,13 +226,8 @@ function WebsiteSettings({ onClose, back }: { onClose: () => void; back: ReactNo
   }, []);
   const connected = access?.status === 'ready';
   return (
-    <Dialog
-      title="智合账号"
-      className="model-settings-dialog"
-      onClose={onClose}
-      showFooter={false}
-      headerActions={back}
-    >
+    <Dialog title="智合账号" className="model-settings-dialog" onClose={onClose} showFooter={false}>
+      <fieldset disabled={action.busy}>{back}</fieldset>
       <div className="model-account-line">
         <Network size={20} />
         <div>
@@ -294,7 +314,6 @@ function CredentialSettings({
     <Dialog
       title={serviceInfo[provider].name}
       className="model-settings-dialog"
-      headerActions={back}
       onClose={onClose}
       submitLabel={
         provider === 'compatible'
@@ -329,6 +348,7 @@ function CredentialSettings({
         } else await invoke('research_model_save', { provider, token, model });
       }}
     >
+      <fieldset disabled={a.busy}>{back}</fieldset>
       <div className="model-account-line">
         <KeyRound size={19} />
         <div>
