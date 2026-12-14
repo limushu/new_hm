@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
   modelChat,
   chatGptPlan,
@@ -72,6 +72,9 @@ export function useModelConversation({
     () => recentChat(scope)?.pending,
   );
   const [opening, setOpening] = useState(!!sessionId);
+  const [paused, setPaused] = useState(false);
+  const [turnIssue, setTurnIssue] = useState<{ question: string; detail: string }>();
+  const attempts = useRef(0);
   const [reconcile, setReconcile] = useState(false);
   const archiveRef = useRef(archiveDocument);
   useEffect(() => {
@@ -198,6 +201,9 @@ export function useModelConversation({
     if (handle || toCollect) rememberChat(scope, handle, turns, toCollect);
   }
   function clear() {
+    attempts.current = 0;
+    setPaused(false);
+    setTurnIssue(undefined);
     forgetChat(scope);
     setTurns([]);
     setHandle(null);
@@ -268,12 +274,20 @@ export function useModelConversation({
     )
       throw Error('写回原件时请只引用目标 Word 文件。');
     const labels = original?.labels ?? refs.map((p) => p.label);
-    const payload = original ? text : messageForAssistant(text, refs);
+    const payload = original
+      ? text
+      : messageForAssistant(
+          text,
+          edit || annotate ? refs.filter((p) => p.key !== 'file:' + (edit ?? annotate)) : refs,
+        );
+    if (!original || decision) attempts.current = 0;
+    setTurnIssue(undefined);
+    setPaused(false);
     if (!original) beforeSend();
     if (!original) setQuestion('');
     setPending(text);
     setPartial('');
-    setSteps([]);
+    if (!original) setSteps([]);
     setStopping(false);
     const rref = { id: crypto.randomUUID(), ready: false, stopped: false };
     let received = '';
@@ -331,15 +345,17 @@ export function useModelConversation({
         },
       );
       if (r.state === 'stopped') {
-        if ((r.answer || received).trim())
-          replace([...turns, turn(r.answer || received, 'stopped')]);
+        if ((r.answer || received).trim()) {
+          if (accepted) setPartial(r.answer || received);
+          else replace([...turns, turn(r.answer || received, 'stopped')]);
+        }
         if (accepted) keepReceipt();
         if (!accepted && !original) {
           setQuestion(text);
           restore(refs);
         }
         setUncertain(accepted);
-        setError('已停止接收。服务方可能仍在处理上一条消息。');
+        setPaused(true);
         return;
       }
       if (r.state === 'waiting' && r.interaction && r.conversationId) {
@@ -407,7 +423,8 @@ export function useModelConversation({
         setQuestion(text);
         restore(refs);
       }
-      if (received.trim()) replace([...turns, turn(received, 'interrupted')]);
+      const hasPartialTurn = !!received.trim() && (!accepted || missing);
+      if (hasPartialTurn) replace([...turns, turn(received, 'interrupted')]);
       if (website && isOperationError(e) && e.code === 'main_chat_login') setStatus('login');
       if (missing) {
         setToCollect(undefined);
@@ -425,7 +442,23 @@ export function useModelConversation({
         keepReceipt();
       }
       setUncertain(accepted && !missing);
-      throw e;
+      if (rref.stopped && accepted && !missing) {
+        setPaused(true);
+        return;
+      }
+      if (
+        accepted &&
+        !missing &&
+        !rref.stopped &&
+        isOperationError(e) &&
+        e.code === 'main_chat_uncertain' &&
+        attempts.current < 4
+      ) {
+        return;
+      }
+      if (receipt.interaction && !missing) throw e;
+      setPaused(true);
+      if (!hasPartialTurn) setTurnIssue({ question: text, detail: errorMessage(e) });
     } finally {
       setPending('');
       active.current = null;
@@ -433,6 +466,25 @@ export function useModelConversation({
       onBusy?.(false);
     }
   }
+  const awaitingReply = !!toCollect && !toCollect.interaction && !paused && !turnIssue;
+  const receiveOriginal = useEffectEvent(async () => {
+    if (!toCollect || paused || active.current || toCollect.interaction) return;
+    attempts.current++;
+    try {
+      await runTurn(toCollect);
+    } catch (e) {
+      setPaused(true);
+      setTurnIssue({ question: toCollect.text, detail: errorMessage(e) });
+    }
+  });
+  useEffect(() => {
+    if (!awaitingReply || !uncertain || pending || opening || status !== 'ready') return;
+    const timer = window.setTimeout(
+      () => void receiveOriginal(),
+      Math.min(8000, 1000 * 2 ** attempts.current),
+    );
+    return () => window.clearTimeout(timer);
+  }, [awaitingReply, uncertain, pending, opening, status, toCollect?.requestId]);
   async function syncNext() {
     if (!handle || active.current) return;
     const job = await modelChat.recoverNext(caseId, service.id, service.profile, handle);
@@ -448,6 +500,7 @@ export function useModelConversation({
     await runTurn(job);
   }
   function stop() {
+    setPaused(true);
     const r = active.current;
     if (!r) return;
     setStopping(true);
@@ -471,6 +524,9 @@ export function useModelConversation({
     pending,
     partial,
     stopping,
+    awaitingReply,
+    paused,
+    turnIssue,
     uncertain,
     send: (suggestion?: string) => runTurn(undefined, undefined, suggestion),
     interaction: toCollect?.interaction,
@@ -478,7 +534,12 @@ export function useModelConversation({
     waitingQuestion: toCollect?.text,
     respond: (decision: Decision) => (toCollect ? runTurn(toCollect, decision) : Promise.resolve()),
     syncNext: reconcile ? syncNext : undefined,
-    collect: toCollect ? () => runTurn(toCollect) : undefined,
+    collect: toCollect
+      ? () => {
+          attempts.current = 0;
+          return runTurn(toCollect);
+        }
+      : undefined,
     stop,
     reset,
     connect,

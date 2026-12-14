@@ -124,6 +124,13 @@
   place-items: center;
   margin-block: 12px;
 }
+.personal-qr svg {
+  display: block;
+  width: min(100%, 288px);
+  height: auto;
+  aspect-ratio: 1;
+  forced-color-adjust: none;
+}
 @media (max-width: 540px) {
   .automation-run {
     display: block;

@@ -15,7 +15,9 @@ const COMMENT_REL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments";
 const COMMENT_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml";
-const MAX: u64 = 32 * 1024 * 1024;
+pub const MAX_WORD_BYTES: u64 = 32 * 1024 * 1024;
+const MAX: u64 = MAX_WORD_BYTES;
+pub const MAX_REVIEW_ITEMS: usize = 32;
 pub const DEFAULT_COMMENT_AUTHOR: &str = "案笺案件助手";
 
 pub fn comment_author(name: &str) -> Result<&str> {
@@ -252,7 +254,7 @@ pub fn apply(bytes: &[u8], notes: &[WordComment]) -> Result<Vec<u8>> {
 
 pub fn apply_with_author(bytes: &[u8], notes: &[WordComment], author: &str) -> Result<Vec<u8>> {
     let author = quick_xml::escape::escape(comment_author(author)?);
-    if bytes.len() as u64 > MAX || notes.is_empty() || notes.len() > 32 {
+    if bytes.len() as u64 > MAX || notes.is_empty() || notes.len() > MAX_REVIEW_ITEMS {
         return Err(invalid());
     }
     let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|_| invalid())?;
@@ -437,7 +439,7 @@ pub struct Replacement {
 /// comment markers and all package parts intact. Refuse fields and revision markup.
 pub fn replace_text(bytes: &[u8], changes: &[Replacement]) -> Result<Vec<u8>> {
     let fail = || Error::Validation("word_edit_anchor".into());
-    if changes.is_empty() || changes.len() > 32 {
+    if changes.is_empty() || changes.len() > MAX_REVIEW_ITEMS {
         return Err(fail());
     }
     let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|_| invalid())?;

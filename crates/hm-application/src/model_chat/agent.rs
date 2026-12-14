@@ -1,6 +1,8 @@
 //! A model proposes one read at a time. The application owns scope, execution,
 //! source identity and budgets, independently of the model transport.
 mod delegation;
+mod review_sections;
+pub(crate) use review_sections::ReviewSections;
 mod tools;
 use super::{err, Past, Question};
 pub(super) use delegation::{Delegation, ResearchConnection};
@@ -256,7 +258,7 @@ impl TurnRunner<'_> {
                 (self.events)(Event::Step(Box::new(step)))?;
                 continue;
             }
-            if let Some(target) = &run.review {
+            if run.review.is_some() {
                 let raw = out.answer.trim();
                 let raw = raw
                     .strip_prefix("```json")
@@ -277,12 +279,41 @@ impl TurnRunner<'_> {
                     });
                 out.documents.clear();
                 out.suggestions.clear();
-                let Some(operation) = operation else {
-                    out.answer =
-                        "模型没有返回与本次操作相符的逐条建议。可以指定原句后重新审阅。".into();
+                let Some(mut operation) = operation else {
+                    out.answer = if let Some(parts) = &run.review_sections {
+                        format!(
+                            "原件第 {} 部分未返回可定位的建议，本轮未生成完整审阅方案。",
+                            parts.position()
+                        )
+                    } else {
+                        "模型没有返回与本次操作相符的逐条建议。可以指定原句后重新审阅。".into()
+                    };
                     run.include_research(&mut out);
                     return Ok(out);
                 };
+                let mut capped = false;
+                if let Some(parts) = &mut run.review_sections {
+                    parts.add(operation)?;
+                    if let Some(step) = run.next_review_section(out.cursor.clone()) {
+                        job.checkpoint.clear();
+                        job.view.interaction = None;
+                        self.chat.record_job(self.thread, job, self.durable)?;
+                        (self.events)(Event::Submitted(job.view.conversation_id.clone()))?;
+                        (self.events)(Event::Step(Box::new(step)))?;
+                        continue;
+                    }
+                    (operation, capped) = run
+                        .review_sections
+                        .take()
+                        .expect("active review sections")
+                        .finish();
+                }
+                if operation.len() == 0 {
+                    out.answer = "本轮审阅完成，模型没有提出需要写回原件的建议。".into();
+                    run.include_research(&mut out);
+                    return Ok(out);
+                }
+                let target = run.review.as_ref().expect("active review target");
                 match host.preview_word(&job.scope.case_id, target, &operation) {
                     Ok(result_digest) => {
                         let (label, summary) = match &operation {
@@ -297,6 +328,10 @@ impl TurnRunner<'_> {
                             "《{}》有{summary}待确认。核对下方原文与建议后，可写入这份案卷原件。",
                             target.name
                         );
+                        if capped {
+                            out.answer
+                                .push_str(" 已审阅全部分段，本次列出前 32 项建议。");
+                        }
                         run.steps.push(Step {
                             label: label.into(),
                             detail: target.name.clone(),
@@ -365,7 +400,7 @@ impl TurnRunner<'_> {
                     detail: target.name.clone(),
                 };
                 let submitted = run.input.question.clone();
-                if mode == HistoryMode::Messages {
+                if mode == HistoryMode::Messages && run.review_sections.is_none() {
                     run.past.push(Past {
                         input: run.input.clone(),
                         answer: out.answer.clone(),
@@ -384,6 +419,13 @@ impl TurnRunner<'_> {
                     question: format!("{}{}", review_prompt(run.edit), job.input.question),
                     files: vec![],
                 };
+                if mode == HistoryMode::Messages && run.review_sections.is_some() {
+                    run.past.clear();
+                    if let Some(report) = &run.research {
+                        run.input.question.push_str("\n本轮研究摘录（供参考）\n");
+                        run.input.question.extend(report.answer.chars().take(1000));
+                    }
+                }
                 run.review = Some(target);
                 run.steps.push(step.clone());
                 job.checkpoint.clear();
@@ -442,6 +484,8 @@ pub(super) struct Run {
     pub delegation: Option<Delegation>,
     #[serde(default)]
     pub review: Option<super::FileRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_sections: Option<ReviewSections>,
     #[serde(default)]
     review_after_research: Option<super::FileRef>,
     #[serde(default)]
@@ -555,6 +599,7 @@ impl Run {
         };
         Self {
             allow_case_reads: true,
+            review_sections: None,
             delegation: None,
             review,
             review_after_research,

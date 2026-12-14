@@ -14,6 +14,7 @@ pub enum Capability {
     SignedUpdates,
     BackgroundMaintenance,
     DailyTaskDigest,
+    AgentTaskScheduling,
     PersonalWechat,
     ForegroundMaintenance,
     FilePicker,
@@ -107,6 +108,7 @@ impl RuntimeManifest {
                     capabilities: vec![
                         Capability::BackgroundMaintenance,
                         Capability::DailyTaskDigest,
+                        Capability::AgentTaskScheduling,
                     ],
                 },
                 SubsystemDescriptor {

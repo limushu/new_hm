@@ -10,9 +10,8 @@ import {
   type InboxStatus,
   type PairingResult,
 } from '../../platform/scheduledTasks';
-import { modelChat } from '../../services/modelChat';
+import { connectedTaskModels } from './taskModels';
 import { errorMessage } from '../../services/errors';
-import { labels, type Provider } from '../research/research';
 
 const receipt: Record<string, string> = {
   queued: '等待发送',
@@ -109,7 +108,8 @@ function PairWechat({ onClose, onPaired }: { onClose: () => void; onPaired: () =
             <div className="personal-qr">
               <QRCodeSVG
                 value={challenge.content}
-                size={168}
+                size={288}
+                level="M"
                 marginSize={4}
                 title="微信 ClawBot 连接二维码"
                 role="img"
@@ -197,25 +197,9 @@ export default function PersonalWechat({
   useEffect(() => {
     if (dialog !== 'authorize') return;
     let live = true;
-    void modelChat
-      .catalog()
-      .then(async (catalog) => {
-        const rows = await Promise.allSettled(
-          catalog
-            .filter(([, cap]) => cap.installed && cap.history === 'messages')
-            .map(async ([provider]) => {
-              const a = await modelChat.status(provider);
-              return a.status === 'ready' && a.connection
-                ? {
-                    provider,
-                    connection: a.connection,
-                    name: a.model || labels[provider as Provider] || provider,
-                  }
-                : null;
-            }),
-        );
-        if (live)
-          setModels(rows.flatMap((r) => (r.status === 'fulfilled' && r.value ? [r.value] : [])));
+    void connectedTaskModels()
+      .then((rows) => {
+        if (live) setModels(rows);
       })
       .catch((e) => {
         if (live) setIssue(errorMessage(e));

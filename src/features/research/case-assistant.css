@@ -242,6 +242,14 @@
   font-size: 13px;
   margin: 0;
 }
+.ca-turn-status {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
 .ca-thinking .lucide-loader-circle,
 .ca-send .lucide-loader-circle {
   animation: ca-spin 1.3s linear infinite;

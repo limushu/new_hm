@@ -3,7 +3,9 @@
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 import { join, toNamespacedPath, basename } from 'node:path';
-import { readFileSync, realpathSync } from 'node:fs';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { buildContract } from './long-word-review.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 
 async function localSite(root) {
@@ -73,6 +75,8 @@ export async function verifyWebReply(page, dialog, root) {
   try {
     const home = 'https://www.zhiexa.com/agents/home';
     const word = readFileSync(new URL('./fixtures/sample-report.docx', import.meta.url));
+    const upload = buildContract().bytes;
+    const uploadName = '原件上传验收.docx';
     await view.context().route('**/*', async (route) => {
       if (route.request().url() === 'https://www.zhiexa.com/agents/agent?cid=synthetic') {
         const body = await view.locator('body').innerHTML();
@@ -93,7 +97,7 @@ export async function verifyWebReply(page, dialog, root) {
       if (route.request().url() === home)
         return route.fulfill({
           contentType: 'text/html; charset=utf-8',
-          body: '<div class="user-info"><span class="sidebar-user-thumb">虚构用户</span></div><main class="home-page"><textarea class="main-input-area-input-textarea"></textarea><div class="file-select-dropdown"><input type="file" multiple accept=".md,.txt"></div><div class="file-input-area"></div><div class="send-btn-wrap"><button class="send-btn is-ready">发送</button></div></main>',
+          body: '<div class="user-info"><span class="sidebar-user-thumb">虚构用户</span></div><main class="home-page"><textarea class="main-input-area-input-textarea"></textarea><div class="file-select-dropdown"><input type="file" multiple accept=".docx"></div><div class="file-input-area"></div><div class="send-btn-wrap"><button class="send-btn is-ready">发送</button></div></main>',
         });
       return route.abort();
     });
@@ -101,107 +105,132 @@ export async function verifyWebReply(page, dialog, root) {
     // A harmless preference written by the fixture origin. The app never
     // receives the value. WebView2 alone must retain and later clear it.
     await view.evaluate(() => localStorage.setItem('anjian-fixture-theme', 'mint'));
-    await view.evaluate((base64) => {
-      const turns = [];
-      let sent = 0;
-      let verified = '';
-      document.querySelector('input[type=file]').addEventListener('change', async (e) => {
-        const file = e.target.files[0];
-        const content = await file.text();
-        verified = content.endsWith('文件末尾验收代号-山茶七一') ? '山茶七一' : '附件字节不完整';
-        const entry = document.createElement('div');
-        entry.className = 'single-file-item';
-        const name = document.createElement('span');
-        name.className = 'single-file-name--preview';
-        name.textContent = file.name;
-        entry.append(name);
-        setTimeout(() => document.querySelector('.file-input-area').append(entry), 350);
-      });
-      function send() {
-        const question = document.querySelector('textarea').value;
-        sent++;
-        document.documentElement.dataset.clicks = String(sent);
-        history.replaceState(null, '', '/agents/agent?conversation=synthetic');
-        turns.push({ question, answer: sent === 1 ? verified || '没有文件' : '青竹' });
-        document.body.replaceChildren();
-        const rows = document.createElement('main');
-        rows.className = 'message-list__inner';
-        const composer = document.createElement('div');
-        composer.className = 'chat-input';
-        composer.innerHTML =
-          '<label class="chat-input__textarea"><textarea disabled></textarea></label><div class="tools-submit"><button class="stop-btn">停止生成</button></div>';
-        for (const [i, turn] of turns.entries()) {
-          const row = document.createElement('section');
-          row.className = 'message-list__round';
-          row.dataset.roundId = 'round-' + i;
-          row.innerHTML =
-            '<div class="user-message__bubble"></div><div class="assistant-message"><div class="assistant-message__text"></div></div>';
-          row.querySelector('.user-message__bubble').textContent = turn.question;
-          row.querySelector('.assistant-message__text').textContent =
-            i === turns.length - 1 ? '一段未完成的文字' : turn.answer;
-          if (i === 0) {
-            const card = document.createElement('button');
-            card.className = 'report-file-card is-docx is-ready can-preview';
-            card.innerHTML =
-              '<span class="report-file-card__title">虚构检索报告</span><small>今天</small>';
-            card.onclick = () => {
-              document.querySelector('.draft-doc-topbar')?.remove();
-              const preview = document.createElement('div');
-              preview.className = 'draft-doc-topbar';
-              preview.innerHTML =
-                '<span class="draft-doc-topbar__title">虚构检索报告</span><button class="draft-doc-topbar__btn">下载</button>';
-              preview.querySelector('button').onclick = () => {
-                const a = document.createElement('a');
-                a.href = URL.createObjectURL(
-                  new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], {
-                    type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-                  }),
-                );
-                a.download = '虚构检索报告.docx';
-                a.click();
+    await view.evaluate(
+      ({ base64, expectedHash }) => {
+        const turns = [];
+        let sent = 0;
+        let verified = '';
+        document.querySelector('input[type=file]').addEventListener('change', async (e) => {
+          const file = e.target.files[0];
+          const bytes = new Uint8Array(
+            await crypto.subtle.digest('SHA-256', await file.arrayBuffer()),
+          );
+          const receivedHash = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+          verified = receivedHash === expectedHash ? '原件字节完整' : '附件字节不完整';
+          const entry = document.createElement('div');
+          entry.className = 'single-file-item';
+          const name = document.createElement('span');
+          name.className = 'single-file-name--preview';
+          name.textContent = file.name;
+          entry.append(name);
+          setTimeout(() => document.querySelector('.file-input-area').append(entry), 350);
+        });
+        function send() {
+          const question = document.querySelector('textarea').value;
+          sent++;
+          document.documentElement.dataset.clicks = String(sent);
+          history.replaceState(null, '', '/agents/agent?conversation=synthetic');
+          turns.push({ question, answer: sent === 1 ? verified || '没有文件' : '青竹' });
+          document.body.replaceChildren();
+          const rows = document.createElement('main');
+          rows.className = 'message-list__inner';
+          const composer = document.createElement('div');
+          composer.className = 'chat-input';
+          composer.innerHTML =
+            '<label class="chat-input__textarea"><textarea disabled></textarea></label><div class="tools-submit"><button class="stop-btn">停止生成</button></div>';
+          for (const [i, turn] of turns.entries()) {
+            const row = document.createElement('section');
+            row.className = 'message-list__round';
+            row.dataset.roundId = 'round-' + i;
+            row.innerHTML =
+              '<div class="user-message__bubble"></div><div class="assistant-message"><div class="assistant-message__text"></div></div>';
+            row.querySelector('.user-message__bubble').textContent = turn.question;
+            row.querySelector('.assistant-message__text').textContent =
+              i === turns.length - 1 ? '一段未完成的文字' : turn.answer;
+            if (i === 0) {
+              const card = document.createElement('button');
+              card.className = 'report-file-card is-docx is-ready can-preview';
+              card.innerHTML =
+                '<span class="report-file-card__title">虚构检索报告</span><small>今天</small>';
+              card.onclick = () => {
+                document.querySelector('.draft-doc-topbar')?.remove();
+                const preview = document.createElement('div');
+                preview.className = 'draft-doc-topbar';
+                preview.innerHTML =
+                  '<span class="draft-doc-topbar__title">虚构检索报告</span><button class="draft-doc-topbar__btn">下载</button>';
+                preview.querySelector('button').onclick = () => {
+                  const a = document.createElement('a');
+                  a.href = URL.createObjectURL(
+                    new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], {
+                      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                    }),
+                  );
+                  a.download = '虚构检索报告.docx';
+                  a.click();
+                };
+                document.body.append(preview);
               };
-              document.body.append(preview);
-            };
-            row.append(card);
+              row.append(card);
+            }
+            rows.append(row);
           }
-          rows.append(row);
+          document.body.append(rows, composer);
+          const active = turns.at(-1);
+          setTimeout(() => {
+            rows.lastElementChild.querySelector('.assistant-message__text').textContent =
+              active.answer;
+            composer.querySelector('textarea').disabled = false;
+            composer.querySelector('.tools-submit').innerHTML =
+              '<button class="send-btn is-ready">发送</button>';
+            composer.querySelector('button').addEventListener('click', send);
+          }, 1100);
         }
-        document.body.append(rows, composer);
-        const active = turns.at(-1);
-        setTimeout(() => {
-          rows.lastElementChild.querySelector('.assistant-message__text').textContent =
-            active.answer;
-          composer.querySelector('textarea').disabled = false;
-          composer.querySelector('.tools-submit').innerHTML =
-            '<button class="send-btn is-ready">发送</button>';
-          composer.querySelector('button').addEventListener('click', send);
-        }, 1100);
-      }
-      document.querySelector('button').addEventListener('click', () => {
-        const gate = document.createElement('div');
-        gate.className = 'exp-quota-home-bubble';
-        gate.innerHTML =
-          '你今天的体验额度还没领取，领取后即可使用<button class="exp-quota-home-bubble__btn">领取并发送</button>';
-        gate.querySelector('button').onclick = send;
-        document.body.append(gate);
-      });
-    }, word.toString('base64'));
+        document.querySelector('button').addEventListener('click', () => {
+          const gate = document.createElement('div');
+          gate.className = 'exp-quota-home-bubble';
+          gate.innerHTML =
+            '你今天的体验额度还没领取，领取后即可使用<button class="exp-quota-home-bubble__btn">领取并发送</button>';
+          gate.querySelector('button').onclick = send;
+          document.body.append(gate);
+        });
+      },
+      {
+        base64: word.toString('base64'),
+        expectedHash: createHash('sha256').update(upload).digest('hex'),
+      },
+    );
     // Exercise explicit-reference mode and verify its original questions across a restart.
     const access = chat.getByRole('button', { name: '允许智能体查阅本案材料' });
     if ((await access.getAttribute('aria-pressed')) === 'true') await access.click();
-    await chat.getByLabel('普通对话问题').fill('@本机摘录');
-    await chat.getByRole('option', { name: /本机摘录/ }).click();
-    await chat.getByLabel('普通对话问题').fill('请读附件末尾的验收代号');
+    const uploadPath = join(root, uploadName);
+    writeFileSync(uploadPath, upload);
+    const position = await chat.locator('.ca-composer').evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        x: Math.round((r.left + 30) * devicePixelRatio),
+        y: Math.round((r.top + 12) * devicePixelRatio),
+      };
+    });
+    await page.evaluate(
+      ({ position, path }) =>
+        window.__TAURI_INTERNALS__.invoke('plugin:event|emit', {
+          event: 'tauri://drag-drop',
+          payload: { position, paths: [path] },
+        }),
+      { position, path: uploadPath },
+    );
+    await expect(chat.getByRole('button', { name: '移除' + uploadName })).toBeVisible();
+    await chat.getByLabel('普通对话问题').fill('请核对上传的 Word 原件');
 
     await chat.getByRole('button', { name: '发送给智合' }).click();
-    await expect(chat.locator('.ca-answer')).toHaveText('山茶七一', { timeout: 25000 });
+    await expect(chat.locator('.ca-answer')).toHaveText('原件字节完整', { timeout: 25000 });
     await expect(chat.getByText('正在取回 · 可继续对话')).toBeVisible();
     await chat.getByLabel('继续追问').fill('是哪两个字？');
     await chat.getByRole('button', { name: '发送给智合' }).click();
     await expect.poll(() => view.locator('html').getAttribute('data-clicks')).toBe('2');
     await chat.getByRole('button', { name: '停止接收' }).click();
-    await expect(chat.getByRole('button', { name: '取回上次答复' })).toBeVisible();
-    await chat.getByRole('button', { name: '取回上次答复' }).click();
+    await expect(chat.getByRole('button', { name: '继续接收' })).toBeVisible();
+    await chat.getByRole('button', { name: '继续接收' }).click();
     await expect(chat.locator('.ca-answer').last()).toHaveText('青竹', { timeout: 25000 });
     assert.equal(await view.locator('html').getAttribute('data-clicks'), '2');
     await expect(chat.locator('.research-turn')).toHaveCount(2);
@@ -289,7 +318,7 @@ export async function verifyWebReply(page, dialog, root) {
     const note = ws.materials.find((m) => m.id === snap);
     assert.match(
       readFileSync(join(root, 'data', 'materials', session.caseId, snap, note.name), 'utf8'),
-      /山茶七一/,
+      /原件字节完整/,
     );
     await chat.getByLabel('继续追问').fill('未发送的虚构草稿');
     const details = page.getByRole('region', { name: '案件详情', exact: true });
@@ -306,8 +335,8 @@ export async function verifyWebReply(page, dialog, root) {
 
 export async function verifyWebsiteResume(dialog, root) {
   await dialog.getByRole('button', { name: '历史对话' }).click();
-  await dialog.getByLabel('搜索历史对话').fill('请读附件末尾的验收代号');
-  await dialog.getByRole('button', { name: /请读附件末尾的验收代号/ }).click();
+  await dialog.getByLabel('搜索历史对话').fill('请核对上传的 Word 原件');
+  await dialog.getByRole('button', { name: /请核对上传的 Word 原件/ }).click();
   const chat = dialog.getByRole('region', { name: '智合普通对话' });
   await expect(chat.locator('.ca-answer')).toHaveCount(2);
   await expect(chat.getByRole('button', { name: /虚构检索报告.*已存入本案材料/ })).toBeVisible();
@@ -346,7 +375,7 @@ export async function verifyWebsiteResume(dialog, root) {
         contentType: 'text/html; charset=utf-8',
         body:
           '<main class="message-list__inner">' +
-          row('history-0', '请读附件末尾的验收代号', '山茶七一') +
+          row('history-0', '请核对上传的 Word 原件', '原件字节完整') +
           row('history-1', '是哪两个字？', '青竹') +
           '</main>' +
           (restored === 1

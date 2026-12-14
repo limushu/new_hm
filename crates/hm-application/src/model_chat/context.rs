@@ -8,6 +8,13 @@ pub const API_TEXT_BYTES: usize = 128 * 1024;
 pub const WEB_TEXT_BYTES: usize = 32 * 1024;
 pub const ATTACHMENT_BYTES: usize = 16 * 1024 * 1024;
 
+pub(super) fn text_limit(mode: HistoryMode) -> usize {
+    match mode {
+        HistoryMode::ProviderSession => WEB_TEXT_BYTES,
+        HistoryMode::Messages => API_TEXT_BYTES,
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelUsage {
@@ -85,7 +92,7 @@ impl ContextBudget {
 /// turns from newest to oldest. Never skip an intervening turn to fit an older one.
 pub(super) fn plan(mode: HistoryMode, past: &[Past], tools: &[Past], draft: Size) -> ContextBudget {
     let web = mode == HistoryMode::ProviderSession;
-    let limit = if web { WEB_TEXT_BYTES } else { API_TEXT_BYTES };
+    let limit = text_limit(mode);
     let required = if web {
         draft
     } else {

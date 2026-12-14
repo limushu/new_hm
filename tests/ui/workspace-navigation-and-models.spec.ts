@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { PNG } from 'pngjs';
+import jsQR from 'jsqr';
 
 test.describe.configure({ timeout: 90_000 });
 
@@ -55,6 +57,7 @@ async function desktopPreview(page: Page, documentContent: string | null = null)
                     capabilities: [
                       'background-maintenance',
                       'daily-task-digest',
+                      'agent-task-scheduling',
                       'personal-wechat',
                     ],
                   },
@@ -158,6 +161,7 @@ async function desktopPreview(page: Page, documentContent: string | null = null)
                 });
               return state;
             }
+            if (name === 'automation_tasks') return [];
             if (name === 'model_catalog') return [];
             if (name === 'research_status') return { installed: false, configured: false };
             if (name === 'research_model_profile' || name === 'research_thread') return null;
@@ -199,11 +203,28 @@ async function desktopPreview(page: Page, documentContent: string | null = null)
 test('本机微信扫码和手机确认后可独立授权定时技能、查看受理状态及断开', async ({ page }) => {
   await desktopPreview(page);
   await page.goto('/?preview=1');
-  await page.locator('.sidebar nav').getByRole('button', { name: '定时任务' }).click();
+  await page.locator('.sidebar nav').getByRole('button', { name: '自动化任务' }).click();
+  await page.getByRole('button', { name: '任务模板' }).click();
+  await page.getByRole('button', { name: '每日待办摘要', exact: true }).click();
   const card = page.getByRole('region', { name: '个人微信提醒', exact: true });
   await card.getByRole('button', { name: '扫码连接微信' }).click();
   const modal = page.getByRole('dialog', { name: '连接本人的微信' });
   await expect(modal.getByRole('img')).toBeVisible();
+  for (const [width, height] of [
+    [1366, 768],
+    [390, 844],
+  ]) {
+    await page.setViewportSize({ width, height });
+    const box = await modal.getByRole('img').boundingBox();
+    expect(box!.width).toBeGreaterThanOrEqual(240);
+    expect(box!.width).toBe(box!.height);
+    const shot = PNG.sync.read(await modal.screenshot());
+    const decoded = jsQR(new Uint8ClampedArray(shot.data), shot.width, shot.height, {
+      inversionAttempts: 'dontInvert',
+    });
+    expect(decoded?.data).toBe('https://liteapp.weixin.qq.com/example');
+  }
+  await page.setViewportSize({ width: 1366, height: 768 });
   await modal.getByLabel('微信确认数字').fill('123456');
   await modal.getByRole('button', { name: '确认数字' }).click();
   await expect(modal).toHaveCount(0);
@@ -402,8 +423,10 @@ test('主导航管理任务和短信，铃铛直接返回，需求地图可查�
   await desktopPreview(page);
   await page.goto('/?preview=1');
   const nav = page.locator('.sidebar nav');
-  await nav.getByRole('button', { name: '定时任务' }).click();
-  const scheduler = page.getByRole('region', { name: '定时任务', exact: true });
+  await nav.getByRole('button', { name: '自动化任务' }).click();
+  const scheduler = page.getByRole('region', { name: '自动化任务', exact: true });
+  await scheduler.getByRole('button', { name: '已暂停', exact: true }).click();
+  await scheduler.getByRole('button', { name: /每日待办摘要/ }).click();
   await scheduler.getByRole('button', { name: '编辑时间' }).click();
   const time = page.getByRole('dialog', { name: '编辑执行时间' });
   await time.getByLabel('每天执行的本机时间').fill('09:45');
@@ -445,11 +468,11 @@ test('主导航管理任务和短信，铃铛直接返回，需求地图可查�
   await inbox.getByText(/2026-12-13 · 1 项未完成/).click();
   await expect(inbox).toContainText('核对签收材料');
   await expect(inbox.getByRole('button', { name: '摘要样案' })).toHaveCount(0);
-  await page.getByRole('button', { name: '管理定时任务' }).click();
+  await page.getByRole('button', { name: '管理自动化任务' }).click();
   await expect(scheduler).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(
-    page.locator('.mobile-utilities').getByRole('button', { name: '定时任务' }),
+    page.locator('.mobile-utilities').getByRole('button', { name: '自动化任务' }),
   ).toBeInViewport();
   expect(await scheduler.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });

@@ -412,8 +412,8 @@ export default function CaseChat({
         draft.kind,
       );
   }
-  const empty = !turns.length && !pending && !chat.waitingQuestion;
-  const activeQuestion = pending || chat.waitingQuestion || '';
+  const activeQuestion = pending || chat.waitingQuestion || chat.turnIssue?.question || '';
+  const empty = !turns.length && !activeQuestion;
   const streamingAnswer = useDeferredValue(partial);
   const historyButton = navigation && (
     <button
@@ -861,15 +861,40 @@ export default function CaseChat({
                       <ReplyByline />
                       <div className="ca-answer-bubble">
                         {streamingAnswer && <AssistantAnswer text={streamingAnswer} />}
-                        {pending && (
-                          <span className="ca-thinking" role="status">
-                            <LoaderCircle size={15} />
-                            {caseAgent
-                              ? chat.steps.length
-                                ? '正在整理查阅结果…'
-                                : '正在分析问题…'
-                              : service.label + '正在回答…'}
-                          </span>
+                        {!chat.interaction &&
+                          ((pending && !streamingAnswer) || (!pending && chat.awaitingReply)) && (
+                            <span className="ca-thinking" role="status">
+                              <LoaderCircle size={15} />
+                              思考中
+                            </span>
+                          )}
+                        {!pending && !chat.interaction && chat.paused && (
+                          <div
+                            className="ca-turn-status"
+                            role={chat.turnIssue ? 'alert' : 'status'}
+                          >
+                            {chat.turnIssue?.detail || '已停止接收'}
+                            {collect && (
+                              <button
+                                type="button"
+                                className="inline-link"
+                                disabled={a.busy || status !== 'ready'}
+                                onClick={() => void a.run(collect)}
+                              >
+                                继续接收
+                              </button>
+                            )}
+                            {chat.syncNext && (
+                              <button
+                                type="button"
+                                className="inline-link"
+                                disabled={a.busy || status !== 'ready'}
+                                onClick={() => void a.run(chat.syncNext!)}
+                              >
+                                同步会话
+                              </button>
+                            )}
+                          </div>
                         )}
                       </div>
                       <AgentSteps steps={chat.steps} />
@@ -913,13 +938,9 @@ export default function CaseChat({
                 ))}
               </div>
             )}
-            {(a.error || chat.connectionError || (collect && !pending && !chat.interaction)) && (
+            {(a.error || chat.connectionError) && (
               <div role="alert" className="ca-error">
-                {a.error ||
-                  chat.connectionError ||
-                  (chat.selectedChoices?.length
-                    ? '已记录你的选择，等待研究结果。'
-                    : '这轮答复尚待取回。')}
+                {a.error || chat.connectionError}
                 {chat.syncNext && !pending && (
                   <button
                     type="button"
@@ -927,15 +948,6 @@ export default function CaseChat({
                     onClick={() => void a.run(chat.syncNext!)}
                   >
                     同步本案对话
-                  </button>
-                )}
-                {collect && !pending && !chat.interaction && (
-                  <button
-                    type="button"
-                    disabled={a.busy || status !== 'ready'}
-                    onClick={() => void a.run(collect)}
-                  >
-                    取回上次答复
                   </button>
                 )}
               </div>
@@ -1068,7 +1080,7 @@ export default function CaseChat({
                 question={question}
                 setQuestion={setQuestion}
                 followup={!!turns.length}
-                pending={!!pending}
+                pending={!!pending || chat.awaitingReply}
                 stopping={stopping}
                 canSend={
                   status === 'ready' &&

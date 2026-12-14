@@ -7,6 +7,7 @@ export type Capability =
   | 'signed-updates'
   | 'background-maintenance'
   | 'daily-task-digest'
+  | 'agent-task-scheduling'
   | 'personal-wechat'
   | 'foreground-maintenance'
   | 'file-picker'

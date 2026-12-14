@@ -98,8 +98,8 @@ impl ModelDriver for Website {
                             return Err(error("research_attachment_changed"));
                         }
                         total += bytes.len();
-                        if total > 16 * 1024 * 1024 {
-                            return Err(error("research_attachment_large"));
+                        if total > hm_application::model_chat::context::ATTACHMENT_BYTES {
+                            return Err(error("model_upload_batch_large"));
                         }
                         if !names.insert(file.name.to_lowercase()) {
                             return Err(error("main_chat_file_names"));

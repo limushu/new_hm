@@ -1,5 +1,6 @@
 mod messages;
 pub mod personal;
+pub mod tasks;
 use crate::AppState;
 use hm_application::automations::{AutomationStatus, ScheduledTasks};
 pub use messages::*;
@@ -18,6 +19,7 @@ fn open(app: &tauri::App) -> Result<ScheduledTasks, Box<dyn std::error::Error>> 
     std::fs::create_dir_all(&dir)?;
     let schedules = ScheduledTasks::open(&dir.join("schedules.sqlite3"))?;
     schedules.recover_personal()?;
+    schedules.recover_agent_tasks()?;
     Ok(schedules)
 }
 pub fn setup(app: &tauri::App) {
@@ -38,10 +40,18 @@ impl Automations {
             .map_err(|_| "定时任务暂时不可用".into())
     }
 }
+fn workspace_owner(app: &AppHandle) -> Result<String, String> {
+    let id = super::identity::verified(app, |s| s.local_account_id()).map_err(|e| e.code)?;
+    let owner = id.unwrap_or_else(|| "local".into());
+    app.state::<super::sync::SyncState>()
+        .check_digest_owner(&owner)
+        .map_err(|e| e.code)?;
+    Ok(owner)
+}
 pub fn tick(app: &AppHandle, manual: bool) -> Result<(), String> {
     let state = app.state::<Automations>();
     let scope = if !manual && state.lock()?.inbox().map_err(|e| e.to_string())?.is_some() {
-        match personal::owner(app) {
+        match workspace_owner(app) {
             Ok(owner) => Some(owner),
             Err(e) if e == "identity_busy" => return Err(e),
             Err(_) => None,

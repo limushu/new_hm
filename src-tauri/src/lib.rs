@@ -210,6 +210,8 @@ pub fn run() {
             #[cfg(desktop)]
             subsystems::automations::scheduled_task_status,
             #[cfg(desktop)]
+            subsystems::automations::tasks::automation_tasks,
+            #[cfg(desktop)]
             subsystems::automations::configure_daily_digest,
             #[cfg(desktop)]
             subsystems::automations::run_daily_digest,

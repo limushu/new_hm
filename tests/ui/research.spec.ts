@@ -290,12 +290,11 @@ test('主站在一次登录后用同一个会话追问，只发当前文字', as
   await page.evaluate(() => Reflect.set(window, 'mainInterrupted', true));
   await chat.getByLabel('继续追问').fill('只发送一次');
   await chat.getByRole('button', { name: '发送给智合' }).click();
-  await expect(chat.getByRole('alert')).toContainText('尚在等待');
-  await expect(chat.getByRole('button', { name: '发送给智合' })).toBeDisabled();
+  await expect(chat.getByRole('log').getByText('思考中', { exact: true })).toBeVisible();
+  await expect(chat.locator('.ca-dock').getByRole('alert')).toHaveCount(0);
   await expect(chat.locator('.research-turn')).toHaveCount(2);
-  await chat.getByRole('button', { name: '取回上次答复' }).click();
   await expect(chat.locator('.ca-answer').last()).toHaveText('稍后完成的原答复');
-  await expect(chat.getByRole('button', { name: '取回上次答复' })).toHaveCount(0);
+  await expect(chat.getByText('思考中', { exact: true })).toHaveCount(0);
   const requests = await page.evaluate(() =>
     (Reflect.get(window, 'researchCalls') as { name: string; args: Record<string, unknown> }[])
       .filter((c) => c.name === 'model_send')
