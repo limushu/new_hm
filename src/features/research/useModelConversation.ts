@@ -443,6 +443,7 @@ export function useModelConversation({
       if (isOperationError(e) && e.code === 'model_login_required') setStatus('login');
       if (missing) {
         setToCollect(undefined);
+        if (original) window.dispatchEvent(new Event('anjian:chat-history-changed'));
         if (!turns.length) {
           setHandle(null);
           forgetChat(scope);
@@ -452,7 +453,12 @@ export function useModelConversation({
           const saved = await modelChat
             .pending(caseId, service.id, service.profile, receipt.conversationId)
             .catch(() => null);
-          if (saved) receipt = saved;
+          if (saved?.requestId === original.requestId) {
+            receipt = saved;
+            // A choice may have been committed before the connection broke.
+            if (saved.interaction?.id !== original.interaction?.id)
+              window.dispatchEvent(new Event('anjian:chat-history-changed'));
+          }
         }
         keepReceipt();
       }

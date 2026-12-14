@@ -173,6 +173,48 @@ async function desktopPreview(page: Page, documentContent: string | null = null)
               }
               return [];
             }
+            if (Reflect.get(window, 'fixtureRuns')) {
+              if (name === 'model_history_open') return [];
+              if (name === 'model_pending_turn') {
+                const { conversationId } = args as { conversationId: string };
+                const row = Reflect.get(window, 'fixtureRuns').find(
+                  (run: { session: string }) => run.session === conversationId,
+                );
+                if (!row || row.state === 'complete') return null;
+                return {
+                  requestId: row.id,
+                  conversationId,
+                  text: '复核今日待办',
+                  labels: [],
+                  interaction:
+                    row.state === 'waiting'
+                      ? {
+                          id: 'sort',
+                          prompt: '按什么顺序整理？',
+                          options: ['案件名称', '截止时间'],
+                          multiple: false,
+                        }
+                      : null,
+                };
+              }
+              if (name === 'model_send') {
+                const { request } = args as {
+                  request: { collectRequestId: string; conversationId: string };
+                };
+                Reflect.get(window, 'continuedRuns').push(request);
+                const row = Reflect.get(window, 'fixtureRuns').find(
+                  (run: { id: string }) => run.id === request.collectRequestId,
+                );
+                if (!row || row.session !== request.conversationId) throw 'model_thread_changed';
+                row.state = 'complete';
+                return {
+                  conversationId: row.session,
+                  historySaved: true,
+                  state: 'complete',
+                  answer: '已完成待办复核 ' + row.id,
+                };
+              }
+            }
             if (name === 'model_status' && Reflect.get(window, 'taskModels')) {
               const { provider } = args as { provider: string };
               if (provider === 'zhihe-main')
@@ -235,6 +277,8 @@ test('运行记录区分等人、接收答复和投递未确认，继续入口�
       provider: 'deepseek',
       connection: 'api',
     };
+    Reflect.set(window, 'taskModels', true);
+    Reflect.set(window, 'continuedRuns', []);
     Reflect.set(window, 'fixtureTasks', [
       {
         id: 'demo',
@@ -272,6 +316,24 @@ test('运行记录区分等人、接收答复和投递未确认，继续入口�
   await expect(partial.getByRole('button', { name: '打开会话' })).toBeEnabled();
   await expect(details.getByRole('button', { name: '继续回答' })).toBeEnabled();
   await expect(details.getByRole('button', { name: '继续接收' })).toBeEnabled();
+  await details.getByRole('button', { name: '继续回答' }).click();
+  await page.getByText('截止时间', { exact: true }).click();
+  await page.getByRole('button', { name: '提交选择' }).click();
+  await expect(page.getByText('已完成待办复核 1', { exact: true })).toBeVisible();
+  await page.locator('.ca-icon[aria-label="关闭"]').click();
+  await expect(details.getByRole('button', { name: '继续回答' })).toHaveCount(0);
+  await expect(details.getByText('已完成', { exact: true })).toHaveCount(1);
+  await details.getByRole('button', { name: '继续接收' }).click();
+  await expect(page.getByText('已完成待办复核 2', { exact: true })).toBeVisible();
+  await page.locator('.ca-icon[aria-label="关闭"]').click();
+  await expect(details.getByText('已完成', { exact: true })).toHaveCount(2);
+  const requests = await page.evaluate(() => Reflect.get(window, 'continuedRuns'));
+  expect(requests).toMatchObject([
+    { collectRequestId: '1', conversationId: 'session-1', decision: { id: 'sort', selected: [1] } },
+    { collectRequestId: '2', conversationId: 'session-2' },
+  ]);
+  expect(requests[1].decision).toBeUndefined();
+  await expect(partial).toContainText('投递未完成');
 });
 
 test('自定义任务在连接智合后选中托管模型，保存真实连接和路由', async ({ page }, info) => {

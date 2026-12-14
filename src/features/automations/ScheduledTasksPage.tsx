@@ -114,13 +114,15 @@ export default function ScheduledTasksPage({
   useEffect(() => {
     setRuns([]);
     void refresh();
-    const stop = agentTasks.watch(() => {
-      void refresh();
-      window.dispatchEvent(new Event('anjian:chat-history-changed'));
-    });
+    // A pending task can finish in the assistant without another scheduler tick.
+    window.addEventListener('anjian:chat-history-changed', refresh);
+    const stop = agentTasks.watch(() =>
+      window.dispatchEvent(new Event('anjian:chat-history-changed')),
+    );
     window.addEventListener('focus', refresh);
     return () => {
       ++rev.current;
+      window.removeEventListener('anjian:chat-history-changed', refresh);
       window.removeEventListener('focus', refresh);
       void stop.then(
         (off) => off(),
