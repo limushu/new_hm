@@ -192,7 +192,7 @@ Object.assign(window, {
         const request = args.request as Record<string, unknown>;
         calls.push({ name, args: request });
         (args.onText as { onmessage: (e: unknown) => void }).onmessage({ type: 'ready' });
-        if (mainStatus !== 'ready') throw { code: 'main_chat_login' };
+        if (mainStatus !== 'ready') throw { code: 'model_login_required' };
         if (Reflect.get(window, 'slowWebsiteReply')) await new Promise((r) => setTimeout(r, 700));
         if (Reflect.get(window, 'rejectUpload')) throw { code: 'main_chat_upload' };
         (args.onText as { onmessage: (e: unknown) => void }).onmessage({
@@ -226,7 +226,7 @@ Object.assign(window, {
             answer: '稍后完成的原答复',
             suggestions: ['继续核对'],
           };
-        if (Reflect.get(window, 'mainInterrupted')) throw { code: 'main_chat_uncertain' };
+        if (Reflect.get(window, 'mainInterrupted')) throw { code: 'model_reply_pending' };
         const answer = String(
           Reflect.get(window, 'mainFixtureAnswer') ||
             (request.conversationId === 'fixture-main' ? '青竹' : '收到'),

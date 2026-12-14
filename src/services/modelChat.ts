@@ -139,6 +139,7 @@ export type Capabilities = {
   installed: boolean;
   history: 'messages' | 'providerSession';
   streaming: boolean;
+  backgroundTasks: boolean;
   textFiles: boolean;
   originals: boolean;
   originalExtensions: string[];

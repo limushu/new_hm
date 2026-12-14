@@ -24,7 +24,7 @@ impl ModelChat {
     pub async fn digest_planner(&self, route: &Planner) -> DriverResult<&dyn ModelDriver> {
         let driver = self.driver(&route.provider)?;
         let caps = driver.capabilities();
-        if caps.history != HistoryMode::Messages || !caps.installed {
+        if !caps.background_tasks || caps.history != HistoryMode::Messages || !caps.installed {
             return Err(err("personal_model_unavailable"));
         }
         let access = driver.access().await?;
@@ -98,6 +98,7 @@ mod tests {
                 Capabilities {
                     installed: true,
                     history: HistoryMode::Messages,
+                    background_tasks: true,
                     research_expert: None,
                     text_files: false,
                     originals: false,

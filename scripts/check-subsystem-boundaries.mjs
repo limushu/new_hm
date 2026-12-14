@@ -46,5 +46,14 @@ function checkViews(dir) {
 }
 checkViews('src/features');
 checkViews('src/components');
+// Conversation lifecycle is shared. Only a driver translates its private states into public model errors.
+for (const file of [
+  'src/features/research/useModelConversation.ts',
+  'crates/hm-application/src/model_chat/mod.rs',
+]) {
+  if (/['"]main_chat_[a-z_]+['"]/.test(readFileSync(file, 'utf8'))) {
+    problems.push(file + ' handles a provider-private chat state');
+  }
+}
 if (problems.length) throw Error(problems.join('\n'));
 console.log('Public crates and UI use the subsystem dependency boundaries.');

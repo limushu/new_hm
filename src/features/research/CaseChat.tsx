@@ -38,13 +38,13 @@ import {
   type WorkDraft,
 } from './caseAssistant';
 import {
-  chatGptPlan,
   modelChat,
   modelHistory,
   officialChat,
   type ModelStatus,
   type Connection,
 } from '../../services/modelChat';
+import { modelActions } from '../../services/modelPresentation';
 import ChatComposer from './ChatComposer';
 import ComposerModelPicker, { type ServiceOption } from './ComposerModelPicker';
 import { useContextBudget } from './ContextMeter';
@@ -413,6 +413,7 @@ export default function CaseChat({
       );
   }
   const activeQuestion = pending || chat.waitingQuestion || chat.turnIssue?.question || '';
+  const openUsage = modelActions(service.id).usage;
   const empty = !turns.length && !activeQuestion;
   const streamingAnswer = useDeferredValue(partial);
   const historyButton = navigation && (
@@ -1025,9 +1026,7 @@ export default function CaseChat({
                     more={onServices}
                     guide={() => setGuide(true)}
                     usage={
-                      service.id === 'chatgpt' && status === 'ready'
-                        ? () => void a.run(chatGptPlan.usage)
-                        : undefined
+                      openUsage && status === 'ready' ? () => void a.run(openUsage) : undefined
                     }
                     disconnect={
                       website && ['ready', 'login', 'loading'].includes(status)

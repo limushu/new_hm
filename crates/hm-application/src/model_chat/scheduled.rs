@@ -1,29 +1,40 @@
 use super::{
-    agent::CaseReader, err, history::DisplayQuestion, HistoryMode, Input, ModelChat, Question,
-    Reply, Sink,
+    agent::CaseReader, err, history::DisplayQuestion, Input, ModelChat, Question, Reply, Sink,
 };
-use crate::automations::agent_tasks::Claim;
+use crate::automations::agent_tasks::{Claim, Definition};
 use hm_runtime::platform::DriverResult;
 
 impl ModelChat {
     pub fn scheduled_providers(&self) -> Vec<&'static str> {
         self.catalog()
             .into_iter()
-            .filter_map(|(id, cap)| {
-                (cap.installed && cap.history == HistoryMode::Messages).then_some(id)
-            })
+            .filter_map(|(id, cap)| (cap.installed && cap.background_tasks).then_some(id))
             .collect()
     }
 
-    pub async fn check_scheduled_connection(
+    pub async fn validate_scheduled_task(
+        &self,
+        spec: &Definition,
+        reader: &dyn CaseReader,
+    ) -> DriverResult<()> {
+        if !spec.case_id.is_nil() {
+            reader.check_case(&spec.case_id.to_string())?;
+        }
+        self.check_scheduled_connection(&spec.provider, &spec.connection)
+            .await
+    }
+
+    async fn check_scheduled_connection(
         &self,
         provider: &str,
         connection: &str,
     ) -> DriverResult<()> {
-        if !self.scheduled_providers().contains(&provider) {
+        let driver = self.driver(provider)?;
+        let caps = driver.capabilities();
+        if !caps.installed || !caps.background_tasks {
             return Err(err("automation_model_unsupported"));
         }
-        let access = self.access(provider).await?;
+        let access = driver.access().await?;
         if access.status != "ready" || access.connection.as_deref() != Some(connection) {
             return Err(err("model_connection_required"));
         }

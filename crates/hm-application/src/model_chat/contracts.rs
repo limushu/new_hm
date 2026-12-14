@@ -11,6 +11,16 @@ pub struct FileRef {
     pub size: usize,
     pub digest: String,
 }
+impl FileRef {
+    /// The archived bytes, ownership lookup and selected representation must match the approved reference.
+    pub fn verify_current(&self, current: &Self) -> DriverResult<()> {
+        if self == current {
+            Ok(())
+        } else {
+            Err(super::err("research_attachment_changed"))
+        }
+    }
+}
 #[derive(Clone, Deserialize, Serialize, Debug, Default)]
 pub struct Question {
     pub question: String,
@@ -36,6 +46,8 @@ pub struct Capabilities {
     pub research_expert: Option<&'static str>,
     pub installed: bool,
     pub history: HistoryMode,
+    /// Can execute a new unattended turn on this device without opening an interactive login.
+    pub background_tasks: bool,
     pub text_files: bool,
     pub originals: bool,
     pub original_extensions: &'static [&'static str],

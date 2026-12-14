@@ -148,7 +148,7 @@ pub(super) fn chat_view(app: &AppHandle) -> DriverResult<OfficialPage> {
         return Ok(OfficialPage(view, Vec::new()));
     }
     *active = None;
-    existing(app).ok_or_else(|| failure("main_chat_login"))
+    existing(app).ok_or_else(|| failure("model_login_required"))
 }
 
 pub(super) fn close_alternate_chat_views(app: &AppHandle) -> DriverResult<()> {
@@ -169,14 +169,14 @@ fn profile_dir(app: &AppHandle) -> DriverResult<PathBuf> {
     app.path()
         .app_local_data_dir()
         .map(|dir| dir.join("zhihe-webview"))
-        .map_err(|_| failure("main_chat_profile"))
+        .map_err(|_| failure("model_profile_unavailable"))
 }
 const REMEMBERED: &str = "remember-login";
 
 fn remember(dir: &Path) -> DriverResult<()> {
     std::fs::File::create(dir.join(REMEMBERED))
         .map(|_| ())
-        .map_err(|_| failure("main_chat_profile"))
+        .map_err(|_| failure("model_profile_unavailable"))
 }
 
 pub(super) fn remembered_view(app: &AppHandle) -> DriverResult<Option<OfficialPage>> {
@@ -187,7 +187,7 @@ pub(super) fn remembered_view(app: &AppHandle) -> DriverResult<Option<OfficialPa
     if !dir
         .join(REMEMBERED)
         .try_exists()
-        .map_err(|_| failure("main_chat_profile"))?
+        .map_err(|_| failure("model_profile_unavailable"))?
     {
         return Ok(None);
     }
@@ -204,9 +204,9 @@ pub(super) fn document_view(
     if !dir
         .join(REMEMBERED)
         .try_exists()
-        .map_err(|_| failure("main_chat_profile"))?
+        .map_err(|_| failure("model_profile_unavailable"))?
     {
-        return Err(failure("main_chat_login"));
+        return Err(failure("model_login_required"));
     }
     if let Some(view) = app.get_webview_window(DOCUMENT_LABEL) {
         return Ok(OfficialPage(view, Vec::new()));
@@ -342,7 +342,7 @@ impl OfficialPage {
         loop {
             match self.status().await {
                 Ok("ready") => break,
-                Ok("login") => return Err(failure("main_chat_login")),
+                Ok("login") => return Err(failure("model_login_required")),
                 Err(e) if e.code != "main_chat_window" && e.code != "main_chat_layout" => {
                     return Err(e)
                 }
@@ -361,8 +361,8 @@ impl OfficialPage {
         self.visit_thread(&cid, &target).await?;
         let act = |op| self.inspect_document(op, Some(&target), Some(&source.name));
         let check = |state: &str| match state {
-            "changed" => Err(failure("main_chat_changed")),
-            "login" => Err(failure("main_chat_login")),
+            "changed" => Err(failure("model_conversation_changed")),
+            "login" => Err(failure("model_login_required")),
             "missing" => Err(failure("model_document_missing")),
             _ => Ok(()),
         };
@@ -580,7 +580,7 @@ impl OfficialPage {
                 return Err(failure(if op == "uploads" {
                     "main_chat_upload"
                 } else if matches!(op, "reply" | "anchor" | "resume") {
-                    "main_chat_uncertain"
+                    "model_reply_pending"
                 } else {
                     "main_chat_layout"
                 }));
@@ -630,10 +630,10 @@ impl OfficialPage {
                     }
                     sleep(Duration::from_millis(350)).await;
                 }
-                "login" => return Err(failure("main_chat_login")),
-                "changed" => return Err(failure("main_chat_changed")),
-                "blocked" => return Err(failure("main_chat_action")),
-                "dailyLimit" => return Err(failure("main_chat_daily_limit")),
+                "login" => return Err(failure("model_login_required")),
+                "changed" => return Err(failure("model_conversation_changed")),
+                "blocked" => return Err(failure("model_action_required")),
+                "dailyLimit" => return Err(failure("model_quota_exhausted")),
                 "failed" => return Err(failure("model_turn_ended")),
                 "oversize" => return Err(failure("research_protocol_invalid")),
                 "dirty" => return Err(failure("main_chat_dirty")),
@@ -642,7 +642,7 @@ impl OfficialPage {
                 "waiting" if Instant::now() < end => sleep(Duration::from_millis(350)).await,
                 _ => {
                     return Err(failure(if op == "reply" {
-                        "main_chat_uncertain"
+                        "model_reply_pending"
                     } else {
                         "main_chat_layout"
                     }))
@@ -660,13 +660,16 @@ impl Page for OfficialPage {
             .is_ok_and(|r| r.as_deref() == Some(request))
     }
     async fn next(&self, t: &Target<'_>) -> DriverResult<Readout> {
-        self.visit_thread(t.cid.ok_or_else(|| failure("main_chat_changed"))?, t)
-            .await?;
+        self.visit_thread(
+            t.cid.ok_or_else(|| failure("model_conversation_changed"))?,
+            t,
+        )
+        .await?;
         self.wait("next", t, 12, "next").await
     }
     async fn prepare(&mut self, t: &Target<'_>) -> DriverResult<()> {
         if self.status().await? != "ready" {
-            return Err(failure("main_chat_login"));
+            return Err(failure("model_login_required"));
         }
         if t.cid.is_none() {
             // Begin only on a fresh home composer. Never adopt an existing history from the site.
@@ -689,7 +692,7 @@ impl Page for OfficialPage {
         // This call is made exactly once, even if the callback is lost.
         match self.inspect("send", Some(t)).await {
             Ok(r) if r.state == "sent" => Ok(()),
-            Ok(r) if r.state == "dailyLimit" => Err(failure("main_chat_daily_limit")),
+            Ok(r) if r.state == "dailyLimit" => Err(failure("model_quota_exhausted")),
             // The click may already have navigated to the answer. Observe it without clicking again.
             Err(e) if e.code == "main_chat_window" || e.code == "main_chat_layout" => Ok(()),
             Ok(_) => Err(failure("model_delivery_absent")),
@@ -702,9 +705,9 @@ impl Page for OfficialPage {
     async fn claim_daily_allowance(&self, t: &Target<'_>) -> DriverResult<()> {
         match self.inspect("claimDailyAllowance", Some(t)).await {
             Ok(read) if read.state == "claimed" => Ok(()),
-            Ok(read) if read.state == "dailyLimit" => Err(failure("main_chat_daily_limit")),
+            Ok(read) if read.state == "dailyLimit" => Err(failure("model_quota_exhausted")),
             Err(e) if e.code == "main_chat_window" => Ok(()),
-            _ => Err(failure("main_chat_action")),
+            _ => Err(failure("model_action_required")),
         }
     }
     async fn resume(&self, t: &Target<'_>) -> DriverResult<()> {
@@ -731,7 +734,7 @@ impl Page for OfficialPage {
                     payload["awaitingIndex"] = r.pending_index.into();
                     sleep(Duration::from_millis(100)).await;
                 }
-                "login" => return Err(failure("main_chat_login")),
+                "login" => return Err(failure("model_login_required")),
                 _ => return Err(failure("model_choice_changed")),
             }
         }

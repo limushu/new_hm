@@ -3,8 +3,10 @@ pub use super::calendar::{Calendar, Repeat};
 #[cfg(test)]
 mod tests;
 use super::ScheduledTasks;
+use crate::model_chat::{Finish, Reply};
 use chrono::{DateTime, Utc};
 use hm_core::{Error, Result};
+use hm_runtime::platform::DriverResult;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -294,13 +296,22 @@ impl ScheduledTasks {
         )?;
         Ok(())
     }
-    pub fn finish_agent_task(
-        &mut self,
-        claim: &Claim,
-        state: &str,
-        session: Option<&str>,
-        issue: Option<&str>,
-    ) -> Result<()> {
+    pub fn finish_agent_task(&mut self, claim: &Claim, result: &DriverResult<Reply>) -> Result<()> {
+        let (state, session, issue) = match result {
+            Ok(r) if r.history_saved == Some(false) => {
+                ("failed", None, Some("model_history_unavailable"))
+            }
+            Ok(r) => {
+                let state = match r.state {
+                    Finish::Complete => "complete",
+                    Finish::Length => "length",
+                    Finish::Waiting => "waiting",
+                    Finish::Stopped => "interrupted",
+                };
+                (state, r.conversation_id.as_deref(), None)
+            }
+            Err(e) => ("failed", None, Some(e.code.as_str())),
+        };
         let tx = self.0.transaction()?;
         let changed = tx.execute(
             "UPDATE agent_runs SET state=?,session=COALESCE(?,session),issue=?

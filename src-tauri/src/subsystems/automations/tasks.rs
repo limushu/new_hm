@@ -3,7 +3,7 @@ use crate::AppState;
 use chrono::Utc;
 use hm_application::{
     automations::agent_tasks::{Claim, Definition},
-    model_chat::{agent::CaseReader, Event, Finish, ModelChat},
+    model_chat::{Event, ModelChat},
 };
 use hm_runtime::platform::DriverError;
 use serde::Deserialize;
@@ -33,15 +33,6 @@ pub enum Action {
 fn changed(app: &AppHandle) {
     let _ = app.emit("automation-tasks-changed", ());
 }
-fn validate_target(app: &AppHandle, spec: &Definition) -> Result<(), String> {
-    if !spec.case_id.is_nil() {
-        app.state::<AppState>()
-            .0
-            .check_case(&spec.case_id.to_string())
-            .map_err(|e| e.code)?;
-    }
-    Ok(())
-}
 async fn execute(app: &AppHandle, owner: &str, claim: Claim) -> Result<(), String> {
     changed(app);
     let model = app.state::<ModelChat>();
@@ -66,25 +57,9 @@ async fn execute(app: &AppHandle, owner: &str, claim: Claim) -> Result<(), Strin
         Ok(()) => model.run_scheduled(&claim, &workspace.0, &guard).await,
         Err(e) => Err(e),
     };
-    let (state, session, issue) = match &result {
-        Ok(r) if r.history_saved == Some(false) => {
-            ("failed", None, Some("model_history_unavailable"))
-        }
-        Ok(r) => (
-            match r.state {
-                Finish::Complete => "complete",
-                Finish::Length => "length",
-                Finish::Waiting => "waiting",
-                Finish::Stopped => "interrupted",
-            },
-            r.conversation_id.as_deref(),
-            None,
-        ),
-        Err(e) => ("failed", None, Some(e.code.as_str())),
-    };
     app.state::<Automations>()
         .lock()?
-        .finish_agent_task(&claim, state, session, issue)
+        .finish_agent_task(&claim, &result)
         .map_err(|e| e.to_string())?;
     changed(app);
     Ok(())
@@ -130,9 +105,8 @@ pub async fn automation_tasks(window: WebviewWindow, request: Action) -> Result<
             .agent_runs(&owner, &id)
             .map_err(|e| e.to_string())?)),
         Action::Save { id, spec } => {
-            validate_target(app, &spec)?;
             app.state::<ModelChat>()
-                .check_scheduled_connection(&spec.provider, &spec.connection)
+                .validate_scheduled_task(&spec, &app.state::<AppState>().0)
                 .await
                 .map_err(|e| e.code)?;
             if workspace_owner(app)? != owner {

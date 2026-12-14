@@ -27,6 +27,7 @@ impl ModelDriver for Completions {
             research_expert: None,
             installed: self.app.state::<ModelCredentials>().0.installed(),
             history: HistoryMode::Messages,
+            background_tasks: true,
             text_files: true,
             originals: self.provider == ModelProvider::Openai,
             original_extensions: if self.provider == ModelProvider::Openai {

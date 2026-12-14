@@ -174,9 +174,7 @@ pub fn messages_for_case(
                 return Err(error("research_attachment_invalid"));
             }
             let (meta, b) = file(store, case_id, &chosen.id, originals)?;
-            if &meta != chosen {
-                return Err(error("research_attachment_changed"));
-            }
+            chosen.verify_current(&meta)?;
             all_bytes += b.len();
             if all_bytes > MAX_WIRE {
                 return Err(error("research_attachment_large"));

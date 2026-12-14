@@ -241,6 +241,7 @@ impl ModelDriver for ChatGpt {
         Capabilities {
             installed: true,
             history: HistoryMode::Messages,
+            background_tasks: true,
             text_files: true,
             streaming: true,
             originals: false,

@@ -1,7 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
   modelChat,
-  chatGptPlan,
   modelHistory,
   type Connection,
   type Decision,
@@ -9,6 +8,7 @@ import {
   type ModelStatus,
 } from '../../services/modelChat';
 import { errorMessage, isOperationError } from '../../services/errors';
+import { modelActions } from '../../services/modelPresentation';
 import { archiveChatDocument } from './chatDocuments';
 import {
   recentChat,
@@ -140,11 +140,12 @@ export function useModelConversation({
       clearTimeout(timer);
       try {
         let a = await modelChat.status(service.id);
+        const refreshWindow = modelActions(service.id).refreshWindow;
         if (
           a.status === 'ready' &&
           a.connection === service.profile &&
           !a.windowTokens &&
-          service.id === 'chatgpt' &&
+          refreshWindow &&
           !checkedCatalog
         ) {
           checkedCatalog = true;
@@ -153,9 +154,7 @@ export function useModelConversation({
             setConnectionError('');
           }
           try {
-            const saved = await chatGptPlan.settings();
-            if (live && saved.catalogMetadataCurrent === false) {
-              await chatGptPlan.models();
+            if (live && (await refreshWindow())) {
               a = await modelChat.status(service.id);
             }
           } catch {
@@ -171,7 +170,7 @@ export function useModelConversation({
       } catch (error) {
         if (live) {
           setStatus('loading');
-          if (isOperationError(error) && error.code === 'main_chat_profile')
+          if (isOperationError(error) && error.code === 'model_profile_unavailable')
             setConnectionError(errorMessage(error));
         }
       }
@@ -400,7 +399,7 @@ export function useModelConversation({
         }
       }
     } catch (e) {
-      const dailyLimit = isOperationError(e) && e.code === 'main_chat_daily_limit';
+      const dailyLimit = isOperationError(e) && e.code === 'model_quota_exhausted';
       const missing =
         dailyLimit ||
         (isOperationError(e) &&
@@ -408,13 +407,12 @@ export function useModelConversation({
             'model_reply_unavailable',
             'model_delivery_absent',
             'model_turn_ended',
-            'main_chat_action',
+            'model_action_required',
           ].includes(e.code));
       if (
-        website &&
         handle &&
         isOperationError(e) &&
-        ['main_chat_changed', 'model_turn_pending'].includes(e.code)
+        ['model_conversation_changed', 'model_turn_pending'].includes(e.code)
       )
         setReconcile(true);
       const definitelyUnsent =
@@ -425,7 +423,7 @@ export function useModelConversation({
       }
       const hasPartialTurn = !!received.trim() && (!accepted || missing);
       if (hasPartialTurn) replace([...turns, turn(received, 'interrupted')]);
-      if (website && isOperationError(e) && e.code === 'main_chat_login') setStatus('login');
+      if (isOperationError(e) && e.code === 'model_login_required') setStatus('login');
       if (missing) {
         setToCollect(undefined);
         if (!turns.length) {
@@ -451,7 +449,7 @@ export function useModelConversation({
         !missing &&
         !rref.stopped &&
         isOperationError(e) &&
-        e.code === 'main_chat_uncertain' &&
+        e.code === 'model_reply_pending' &&
         attempts.current < 4
       ) {
         return;
