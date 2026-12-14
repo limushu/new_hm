@@ -1,6 +1,6 @@
 # 案笺功能地图与使用指南
 
-Windows 1.10.24。从案件助手的模型菜单打开「能力与工具」，或在设置中打开「功能地图与使用指南」。点「版本与计划」可按版本查看需求、交付范围和验收条件。
+Windows 1.10.25。从案件助手的模型菜单打开「能力与工具」，或在设置中打开「功能地图与使用指南」。点「版本与计划」可按版本查看需求、交付范围和验收条件。了解后续设计可阅读[案笺 Agent 总体架构评审稿](https://github.com/limushu/new_hm/blob/5d328d71f9ef17a092106d6e25382cefb2b05e6b/docs/design/agent-architecture.md)和[查卷与证据示例](https://github.com/limushu/new_hm/blob/5d328d71f9ef17a092106d6e25382cefb2b05e6b/docs/design/case-agent-flow.md)。
 
 在「设置 → 模型与服务 → 管理模型连接」可以查看本机服务、当前模型与连接状态。选择 ChatGPT 可管理套餐账号和本机代理，选择 DeepSeek 或 OpenAI API 可读取可用模型。智合的主站账号和数字员工授权各有独立入口。在案件对话中打开输入框右侧的模型菜单，点「连接设置」，会直接进入对应服务。
 
