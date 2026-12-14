@@ -9,6 +9,44 @@ import {
 import { composeAssistantText, type ContextPart } from './caseAssistant';
 import './context-meter.css';
 
+function StepReceipts({ steps }: { steps: ContextBudget['lastSteps'] }) {
+  if (!steps?.length) return null;
+  return (
+    <details className="ca-meter-steps">
+      <summary>上轮实际请求 · {steps.length} 步</summary>
+      {steps.map((step, index) => (
+        <section key={index}>
+          <strong>
+            第 {index + 1} 步 · {step.delegated ? '研究专家' : '主办模型'}
+          </strong>
+          <p>
+            {step.providerSession
+              ? '服务端维护历史'
+              : `带入历史 ${step.includedTurns} 轮，省略 ${step.omittedTurns} 轮`}
+          </p>
+          <p>
+            本机文字 {number.format(step.inputBytes + step.historyBytes)} 字节
+            {step.toolTurns > 0 && `，含 ${step.toolTurns} 轮工具交互`}
+          </p>
+          {step.files.map((file, i) => (
+            <p key={i}>
+              {file.name} <code>{file.version}</code>
+            </p>
+          ))}
+          {step.usage && (
+            <small>
+              模型回执 · 输入 {number.format(step.usage.inputTokens)}
+              {step.usage.outputTokens != null &&
+                ' / 输出 ' + number.format(step.usage.outputTokens)}{' '}
+              tokens
+            </small>
+          )}
+        </section>
+      ))}
+    </details>
+  );
+}
+
 export function useContextBudget(
   caseId: string,
   service: Connection,
@@ -104,7 +142,7 @@ export default function ContextMeter({
   const { anchor, popup } = usePopover(open, close, 310);
   const id = useId();
   const web = budget?.mode === 'providerSession';
-  const model = web ? null : budget?.lastModel;
+  const model = budget?.lastModel;
   const total =
     model?.totalTokens ??
     (model?.outputTokens != null ? model.inputTokens + model.outputTokens : undefined);
@@ -119,6 +157,7 @@ export default function ContextMeter({
         : undefined;
   const local = (budget?.inputBytes ?? 0) + (budget?.historyBytes ?? 0);
   const showLocal = !!budget && (!model || hasDraft);
+  const over = !!budget && local > budget.limitBytes;
   const label = showLocal ? '本机 ' + share(local, budget.limitBytes) : (modelLabel ?? '读取中');
   const fill = showLocal
     ? (100 * local) / budget.limitBytes
@@ -132,6 +171,7 @@ export default function ContextMeter({
         className="ca-meter-toggle"
         aria-label={'模型上下文，' + label}
         title="查看模型上下文"
+        data-over={over || undefined}
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => setOpen(!open)}
@@ -161,7 +201,7 @@ export default function ContextMeter({
           {model ? (
             <>
               <div className="ca-meter-stat">
-                <span>上一轮模型实测</span>
+                <span>上轮最后一次模型回执</span>
                 <b>{modelLabel}</b>
               </div>
               <small>
@@ -174,23 +214,25 @@ export default function ContextMeter({
                 {limit ? '窗口容量 ' + number.format(limit) + ' tokens' : '服务未提供窗口容量'}
                 {measured && ' · 当时剩余 ' + number.format(Math.max(0, limit - total)) + ' tokens'}
               </p>
-              <p>
-                用量来自上一轮回执，窗口容量来自对应模型的回执、目录或已知规格。当前草稿计入下方本机预算。
-              </p>
+              <p>窗口容量按模型回执或已知规格显示。草稿另计。</p>
             </>
           ) : (
             <p>
               {web
-                ? '智合网页连接未提供模型 token 用量或窗口容量。'
+                ? '此连接由服务端维护历史，未返回模型用量。'
                 : limit
                   ? '模型窗口 ' + number.format(limit) + ' tokens，等待首份用量回执。'
-                  : '服务暂未返回模型用量；下方为本机当前准备发送的内容。'}
+                  : '服务暂未返回模型用量。'}
             </p>
           )}
+          {budget && <StepReceipts steps={budget.lastSteps} />}
           {pending && <p>本轮处理中，完成后更新读数。</p>}
           {budget && (
             <section className="ca-meter-local">
               <strong>本机发送预算</strong>
+              {budget.specialized && (
+                <p>仅预估草稿。研究委托和原件审阅分步计算，完成后可查看实际请求。</p>
+              )}
               <progress
                 aria-label="本机发送预算"
                 value={Math.min(local, budget.limitBytes)}
@@ -203,6 +245,19 @@ export default function ContextMeter({
                 本轮输入 {number.format(budget.inputBytes)} 字节 · 带入历史{' '}
                 {number.format(budget.historyBytes)} 字节
               </p>
+              {budget.toolBytes > 0 && (
+                <p>其中工具说明与台账 {number.format(budget.toolBytes)} 字节</p>
+              )}
+              {budget.fileTextBytes > 0 && (
+                <p>其中文本附件 {number.format(budget.fileTextBytes)} 字节</p>
+              )}
+              {!budget.specialized && (
+                <p>
+                  {budget.directoryBytes > 0
+                    ? '其中功能索引 ' + number.format(budget.directoryBytes) + ' 字节'
+                    : '已优先保留问题和引用，省略功能索引。'}
+                </p>
+              )}
               {!web && (
                 <p>
                   带入最近 {budget.includedTurns} 轮

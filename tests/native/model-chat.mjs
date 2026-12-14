@@ -51,8 +51,13 @@ const loopback = createServer(async (req, res) => {
     const last = payload.messages.at(-1).content;
     let answer = prompts.length === 1 ? '收到青竹' : '青竹';
     answer = longReview.reply(last) ?? answer;
-    if (last.includes('自动化验收：核对凭证'))
-      answer = payload.model === 'fixture-task' ? '核对完成' : '运行模型不匹配';
+    if (last.includes('自动化验收：核对凭证') && payload.model === 'fixture-task') {
+      if (last.includes('本案未完成待办按计划日期排列') && last.includes('核对示例借条与转账材料'))
+        answer = '核对完成，已查阅本案未完成待办。';
+      else if (last.includes('"tool":"tasks"'))
+        answer = JSON.stringify({ tool: 'tasks', offset: 0 });
+      else answer = '没有找到本案任务。';
+    }
     if (
       last.includes('ClawBot 能做什么') &&
       last.includes('自动化任务 → 微信提醒') &&
@@ -474,6 +479,8 @@ try {
   await expect(breakdown).toContainText('256 输入 + 14 输出 tokens');
   await expect(breakdown.getByRole('progressbar', { name: '本机发送预算' })).toBeVisible();
   await expect(breakdown).toContainText('带入最近 2 轮');
+  await breakdown.getByText('上轮实际请求 · 1 步').click();
+  await expect(breakdown.getByText('带入历史 1 轮，省略 0 轮')).toBeVisible();
   await page.keyboard.press('Escape');
   assert.equal(prompts.length, 2);
   assert.deepEqual(
@@ -582,6 +589,14 @@ try {
   );
   assert.equal(latest.steps[2].source.id, material);
   assert.equal(latest.steps[2].source.offset, 2400);
+  assert.match(latest.steps[2].source.version, /^[a-f0-9]{12}$/);
+  await reopened.getByRole('button', { name: /模型上下文，270 tokens/ }).click();
+  const meter = reopened.getByRole('region', { name: '上下文用量明细' });
+  await meter.getByText('上轮实际请求 · 4 步').click();
+  await expect(meter.locator('.ca-meter-steps section').last()).toContainText(
+    latest.steps[2].source.version,
+  );
+  await page.keyboard.press('Escape');
   assert.equal(latest.question, '查阅本机摘录并核对末尾代号');
   await trail
     .getByRole('button', { name: /本机摘录.md/ })

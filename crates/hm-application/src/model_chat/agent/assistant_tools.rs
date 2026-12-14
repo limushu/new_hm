@@ -1,6 +1,5 @@
 use super::*;
 
-pub(in crate::model_chat) const REGISTER_GUIDE: &str = r#"已获准查阅本工作区的在办案件台账。需要案件简报、进展、风险或到期事项时先调用 {"tool":"case_register","offset":0}，按 next_offset 翻页。以工具实际返回为事实，优先列出临期和逾期事项，区分待办日期和法定期限，标明未核实的风险及未覆盖的案件。"#;
 pub(in crate::model_chat) fn wechat_guidance(
     intent: super::super::WechatIntent,
 ) -> Option<&'static str> {
@@ -9,11 +8,10 @@ pub(in crate::model_chat) fn wechat_guidance(
         WechatIntent::Describe => {
             Some("用户提及微信。如询问产品功能，请按案笺功能索引说明入口和条件。本轮无需拟稿。")
         }
-        WechatIntent::Draft => Some(WECHAT_GUIDE),
+        WechatIntent::Draft => Some(&WECHAT_GUIDE),
         WechatIntent::None => None,
     }
 }
-pub(in crate::model_chat) const WECHAT_GUIDE: &str = r#"案笺提供给本人的微信消息草稿工具。用户要求发送消息、问候或简报时，整理完正文后只返回 {"tool":"draft_wechat","text":"待发送的完整正文"}。用户会在案笺核对收件人和正文并确认发送。不可自行声称已发送。"#;
 pub(in crate::model_chat) const TOOL_QUESTION: &str =
     "普通问题直接回答。只向本轮提供的工具申请操作。\n用户问题\n";
 
@@ -55,7 +53,7 @@ impl Run {
         }
         let mut guidance = String::new();
         if register {
-            guidance.push_str(REGISTER_GUIDE);
+            guidance.push_str(&REGISTER_GUIDE);
             guidance.push('\n');
         }
         if let Some(guide) = channel_guide {
@@ -76,6 +74,9 @@ impl Run {
         reader: &dyn CaseReader,
         case: &str,
     ) -> DriverResult<Step> {
+        if !self.grants().permits(&Tool::CaseRegister { offset: 0 }) {
+            return Err(err("agent_case_read_disabled"));
+        }
         let (step, content) = register_context(reader, case)?;
         self.calls.push(Tool::CaseRegister { offset: 0 });
         self.steps.push(step.clone());

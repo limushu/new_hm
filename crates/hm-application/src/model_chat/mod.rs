@@ -44,6 +44,8 @@ struct Thread {
     earlier_turns: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_usage: Option<context::ModelUsage>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    last_steps: Vec<context::StepContext>,
     touched: u64,
 }
 struct Pending {
@@ -393,6 +395,7 @@ impl ModelChat {
                     past: incoming.history.clone(),
                     earlier_turns: Some(0),
                     last_usage: None,
+                    last_steps: vec![],
                     touched: 0,
                 },
             };
@@ -466,6 +469,7 @@ impl ModelChat {
             .as_ref()
             .unwrap_or(&incoming.request_id);
         let mut job = existing_job.unwrap_or_else(|| jobs::Job {
+            contexts: vec![],
             guidance: if review.is_none() && requested_expert.is_none() {
                 agent::capabilities::Scope::new(
                     incoming.case_agent,
@@ -608,6 +612,7 @@ impl ModelChat {
         }));
         thread.cursor = out.cursor;
         thread.last_usage = out.usage;
+        thread.last_steps = job.contexts;
         if cap.history == HistoryMode::Messages {
             thread.past.push(Past {
                 input: incoming.input,

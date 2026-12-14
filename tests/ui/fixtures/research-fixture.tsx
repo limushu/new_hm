@@ -96,7 +96,26 @@ Object.assign(window, {
         return {
           mode: web ? 'providerSession' : 'messages',
           limitBytes: web ? 32768 : 131072,
-          inputBytes: draft.textBytes,
+          inputBytes: draft.textBytes + (web ? 0 : 320),
+          directoryBytes: web ? 0 : 320,
+          toolBytes: 0,
+          fileTextBytes: 0,
+          specialized: false,
+          lastSteps: previous
+            ? [
+                {
+                  delegated: false,
+                  providerSession: false,
+                  includedTurns: 0,
+                  omittedTurns: 0,
+                  toolTurns: 0,
+                  inputBytes: 330,
+                  historyBytes: 0,
+                  files: [],
+                  usage: { inputTokens: 480, outputTokens: 160 },
+                },
+              ]
+            : [],
           historyBytes: previous ? 36 : 0,
           includedTurns: previous ? 1 : 0,
           omittedTurns: 0,

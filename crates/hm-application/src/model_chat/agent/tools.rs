@@ -97,6 +97,26 @@ fn observe(
             );
             Ok(result)
         }
+        Tool::Tasks { offset } => {
+            let page = store
+                .case_pending_tasks(case, *offset)
+                .map_err(core_error)?;
+            let date = chrono::Local::now().date_naive();
+            let mut result = Observation::notice(
+                "查阅本案待办",
+                &format!(
+                    "本页 {} 项未完成待办{}",
+                    page.tasks.len(),
+                    if page.next_offset.is_some() {
+                        "，还有下一页"
+                    } else {
+                        ""
+                    }
+                ),
+            );
+            result.text=format!("本机日期 {date}。本案未完成待办按计划日期排列，空日期表示未安排。计划日期不能推定为法定期限。\n{}",serde_json::to_string(&page).map_err(|_|super::err("research_protocol_invalid"))?);
+            Ok(result)
+        }
         Tool::Timeline => {
             let timeline = case_tools::run(store, case, case_tools::CaseTool::Timeline)?;
             let mut result =
@@ -197,7 +217,9 @@ fn observe(
                     "已到文末".into()
                 }
             );
+            use sha2::{Digest, Sha256};
             result.step.source = Some(Source {
+                version: format!("{:x}", Sha256::digest(body.as_bytes()))[..12].to_owned(),
                 id: file.id.clone(),
                 name: item.name,
                 offset: *offset,
@@ -205,5 +227,56 @@ fn observe(
             });
             Ok(result)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn pending_tasks_are_scoped_before_paging_and_skip_completed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("case.db")).unwrap();
+        let first = uuid::Uuid::new_v4().to_string();
+        let other = uuid::Uuid::new_v4().to_string();
+        store.seed_example(&first).unwrap();
+        store.seed_example(&other).unwrap();
+        for (task, _) in store.outstanding_tasks().unwrap() {
+            store.toggle_task(&task.id, true).unwrap();
+        }
+        let add = |id: &str, title: &str, date: Option<String>| {
+            store
+                .add_task(hm_core::AddTask {
+                    case_id: id.into(),
+                    title: title.into(),
+                    due_date: date,
+                })
+                .unwrap()
+        };
+        add(&other, "外案", None);
+        let done = add(&first, "已完成", None);
+        store.toggle_task(&done, true).unwrap();
+        add(&first, "未安排时间", None);
+        for day in (1..=10).rev() {
+            add(
+                &first,
+                &format!("事项{day:02}"),
+                Some(format!("2026-12-{day:02}")),
+            );
+        }
+        let read = |offset| {
+            observe(&store, &first, &Tool::Tasks { offset }, &[])
+                .unwrap()
+                .text
+        };
+        let page = read(0);
+        assert!(page.find("事项01").unwrap() < page.find("事项10").unwrap());
+        assert!(!page.contains("未安排时间"));
+        assert!(page.contains(r#""next_offset":10"#));
+        let last = read(10);
+        assert!(last.contains("未安排时间"));
+        assert!(!last.contains("已完成") && !last.contains("外案"));
+        assert!(last.contains(r#""next_offset":null"#));
+        assert!(read(usize::MAX).contains(r#""tasks":[]"#));
     }
 }

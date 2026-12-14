@@ -488,6 +488,9 @@ for (const theme of ['light', 'dark']) {
       const question = turn.locator('.ca-question');
       const answer = turn.locator('.ca-answer-bubble');
       await expect(answer).toHaveCSS('border-top-style', 'solid');
+      await expect(question).toHaveCSS('font-size', '14px');
+      await expect(answer.locator('.ca-answer')).toHaveCSS('font-size', '14px');
+      expect((await turn.boundingBox())!.height).toBeLessThan(180);
       await expect(question).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
       expect((await answer.boundingBox())!.x).toBeLessThan((await question.boundingBox())!.x);
     }
@@ -495,7 +498,7 @@ for (const theme of ['light', 'dark']) {
   });
 }
 
-test('模型配置从本案进入对应服务，可返回目录查看连接并用已存密钥选模型', async ({ page }, info) => {
+test('模型配置从本案进入对应服务，切换供应商保持草稿并用已存密钥选模型', async ({ page }, info) => {
   await page.setViewportSize({ width: 1100, height: 650 });
   await page.goto('/tests/ui/fixtures/research.html');
   await page.getByRole('button', { name: '案件助手', exact: true }).click();
@@ -507,7 +510,14 @@ test('模型配置从本案进入对应服务，可返回目录查看连接并�
   await switcher.getByRole('button', { name: 'DeepSeek' }).click();
   await expect(page.getByRole('dialog', { name: 'DeepSeek', exact: true })).toBeVisible();
   await switcher.getByRole('button', { name: '智合', exact: true }).click();
-  await page.getByRole('button', { name: '所有服务' }).click();
+  await switcher.getByRole('button', { name: 'OpenAI API' }).click();
+  const draft = page.getByLabel('API 密钥', { exact: true });
+  await draft.fill('fixture-key');
+  await switcher.getByRole('button', { name: '智合', exact: true }).click();
+  await switcher.getByRole('button', { name: 'OpenAI API' }).click();
+  await expect(draft).toHaveValue('fixture-key');
+  await expect(draft).toHaveAttribute('type', 'password');
+  await page.evaluate(() => (document.documentElement.dataset.theme = 'light'));
   const directory = page.locator('.model-settings-dialog');
   await expect(directory.getByRole('region', { name: '主办模型' }).getByRole('button')).toHaveCount(
     4,
@@ -516,7 +526,14 @@ test('模型配置从本案进入对应服务，可返回目录查看连接并�
     2,
   );
   await directory.screenshot({ path: info.outputPath('model-settings.png') });
-  await directory.getByRole('button', { name: /DeepSeek.*已连接/ }).click();
+  await switcher.getByRole('button', { name: 'DeepSeek' }).click();
+  await expect(switcher.getByRole('button', { name: 'DeepSeek' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.setViewportSize({ width: 390, height: 760 });
+  await expect.poll(() => directory.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  await page.setViewportSize({ width: 1100, height: 650 });
   const editor = page.getByRole('dialog', { name: 'DeepSeek', exact: true });
   await expect(editor.getByLabel('API 密钥')).toHaveValue('');
   await editor.getByRole('button', { name: '读取可用模型' }).click();
@@ -570,8 +587,12 @@ test('在输入框切换服务保留草稿，模型窗口与正在编辑的预�
   await deep.getByLabel('继续追问').fill('后续草稿');
   await deep.getByRole('button', { name: /模型上下文，本机/ }).click();
   const breakdown = page.getByRole('region', { name: '上下文用量明细' });
-  await expect(breakdown).toContainText('上一轮模型实测8%');
+  await expect(breakdown).toContainText('上轮最后一次模型回执8%');
   await expect(breakdown).toContainText('窗口容量 8,000 tokens');
+  await expect(breakdown).toContainText('其中功能索引 320 字节');
+  await breakdown.getByText('上轮实际请求 · 1 步').click();
+  await expect(breakdown.getByText('带入历史 0 轮，省略 0 轮')).toBeVisible();
+  await expect(breakdown).toContainText('带入最近 1 轮');
   await expect(breakdown.getByRole('progressbar', { name: '本机发送预算' })).toBeVisible();
 });
 test('侧栏可引用、改名、取消删除及确认回收，当前草稿保持一致', async ({ page }) => {
