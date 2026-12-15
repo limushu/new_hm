@@ -139,6 +139,14 @@ pub struct Interaction {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct PermissionView {
+    /// Present only on host-created, staged reads. Choices are the exact
+    /// excerpts the user can share. No locator or driver credentials here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub preview: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remember_minutes: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

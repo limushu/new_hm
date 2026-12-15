@@ -638,6 +638,48 @@ for (const [label, index] of [
   });
 }
 
+test('新来源先授权检索再预览多选，问题和未选名称不混入确认回执', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 434, height: 760 });
+  await page.goto('/tests/ui/fixtures/research.html?newUser');
+  await page.evaluate(() => {
+    Reflect.set(window, 'stagedScenario', true);
+  });
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
+  await chat.getByLabel('普通对话问题').fill('检索文件夹里的合同');
+  await chat.getByRole('button', { name: '发送给DeepSeek' }).click();
+  const panel = chat.locator('.ca-turn-choice');
+  await expect(panel).toContainText('检索词「合同」');
+  await expect(panel.locator('input')).toHaveCount(0);
+  await panel.getByRole('button', { name: '允许并预览' }).click();
+  await expect(panel).toContainText('列出 3 项，未读取正文');
+  const submit = panel.getByRole('button', { name: /提供选中项/ });
+  await expect(submit).toBeDisabled();
+  await panel.getByRole('checkbox', { name: '提供第 3 项' }).check();
+  await panel.getByRole('checkbox', { name: '提供第 1 项' }).check();
+  await expect(submit).toContainText('2');
+  expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(
+    await panel
+      .locator('.ca-share-row')
+      .first()
+      .evaluate((row) => {
+        const button = row.querySelector('input')!.getBoundingClientRect();
+        const label = row.querySelector('span')!.getBoundingClientRect();
+        return button.right < label.left && Math.abs(button.y - label.y) < 8;
+      }),
+  ).toBe(true);
+  await panel.screenshot({ path: testInfo.outputPath('staged-approval.png') });
+  await submit.click();
+  await expect(chat.locator('.ca-answer-bubble')).toContainText('第二段');
+  const sends = await page.evaluate(() =>
+    Reflect.get(window, 'researchCalls').filter((c: { name: string }) => c.name === 'model_send'),
+  );
+  expect(sends).toHaveLength(3);
+  expect(sends[1].args.decision).toEqual({ id: 'find-sources', selected: [0] });
+  expect(sends[2].args.decision).toEqual({ id: 'choose-sources', selected: [1, 3] });
+  expect(JSON.stringify(sends[2])).not.toContain('隐私记录');
+});
 test('助手起草、审核、保存、引用指定版本和停用技能都由用户控制', async ({ page }) => {
   await page.setViewportSize({ width: 420, height: 740 });
   await page.goto('/tests/ui/fixtures/research.html?newUser');

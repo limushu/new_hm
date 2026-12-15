@@ -44,12 +44,17 @@ pub(crate) fn setup(app: &AppHandle) {
         .state::<hm_core::StorageLocation>()
         .data_directory
         .join("assistant-history.sqlite3");
-    let manifest = app.state::<crate::platforms::NativeDrivers>().manifest();
-    app.manage(
-        ModelChat::new(drivers)
-            .with_manifest(&manifest)
-            .with_history(path),
-    );
+    let native = app.state::<crate::platforms::NativeDrivers>();
+    let chat = ModelChat::new(drivers)
+        .with_manifest(&native.manifest())
+        .with_history(path);
+    #[cfg(windows)]
+    let chat = chat
+        .with_source(crate::platforms::LocalSource(
+            native.local_filesystem.clone(),
+        ))
+        .with_source(sources::wikisource::Wikisource);
+    app.manage(chat);
 }
 #[tauri::command(async)]
 pub fn case_assistant_tool(
@@ -86,11 +91,12 @@ pub fn model_pending_turn(
     conversation_id: Option<String>,
 ) -> DriverResult<Option<PendingTurn>> {
     local(&window)?;
-    window.state::<ModelChat>().pending_turn(
+    window.state::<ModelChat>().pending_for_owner(
         case_id,
         provider,
         connection,
         conversation_id.as_deref(),
+        || super::sync::workspace_owner(window.app_handle()),
     )
 }
 #[tauri::command]

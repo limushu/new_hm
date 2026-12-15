@@ -95,6 +95,9 @@ export type ReadLease = {
 export type ReadPermissions = { action: 'list' } | { action: 'revoke'; id: string };
 export type Interaction = {
   permission?: {
+    purpose?: string;
+    preview?: string[];
+    summary?: string;
     model?: string;
     rememberMinutes?: number;
     capability: string;
@@ -119,7 +122,14 @@ export type AgentStep = {
   );
   label: string;
   detail: string;
-  source: { id: string; name: string; offset: number; quote: string } | null;
+  source: {
+    id: string;
+    name: string;
+    offset: number;
+    quote: string;
+    version?: string;
+    origin?: string;
+  } | null;
 };
 export type PendingTurn = {
   requestId: string;

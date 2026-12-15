@@ -22,9 +22,41 @@
 .ca-permissions [role='alert'] {
   color: var(--danger);
 }
+.ca-read-preview {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+.case-assistant .ca-share-row {
+  color: var(--text);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  cursor: pointer;
+  font-size: var(--text-sm);
+}
+.ca-share-row > span {
+  white-space: pre-wrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ca-share-row:has(:checked) {
+  border-color: var(--accent-text);
+}
+.case-assistant .ca-share-row input[type='checkbox'],
+.case-assistant .ca-remember input[type='checkbox'] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-block-start: 3px;
+  accent-color: var(--accent);
+}
 .ca-permission-heading,
 .ca-permissions h3,
-.ca-remember {
+.case-assistant .ca-remember {
   display: flex;
   gap: 8px;
   align-items: center;
@@ -47,15 +79,9 @@
 .ca-permission-rule button {
   flex: none;
 }
-.ca-remember {
+.case-assistant .ca-remember {
   cursor: pointer;
   padding-top: 4px;
-}
-.ca-remember input {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  accent-color: var(--accent);
 }
 .ca-choice-footer [role='status'] button {
   color: var(--accent-text);

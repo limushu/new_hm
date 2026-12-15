@@ -5,7 +5,7 @@ use agent::extensions::{Capability, Context, Offer, Proposal};
 use serde_json::Value;
 use std::sync::atomic::AtomicUsize;
 
-fn method(steps: &str) -> Draft {
+pub(super) fn method(steps: &str) -> Draft {
     Draft {
         name: "比对".into(),
         description: "对照两份资料".into(),
@@ -15,7 +15,7 @@ fn method(steps: &str) -> Draft {
         dependencies: vec![],
     }
 }
-fn save(base: Option<Base>, personal: bool, draft: Draft) -> Action {
+pub(super) fn save(base: Option<Base>, personal: bool, draft: Draft) -> Action {
     Action::Save {
         base,
         personal,

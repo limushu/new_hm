@@ -124,9 +124,17 @@ pub(super) fn requestable(
     })
 }
 pub(super) fn requests(scope: Scope, has_case: bool) -> String {
+    request_schemas(scope, has_case, &[])
+}
+pub(super) fn request_schemas(scope: Scope, has_case: bool, excluded: &[String]) -> String {
     CATALOG
         .iter()
         .filter(|entry| entry.requestable(scope, has_case))
+        .filter(|entry| {
+            !excluded
+                .iter()
+                .any(|key| key == entry.grant.key() || key == entry.grant.label())
+        })
         .map(|entry| {
             format!(
                 "{} {}",

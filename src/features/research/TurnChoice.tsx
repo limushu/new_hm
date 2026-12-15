@@ -55,21 +55,47 @@ export default function TurnChoice({
   }
 
   if (choice.permission) {
-    const { operation, target, provider, model, rememberMinutes } = choice.permission;
+    const { operation, target, provider, model, rememberMinutes, purpose, preview, summary } =
+      choice.permission;
+    const staged = !!preview?.length;
     return (
       <section className="ca-turn-choice" aria-labelledby={groupId} aria-busy={submitting}>
         <header className="ca-choice-heading ca-choice-content ca-permission">
           <div className="ca-choice-title">
             <ShieldCheck size={17} />
             <h3 ref={title} id={groupId} tabIndex={-1}>
-              {operation}
+              {staged ? '选择提供给模型的资料' : operation}
             </h3>
           </div>
-          <span>{target}</span>
-          <small>
-            允许后将读取结果交给当前模型（{provider}）{model ? ' · ' + model : ''}
-            ，仅用于回答本次提问。不会修改文件。
-          </small>
+          <span>{staged ? operation + ' · ' + target : target}</span>
+          {staged ? (
+            <>
+              <small>
+                {summary}。仅勾选内容会交给当前模型（{provider}）{model ? ' · ' + model : ''}。
+              </small>
+              <div className="ca-read-preview">
+                {preview.map((text, i) => (
+                  <label key={i} className="ca-share-row">
+                    <input
+                      type="checkbox"
+                      aria-label={'提供第 ' + (i + 1) + ' 项'}
+                      checked={selected.includes(i + 1)}
+                      disabled={disabled}
+                      onChange={() => toggle(i + 1)}
+                    />
+                    <span>{text}</span>
+                  </label>
+                ))}
+              </div>
+            </>
+          ) : purpose ? (
+            <small>{purpose}</small>
+          ) : (
+            <small>
+              允许后将读取结果交给当前模型（{provider}）{model ? ' · ' + model : ''}
+              ，仅用于回答本次提问。不会修改文件。
+            </small>
+          )}
           {!!rememberMinutes && (
             <label className="ca-remember">
               <input
@@ -103,18 +129,29 @@ export default function TurnChoice({
               <Button
                 variant="ghost"
                 disabled={disabled}
-                onClick={() => respond({ id: choice.id, selected: [1] })}
+                onClick={() => respond({ id: choice.id, selected: [staged ? 0 : 1] })}
               >
-                拒绝
+                {staged ? '不提供' : '拒绝'}
               </Button>
               <Button
                 variant="primary"
-                disabled={disabled}
+                disabled={disabled || (staged && !selected.length)}
                 onClick={() =>
-                  respond({ id: choice.id, selected: [remember && rememberMinutes ? 2 : 0] })
+                  respond({
+                    id: choice.id,
+                    selected: staged
+                      ? [...selected].sort((a, b) => a - b)
+                      : [remember && rememberMinutes ? 2 : 0],
+                  })
                 }
               >
-                {remember && rememberMinutes ? `允许 ${rememberMinutes} 分钟` : '仅允许这一次'}
+                {staged
+                  ? `提供选中项${selected.length ? ' · ' + selected.length : ''}`
+                  : purpose
+                    ? '允许并预览'
+                    : remember && rememberMinutes
+                      ? `允许 ${rememberMinutes} 分钟`
+                      : '仅允许这一次'}
               </Button>
             </>
           )}

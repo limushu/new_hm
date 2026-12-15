@@ -430,6 +430,35 @@ Object.assign(window, {
         }
         if ((payload.decision as { selected: number[] } | undefined)?.selected[0] === 2)
           Reflect.set(window, 'temporaryRead', true);
+        const selection = payload.decision as { id: string; selected: number[] } | undefined;
+        if (Reflect.get(window, 'stagedScenario') && selection?.id !== 'choose-sources') {
+          const preview =
+            selection?.id === 'find-sources'
+              ? ['R1 · 条款模板.docx', 'R2 · 隐私记录.docx', 'R3 · 客户提供的版本.docx']
+              : undefined;
+          return {
+            state: 'waiting',
+            answer: '',
+            conversationId: 'fixture-api',
+            interaction: {
+              id: preview ? 'choose-sources' : 'find-sources',
+              prompt: '本机检索',
+              multiple: !!preview,
+              options: preview ? ['不提供', ...preview] : ['仅允许这一次', '拒绝'],
+              permission: {
+                provider: 'DeepSeek',
+                model: 'model-test',
+                version: 1,
+                capability: 'source.directory',
+                operation: '检索本机目录',
+                target: '检索词「合同」',
+                purpose: '先在本机预览，勾选后才会交给模型。',
+                preview,
+                summary: preview ? '列出 3 项，未读取正文' : undefined,
+              },
+            },
+          };
+        }
         if (Reflect.get(window, 'permissionScenario') && !payload.decision) {
           return {
             state: 'waiting',

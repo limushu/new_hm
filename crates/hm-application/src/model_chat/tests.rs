@@ -2,6 +2,7 @@ use super::*;
 mod memory_scope;
 mod permissions;
 mod skills;
+mod source_access;
 mod switching;
 mod task_runtime;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -379,8 +380,10 @@ impl ModelDriver for Fake {
                     cursor: None,
                 });
             }
-            let answer = if self.id == "policy-test" && t.input.question.ends_with("总结对照方法")
-            {
+            let staged = source_access::script(self.id, &t.input.question);
+            let answer = if let Some(action) = staged.as_deref() {
+                action
+            } else if self.id == "policy-test" && t.input.question.ends_with("总结对照方法") {
                 r#"{"tool":"extension","name":"skill.draft","input":{"name":"对照方法","description":"比较差异","instructions":"步骤机密7921","outcome":"列出两份依据"}}"#
             } else if self.id == "policy-test" && t.input.question.ends_with("比较差异") {
                 r#"{"tool":"extension","name":"skill.load","input":{"index":1}}"#
@@ -808,16 +811,23 @@ async fn pending_interaction_survives_restart_is_scoped_and_does_not_resubmit() 
     assert_eq!(waiting.state, Finish::Waiting);
     let app = make();
     let pending = app
-        .pending_turn(CASE.into(), "interactive".into(), "p".into(), Some(&id))
+        .pending_for_owner(
+            CASE.into(),
+            "interactive".into(),
+            "p".into(),
+            Some(&id),
+            || Ok("workspace-owner".into()),
+        )
         .unwrap()
         .unwrap();
     assert_eq!(pending.text, "我的提问");
     assert!(app
-        .pending_turn(
+        .pending_for_owner(
             uuid::Uuid::new_v4().to_string(),
             "interactive".into(),
             "p".into(),
-            Some(&id)
+            Some(&id),
+            || Ok("workspace-owner".into())
         )
         .unwrap()
         .is_none());
@@ -857,7 +867,13 @@ async fn pending_interaction_survives_restart_is_scoped_and_does_not_resubmit() 
     drop(app);
     let app = make();
     let resumed = app
-        .pending_turn(CASE.into(), "interactive".into(), "p".into(), Some(&id))
+        .pending_for_owner(
+            CASE.into(),
+            "interactive".into(),
+            "p".into(),
+            Some(&id),
+            || Ok("workspace-owner".into()),
+        )
         .unwrap()
         .unwrap();
     assert!(resumed.interaction.is_none());
@@ -876,7 +892,13 @@ async fn pending_interaction_survives_restart_is_scoped_and_does_not_resubmit() 
         matches!(make().send(alternate,&sink).await,Err(e) if e.code=="model_reply_unavailable")
     );
     assert!(make()
-        .pending_turn(CASE.into(), "interactive".into(), "p".into(), Some(&id))
+        .pending_for_owner(
+            CASE.into(),
+            "interactive".into(),
+            "p".into(),
+            Some(&id),
+            || Ok("workspace-owner".into())
+        )
         .unwrap()
         .is_none());
     assert!(matches!(make().send(input,&sink).await,Err(e) if e.code=="model_request_repeated"));
@@ -908,7 +930,13 @@ async fn old_submitted_form_is_collected_without_asking_the_user_to_choose_again
     ).unwrap();
     let app = make();
     let pending = app
-        .pending_turn(CASE.into(), "interactive".into(), "p".into(), Some(&id))
+        .pending_for_owner(
+            CASE.into(),
+            "interactive".into(),
+            "p".into(),
+            Some(&id),
+            || Ok("workspace-owner".into()),
+        )
         .unwrap()
         .unwrap();
     assert!(pending.interaction.is_none());

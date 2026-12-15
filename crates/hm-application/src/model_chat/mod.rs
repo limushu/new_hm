@@ -13,6 +13,7 @@ mod jobs;
 pub mod memory;
 mod scheduled;
 pub mod skills;
+pub mod sources;
 mod switching;
 pub use switching::SwitchModel;
 pub(crate) mod task_runtime;
@@ -543,9 +544,15 @@ impl ModelChat {
             Some(_) => return Err(err("agent_skill_unavailable")),
             None => None,
         };
+        let destination = access
+            .model
+            .as_deref()
+            .or(thread.model.as_deref())
+            .unwrap_or_default();
         let mut job = existing_job.unwrap_or_else(|| jobs::Job {
             contexts: vec![],
             notes,
+            continuation_guidance: false,
             guidance: if review.is_none() && requested_expert.is_none() {
                 thread.guidance(
                     cap.history,
@@ -582,7 +589,7 @@ impl ModelChat {
                 );
                 run.allow_case_reads = incoming.case_agent;
                 if incoming.interactive {
-                    run.enable_interactive(&incoming.input, discovery);
+                    run.enable_interactive(&incoming.input, discovery, destination);
                 }
                 run.review_sections = review_sections;
                 if let Some(route) = delegated {
@@ -617,11 +624,7 @@ impl ModelChat {
             checkpoint: String::new(),
         });
         let runner = agent::TurnRunner {
-            model: access
-                .model
-                .as_deref()
-                .or(thread.model.as_deref())
-                .unwrap_or_default(),
+            model: destination,
             chat: self,
             driver,
             thread: &thread,

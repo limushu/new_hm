@@ -33,6 +33,8 @@ pub(super) struct Job {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub guidance: String,
     #[serde(default)]
+    pub continuation_guidance: bool,
+    #[serde(default)]
     pub notes: super::memory::Snapshot,
     #[serde(default)]
     pub tool_owner: Option<String>,
@@ -140,6 +142,7 @@ impl ModelChat {
             contexts: vec![],
             notes: Default::default(),
             guidance: String::new(),
+            continuation_guidance: false,
             tool_owner: None,
             agent: None,
             view: PendingTurn {
@@ -197,23 +200,33 @@ impl ModelChat {
             .cloned())
     }
 
-    pub fn pending_turn(
+    /// A staged result may contain material not yet shared, so validate
+    /// the signed-in owner before it reaches any renderer, even on recovery.
+    pub fn pending_for_owner(
         &self,
         case: String,
         provider: String,
         connection: String,
         session: Option<&str>,
+        owner: impl FnOnce() -> DriverResult<String>,
     ) -> DriverResult<Option<PendingTurn>> {
-        Ok(self
-            .job(
-                &Scope {
-                    case_id: case,
-                    provider,
-                    connection,
-                },
-                session,
-            )?
-            .map(|job| job.view))
+        let Some(job) = self.job(
+            &Scope {
+                case_id: case,
+                provider,
+                connection,
+            },
+            session,
+        )?
+        else {
+            return Ok(None);
+        };
+        if let Some(expected) = job.tool_owner.as_deref() {
+            if expected != owner()? {
+                return Err(err("sync_account_changed"));
+            }
+        }
+        Ok(Some(job.view))
     }
 
     pub(super) fn record_job(&self, thread: &Thread, job: &Job, durable: bool) -> DriverResult<()> {
@@ -295,10 +308,11 @@ impl Job {
         use std::borrow::Cow;
         let input = self.agent.as_ref().map_or(&self.input, |r| &r.input);
         if self.guidance.is_empty()
-            || self
-                .agent
-                .as_ref()
-                .is_some_and(|r| r.request != self.view.request_id)
+            || (!self.continuation_guidance
+                && self
+                    .agent
+                    .as_ref()
+                    .is_some_and(|r| r.request != self.view.request_id))
         {
             return Cow::Borrowed(input);
         }

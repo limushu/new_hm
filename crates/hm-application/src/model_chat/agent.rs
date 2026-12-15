@@ -63,6 +63,10 @@ pub enum Tool {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Source {
+    /// None means a scoped case material. External source ids are temporary
+    /// observation handles and must never be opened as material ids.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
     pub id: String,
     pub name: String,
     pub offset: usize,
@@ -165,18 +169,27 @@ impl TurnRunner<'_> {
                 });
             }
             if job.checkpoint.is_empty() || job.awaiting_permission() {
-                job.check_leases(self.chat)?;
+                job.check_leases(self.chat, self.model)?;
             }
             if job.awaiting_permission() {
                 let Some(choice) = decision.take() else {
                     return job.permission_prompt();
                 };
-                let step = job.resolve_permission(
-                    permissions::Authorization::Decision(choice),
-                    self.model,
-                    self.reader,
-                    self.chat,
-                )?;
+                let Some(step) = job
+                    .resolve_permission(
+                        permissions::Authorization::Decision(choice),
+                        self.model,
+                        self.reader,
+                        self.chat,
+                    )
+                    .await?
+                else {
+                    if *cancel.borrow() {
+                        continue;
+                    }
+                    (self.events)(Event::Submitted(job.view.conversation_id.clone()))?;
+                    return job.permission_prompt();
+                };
                 self.chat.record_job(self.thread, job, self.durable)?;
                 (self.events)(Event::Step(Box::new(step)))?;
                 (self.events)(Event::Submitted(job.view.conversation_id.clone()))?;
@@ -242,8 +255,17 @@ impl TurnRunner<'_> {
                     manifest.bytes = 0;
                 }
             }
-            if job.checkpoint.is_empty() && !required.fit_directory(mode, &job.guidance) {
-                job.guidance.clear();
+            if job.checkpoint.is_empty() {
+                if let Some(run) = agent.filter(|r| r.request != job.view.request_id) {
+                    // Rebuild from this turn's pinned host inventory, never replay
+                    // old provider transcripts or a newly installed capability.
+                    job.guidance = run.continuation(&job.scope);
+                    job.continuation_guidance = true;
+                }
+                let bytes = super::context::plan(mode, &[], tools, required);
+                if bytes.input_bytes.saturating_add(job.guidance.len()) > bytes.limit_bytes {
+                    job.guidance.clear();
+                }
             }
             let selected = decision.take();
             let latest = std::sync::Mutex::new(None::<super::jobs::Job>);
@@ -350,10 +372,8 @@ impl TurnRunner<'_> {
                     {
                         receipt.add_reference(&target.name, &target.digest);
                     }
-                    if matches!(run.calls.last(), Some(Tool::Read { .. })) {
-                        if let Some(source) = run.steps.last().and_then(|s| s.source.as_ref()) {
-                            receipt.add_reference(&source.name, &source.version);
-                        }
+                    if let Some(source) = run.steps.last().and_then(|s| s.source.as_ref()) {
+                        receipt.add_reference(&source.name, &source.version);
                     }
                 }
                 job.contexts.push(receipt);
@@ -467,6 +487,7 @@ impl TurnRunner<'_> {
                             label: label.into(),
                             detail: target.name.clone(),
                             source: Some(Source {
+                                origin: None,
                                 id: target.id.clone(),
                                 name: target.name.clone(),
                                 offset: 0,
@@ -613,12 +634,15 @@ impl TurnRunner<'_> {
                 )? {
                     permissions::Plan::Request => {
                         if let Some(id) = job.remembered(self.chat, self.model)? {
-                            let step = job.resolve_permission(
-                                permissions::Authorization::Remembered(id),
-                                self.model,
-                                self.reader,
-                                self.chat,
-                            )?;
+                            let step = job
+                                .resolve_permission(
+                                    permissions::Authorization::Remembered(id),
+                                    self.model,
+                                    self.reader,
+                                    self.chat,
+                                )
+                                .await?
+                                .ok_or_else(|| err("model_choice_changed"))?;
                             self.chat.record_job(self.thread, job, self.durable)?;
                             (self.events)(Event::Step(Box::new(step)))?;
                             (self.events)(Event::Submitted(job.view.conversation_id.clone()))?;

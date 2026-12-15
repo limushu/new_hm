@@ -45,14 +45,56 @@ impl Discovery {
     pub(in crate::model_chat) fn offered(&self, id: &str) -> bool {
         self.0.contains_key(id)
     }
+    pub(super) fn retain_candidates(
+        &mut self,
+        name: &str,
+        approved: &[&Candidate],
+    ) -> DriverResult<()> {
+        let entry = self
+            .0
+            .get_mut(name)
+            .ok_or_else(|| err("model_choice_changed"))?;
+        let saved = entry
+            .private
+            .as_object_mut()
+            .ok_or_else(|| err("model_choice_changed"))?;
+        for row in approved {
+            if let Some(reference) = row.locator.get("reference").and_then(Value::as_str) {
+                saved
+                    .entry(reference)
+                    .or_insert_with(|| row.locator.clone());
+            }
+        }
+        Ok(())
+    }
     pub(in crate::model_chat) fn guidance(&self) -> String {
+        self.guidance_excluding(&[])
+    }
+    pub(super) fn guidance_excluding(&self, excluded: &[String]) -> String {
         self.0
-            .values()
-            .map(|x| format!("{}\n", x.guidance))
+            .iter()
+            .filter(|(name, _)| !excluded.contains(name))
+            .map(|(_, x)| format!("{}\n", x.guidance))
             .collect()
     }
 }
+/// Nothing returned by an inspection reaches a model until separately selected.
+/// The host displays text verbatim. A locator exists only in the private job.
+#[derive(Clone, Serialize, Deserialize)]
+pub(in crate::model_chat) struct Candidate {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<super::Source>,
+    pub text: String,
+    pub locator: Value,
+}
+#[derive(Clone, Serialize, Deserialize)]
+pub(in crate::model_chat) struct Inspection {
+    pub summary: String,
+    pub rows: Vec<Candidate>,
+}
+
 pub(in crate::model_chat) enum Proposal {
+    Inspect { target: String, purpose: String },
     Read { target: String },
     Draft(Box<Step>),
 }
@@ -61,6 +103,9 @@ pub(in crate::model_chat) trait Capability: Send + Sync {
     fn title(&self) -> &'static str;
     fn offer(&self, ctx: &Context<'_>) -> DriverResult<Option<Offer>>;
     fn propose(&self, input: &Value, offer: &Offer) -> DriverResult<Proposal>;
+    fn inspect(&self, _input: &Value, _offer: &Offer) -> DriverResult<Inspection> {
+        Err(err("permission_denied"))
+    }
     fn read(
         &self,
         _ctx: &Context<'_>,
@@ -133,11 +178,47 @@ impl Registry {
         let policy = cap.policy();
         if !matches!(
             (policy.effect, &plan),
-            (Effect::Propose, Proposal::Draft(_)) | (Effect::Read, Proposal::Read { .. })
+            (Effect::Propose, Proposal::Draft(_))
+                | (
+                    Effect::Read,
+                    Proposal::Read { .. } | Proposal::Inspect { .. }
+                )
         ) {
             return Err(err("permission_denied"));
         }
         Ok((policy, cap.title(), plan))
+    }
+    pub(super) async fn inspect(
+        &self,
+        discovery: &Discovery,
+        name: &str,
+        input: &Value,
+    ) -> DriverResult<Inspection> {
+        let (cap, offer) = self.resolve(discovery, name)?;
+        if cap.policy().effect != Effect::Read {
+            return Err(err("permission_denied"));
+        }
+        let cap = self
+            .0
+            .get(name)
+            .cloned()
+            .ok_or_else(|| err("model_choice_changed"))?;
+        let offer = offer.clone();
+        let input = input.clone();
+        let result = tokio::task::spawn_blocking(move || cap.inspect(&input, &offer))
+            .await
+            .map_err(|_| err("research_interrupted"))??;
+        if result.rows.len() > 40
+            || result.summary.len() > 1024
+            || result
+                .rows
+                .iter()
+                .any(|row| row.text.trim().is_empty() || row.text.len() > 10_000)
+            || result.rows.iter().map(|r| r.text.len()).sum::<usize>() > 16_384
+        {
+            return Err(err("research_protocol_invalid"));
+        }
+        Ok(result)
     }
     pub(super) fn read(
         &self,

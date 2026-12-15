@@ -243,6 +243,7 @@ fn observe(
             );
             use sha2::{Digest, Sha256};
             result.step.source = Some(Source {
+                origin: None,
                 version: format!("{:x}", Sha256::digest(body.as_bytes()))[..12].to_owned(),
                 id: file.id.clone(),
                 name: item.name,
