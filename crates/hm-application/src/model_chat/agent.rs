@@ -6,6 +6,7 @@ pub use assistant_tools::MessageDraft;
 pub(super) use assistant_tools::{register_context, wechat_guidance, TOOL_QUESTION};
 pub(super) mod capabilities;
 mod registry;
+pub use registry::{tool_catalog, ToolInfo};
 pub(super) use registry::{PROMPT_PREFIX, REGISTER_GUIDE, WECHAT_GUIDE};
 mod review_sections;
 pub(crate) use review_sections::ReviewSections;

@@ -54,6 +54,17 @@ impl ModelChat {
         // Profiles can change between creating a schedule and its wake-up.
         self.check_scheduled_connection(&spec.provider, &spec.connection, spec.model.as_deref())
             .await?;
+        let mut conversation_id = claim.session.clone();
+        if let (Some(session), Some(history)) = (&conversation_id, &self.history) {
+            if history.route_changed(
+                session,
+                &spec.case_id.to_string(),
+                &spec.provider,
+                &spec.connection,
+            )? {
+                conversation_id = None;
+            }
+        }
         let request = Input {
             tool_owner: Some(owner.to_owned()),
             workspace_read: spec.workspace_read,
@@ -64,7 +75,7 @@ impl ModelChat {
             provider: spec.provider.clone(),
             connection: spec.connection.clone(),
             request_id: claim.id.clone(),
-            conversation_id: claim.session.clone(),
+            conversation_id,
             input: Question {
                 question: if spec.wechat_binding.is_some() {
                     format!("本任务已授权将最终答复发送到本人微信。请生成可直接发送的正文，由案笺办理投递。\n{}",spec.prompt)

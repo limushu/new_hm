@@ -22,6 +22,7 @@ impl Grant {
 }
 
 struct Definition {
+    title: &'static str,
     policy: Policy,
     example: Tool,
     grant: Grant,
@@ -32,48 +33,56 @@ static CATALOG: LazyLock<Vec<Definition>> = LazyLock::new(|| {
     use Grant::*;
     vec![
         Definition {
+            title: "搜索和列出材料",
             policy: Policy::v1("case.materials", Effect::Read),
             example: Tool::Materials { query: String::new(), offset: 0 },
             grant: CaseRead,
             description: "按文件名查找或列出本案材料，用 offset 翻页。",
         },
         Definition {
+            title: "分段阅读材料原文",
             policy: Policy::v1("case.read", Effect::Read),
             example: Tool::Read { material: "M1".into(), offset: 0 },
             grant: CaseRead,
             description: "阅读本轮目录返回的材料编号，offset 是 Unicode 字符偏移。",
         },
         Definition {
+            title: "查看案件脉络",
             policy: Policy::v1("case.timeline", Effect::Read),
             example: Tool::Timeline,
             grant: CaseRead,
             description: "查本案时间线。",
         },
         Definition {
+            title: "查看案件概况",
             policy: Policy::v1("case.overview", Effect::Read),
             example: Tool::Overview,
             grant: CaseRead,
             description: "查本案概况。",
         },
         Definition {
+            title: "查看当事人及立场",
             policy: Policy::v1("case.parties", Effect::Read),
             example: Tool::Parties { offset: 0 },
             grant: CaseRead,
             description: "查本案当事人名称和我方、对方关系，按 next_offset 翻页。",
         },
         Definition {
+            title: "查看未完成待办",
             policy: Policy::v1("case.tasks", Effect::Read),
             example: Tool::Tasks { offset: 0 },
             grant: CaseRead,
             description: "查本案未完成待办，按 next_offset 翻页。计划日期不代表法定期限。",
         },
         Definition {
+            title: "查询在办案件台账",
             policy: Policy::v1("register.active", Effect::Read),
             example: Tool::CaseRegister { offset: 0 },
             grant: RegisterRead,
             description: "已获准查阅本工作区的在办案件台账。需要案件简报、进展、风险或到期事项时先查台账，按 next_offset 翻页。优先列临期和逾期事项，区分待办日期和法定期限，标明未核实风险及未覆盖的案件。",
         },
         Definition {
+            title: "拟写发给本人的微信消息",
             policy: Policy::v1("inbox.draft", Effect::Propose),
             example: Tool::DraftWechat { text: "待发送的完整正文".into() },
             grant: WechatDraft,
@@ -81,6 +90,45 @@ static CATALOG: LazyLock<Vec<Definition>> = LazyLock::new(|| {
         },
     ]
 });
+
+/// Names only. Describing a capability does not disclose a tool schema or grant access.
+pub(super) fn tool_names() -> String {
+    CATALOG
+        .iter()
+        .filter(|entry| entry.policy.model_callable())
+        .map(|entry| entry.title)
+        .collect::<Vec<_>>()
+        .join("、")
+}
+
+/// Read-only discovery for the local guide. This preview never issues a grant.
+#[derive(serde::Serialize)]
+pub struct ToolInfo {
+    id: &'static str,
+    title: &'static str,
+    grant: &'static str,
+    proposal: bool,
+    available: bool,
+}
+
+pub fn tool_catalog(
+    case_read: bool,
+    register: bool,
+    wechat: super::super::WechatIntent,
+) -> Vec<ToolInfo> {
+    let scope = Scope::new(case_read, register, wechat);
+    CATALOG
+        .iter()
+        .filter(|entry| entry.policy.model_callable())
+        .map(|entry| ToolInfo {
+            id: entry.policy.name,
+            title: entry.title,
+            grant: entry.grant.label(),
+            proposal: entry.policy.effect == Effect::Propose,
+            available: scope.permits(&entry.example),
+        })
+        .collect()
+}
 
 impl Scope {
     pub(super) fn discover(self) -> Vec<Grant> {
@@ -169,6 +217,12 @@ mod tests {
                 );
             }
         }
+        let plain = tool_catalog(false, false, WechatIntent::Describe);
+        assert!(plain.iter().all(|t| !t.available && !t.title.is_empty()));
+        let all = tool_catalog(true, true, WechatIntent::Draft);
+        assert_eq!(all.len(), names.len());
+        assert!(all.iter().all(|t| t.available && names.contains(t.id)));
+        assert_eq!(all.iter().filter(|t| t.proposal).count(), 1);
         assert!(serde_json::from_str::<Tool>(r#"{"tool":"tasks","case_id":"other"}"#).is_err());
         assert!(serde_json::from_str::<Tool>(r#"{"tool":"send_wechat"}"#).is_err());
     }

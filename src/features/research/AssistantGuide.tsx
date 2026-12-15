@@ -1,18 +1,73 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import versions from '../../../docs/design/case-agent-version-map.md?raw';
 import Dialog from '../../components/Dialog';
 import AssistantAnswer from './AssistantAnswer';
 import guide from '../../../docs/case-assistant-guide.md?raw';
 import { findCapabilities } from './caseCapabilities';
 
+import { modelChat, type ToolInfo, type ToolScope } from '../../services/modelChat';
+import { errorMessage } from '../../services/errors';
+
+function ToolDirectory({ scope }: { scope?: ToolScope }) {
+  const [tools, setTools] = useState<ToolInfo[]>();
+  const [error, setError] = useState('');
+  const { caseRead = false, register = false, wechat } = scope ?? {};
+  useEffect(() => {
+    let live = true;
+    setError('');
+    setTools(undefined);
+    void modelChat.tools({ caseRead, register, wechat }).then(
+      (entries) => {
+        if (live) setTools(entries);
+      },
+      (reason) => {
+        if (live) setError(errorMessage(reason));
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [caseRead, register, wechat]);
+  if (error) return <p role="alert">{error}</p>;
+  if (!tools) return <p role="status">正在读取工具…</p>;
+  return (
+    <article className="privacy-policy capability-directory" tabIndex={0}>
+      <h3>内置工具 · {tools.length} 项</h3>
+      <p>
+        {scope
+          ? '按当前草稿预览普通问答的可申请范围。发送时会重新核对权限。'
+          : '在对话中打开此页，可以查看当前草稿允许申请的工具。'}
+      </p>
+      {tools.map((tool) => (
+        <section key={tool.id}>
+          <h3>{tool.title}</h3>
+          <span>
+            {tool.grant} · {tool.proposal ? '仅拟稿' : '只读'}
+            {scope && (tool.available ? ' · 可申请' : ' · 本轮未开放')}
+          </span>
+        </section>
+      ))}
+      <p>
+        开启「可查阅本案」可读取本案信息。跨案查询需授权在办台账。明确要求发给本人微信时可拟稿。
+      </p>
+      <p>
+        交互对话中的微信发送、Word
+        原件批注和修订需另行确认。智合研究通过专家委托执行。功能索引还包含需你亲自操作的功能。
+      </p>
+    </article>
+  );
+}
+
 export default function AssistantGuide({
+  scope,
   close,
   initialQuery = '',
 }: {
+  scope?: ToolScope;
   close: () => void;
   initialQuery?: string;
 }) {
-  const [page, setPage] = useState<'guide' | 'versions' | 'directory'>(
+  const [page, setPage] = useState<'guide' | 'versions' | 'directory' | 'tools'>(
     initialQuery ? 'directory' : 'guide',
   );
   const [query, setQuery] = useState(initialQuery);
@@ -28,6 +83,9 @@ export default function AssistantGuide({
         >
           功能索引
         </button>
+        <button type="button" aria-pressed={page === 'tools'} onClick={() => setPage('tools')}>
+          内置工具
+        </button>
         <button type="button" aria-pressed={page === 'guide'} onClick={() => setPage('guide')}>
           使用指南
         </button>
@@ -39,7 +97,9 @@ export default function AssistantGuide({
           版本与计划
         </button>
       </div>
-      {page === 'directory' ? (
+      {page === 'tools' ? (
+        <ToolDirectory scope={scope} />
+      ) : page === 'directory' ? (
         <>
           <input
             type="search"

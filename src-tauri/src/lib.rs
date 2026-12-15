@@ -331,8 +331,10 @@ pub fn run() {
             subsystems::sync::sync_tick,
             subsystems::sync::sync_apply_pending,
             subsystems::sync::sync_resolve,
+            subsystems::model_chat::model_tool_catalog,
             subsystems::model_chat::model_catalog,
             subsystems::model_chat::model_choices,
+            subsystems::model_chat::model_switch,
             #[cfg(windows)]
             subsystems::model_chat::chatgpt::chatgpt_settings,
             #[cfg(windows)]

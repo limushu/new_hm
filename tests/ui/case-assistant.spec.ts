@@ -364,17 +364,30 @@ test('助手在桌面、手机和深浅主题保持输入框可见', async ({ pa
     await page.evaluate((theme) => {
       document.documentElement.dataset.theme = theme;
     }, theme);
-    const box = await chat.getByRole('button', { name: '发送给智合' }).boundingBox();
-    const suggestion = await chat.getByRole('button', { name: /梳理案件争点/ }).boundingBox();
-    const composer = await chat.locator('.ca-composer').boundingBox();
-    expect(suggestion).not.toBeNull();
-    expect(composer).not.toBeNull();
-    expect(suggestion!.y).toBeGreaterThanOrEqual(composer!.y + composer!.height - 1);
-    expect(box).not.toBeNull();
-    expect(box!.x).toBeGreaterThanOrEqual(0);
-    expect(box!.x + box!.width).toBeLessThanOrEqual(w);
-    expect(box!.y + box!.height).toBeLessThanOrEqual(h);
-    expect(await chat.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await expect(chat.getByRole('button', { name: '发送给智合' })).toBeVisible();
+    await expect(chat.getByRole('button', { name: /梳理案件争点/ })).toBeVisible();
+    // Compare one frame. Separate browser round trips can straddle a resize or font load.
+    const layout = await chat.evaluate(async (el) => {
+      await document.fonts.ready;
+      await new Promise(requestAnimationFrame);
+      const send = el.querySelector('.ca-send')!.getBoundingClientRect();
+      const composer = el.querySelector('.ca-composer')!.getBoundingClientRect();
+      const starters = [...el.querySelectorAll('.ca-starters button')];
+      return {
+        gap: Math.min(...starters.map((b) => b.getBoundingClientRect().top)) - composer.bottom,
+        left: send.left,
+        right: send.right,
+        top: send.top,
+        bottom: send.bottom,
+        overflow: el.scrollWidth - el.clientWidth,
+      };
+    });
+    expect(layout.gap).toBeGreaterThanOrEqual(-1);
+    expect(layout.left).toBeGreaterThanOrEqual(0);
+    expect(layout.top).toBeGreaterThanOrEqual(0);
+    expect(layout.right).toBeLessThanOrEqual(w);
+    expect(layout.bottom).toBeLessThanOrEqual(h);
+    expect(layout.overflow).toBeLessThanOrEqual(1);
     if (process.env.CASE_ASSISTANT_PREVIEWS && w !== 320) {
       await page.evaluate(() => {
         const el = document.querySelector('.ca-case-name');

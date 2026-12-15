@@ -272,6 +272,8 @@ export const operationMessages: Record<string, string> = {
   document_export_failed: '导出未完成，请检查目标位置后重试',
   import_limit_exceeded: '单次最多添加500个文件',
   preview_format_unsupported: '此文件请使用系统应用打开',
+  file_chooser_unavailable: '系统未能打开应用选择窗口，请用“打开所在目录”在文件夹中选择应用',
+  shell_path_unsupported: '系统无法使用此文件路径，请将副本导出到较短的路径再打开',
   external_format_unsupported: '此类型请先导出副本，再自行选择打开方式',
   recording_target_missing: '缺少录音归属',
   recording_target_invalid: '录音归属无效',

@@ -90,16 +90,17 @@ impl HistoryStore {
 impl Receipts {
     pub(crate) fn get(&self, scope: RequestScope<'_>) -> rusqlite::Result<Option<Receipt>> {
         let mut stmt = self.0.prepare_cached(
-            "WITH evidence(session, phase) AS (
-               SELECT session_id, state FROM turns WHERE request_id=?1
+            "WITH evidence(session, phase, seq) AS (
+               SELECT session_id, state, seq FROM turns WHERE request_id=?1
                UNION ALL
                SELECT session_id, CASE WHEN json_extract(data,'$.view.interaction') IS NULL
-                        THEN 'receiving' ELSE 'waiting' END
+                        THEN 'receiving' ELSE 'waiting' END, NULL
                FROM assistant_jobs WHERE request_id=?1 AND json_extract(data,'$.tool_owner')=?2
              )
              SELECT s.id, e.phase FROM evidence e JOIN sessions s ON s.id=e.session
+             LEFT JOIN turn_routes r ON r.seq=e.seq
              LEFT JOIN assistant_attempts a ON a.attempt_id=?1
-             WHERE s.case_id=?3 AND s.provider=?4 AND s.connection=?5
+             WHERE s.case_id=?3 AND COALESCE(r.provider,s.provider)=?4 AND COALESCE(r.connection,s.connection)=?5
                AND (?6 IS NULL OR s.id=?6)
                AND ((a.request_id=?1 AND a.owner=?2 AND a.session_id=s.id
                      AND a.case_id=?3 AND a.provider=?4 AND a.connection=?5)

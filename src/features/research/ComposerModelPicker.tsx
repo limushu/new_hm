@@ -8,6 +8,7 @@ export type ServiceOption = {
   id: string;
   name: string;
   fixed?: string;
+  connection?: string;
   model: string;
   disabled: boolean;
 };
@@ -20,8 +21,8 @@ type Props = {
   ready: boolean;
   disabled: boolean;
   select: (id: string) => void;
-  modelChoices?: (provider: string) => Promise<{ id: string; name: string }[]>;
-  chooseModel: (provider: string, id: string) => Promise<void>;
+  modelChoices?: (provider: string) => Promise<{ id: string; name: string; connection?: string }[]>;
+  chooseModel: (provider: string, id: string, connection?: string) => Promise<void>;
   manage: () => void;
   more?: () => void;
   guide: () => void;
@@ -30,7 +31,9 @@ type Props = {
 };
 export default function ComposerModelPicker(p: Props) {
   const [open, setOpen] = useState(false);
-  const [models, setModels] = useState<{ id: string; name: string }[] | null>(null);
+  const [models, setModels] = useState<{ id: string; name: string; connection?: string }[] | null>(
+    null,
+  );
   const [group, setGroup] = useState<string>();
   const [loading, setLoading] = useState(false);
   const action = useAction();
@@ -160,7 +163,8 @@ export default function ComposerModelPicker(p: Props) {
                         aria-pressed={active && display === m.id}
                         onClick={() =>
                           void action.run(async () => {
-                            if (!active || display !== m.id) await p.chooseModel(o.id, m.id);
+                            if (!active || display !== m.id)
+                              await p.chooseModel(o.id, m.id, m.connection);
                             perform();
                           })
                         }

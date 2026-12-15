@@ -38,8 +38,47 @@ impl LocalFilesystemDriver for DesktopPlatform {
             .transpose()
     }
 }
+
+#[test]
+#[cfg(windows)]
+fn shell_accepts_the_exact_validated_document() {
+    let path = std::env::temp_dir().join(format!("案笺 原件 {}.docx", uuid::Uuid::new_v4()));
+    std::fs::write(&path, b"mock-end").unwrap();
+    let canonical = path.canonicalize().unwrap();
+    let native = shell_path(&canonical).unwrap();
+    assert!(!native.as_os_str().to_string_lossy().starts_with(r"\\?\"));
+    assert_eq!(native.canonicalize().unwrap(), canonical);
+    assert_eq!(std::fs::read(&native).unwrap(), b"mock-end");
+    std::fs::remove_file(&path).unwrap();
+}
+// Only adapt an already validated path at the shell boundary. Win32 shell
+// APIs reject the verbatim drive paths returned by std::fs::canonicalize.
+#[cfg(windows)]
+fn shell_path(path: &Path) -> DriverResult<std::borrow::Cow<'_, Path>> {
+    use std::path::{Component, Prefix};
+    let candidate = match path.components().next() {
+        Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::VerbatimUNC(_, _)) => {
+            use std::os::windows::ffi::{OsStrExt, OsStringExt};
+            let unc = r"\\"
+                .encode_utf16()
+                .chain(path.as_os_str().encode_wide().skip(8))
+                .collect::<Vec<_>>();
+            std::borrow::Cow::Owned(PathBuf::from(std::ffi::OsString::from_wide(&unc)))
+        }
+        _ => std::borrow::Cow::Borrowed(dunce::simplified(path)),
+    };
+    if candidate.as_os_str().to_string_lossy().starts_with(r"\\?\") {
+        return Err(DriverError::invalid_state("shell_path_unsupported"));
+    }
+    if candidate.as_ref() != path && candidate.canonicalize().as_deref().ok() != Some(path) {
+        return Err(DriverError::invalid_state("shell_path_unsupported"));
+    }
+    Ok(candidate)
+}
 impl ExternalOpenDriver for DesktopPlatform {
     fn reveal_file(&self, path: &Path) -> DriverResult<()> {
+        #[cfg(windows)]
+        let path = shell_path(path)?;
         self.0
             .opener()
             .reveal_item_in_dir(path)
@@ -60,7 +99,11 @@ impl ExternalOpenDriver for DesktopPlatform {
             .map_err(DriverError::io)?;
         // The Windows chooser must run on an STA. Keep the file buffer and owner window alive until it closes.
         let owner = parent.0 as usize;
-        let file: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let file: Vec<u16> = shell_path(path)?
+            .as_os_str()
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
         std::thread::Builder::new()
             .name("open-with-dialog".into())
             .spawn(move || {
@@ -79,13 +122,15 @@ impl ExternalOpenDriver for DesktopPlatform {
                 if result >= 0 || result as u32 == 0x800704c7 {
                     Ok(())
                 } else {
-                    Err(DriverError::io(std::io::Error::from_raw_os_error(result)))
+                    Err(DriverError::invalid_state("file_chooser_unavailable"))
                 }
             })?
             .join()
             .map_err(|_| DriverError::invalid_state("window_unavailable"))?
     }
     fn open_file(&self, path: &Path) -> DriverResult<()> {
+        #[cfg(windows)]
+        let path = shell_path(path)?;
         self.0
             .opener()
             .open_path(path.to_string_lossy().as_ref(), None::<&str>)

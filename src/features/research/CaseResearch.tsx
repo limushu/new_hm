@@ -162,6 +162,14 @@ export default function CaseResearch({
         revision: (prev.revision ?? 0) + 1,
         // Historical connections can pin an automation model. New topics use the active profile.
       })),
+    continueSession: (sessionId, target, historicalConnection) => {
+      const next = chatProvider(target);
+      if (next) setProvider(next);
+      choseService.current = true;
+      setMainDraft(target === officialChat.id);
+      setAttachmentReview(false);
+      setLocation({ id: location.id, browse: false, sessionId, historicalConnection });
+    },
     openSession: (s) => {
       if (s.caseId !== generalChatId && !data.cases.some((c) => c.id === s.caseId && !c.deletedAt))
         throw Error('这个案件目前不在工作区。');
@@ -356,6 +364,7 @@ export default function CaseResearch({
     {
       id: officialChat.id,
       name: '智合',
+      connection: officialChat.profile,
       fixed: '主站普通对话',
       model: '',
       disabled: drivers[officialChat.id]?.installed === false,
@@ -366,6 +375,7 @@ export default function CaseResearch({
         id,
         name: labels[id],
         model: configured[id] || '',
+        connection: profiles[id]?.connection,
         disabled: drivers[id]?.installed === false,
       })),
     ...(item
@@ -487,7 +497,7 @@ export default function CaseResearch({
                   </Button>
                 </div>
                 <label>
-                  本次使用
+                  {normalChat ? '打开其他服务的独立会话' : '本次使用'}
                   <Select
                     aria-label="研究服务"
                     value={mainDraft ? 'zhihe-main' : provider}

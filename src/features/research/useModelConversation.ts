@@ -63,7 +63,7 @@ export function useModelConversation({
   archiveDocument?: (session: string, turn: number, name: string) => Promise<string>;
 }) {
   const scope = JSON.stringify([caseId, service.id, service.profile]);
-  const initialChat = fresh ? undefined : recentChat(scope);
+  const initialChat = fresh || sessionId ? undefined : recentChat(scope);
   const website = service.login === 'website';
   const [partial, setPartial] = useState('');
   const [steps, setSteps] = useState<AgentStep[]>([]);

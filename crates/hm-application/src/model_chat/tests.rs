@@ -1,5 +1,6 @@
 use super::*;
 mod memory_scope;
+mod switching;
 mod task_runtime;
 use std::sync::atomic::{AtomicBool, Ordering};
 const CASE: &str = "11111111-1111-4111-8111-111111111111";

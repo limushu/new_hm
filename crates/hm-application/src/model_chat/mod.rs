@@ -11,6 +11,8 @@ pub mod history;
 mod jobs;
 pub mod memory;
 mod scheduled;
+mod switching;
+pub use switching::SwitchModel;
 pub(crate) mod task_runtime;
 pub use jobs::PendingTurn;
 pub mod originals;
@@ -490,12 +492,15 @@ impl ModelChat {
             contexts: vec![],
             notes,
             guidance: if review.is_none() && requested_expert.is_none() {
-                agent::capabilities::Scope::new(
-                    incoming.case_agent,
-                    incoming.workspace_read,
-                    incoming.wechat,
+                thread.guidance(
+                    cap.history,
+                    agent::capabilities::Scope::new(
+                        incoming.case_agent,
+                        incoming.workspace_read,
+                        incoming.wechat,
+                    )
+                    .instructions(&self.device_features),
                 )
-                .instructions(&self.device_features)
             } else {
                 String::new()
             },
@@ -631,6 +636,9 @@ impl ModelChat {
             source: None,
             edit: None,
         }));
+        if cap.history == HistoryMode::ProviderSession {
+            thread.past.clear();
+        }
         thread.cursor = out.cursor;
         thread.last_usage = out.usage;
         thread.last_steps = job.contexts;
