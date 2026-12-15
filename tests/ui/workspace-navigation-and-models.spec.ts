@@ -498,6 +498,55 @@ for (const [theme, width, height] of [
   });
 }
 
+test('修改原件全选后仍需单独核对跨格式项目，暂不写入保留原件', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 480, height: 820 });
+  await page.goto('/tests/ui/fixtures/research.html?newUser');
+  await page.evaluate(() => {
+    Reflect.set(window, 'mixedReviewScenario', true);
+  });
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
+  const q = chat.getByLabel('普通对话问题');
+  await q.fill('@验收');
+  await chat.getByRole('option', { name: /验收条件.docx/ }).click();
+  await chat.getByRole('button', { name: '修改原件：验收条件.docx' }).click();
+  await q.fill('修改原句中的收款要求');
+  await chat.getByRole('button', { name: '发送给DeepSeek' }).click();
+  const card = chat.getByRole('region', { name: '原件修改建议' });
+  const write = card.getByRole('button', { name: /写入所选修改/ });
+  const committed = () =>
+    page.evaluate(() =>
+      Reflect.get(window, 'researchCalls').filter(
+        (v: { name: string }) => v.name === 'apply_chat_word_edit',
+      ),
+    );
+  await expect(write).toBeDisabled();
+  await card.getByRole('checkbox', { name: '采纳第 1 条修改' }).check();
+  await expect(write).toBeEnabled();
+  await card.getByRole('button', { name: '全选' }).click();
+  await expect(write).toBeDisabled();
+  await card.getByRole('button', { name: '暂不写入' }).click();
+  expect(await committed()).toEqual([]);
+  await card.getByRole('button', { name: /审核 2 条修改/ }).click();
+  const consent = card.getByRole('checkbox', { name: /第 2 条跨越不同样式/ });
+  await consent.check();
+  await expect(write).toBeEnabled();
+  await card.getByRole('button', { name: '清除选择' }).click();
+  await card.getByRole('checkbox', { name: '采纳第 2 条修改' }).check();
+  await expect(write).toBeDisabled();
+  const consentBox = await consent.boundingBox();
+  const labelBox = await card.locator('.review-style-confirm span').boundingBox();
+  expect(consentBox!.x + consentBox!.width).toBeLessThan(labelBox!.x);
+  expect(Math.abs(consentBox!.y - labelBox!.y)).toBeLessThan(8);
+  await card.screenshot({ path: testInfo.outputPath('format-review.png') });
+  await consent.check();
+  await write.click();
+  await expect(card).toContainText('1 条修改已写入原件');
+  expect(await committed()).toMatchObject([
+    { args: { selected: [1], confirmedMixed: [1], caseId: 'case-fixture' } },
+  ]);
+});
+
 test('复制提问与编辑后再问保留原轮次和未发草稿', async ({ page }) => {
   await page.goto('/tests/ui/fixtures/research.html?newUser');
   await page.evaluate(() => {

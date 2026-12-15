@@ -116,7 +116,7 @@ export type Decision = { id: string; selected: number[] };
 export type AgentStep = {
   skill?: SkillDraft;
   message?: { id: string; text: string };
-  edit?: { material: string; digest: string } & (
+  edit?: { material: string; digest: string; mixed?: number[] } & (
     | { changes: { before: string; after: string }[]; comments?: never }
     | { comments: { quote: string; comment: string }[]; changes?: never }
   );

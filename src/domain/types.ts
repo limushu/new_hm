@@ -154,7 +154,14 @@ export interface Commands {
     result: boolean;
   };
   apply_chat_word_edit: {
-    args: { caseId: string; id: string; turn: number; selected: number[]; author?: string };
+    args: {
+      caseId: string;
+      id: string;
+      turn: number;
+      selected: number[];
+      author?: string;
+      confirmedMixed?: number[];
+    };
     result: string;
   };
   archive_chat_document: {

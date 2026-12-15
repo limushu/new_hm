@@ -406,6 +406,29 @@ Object.assign(window, {
         const id = String(requestId);
         calls.push({ name, args: payload });
         channel.onmessage({ type: 'ready' });
+        if (Reflect.get(window, 'mixedReviewScenario')) {
+          return {
+            state: 'complete',
+            answer: '请核对原件与替换文字。',
+            conversationId: 'fixture-api',
+            steps: [
+              {
+                label: '原件修改建议',
+                detail: '验收条件.docx',
+                source: null,
+                edit: {
+                  material: 'file-a',
+                  digest: 'current',
+                  mixed: [1],
+                  changes: [
+                    { before: '约定日期为三月', after: '约定日期为四月' },
+                    { before: '收到货款', after: '核对金额和凭证' },
+                  ],
+                },
+              },
+            ],
+          };
+        }
         if (Reflect.get(window, 'skillScenario') && !payload.skill) {
           return {
             state: 'complete',

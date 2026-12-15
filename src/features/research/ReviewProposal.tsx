@@ -22,7 +22,7 @@ export default function ReviewProposal({
   receipt?: string;
   authorReceipt?: string;
   busy: boolean;
-  apply: (indices: number[], author?: string) => void;
+  apply: (indices: number[], author?: string, confirmedMixed?: number[]) => void;
   open: () => void;
 }) {
   const proposal = step.edit!;
@@ -32,6 +32,7 @@ export default function ReviewProposal({
     proposal.changes!.map((x) => [x.before, x.after]);
   const all = rows.map((_, i) => i);
   const [selected, setSelected] = useState<number[]>([]);
+  const [checkedStyle, setCheckedStyle] = useState<number[]>([]);
   const [reviewing, setReviewing] = useState(true);
   const [defaultAuthor, setDefaultAuthor] = useState('');
   const [authorDraft, setAuthorDraft] = useState<string>();
@@ -49,6 +50,8 @@ export default function ReviewProposal({
   }, [comments, written, rejected, authorReceipt]);
   const author = authorReceipt ?? authorDraft ?? defaultAuthor;
   const accepted: number[] = receipt ? JSON.parse(receipt) : written ? all : selected;
+  const mixed = accepted.filter((i) => proposal.mixed?.includes(i));
+  const pendingStyle = !receipt && mixed.some((i) => !checkedStyle.includes(i));
   const noun = comments ? '批注' : '修改';
   return (
     <section className="ca-edit-proposal" aria-label={step.label}>
@@ -86,7 +89,10 @@ export default function ReviewProposal({
             <button
               type="button"
               disabled={busy || !!receipt}
-              onClick={() => setSelected(selected.length === rows.length ? [] : all)}
+              onClick={() => {
+                setSelected(selected.length === rows.length ? [] : all);
+                setCheckedStyle([]);
+              }}
             >
               {accepted.length === rows.length ? '清除选择' : '全选'}
             </button>
@@ -98,22 +104,42 @@ export default function ReviewProposal({
                 aria-label={`采纳第 ${i + 1} 条${noun}`}
                 disabled={busy || !!receipt}
                 checked={accepted.includes(i)}
-                onChange={(event) =>
+                onChange={(event) => {
+                  setCheckedStyle((current) => current.filter((key) => key !== i));
                   setSelected((current) =>
                     event.target.checked
                       ? [...current, i].sort((a, b) => a - b)
                       : current.filter((n) => n !== i),
-                  )
-                }
+                  );
+                }}
               />
               <span>
                 <small>原文 {i + 1}</small>
                 <q>{before}</q>
                 <small>{noun}</small>
-                <span>{after}</span>
+                <span>{after || '删除这段文字'}</span>
+                {proposal.mixed?.includes(i) && (
+                  <small className="review-format">跨格式改写 · 请核对样式</small>
+                )}
               </span>
             </label>
           ))}
+          {mixed.length > 0 && !receipt && (
+            <div className="review-style-confirm">
+              <label>
+                <input
+                  type="checkbox"
+                  disabled={busy}
+                  checked={!pendingStyle}
+                  onChange={(event) => setCheckedStyle(event.target.checked ? mixed : [])}
+                />
+                <span>
+                  第 {mixed.map((i) => i + 1).join('、')}{' '}
+                  条跨越不同样式。同意无法逐字对应的新文字沿用改动起点的样式。
+                </span>
+              </label>
+            </div>
+          )}
           {comments && (
             <CommentAuthorField
               value={author}
@@ -139,8 +165,14 @@ export default function ReviewProposal({
             <button
               className="review-commit"
               type="button"
-              disabled={busy || !accepted.length || (comments && !author.trim())}
-              onClick={() => apply(accepted, comments ? author.trim() : undefined)}
+              disabled={busy || !accepted.length || pendingStyle || (comments && !author.trim())}
+              onClick={() =>
+                apply(
+                  accepted,
+                  comments ? author.trim() : undefined,
+                  mixed.length ? mixed : undefined,
+                )
+              }
             >
               <CheckCheck size={15} />
               写入所选{noun}（{accepted.length}）

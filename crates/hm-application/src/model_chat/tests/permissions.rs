@@ -9,7 +9,12 @@ impl agent::CaseReader for Reader {
     fn review_target(&self, _: &str, _: &str) -> DriverResult<(FileRef, String)> {
         panic!("no word read")
     }
-    fn preview_word(&self, _: &str, _: &FileRef, _: &agent::WordOperation) -> DriverResult<String> {
+    fn preview_word(
+        &self,
+        _: &str,
+        _: &FileRef,
+        _: &agent::WordOperation,
+    ) -> DriverResult<agent::WordPreview> {
         panic!("no word write")
     }
     fn observe(

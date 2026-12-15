@@ -1848,10 +1848,6 @@
   padding: 12px 0;
   border-top: 1px solid var(--line);
 }
-.review-option input {
-  margin-top: 4px;
-  accent-color: var(--accent-text);
-}
 .review-option > span {
   display: grid;
   gap: 3px;
@@ -1863,6 +1859,28 @@
 }
 .review-option small:not(:first-child) {
   margin-top: 5px;
+}
+.ca-edit-proposal > .review-style-confirm {
+  display: block;
+  padding-block: 8px;
+}
+.ca-edit-proposal .review-style-confirm label {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  line-height: 1.6;
+  color: var(--text);
+}
+.ca-edit-proposal .review-style-confirm label > input,
+.ca-edit-proposal .review-option input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 4px 0 0;
+  accent-color: var(--accent-text);
+}
+.ca-edit-proposal small.review-format {
+  color: var(--accent-text);
 }
 .ca-edit-proposal button.review-commit {
   color: var(--accent-text);

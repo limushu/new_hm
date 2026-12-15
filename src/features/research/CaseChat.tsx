@@ -1021,7 +1021,7 @@ export default function CaseChat({
                               receipt={t.receipts?.word_selection}
                               authorReceipt={t.receipts?.word_author}
                               open={() => openMaterial(step.edit!.material)}
-                              apply={(selected, author) =>
+                              apply={(selected, author, confirmedMixed) =>
                                 void a.run(async () => {
                                   const turn = turnNumber(i);
                                   await work.save('apply_chat_word_edit', {
@@ -1030,6 +1030,7 @@ export default function CaseChat({
                                     turn,
                                     selected,
                                     author,
+                                    confirmedMixed,
                                   });
                                   chat.replace(
                                     turns.map((x, j) =>

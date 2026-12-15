@@ -211,6 +211,7 @@ pub fn apply_chat_word_edit(
     turn: usize,
     selected: Vec<usize>,
     author: Option<String>,
+    confirmed_mixed: Option<Vec<usize>>,
 ) -> DriverResult<String> {
     local(&window)?;
     let owner = super::sync::workspace_owner(window.app_handle())?;
@@ -220,13 +221,16 @@ pub fn apply_chat_word_edit(
         .check_turn_owner(&owner, &id, turn)?;
     let app = window.state::<crate::AppState>();
     let store = app.0.lock()?;
-    window.state::<ModelChat>().apply_word_edit(
+    window.state::<ModelChat>().commit_word_selection(
         &store,
         &case_id,
         &id,
         turn,
-        &selected,
-        author.as_deref(),
+        documents::WordSelection {
+            selected: &selected,
+            author: author.as_deref(),
+            confirmed_mixed: confirmed_mixed.as_deref().unwrap_or_default(),
+        },
     )
 }
 #[tauri::command(async)]

@@ -5,6 +5,7 @@ mod skills;
 mod source_access;
 mod switching;
 mod task_runtime;
+mod word_styles;
 use std::sync::atomic::{AtomicBool, Ordering};
 const CASE: &str = "11111111-1111-4111-8111-111111111111";
 
@@ -341,6 +342,9 @@ impl ModelDriver for Fake {
                         "研究结果：样案来源已经列入报告。".into()
                     } else if t.input.question.contains("无法匹配的原句") {
                         r#"{"comments":[{"quote":"这一句不在样案中","comment":"核实。"}]}"#.into()
+                    } else if t.input.question.contains("调整混排") {
+                        assert!(t.input.question.contains("不要指定字体"));
+                        r#"{"changes":[{"before":"金额为18万元","after":"金额为15万元"},{"before":"收到货款","after":"核对金额与凭证"}]}"#.into()
                     } else if t.input.question.contains("替换原句") {
                         r#"{"changes":[{"before":"local archive","after":"updated archive"}]}"#
                             .into()

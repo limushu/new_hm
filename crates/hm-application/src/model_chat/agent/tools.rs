@@ -10,7 +10,7 @@ pub trait CaseReader: Send + Sync {
         case: &str,
         target: &super::super::FileRef,
         operation: &super::WordOperation,
-    ) -> DriverResult<String>;
+    ) -> DriverResult<super::WordPreview>;
     fn check_case(&self, case: &str) -> DriverResult<()>;
     fn observe(&self, case: &str, tool: &Tool, known: &[Material]) -> DriverResult<Observation>;
 }
@@ -29,7 +29,7 @@ impl CaseReader for WorkspaceCell {
         case: &str,
         file: &super::super::FileRef,
         operation: &super::WordOperation,
-    ) -> DriverResult<String> {
+    ) -> DriverResult<super::WordPreview> {
         use sha2::{Digest, Sha256};
         let bytes = self
             .lock()?
@@ -39,8 +39,11 @@ impl CaseReader for WorkspaceCell {
             return Err(super::super::err("word_comment_changed"));
         }
         operation
-            .apply(&bytes, hm_core::word_comments::DEFAULT_COMMENT_AUTHOR)
-            .map(|result| format!("{:x}", Sha256::digest(result)))
+            .plan(&bytes, hm_core::word_comments::DEFAULT_COMMENT_AUTHOR)
+            .map(|plan| super::WordPreview {
+                digest: format!("{:x}", Sha256::digest(&plan.bytes)),
+                mixed: plan.mixed,
+            })
             .map_err(core_error)
     }
     fn check_case(&self, case: &str) -> DriverResult<()> {
