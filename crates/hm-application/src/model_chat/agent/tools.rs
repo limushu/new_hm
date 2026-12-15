@@ -256,6 +256,82 @@ fn observe(
 mod tests {
     use super::*;
     #[test]
+    fn receipt_evidence_keeps_its_case_offset_and_version_after_reopening() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("case.db");
+        let mut store = Store::open(&path).unwrap();
+        let case = uuid::Uuid::new_v4().to_string();
+        let other = uuid::Uuid::new_v4().to_string();
+        let mut ids = Vec::new();
+        let prefix = "对账明细\n".repeat(500);
+        let quote = "流水合计18万元，其中3万元属于另一笔交易。";
+        for (owner, body) in [
+            (&case, format!("{prefix}{quote}")),
+            (&other, "外案付款99万元".into()),
+        ] {
+            store.seed_example(owner).unwrap();
+            ids.push(
+                store
+                    .create_text_document(
+                        hm_core::MaterialTarget {
+                            case_id: owner.clone(),
+                            proceeding_id: None,
+                            stage_id: None,
+                            parent_id: None,
+                            record_id: None,
+                        },
+                        "付款核对.md",
+                        &body,
+                    )
+                    .unwrap(),
+            );
+        }
+        let known = observe(
+            &store,
+            &case,
+            &Tool::Materials {
+                query: "付款核对".into(),
+                offset: 0,
+            },
+            &[],
+        )
+        .unwrap()
+        .materials;
+        assert_eq!(known.len(), 1);
+        assert_eq!(known[0].id, ids[0]);
+        let offset = prefix.chars().count();
+        let read = Tool::Read {
+            material: "M1".into(),
+            offset,
+        };
+        let locate = |store: &Store| {
+            let result = observe(store, &case, &read, &known).unwrap();
+            assert!(result.text.contains("已到文末") && !result.text.contains("99万元"));
+            result.step.source.unwrap()
+        };
+        let original = locate(&store);
+        assert_eq!(original.quote, quote);
+        assert_eq!(original.offset, offset);
+        assert_eq!(original.id, ids[0]);
+        assert!(!original.version.is_empty());
+        drop(store);
+        let mut store = Store::open(&path).unwrap();
+        assert_eq!(locate(&store).version, original.version);
+        assert!(observe(&store, &other, &read, &known).is_err());
+        store.trash_item("material", &ids[0]).unwrap();
+        assert!(observe(&store, &case, &read, &known).is_err());
+        store.restore_item("material", &ids[0]).unwrap();
+        assert_eq!(locate(&store).version, original.version);
+        let source = store.material_path(&ids[0]).unwrap();
+        let revised = format!("{prefix}流水合计18万元，归属尚待核实。");
+        std::fs::write(&source, revised.as_bytes()).unwrap();
+        let current = locate(&store);
+        assert_ne!(current.version, original.version);
+        assert_eq!(current.quote, "流水合计18万元，归属尚待核实。");
+        assert_eq!(std::fs::read(&source).unwrap(), revised.as_bytes());
+    }
+
+    #[test]
     fn party_directory_excludes_contacts_and_other_cases() {
         let dir = tempfile::tempdir().unwrap();
         let mut store = Store::open(&dir.path().join("case.db")).unwrap();

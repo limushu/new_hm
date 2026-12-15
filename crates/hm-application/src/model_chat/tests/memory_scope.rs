@@ -142,7 +142,8 @@ async fn corrected_notes_survive_long_history_and_scope_changes_without_resendin
         assert_eq!(preview.notes.versions.len(), usize::from(enabled));
     }
     let mut handle = None;
-    for _ in 0..34 {
+    // Keep the correction available even after the original message leaves the 32-turn window.
+    for round in 1..=40 {
         let mut input = ask("a", handle, "隔日再核对");
         input.case_agent = true;
         handle = restarted
@@ -150,14 +151,16 @@ async fn corrected_notes_survive_long_history_and_scope_changes_without_resendin
             .await
             .unwrap()
             .conversation_id;
+        if round == 1 || round == 40 {
+            let questions = a.questions.lock().unwrap();
+            let sent = questions.last().unwrap();
+            assert!(
+                sent.contains("新结论888"),
+                "missing correction at turn {round}"
+            );
+            assert!(!sent.contains("旧结论") && !sent.contains("原话777"));
+        }
     }
-    assert!(a
-        .questions
-        .lock()
-        .unwrap()
-        .last()
-        .unwrap()
-        .contains("新结论888"));
     assert_eq!(a.seen.lock().unwrap().last().unwrap().1, 32);
     let mut restricted = ask("a", None, "仅选中引用");
     restricted.case_agent = false;

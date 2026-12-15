@@ -628,6 +628,25 @@ test('侧栏可引用、改名、取消删除及确认回收，当前草稿保�
   await expect(side.getByRole('button', { name: '操作材料 改名样件.docx' })).toHaveCount(0);
 });
 
+test('需求地图分别展示本轮办案验收、已发布版本和候选需求', async ({ page }) => {
+  await desktopPreview(page);
+  await page.goto('/?preview=1');
+  await page.locator('.sidebar nav').getByRole('button', { name: '设置' }).click();
+  await page.getByRole('button', { name: '功能地图与使用指南' }).click();
+  const guide = page.getByRole('dialog', { name: '功能地图与使用指南' });
+  await guide.getByRole('button', { name: '版本与计划' }).click();
+  await expect(guide.getByRole('heading', { name: '下一周期', exact: true })).toBeVisible();
+  const plan = guide.getByRole('table').filter({ hasText: '开发顺序' });
+  const candidates = guide.getByRole('table').filter({ hasText: '候选，待排期' });
+  const requirements = (text: string) => new Set(text.match(/\b[A-Z]{2,}-\d{2,}\b/g) ?? []);
+  const active = requirements(await plan.innerText());
+  const backlog = requirements(await candidates.innerText());
+  expect(active.size).toBeGreaterThan(0);
+  expect(backlog.size).toBeGreaterThan(0);
+  expect([...active].filter((id) => backlog.has(id))).toEqual([]);
+  await expect(guide.getByRole('heading', { name: 'Windows 1.10.29' })).toBeVisible();
+});
+
 test('主导航管理任务和短信，铃铛直接返回，需求地图可查两项交付', async ({ page }) => {
   await desktopPreview(page);
   await page.goto('/?preview=1');
