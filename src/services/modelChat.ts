@@ -20,7 +20,12 @@ type ModelUsage = {
   totalTokens?: number | null;
   windowTokens: number | null;
 };
-type NoteManifest = { versions: string[]; bytes: number; omitted: number };
+type NoteManifest = {
+  versions: string[];
+  bytes: number;
+  omitted: number;
+  exclusions?: { version: string; reason: 'size' | 'count' | 'changed' | 'request' }[];
+};
 export type ContextBudget = {
   notes?: NoteManifest;
   mode: 'messages' | 'providerSession';
@@ -79,6 +84,7 @@ export type ContextDraft = {
   workspaceRead?: boolean;
   wechat?: WechatIntent;
   textBytes: number;
+  noteQuery?: string;
   specialized?: boolean;
   files: FileRef[];
 };
@@ -227,6 +233,7 @@ export type CaseNote = TurnAddress & {
 export type NoteRequest =
   | { action: 'list' }
   | { action: 'search'; query: string }
+  | { action: 'trace'; version: string }
   | ({ action: 'source' } & TurnAddress)
   | ({ action: 'save'; text: string; version: string | null } & TurnAddress)
   | { action: 'share'; version: string; enabled: boolean }

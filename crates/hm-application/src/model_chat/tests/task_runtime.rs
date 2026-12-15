@@ -68,6 +68,7 @@ async fn task_and_chat_enforce_the_same_tool_policy_in_both_history_modes() {
                 .context_budget(
                     context::ContextDraft {
                         skill: None,
+                        note_query: String::new(),
                         note_owner: None,
                         specialized: false,
                         case_id: CASE.into(),

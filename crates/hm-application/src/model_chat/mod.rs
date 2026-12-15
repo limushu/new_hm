@@ -11,6 +11,7 @@ pub mod grants;
 pub mod history;
 mod jobs;
 pub mod memory;
+mod relevance;
 mod scheduled;
 pub mod skills;
 pub mod sources;
@@ -512,7 +513,12 @@ impl ModelChat {
                 .tool_owner
                 .as_deref()
                 .ok_or_else(|| err("sync_account_changed"))?;
-            self.history()?.notes_snapshot(owner, &thread.scope)?
+            let query = incoming
+                .display
+                .as_ref()
+                .map_or(incoming.input.question.as_str(), |d| &d.question);
+            self.history()?
+                .notes_snapshot(owner, &thread.scope, query)?
         } else {
             memory::Snapshot::default()
         };

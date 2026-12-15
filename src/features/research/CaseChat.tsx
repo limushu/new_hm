@@ -59,7 +59,7 @@ import ChatComposer from './ChatComposer';
 import ComposerModelPicker, { type ServiceOption } from './ComposerModelPicker';
 import { useContextBudget } from './ContextMeter';
 import CaseInspector from './CaseInspector';
-import CaseNotes from './CaseNotes';
+import CaseNotes, { type NoteStart } from './CaseNotes';
 import SkillLibrary from './SkillLibrary';
 import ToolPermissions from './ToolPermissions';
 import ChatHistory from './ChatHistory';
@@ -145,7 +145,7 @@ export default function CaseChat({
   const [caseAgent, setCaseAgent] = useState(false);
   const [permissionPanel, setPermissionPanel] = useState(false);
   const [skillPanel, setSkillPanel] = useState<SkillDraft | true>();
-  const [notePanel, setNotePanel] = useState<{ session: string; turn: number } | true>();
+  const [notePanel, setNotePanel] = useState<NoteStart | true>();
   const [noteRevision, refreshNotes] = useState(0);
   const [rejecting, setRejecting] = useState<number>();
   const [workspaceRead, setWorkspaceRead] = useState(false);
@@ -1449,6 +1449,7 @@ export default function CaseChat({
                   />
                 }
                 budget={contextBudget}
+                onNote={work ? (version) => setNotePanel({ version }) : undefined}
                 windowTokens={chat.windowTokens}
                 experts={experts}
                 researchProvider={researchProvider}

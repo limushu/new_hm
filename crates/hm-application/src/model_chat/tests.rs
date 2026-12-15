@@ -983,6 +983,7 @@ async fn next_request_matches_the_budget_after_restart_and_does_not_borrow_anoth
         .unwrap();
     let draft = |case_id: &str| context::ContextDraft {
         skill: None,
+        note_query: String::new(),
         note_owner: None,
         specialized: false,
         case_id: case_id.into(),
@@ -1213,6 +1214,7 @@ async fn long_conversation_keeps_recent_context_available() {
         .context_budget(
             context::ContextDraft {
                 skill: None,
+                note_query: String::new(),
                 note_owner: None,
                 specialized: false,
                 case_id: CASE.into(),

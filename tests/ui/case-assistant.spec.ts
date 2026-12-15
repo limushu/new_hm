@@ -578,6 +578,23 @@ test('本案要点可追溯原话，切换授权、更正与撤回不覆盖追�
   await expect(panel.getByText(/签收单确认/)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(chat.getByLabel('继续追问')).toHaveValue('保留此草稿');
+  await chat.getByRole('button', { name: '允许智能体查阅本案材料' }).click();
+  await page
+    .getByRole('dialog', { name: '工具权限' })
+    .getByRole('button', { name: '仅允许下一次提问' })
+    .click();
+  await chat.getByRole('button', { name: /模型上下文/ }).click();
+  const meter = page.getByRole('region', { name: '上下文用量明细' });
+  await meter.getByText('未带入 1 条').click();
+  await expect(meter.getByText('已选满 6 条')).toBeVisible();
+  await meter.screenshot({ path: testInfo.outputPath('context-note-trace.png') });
+  await meter.getByRole('button', { name: '查看要点出处 12345678' }).click();
+  await expect(meter).toBeHidden();
+  await expect(panel.getByText('本案要点 · 12345678')).toBeVisible();
+  await expect(panel.getByText('收到', { exact: true })).toBeVisible();
+  await expect(panel.getByText(/签收单确认/)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(chat.getByLabel('继续追问')).toHaveValue('保留此草稿');
   await chat.getByRole('button', { name: '本案要点', exact: true }).click();
   await expect(panel.getByText(/签收单确认/)).toBeVisible();
   await panel.screenshot({ path: testInfo.outputPath('notes-dark.png') });

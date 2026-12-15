@@ -121,11 +121,22 @@ Object.assign(window, {
           provider: string;
           conversationId: string | null;
           textBytes: number;
+          caseAgent: boolean;
+          noteQuery?: string;
         };
         const web = draft.provider === 'zhihe-main';
         const previous = !!draft.conversationId && !web;
         return {
           mode: web ? 'providerSession' : 'messages',
+          notes:
+            draft.caseAgent && draft.noteQuery && note?.enabled
+              ? {
+                  versions: ['12345678'],
+                  bytes: 248,
+                  omitted: 1,
+                  exclusions: [{ version: 'a912034b', reason: 'count' }],
+                }
+              : undefined,
           limitBytes: web ? 32768 : 131072,
           inputBytes: draft.textBytes + (web ? 0 : 320),
           directoryBytes: web ? 0 : 320,

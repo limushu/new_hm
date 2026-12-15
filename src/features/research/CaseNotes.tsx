@@ -12,6 +12,8 @@ import {
 } from '../../services/modelChat';
 import './case-notes.css';
 
+export type NoteStart = TurnAddress | { version: string };
+
 type View = { kind: 'list' } | { kind: 'source' | 'edit' | 'forget'; row: CaseNote };
 
 function Source({ row }: { row: CaseNote }) {
@@ -49,7 +51,7 @@ export default function CaseNotes({
   caseId: string;
   service: Connection;
   model?: string;
-  start?: TurnAddress;
+  start?: NoteStart;
   changed: () => void;
   close: () => void;
   reading: boolean;
@@ -76,7 +78,9 @@ export default function CaseNotes({
     setBusy(true);
     setError('');
     const request: NoteRequest = initial
-      ? { action: 'source', ...initial }
+      ? 'version' in initial
+        ? { action: 'trace', version: initial.version }
+        : { action: 'source', ...initial }
       : needle
         ? { action: 'search', query: needle }
         : { action: 'list' };
@@ -88,7 +92,10 @@ export default function CaseNotes({
             if (!live) return;
             if (initial) {
               if (!data[0]) throw Error('在本案中找不到这轮已保存的问答。');
-              edit(data[0]);
+              if ('version' in initial) {
+                if (data[0].version !== initial.version) throw Error('要点已更正或撤回。');
+                setView({ kind: 'source', row: data[0] });
+              } else edit(data[0]);
             } else setRows(data);
           })
           .catch((e) => {
@@ -210,7 +217,8 @@ export default function CaseNotes({
                         {row.title} · 第 {row.turn + 1} 轮
                       </span>
                     </div>
-                    <p>{needle ? row.question : row.text}</p>
+                    <p>{row.text || row.question}</p>
+                    {row.text && needle && <small>{row.question}</small>}
                     <div className="note-controls">
                       <button type="button" onClick={() => void inspect(row)}>
                         查看原话
@@ -245,7 +253,7 @@ export default function CaseNotes({
                 ))}
                 {!needle && rows.length > 0 && (
                   <p className="note-guide">
-                    按更正时间从新到旧选取，最多 6 条、4
+                    按问题中的相邻汉字、英文和编号匹配，匹配程度相同时优先近期更正。最多 6 条、4
                     KB。停用或撤回只影响后续引用，已发出的消息和原对话保留。
                   </p>
                 )}
@@ -260,6 +268,12 @@ export default function CaseNotes({
             </button>
             {view.kind === 'source' && (
               <>
+                {view.row.version && (
+                  <div className="note-source">
+                    <strong>本案要点 · {view.row.version.slice(0, 8)}</strong>
+                    <p>{view.row.text}</p>
+                  </div>
+                )}
                 <Source row={view.row} />
                 <Button onClick={() => edit(view.row)}>
                   {view.row.version ? '更正要点' : '记为本案要点'}

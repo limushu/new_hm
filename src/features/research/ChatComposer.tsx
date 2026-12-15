@@ -34,6 +34,7 @@ type Props = {
   onResearchProvider: (id: string) => void;
   connectResearch: (id: string) => void;
   budget?: ContextBudget;
+  onNote?: (version: string) => void;
   windowTokens?: number | null;
   modelPicker: React.ReactNode;
   visible: boolean;
@@ -550,6 +551,7 @@ export default function ChatComposer(p: Props) {
           <ContextMeter
             hasDraft={!!p.question.trim() || p.refs.length > 0}
             budget={p.budget}
+            onNote={p.onNote}
             windowTokens={p.windowTokens}
             pending={p.pending}
           />

@@ -247,12 +247,13 @@ impl TurnRunner<'_> {
                         .tool_owner
                         .as_deref()
                         .ok_or_else(|| err("sync_account_changed"))?;
-                    let now = self.chat.history()?.notes_snapshot(owner, &job.scope)?;
+                    let now =
+                        self.chat
+                            .history()?
+                            .notes_snapshot(owner, &job.scope, &job.view.text)?;
                     if now.manifest.versions != job.notes.manifest.versions {
-                        let omitted =
-                            job.notes.manifest.versions.len() + job.notes.manifest.omitted;
-                        job.notes = Default::default();
-                        job.notes.manifest.omitted = omitted;
+                        job.notes.prefix.clear();
+                        job.notes.manifest.omit_all(super::memory::Reason::Changed);
                     }
                 }
                 let mut with_notes = required;
@@ -263,9 +264,7 @@ impl TurnRunner<'_> {
                 {
                     required = with_notes;
                 } else {
-                    manifest.omitted += manifest.versions.len();
-                    manifest.versions.clear();
-                    manifest.bytes = 0;
+                    manifest.omit_all(super::memory::Reason::Request);
                 }
             }
             if job.checkpoint.is_empty() {

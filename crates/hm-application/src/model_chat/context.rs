@@ -70,9 +70,7 @@ impl Size {
         if self.fit_directory(mode, &notes.prefix) {
             self.text += notes.prefix.len();
         } else {
-            manifest.omitted += manifest.versions.len();
-            manifest.versions.clear();
-            manifest.bytes = 0;
+            manifest.omit_all(super::memory::Reason::Request);
         }
         manifest
     }
@@ -236,6 +234,8 @@ pub struct ContextDraft {
     #[serde(skip)]
     pub note_owner: Option<String>,
     #[serde(default)]
+    pub note_query: String,
+    #[serde(default)]
     pub skill: Option<super::skills::Base>,
     #[serde(default)]
     pub specialized: bool,
@@ -312,7 +312,12 @@ impl ModelChat {
             reader
                 .ok_or_else(|| err("agent_case_required"))?
                 .check_case(&scope.case_id)?;
-            notes = size.with_notes(mode, &self.history()?.notes_snapshot(owner, &scope)?);
+            notes = size.with_notes(
+                mode,
+                &self
+                    .history()?
+                    .notes_snapshot(owner, &scope, &draft.note_query)?,
+            );
         }
         let mut directory = String::new();
         if !draft.specialized {
