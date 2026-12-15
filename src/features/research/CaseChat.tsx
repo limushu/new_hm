@@ -1,5 +1,6 @@
 import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bookmark,
   ChevronLeft,
   History,
   FolderDown,
@@ -37,6 +38,7 @@ import {
   proposeWork,
   starters,
   generalChatId,
+  storedTurn,
   type AssistantNavigation,
   type CaseWork,
   type ContextPart,
@@ -54,6 +56,7 @@ import ChatComposer from './ChatComposer';
 import ComposerModelPicker, { type ServiceOption } from './ComposerModelPicker';
 import { useContextBudget } from './ContextMeter';
 import CaseInspector from './CaseInspector';
+import CaseNotes from './CaseNotes';
 import ChatHistory from './ChatHistory';
 import CaseWorkspaceNav from './CaseWorkspaceNav';
 import AgentSteps from './AgentSteps';
@@ -133,6 +136,9 @@ export default function CaseChat({
     openLabel = website ? '打开智合官方登录页' : '配置模型连接',
     detailsLabel = website ? '继续登录' : '查看模型连接';
   const [caseAgent, setCaseAgent] = useState(() => !!work && canReadCaseFiles(caseId));
+  const [notePanel, setNotePanel] = useState<{ session: string; turn: number } | true>();
+  const [noteRevision, refreshNotes] = useState(0);
+  const [rejecting, setRejecting] = useState<number>();
   const [workspaceRead, setWorkspaceRead] = useState(false);
   const [confirmRegister, setConfirmRegister] = useState(false);
   const { manifest } = useSubsystems();
@@ -312,6 +318,7 @@ export default function CaseChat({
     researchProvider: researchProvider || undefined,
     caseAgent,
     sessionId: navigation?.sessionId,
+    fresh: navigation?.fresh,
     caseId,
     initialQuestion: savedDraft?.question,
     service,
@@ -346,6 +353,7 @@ export default function CaseChat({
     send,
     collect,
   } = chat;
+  const turnNumber = (index: number) => turns.slice(0, index).filter(storedTurn).length;
   const hint = !pending && !uncertain && productHint(question);
   const contextBudget = useContextBudget(
     caseId,
@@ -360,6 +368,7 @@ export default function CaseChat({
     canMessage ? wechatIntent(question) : undefined,
     !!researchProvider ||
       refs.some((r) => r.key === 'file:' + reviewId || r.key === 'file:' + editId),
+    noteRevision,
   );
   useEffect(() => {
     if (visible && stream.current && (turns.length || pending))
@@ -382,6 +391,17 @@ export default function CaseChat({
       navigation.drafts.delete(source);
     } else navigation.drafts.set(source, { question: text, refs });
     navigation.enter(id, browse);
+  }
+  function selectWordMode(mode: 'edit' | 'review', id?: string) {
+    const hints = {
+      edit: '请根据以下要求修改原件：',
+      review: '请审阅这份文档，在需要修改的段落旁添加批注。',
+    };
+    const previous = reviewId ? hints.review : editId ? hints.edit : undefined;
+    setEditId(mode === 'edit' ? id : undefined);
+    setReviewId(mode === 'review' ? id : undefined);
+    if (!question.trim() || question === previous) setQuestion(id ? hints[mode] : '');
+    requestAnimationFrame(() => composerInput.current?.focus());
   }
   function clearEditor() {
     setReviewId(undefined);
@@ -420,14 +440,8 @@ export default function CaseChat({
     );
     chat.replace(next);
     setDraft(null);
-    if (chat.handle)
-      await modelHistory.receipt(
-        chat.handle,
-        turns
-          .slice(0, draft.index)
-          .filter((t) => t.state !== 'stopped' && t.state !== 'interrupted').length,
-        draft.kind,
-      );
+    if (chat.handle && storedTurn(turns[draft.index]))
+      await modelHistory.receipt(chat.handle, turnNumber(draft.index), draft.kind);
   }
   const activeQuestion = pending || chat.waitingQuestion || chat.turnIssue?.question || '';
   const openUsage = modelActions(service.id).usage;
@@ -527,6 +541,24 @@ export default function CaseChat({
           {!embedded && historyButton}
           {work && !historyOpen && (
             <button
+              type="button"
+              className="ca-icon ca-notes-trigger"
+              title="本案要点与原话检索"
+              aria-label="本案要点"
+              disabled={a.busy || editing || chat.opening || !!pending}
+              onClick={() => setNotePanel(true)}
+            >
+              <Bookmark size={16} />
+              <span>
+                要点
+                {contextBudget?.notes?.versions.length
+                  ? ' ' + contextBudget.notes.versions.length
+                  : ''}
+              </span>
+            </button>
+          )}
+          {work && !historyOpen && (
+            <button
               ref={inspectorToggle}
               type="button"
               className="ca-icon ca-inspect-toggle"
@@ -566,6 +598,41 @@ export default function CaseChat({
           )}
         </div>
       </header>
+      {work && notePanel && (
+        <CaseNotes
+          caseId={caseId}
+          service={service}
+          model={chat.activeModel}
+          reading={caseAgent}
+          start={notePanel === true ? undefined : notePanel}
+          changed={() => refreshNotes((x) => x + 1)}
+          close={() => setNotePanel(undefined)}
+        />
+      )}
+      {rejecting !== undefined && chat.handle && (
+        <Dialog
+          title="放弃本轮全部建议？"
+          submitLabel="确认放弃"
+          danger
+          onClose={() => setRejecting(undefined)}
+          onSubmit={async () => {
+            try {
+              await modelHistory.rejectWord(caseId, chat.handle!, turnNumber(rejecting));
+              chat.replace(
+                turns.map((t, i) =>
+                  i === rejecting
+                    ? { ...t, receipts: { ...t.receipts, word_rejected: 'rejected' } }
+                    : t,
+                ),
+              );
+            } catch (e) {
+              throw errorMessage(e);
+            }
+          }}
+        >
+          <p>不会写入原件。放弃后这组建议将无法再采纳。如需保留选择，请返回并点「暂不写入」。</p>
+        </Dialog>
+      )}
       {historyOpen && navigation && (
         <ChatHistory
           cases={navigation.cases}
@@ -637,7 +704,7 @@ export default function CaseChat({
               <div className="ca-messages" role="log" aria-live="polite">
                 {turns.map((t, i) => (
                   <article
-                    key={i}
+                    key={(chat.handle ?? '') + ':' + i}
                     className="ca-turn research-turn"
                     aria-label={'第 ' + (i + 1) + ' 轮'}
                   >
@@ -658,6 +725,7 @@ export default function CaseChat({
                       </div>
                       <AgentSteps steps={t.steps} openMaterial={work ? openMaterial : undefined} />
                       {chat.handle &&
+                        storedTurn(t) &&
                         t.steps?.map(
                           (step) =>
                             step.message && (
@@ -670,6 +738,7 @@ export default function CaseChat({
                         )}
                       {work &&
                         chat.handle &&
+                        storedTurn(t) &&
                         t.steps
                           ?.filter((step) => step.edit)
                           .map((step) => (
@@ -678,16 +747,14 @@ export default function CaseChat({
                               step={step}
                               busy={a.busy}
                               written={!!t.receipts?.word_edit}
+                              rejected={!!t.receipts?.word_rejected}
+                              reject={() => setRejecting(i)}
                               receipt={t.receipts?.word_selection}
                               authorReceipt={t.receipts?.word_author}
                               open={() => openMaterial(step.edit!.material)}
                               apply={(selected, author) =>
                                 void a.run(async () => {
-                                  const turn = turns
-                                    .slice(0, i)
-                                    .filter(
-                                      (x) => x.state !== 'stopped' && x.state !== 'interrupted',
-                                    ).length;
+                                  const turn = turnNumber(i);
                                   await work.save('apply_chat_word_edit', {
                                     caseId,
                                     id: chat.handle!,
@@ -715,14 +782,11 @@ export default function CaseChat({
                             />
                           ))}
                       {chat.handle &&
+                        storedTurn(t) &&
                         (t.state === 'complete' || t.state === 'length') &&
                         (t.documents ?? []).map((name) => {
                           const session = chat.handle!;
-                          const ordinal = turns
-                            .slice(0, i)
-                            .filter(
-                              (turn) => turn.state !== 'stopped' && turn.state !== 'interrupted',
-                            ).length;
+                          const ordinal = turnNumber(i);
                           const progress = documentState(session, ordinal, name);
                           const id =
                             t.fileIds?.[name] ??
@@ -839,6 +903,20 @@ export default function CaseChat({
                           {copied === i ? <Check size={15} /> : <Copy size={15} />}
                           <span>{copied === i ? '已复制' : '复制'}</span>
                         </button>
+                        {work && chat.handle && storedTurn(t) && t.state === 'complete' && (
+                          <button
+                            type="button"
+                            aria-label="记为本案要点"
+                            title="记为本案要点"
+                            disabled={a.busy || editing || chat.opening || !!pending}
+                            onClick={() =>
+                              setNotePanel({ session: chat.handle!, turn: turnNumber(i) })
+                            }
+                          >
+                            <Bookmark size={15} />
+                            <span className="ca-sr">记为本案要点</span>
+                          </button>
+                        )}
                         {work && t.state !== 'stopped' && t.state !== 'interrupted' && (
                           <>
                             {(['record', 'task'] as const).map((kind) => {
@@ -1030,20 +1108,9 @@ export default function CaseChat({
                 key={composerVersion}
                 inputRef={composerInput}
                 editId={editId}
-                onEdit={(id) => {
-                  setEditId(id);
-                  setReviewId(undefined);
-                  if (id && !question.trim()) setQuestion('请根据以下要求修改原件：');
-                  requestAnimationFrame(() => composerInput.current?.focus());
-                }}
+                onEdit={(id) => selectWordMode('edit', id)}
                 reviewId={reviewId}
-                onReview={(id) => {
-                  setReviewId(id);
-                  setEditId(undefined);
-                  if (id && !question.trim())
-                    setQuestion('请审阅这份文档，在需要修改的段落旁添加批注。');
-                  requestAnimationFrame(() => composerInput.current?.focus());
-                }}
+                onReview={(id) => selectWordMode('review', id)}
                 modelPicker={
                   <ComposerModelPicker
                     label={service.label}

@@ -59,6 +59,7 @@ impl ModelChat {
             workspace_read: spec.workspace_read,
             wechat: super::WechatIntent::None,
             case_id: spec.case_id.to_string(),
+            use_case_notes: false,
             case_agent: !spec.case_id.is_nil(),
             provider: spec.provider.clone(),
             connection: spec.connection.clone(),

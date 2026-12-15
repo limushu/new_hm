@@ -1,0 +1,170 @@
+.workspace-dialog.ca-note-dialog {
+  width: min(540px, calc(100vw - 28px));
+}
+.ca-notes {
+  display: grid;
+  gap: 14px;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ca-notes p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.workspace-dialog .ca-notes .note-search,
+.note-controls,
+.note-meta,
+.note-buttons,
+.note-back {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.note-search {
+  padding: 3px 12px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-soft);
+}
+.note-search:focus-within {
+  border-color: var(--accent-text);
+}
+.ca-notes .note-search input {
+  flex: 1;
+  min-width: 0;
+  outline: none;
+  box-shadow: none;
+  border: 0;
+  background: transparent;
+  padding: 6px 0;
+}
+.note-meta,
+.note-guide,
+.note-empty,
+.note-source small,
+.note-back {
+  color: var(--muted);
+  font-size: 13px;
+}
+.note-empty {
+  display: grid;
+  gap: 5px;
+  justify-items: center;
+  text-align: center;
+  padding: 28px 10px;
+}
+.note-empty strong {
+  color: var(--text);
+  font-size: 15px;
+}
+.note-success,
+.note-meta code,
+.note-controls .note-toggle {
+  color: var(--accent-text);
+}
+.note-meta span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.note-entry,
+.note-field,
+.note-source {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  min-width: 0;
+}
+.note-entry {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.note-field textarea {
+  resize: vertical;
+  min-height: 110px;
+  line-height: 1.65;
+}
+.note-source {
+  max-height: 40vh;
+  overflow: auto;
+  padding: 14px;
+  background: var(--surface-soft);
+  border-radius: 10px;
+}
+.note-controls {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.note-controls button,
+.ca-notes .note-back {
+  padding: 5px 7px;
+  border-radius: 6px;
+  font-size: 13px;
+  background: transparent;
+  color: var(--muted);
+  border: 0;
+}
+.note-controls button:hover,
+.ca-notes .note-back:hover {
+  background: var(--item-emphasis);
+  color: var(--text);
+}
+.note-controls .note-toggle {
+  margin-inline-start: auto;
+  color: var(--accent-text);
+}
+.note-buttons {
+  justify-content: flex-end;
+}
+.ca-notes .note-back {
+  justify-self: start;
+}
+.ca-notes details summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.ca-edit-proposal footer {
+  flex-wrap: wrap;
+}
+.ca-edit-proposal header strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ca-edit-proposal header button {
+  margin-inline-start: auto;
+  flex-shrink: 0;
+}
+@container case-panel (max-width:550px) {
+  .ca-notes-trigger span {
+    display: none;
+  }
+}
+
+.ca-note-dialog .dialog-heading {
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+}
+.note-meta code {
+  flex: none;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.note-entry > p {
+  font-weight: 400;
+  color: var(--text);
+}
+.ca-notes .note-search input {
+  width: auto;
+}
+.note-entry .note-controls button {
+  min-height: 32px;
+}
+.ca-note-dialog .note-field textarea {
+  font-size: 14px;
+  color: var(--text);
+}

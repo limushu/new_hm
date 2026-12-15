@@ -593,11 +593,21 @@ try {
   await reopened.getByRole('button', { name: /模型上下文，270 tokens/ }).click();
   const meter = reopened.getByRole('region', { name: '上下文用量明细' });
   await meter.getByText('上轮实际请求 · 4 步').click();
+  await expect(meter).toContainText('case.materials@1');
+  await expect(meter).toContainText('case.read@1');
   await expect(meter.locator('.ca-meter-steps section').last()).toContainText(
     latest.steps[2].source.version,
   );
   await page.keyboard.press('Escape');
   assert.equal(latest.question, '查阅本机摘录并核对末尾代号');
+  await reopened.getByRole('button', { name: '记为本案要点' }).last().click();
+  const sourceDialog = page.getByRole('dialog', { name: '本案要点' });
+  await sourceDialog.getByText('核对原问答', { exact: true }).click();
+  await expect(sourceDialog.locator('.note-source summary')).toHaveCount(2);
+  await sourceDialog.locator('.note-source summary').last().click();
+  await expect(sourceDialog).toContainText(latest.steps[2].source.version);
+  await expect(sourceDialog).toContainText(latest.steps[2].source.quote);
+  await page.keyboard.press('Escape');
   await trail
     .getByRole('button', { name: /本机摘录.md/ })
     .last()
@@ -665,8 +675,11 @@ try {
   await reopened.getByRole('button', { name: '发送给自定义模型服务' }).click();
   const proposal = reopened.getByRole('region', { name: '原件批注建议' });
   await expect(proposal.getByRole('button', { name: '写入所选批注（0）' })).toBeDisabled();
+  const firstChange = proposal.getByRole('checkbox', { name: '采纳第 1 条批注' });
+  await firstChange.check();
   await proposal.getByRole('button', { name: '暂不写入' }).click();
   await proposal.getByRole('button', { name: '审核 6 条批注' }).click();
+  await expect(firstChange).toBeChecked();
   await proposal.getByRole('button', { name: '全选', exact: true }).click();
   await proposal.getByRole('checkbox', { name: '采纳第 3 条批注' }).uncheck();
   const author = '核阅 <林> & "姜"';
@@ -863,6 +876,45 @@ try {
   console.log(
     'PASS: archived drop, case mention, desktop coverage, actual process restart and continued original API session.',
   );
+  await draft.getByRole('button', { name: '放弃草稿' }).click();
+  await page
+    .getByRole('dialog', { name: '放弃这条微信草稿？' })
+    .getByRole('button', { name: '确认放弃' })
+    .click();
+  await expect(draft).toContainText('已取消');
+  const noteDialog = page.getByRole('dialog', { name: '本案要点' });
+  await activeChat.getByRole('button', { name: '记为本案要点' }).last().click();
+  await noteDialog.getByRole('textbox').fill('已核验本案代号 28-moss');
+  await noteDialog.getByRole('button', { name: '保存要点' }).click();
+  await expect(noteDialog.getByText('已核验本案代号 28-moss')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await activeChat.getByRole('button', { name: '开始新话题' }).click();
+  const grant = activeChat.getByRole('button', { name: '允许智能体查阅本案材料' });
+  if ((await grant.getAttribute('aria-pressed')) === 'false') await grant.click();
+  await activeChat.getByRole('button', { name: '本案要点', exact: true }).click();
+  await noteDialog.getByRole('button', { name: '允许当前连接使用' }).click();
+  await expect(noteDialog.getByRole('button', { name: '已允许 · 停用' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await activeChat.getByLabel('普通对话问题').fill('请核对本案代号');
+  await activeChat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await expect(activeChat.locator('.ca-answer')).toHaveCount(1);
+  assert.ok(prompts.at(-1).at(-1).content.includes('已核验本案代号 28-moss'));
+  assert.equal(prompts.at(-1).length, 2);
+  await activeChat.getByRole('button', { name: '本案要点', exact: true }).click();
+  await noteDialog.getByRole('button', { name: '查看原话' }).click();
+  await expect(noteDialog.getByText('ClawBot 能做什么？', { exact: true })).toBeVisible();
+  await noteDialog.getByRole('button', { name: '返回要点' }).click();
+  await noteDialog.getByRole('button', { name: '撤回', exact: true }).click();
+  await noteDialog.getByRole('button', { name: '确认撤回' }).click();
+  await expect(noteDialog.getByText('还没有保存要点')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await activeChat.getByLabel('继续追问').fill('再次核对本案代号');
+  await activeChat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await expect(activeChat.locator('.ca-answer')).toHaveCount(2);
+  assert.ok(!JSON.stringify(prompts.at(-1)).includes('28-moss'));
+  console.log(
+    'PASS: rejected message, shared only a confirmed note in a new chat, inspected its source, revoked it before next request.',
+  );
   // Model the crash window after the immutable answer has committed and
   // before the worker records its result. Only touch this portable fixture.
   const previousCount = prompts.length;
@@ -891,6 +943,10 @@ try {
   assert.equal(runs[0].id, automation.run);
   assert.equal(runs[0].session, automation.session);
   assert.equal(prompts.length, previousCount);
+  assert.equal(
+    await invoke('personal_wechat', { request: { action: 'message_status', id: draftId } }),
+    'canceled',
+  );
   console.log(
     'PASS: restarted after the answer commit, recovered the exact task and session without another model call.',
   );

@@ -33,6 +33,8 @@ pub(super) struct Job {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub guidance: String,
     #[serde(default)]
+    pub notes: super::memory::Snapshot,
+    #[serde(default)]
     pub tool_owner: Option<String>,
     #[serde(default)]
     pub agent: Option<super::agent::Run>,
@@ -43,6 +45,22 @@ pub(super) struct Job {
 }
 
 impl ModelChat {
+    /// Bind new case turns to this workspace, including selected-only turns that
+    /// may later become a note source. A suspended turn keeps its original scope.
+    pub fn prepare_interactive(&self, input: &mut super::Input) -> DriverResult<bool> {
+        if input.collect_request_id.is_some() {
+            input.use_case_notes = false;
+            return Ok(self.pending_tool_owner(input)?.is_some());
+        }
+        let case_bound = input.case_id != uuid::Uuid::nil().to_string();
+        input.use_case_notes = case_bound && input.case_agent;
+        Ok(case_bound
+            || input.annotate_material.is_some()
+            || input.edit_material.is_some()
+            || input.wechat == super::WechatIntent::Draft
+            || input.workspace_read)
+    }
+
     /// Resolve the scope of a suspended, explicitly authorized workspace tool.
     pub fn pending_tool_owner(&self, input: &super::Input) -> DriverResult<Option<String>> {
         let Some(id) = input.collect_request_id.as_deref() else {
@@ -114,6 +132,7 @@ impl ModelChat {
         };
         let job = Job {
             contexts: vec![],
+            notes: Default::default(),
             guidance: String::new(),
             tool_owner: None,
             agent: None,
@@ -254,7 +273,14 @@ impl ModelChat {
     }
 }
 impl Job {
-    pub(super) fn primary_input(&self) -> std::borrow::Cow<'_, Question> {
+    pub(super) fn primary_input(&self, include_notes: bool) -> std::borrow::Cow<'_, Question> {
+        let mut input = self.guided_question();
+        if include_notes {
+            input.to_mut().question.insert_str(0, &self.notes.prefix);
+        }
+        input
+    }
+    fn guided_question(&self) -> std::borrow::Cow<'_, Question> {
         use std::borrow::Cow;
         let input = self.agent.as_ref().map_or(&self.input, |r| &r.input);
         if self.guidance.is_empty()

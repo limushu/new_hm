@@ -111,6 +111,7 @@ export default function ComposerModelPicker(p: Props) {
           {p.options.map((o) => {
             const active = p.provider === o.id;
             const expanded = group === o.id;
+            const canExpand = !o.fixed && !!o.model && !o.disabled && !!p.modelChoices;
             const name = o.name;
             const model = active && p.activeModel ? p.activeModel : o.model;
             return (
@@ -121,17 +122,20 @@ export default function ComposerModelPicker(p: Props) {
                     disabled={o.disabled || action.busy}
                     aria-label={name}
                     aria-pressed={active}
+                    aria-expanded={active && canExpand ? expanded : undefined}
                     onClick={() =>
-                      perform(() => {
-                        if (!active || (!o.fixed && !o.model)) p.select(o.id);
-                      })
+                      active && canExpand
+                        ? void toggleModels(o)
+                        : perform(() => {
+                            if (!active || (!o.fixed && !o.model)) p.select(o.id);
+                          })
                     }
                   >
                     <span>{name}</span>
                     <small>{o.disabled ? '不可用' : o.fixed || model || '配置连接'}</small>
                     {active && <Check size={15} />}
                   </button>
-                  {!o.fixed && o.model && !o.disabled && p.modelChoices && (
+                  {canExpand && (
                     <button
                       type="button"
                       className="ca-model-expand"

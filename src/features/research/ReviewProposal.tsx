@@ -7,6 +7,8 @@ import CommentAuthorField, { defaultCommentAuthor } from '../materials/CommentAu
 export default function ReviewProposal({
   step,
   written,
+  rejected,
+  reject,
   receipt,
   authorReceipt,
   busy,
@@ -15,6 +17,8 @@ export default function ReviewProposal({
 }: {
   step: AgentStep;
   written: boolean;
+  rejected: boolean;
+  reject: () => void;
   receipt?: string;
   authorReceipt?: string;
   busy: boolean;
@@ -32,7 +36,7 @@ export default function ReviewProposal({
   const [defaultAuthor, setDefaultAuthor] = useState('');
   const [authorDraft, setAuthorDraft] = useState<string>();
   useEffect(() => {
-    if (!comments || written || authorReceipt) return;
+    if (!comments || written || rejected || authorReceipt) return;
     let current = true;
     void command('get_settings', {})
       .then((settings) => {
@@ -42,7 +46,7 @@ export default function ReviewProposal({
     return () => {
       current = false;
     };
-  }, [comments, written, authorReceipt]);
+  }, [comments, written, rejected, authorReceipt]);
   const author = authorReceipt ?? authorDraft ?? defaultAuthor;
   const accepted: number[] = receipt ? JSON.parse(receipt) : written ? all : selected;
   const noun = comments ? '批注' : '修改';
@@ -51,8 +55,15 @@ export default function ReviewProposal({
       <header>
         <FileText size={17} />
         <strong>{step.detail}</strong>
+        {!written && (
+          <button type="button" onClick={open}>
+            对照原件
+          </button>
+        )}
       </header>
-      {written ? (
+      {rejected ? (
+        <p role="status">已放弃这组{noun}，原件未改动。</p>
+      ) : written ? (
         <>
           <p>
             {accepted.length} 条{noun}已写入原件
@@ -111,11 +122,15 @@ export default function ReviewProposal({
             />
           )}
           <footer>
+            {!receipt && (
+              <button type="button" disabled={busy} onClick={reject}>
+                放弃全部
+              </button>
+            )}
             <button
               type="button"
               disabled={busy}
               onClick={() => {
-                setSelected([]);
                 setReviewing(false);
               }}
             >

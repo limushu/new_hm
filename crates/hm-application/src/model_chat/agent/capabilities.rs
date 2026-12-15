@@ -145,6 +145,7 @@ mod tests {
             "fees",
             "people",
             "context",
+            "memory",
         ] {
             assert!(ids.contains(id), "missing capability {id}");
         }
@@ -161,7 +162,7 @@ mod tests {
             ],
         });
         let plain = Scope::default().instructions(&device_features(&desktop));
-        assert!(plain.len() < 5 * 1024);
+        assert!(plain.len() < 5 * 1024, "directory bytes: {}", plain.len());
         assert!(plain.contains("不可调用本机工具"));
         assert!(plain.contains("ClawBot"));
         let authorized = Scope {

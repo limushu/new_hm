@@ -97,6 +97,28 @@ fn observe(
             );
             Ok(result)
         }
+        Tool::Parties { offset } => {
+            // Return only party names and the relationship in this case, never the contact card.
+            let mut rows = store
+                .case_parties()
+                .map_err(core_error)?
+                .into_iter()
+                .filter(|p| p.case_id == case)
+                .skip(*offset)
+                .take(11)
+                .map(|p| {
+                    serde_json::json!({"name":p.name,"relation":match p.side.as_str(){
+                        "client"=>"我方","opponent"=>"对方",_=>"其他"
+                    }})
+                })
+                .collect::<Vec<_>>();
+            let next_offset = (rows.len() > 10).then(|| offset.saturating_add(10));
+            rows.truncate(10);
+            let mut result =
+                Observation::notice("查阅本案当事人", &format!("本页 {} 人", rows.len()));
+            result.text = serde_json::json!({"parties":rows,"next_offset":next_offset}).to_string();
+            Ok(result)
+        }
         Tool::Tasks { offset } => {
             let page = store
                 .case_pending_tasks(case, *offset)
@@ -233,6 +255,37 @@ fn observe(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn party_directory_excludes_contacts_and_other_cases() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("case.db")).unwrap();
+        let case = uuid::Uuid::new_v4().to_string();
+        let other = uuid::Uuid::new_v4().to_string();
+        for (id, name) in [(&case, "本案名称"), (&other, "外案名称")] {
+            store.seed_example(id).unwrap();
+            store
+                .save_case_party(hm_core::SaveCaseParty {
+                    party: hm_core::CaseParty {
+                        id: uuid::Uuid::new_v4().to_string(),
+                        case_id: id.clone(),
+                        contact_id: None,
+                        name: name.into(),
+                        side: "client".into(),
+                        service_type: String::new(),
+                    },
+                    proceeding_id: None,
+                    role: String::new(),
+                })
+                .unwrap();
+        }
+        let result = observe(&store, &case, &Tool::Parties { offset: 0 }, &[])
+            .unwrap()
+            .text;
+        assert!(result.contains("本案名称") && result.contains("我方"));
+        assert!(
+            !result.contains("外案名称") && !result.contains(&case) && !result.contains("contact")
+        );
+    }
     #[test]
     fn pending_tasks_are_scoped_before_paging_and_skip_completed() {
         let dir = tempfile::tempdir().unwrap();

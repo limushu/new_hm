@@ -9,6 +9,38 @@ impl PersonalMessageDriver for SelfInbox {
         SendResult::Accepted
     }
 }
+
+#[test]
+fn cancel_and_failed_retries_are_bound_to_the_original_decision() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("messages.db");
+    let mut tasks = ScheduledTasks::open(&path).unwrap();
+    let binding = Uuid::new_v4();
+    let key = binding.to_string();
+    tasks.pair_inbox("a", binding).unwrap();
+    tasks.register_message_draft("a", "no").unwrap();
+    assert!(tasks.reject_message("b", "no").is_err());
+    tasks.reject_message("a", "no").unwrap();
+    drop(tasks);
+    let mut tasks = ScheduledTasks::open(&path).unwrap();
+    assert!(
+        matches!(tasks.authorize_message("a","no",&key,"原稿").unwrap(),Dispatch::Existing(s) if s=="canceled")
+    );
+    tasks.register_message_draft("a", "yes").unwrap();
+    assert!(matches!(
+        tasks.authorize_message("a", "yes", &key, "原稿").unwrap(),
+        Dispatch::Ready(_)
+    ));
+    assert!(tasks.reject_message("a", "yes").is_err());
+    tasks
+        .finish_message("a", "yes", &SendResult::Failed)
+        .unwrap();
+    assert!(tasks.authorize_message("a", "yes", &key, "替换稿").is_err());
+    assert!(matches!(
+        tasks.authorize_message("a", "yes", &key, "原稿").unwrap(),
+        Dispatch::Ready(_)
+    ));
+}
 fn morning(day: i32) -> NaiveDateTime {
     chrono::NaiveDate::from_ymd_opt(2026, 12, day as u32)
         .unwrap()
@@ -54,10 +86,27 @@ fn consent_owner_date_and_activation_bound_a_scheduled_skill() {
         .claim_personal("alice", "2026-12-16", true)
         .unwrap()
         .unwrap();
-    assert!(!tasks.begin_personal_send(&job, "bob", &job.day).unwrap());
-    assert!(tasks.begin_personal_send(&job, "alice", &job.day).unwrap());
+    assert!(tasks
+        .begin_personal_send(&job, "bob", &job.day)
+        .unwrap()
+        .is_none());
+    let mut job = job;
+    job.counts.today += 1;
+    assert!(tasks
+        .begin_personal_send(&job, "alice", &job.day)
+        .unwrap()
+        .is_none());
+    job.counts.today -= 1;
+    let permit = tasks
+        .begin_personal_send(&job, "alice", &job.day)
+        .unwrap()
+        .unwrap();
+    assert!(tasks
+        .begin_personal_send(&job, "alice", &job.day)
+        .unwrap()
+        .is_none());
     let driver = SelfInbox(Mutex::new(vec![]));
-    let result = job.send(&driver);
+    let result = permit.send(&driver);
     tasks.finish_personal(&job.id, &result).unwrap();
     assert_eq!(tasks.personal_receipts(&id).unwrap()[0].state, "accepted");
     assert!(tasks
@@ -72,9 +121,10 @@ fn consent_owner_date_and_activation_bound_a_scheduled_skill() {
         .unwrap()
         .unwrap();
     tasks.authorize_inbox("alice", &id, false, None).unwrap();
-    assert!(!tasks
+    assert!(tasks
         .begin_personal_send(&tomorrow, "alice", &tomorrow.day)
-        .unwrap());
+        .unwrap()
+        .is_none());
     assert_eq!(tasks.personal_receipts(&id).unwrap()[0].state, "canceled");
     assert_eq!(driver.0.into_inner().unwrap().len(), 1);
 }
@@ -99,7 +149,10 @@ fn restart_recovers_planning_but_never_repeats_an_uncertain_send() {
     db.recover_personal().unwrap();
     let recovered = db.claim_personal("local", &job.day, true).unwrap().unwrap();
     assert_eq!(job.id, recovered.id);
-    assert!(db.begin_personal_send(&job, "local", &job.day).unwrap());
+    assert!(db
+        .begin_personal_send(&job, "local", &job.day)
+        .unwrap()
+        .is_some());
     db.recover_personal().unwrap();
     assert_eq!(db.personal_receipts(&key).unwrap()[0].state, "unconfirmed");
     assert!(db
@@ -120,17 +173,19 @@ fn confirmed_message_has_one_target_and_is_not_replayed_after_an_unknown_receipt
     tasks.pair_inbox("alice", binding).unwrap();
     tasks.register_message_draft("alice", "morning").unwrap();
     assert!(tasks.message_state("bob", "morning").unwrap().is_none());
-    assert!(tasks.claim_message("bob", "morning", &key).is_err());
     assert!(tasks
-        .claim_message("alice", "morning", &Uuid::new_v4().to_string())
+        .claim_message("bob", "morning", &key, "早安！")
         .is_err());
     assert!(tasks
-        .claim_message("alice", "morning", &key)
+        .claim_message("alice", "morning", &Uuid::new_v4().to_string(), "早安！")
+        .is_err());
+    assert!(tasks
+        .claim_message("alice", "morning", &key, "早安！")
         .unwrap()
         .is_none());
     assert_eq!(
         tasks
-            .claim_message("alice", "morning", &key)
+            .claim_message("alice", "morning", &key, "早安！")
             .unwrap()
             .as_deref(),
         Some("sending")
@@ -140,7 +195,7 @@ fn confirmed_message_has_one_target_and_is_not_replayed_after_an_unknown_receipt
     tasks.recover_personal().unwrap();
     assert_eq!(
         tasks
-            .claim_message("alice", "morning", &key)
+            .claim_message("alice", "morning", &key, "早安！")
             .unwrap()
             .as_deref(),
         Some("unconfirmed")
@@ -149,12 +204,12 @@ fn confirmed_message_has_one_target_and_is_not_replayed_after_an_unknown_receipt
     let new = Uuid::new_v4();
     tasks.pair_inbox("alice", new).unwrap();
     assert!(tasks
-        .claim_message("alice", "again", &new.to_string())
+        .claim_message("alice", "again", &new.to_string(), "早安！")
         .is_err());
     tasks.register_message_draft("alice", "confirmed").unwrap();
     let key = new.to_string();
     assert!(tasks
-        .claim_message("alice", "confirmed", &key)
+        .claim_message("alice", "confirmed", &key, "早安！")
         .unwrap()
         .is_none());
     let driver = SelfInbox(Mutex::default());
@@ -164,7 +219,7 @@ fn confirmed_message_has_one_target_and_is_not_replayed_after_an_unknown_receipt
         .unwrap();
     assert_eq!(
         tasks
-            .claim_message("alice", "confirmed", &key)
+            .claim_message("alice", "confirmed", &key, "早安！")
             .unwrap()
             .as_deref(),
         Some("accepted")

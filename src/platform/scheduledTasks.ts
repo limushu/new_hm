@@ -65,6 +65,8 @@ export type PairingResult =
 export const personalWechat = {
   messageStatus: (id: string) =>
     nativeInvoke<string | null>('personal_wechat', { request: { action: 'message_status', id } }),
+  rejectDraft: (id: string) =>
+    nativeInvoke<string>('personal_wechat', { request: { action: 'reject_draft', id } }),
   sendDraft: (session: string, id: string, binding: string) =>
     nativeInvoke<string>('personal_wechat', {
       request: { action: 'send_draft', session, id, binding },

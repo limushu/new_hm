@@ -1,4 +1,5 @@
 use super::*;
+mod memory_scope;
 mod task_runtime;
 use std::sync::atomic::{AtomicBool, Ordering};
 const CASE: &str = "11111111-1111-4111-8111-111111111111";
@@ -372,7 +373,15 @@ impl ModelDriver for Fake {
                     cursor: None,
                 });
             }
-            emit(Event::Delta("yes".into()))?;
+            let answer = if self.id == "policy-test" && t.input.question.ends_with("查阅本案当事人")
+            {
+                r#"{"tool":"parties","offset":0}"#
+            } else if self.id == "policy-test" && t.input.question.ends_with("越权拟稿") {
+                r#"{"tool":"draft_wechat","text":"test"}"#
+            } else {
+                "yes"
+            };
+            emit(Event::Delta(answer.into()))?;
             Ok(Outcome {
                 usage: (self.id == "metered").then_some(context::ModelUsage {
                     input_tokens: 400,
@@ -388,7 +397,7 @@ impl ModelDriver for Fake {
                     vec![]
                 },
                 state: Finish::Complete,
-                answer: "yes".into(),
+                answer: answer.into(),
                 cursor: (self.mode == HistoryMode::ProviderSession)
                     .then(|| "provider-private-cursor".into()),
             })
@@ -421,6 +430,7 @@ async fn native_comments_are_previewed_and_applied_once_to_the_selected_case_fil
     for (q, ok) in [
         ("在原件上写批注", false),
         ("无法匹配的原句", false),
+        ("逐条核对并放弃", true),
         ("逐条核对", true),
     ] {
         let mut r = req("review-test", None, q);
@@ -445,6 +455,22 @@ async fn native_comments_are_previewed_and_applied_once_to_the_selected_case_fil
         if ok {
             let session = reply.conversation_id.unwrap();
             let restarted = ModelChat::default().with_history(temp.path().join("history.db"));
+            if q.ends_with("放弃") {
+                chat.history()
+                    .unwrap()
+                    .reject_word_edit(CASE, &session, 0)
+                    .unwrap();
+                assert!(restarted
+                    .apply_word_edit(&store, CASE, &session, 0, &[0], None)
+                    .is_err());
+                assert_eq!(store.case_word_bytes(CASE, &id).unwrap(), &bytes[..]);
+                assert_eq!(
+                    restarted.history().unwrap().turns(&session).unwrap()[0].receipts
+                        ["word_rejected"],
+                    "rejected"
+                );
+                continue;
+            }
             assert_eq!(
                 restarted
                     .apply_word_edit(&store, CASE, &session, 0, &[0], Some("陈 & 吴"))
@@ -697,6 +723,7 @@ async fn agent_edit_is_scoped_persisted_and_only_applied_after_confirmation() {
 }
 fn req(provider: &str, handle: Option<String>, question: &str) -> Input {
     Input {
+        use_case_notes: false,
         tool_owner: None,
         workspace_read: false,
         wechat: super::WechatIntent::None,
@@ -906,6 +933,7 @@ async fn next_request_matches_the_budget_after_restart_and_does_not_borrow_anoth
         .conversation_id
         .unwrap();
     let draft = |case_id: &str| context::ContextDraft {
+        note_owner: None,
         specialized: false,
         case_id: case_id.into(),
         provider: "metered".into(),
@@ -1134,6 +1162,7 @@ async fn long_conversation_keeps_recent_context_available() {
     let budget = s
         .context_budget(
             context::ContextDraft {
+                note_owner: None,
                 specialized: false,
                 case_id: CASE.into(),
                 provider: "a".into(),

@@ -16,6 +16,95 @@ fn saved(provider: &str, text: &str) -> Input {
 }
 
 #[tokio::test]
+async fn task_and_chat_enforce_the_same_tool_policy_in_both_history_modes() {
+    for mode in [HistoryMode::Messages, HistoryMode::ProviderSession] {
+        let dir = tempfile::tempdir().unwrap();
+        let driver = Arc::new(Fake::new("policy-test", mode));
+        let chat = ModelChat::new([driver.clone() as Arc<dyn ModelDriver>])
+            .with_history(dir.path().join("chat.db"));
+        let mut store = hm_core::Store::open(&dir.path().join("cases.db")).unwrap();
+        store.seed_example(CASE).unwrap();
+        let reader = crate::workspace::WorkspaceCell::new(store, || {});
+        let mut db = ScheduledTasks::open(&dir.path().join("task.db"))
+            .unwrap()
+            .with_agent_history(chat.history().unwrap());
+        let mut request = saved("policy-test", "查阅本案当事人");
+        request.case_agent = true;
+        request.tool_owner = Some("owner".into());
+        let first = chat
+            .send_with_reader(request, &sink, Some(&reader))
+            .await
+            .unwrap();
+        let origin = first.conversation_id.unwrap();
+        chat.history()
+            .unwrap()
+            .case_notes(
+                "owner",
+                CASE,
+                "policy-test",
+                "p",
+                memory::Action::Save {
+                    session: origin.clone(),
+                    turn: 0,
+                    version: None,
+                    text: "禁止定时带入".into(),
+                },
+            )
+            .unwrap();
+        let now = Utc::now();
+        let mut spec = plan("policy-test", "查阅本案当事人");
+        spec.case_id = CASE.parse().unwrap();
+        let id = db.save_agent_task("owner", None, spec, now).unwrap();
+        let claim = db
+            .claim_agent_task("owner", Some(&id), now)
+            .unwrap()
+            .unwrap();
+        let second = chat
+            .run_scheduled(&claim, "owner", &reader, &sink)
+            .await
+            .unwrap();
+        for session in [origin, second.conversation_id.unwrap()] {
+            let preview = chat
+                .context_budget(
+                    context::ContextDraft {
+                        note_owner: None,
+                        specialized: false,
+                        case_id: CASE.into(),
+                        provider: "policy-test".into(),
+                        connection: "p".into(),
+                        conversation_id: Some(session),
+                        case_agent: true,
+                        workspace_read: false,
+                        wechat: WechatIntent::None,
+                        text_bytes: 0,
+                        files: vec![],
+                    },
+                    Some(&reader),
+                )
+                .unwrap();
+            assert_eq!(preview.last_steps.len(), 2);
+            assert_eq!(
+                preview.last_steps[0].action.as_deref(),
+                Some("case.parties@1")
+            );
+            assert!(preview.last_steps[1].action.is_none());
+        }
+        assert!(driver
+            .questions
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|q| !q.contains("禁止定时带入")));
+        let mut unauthorized = saved("policy-test", "越权拟稿");
+        unauthorized.case_agent = true;
+        assert!(chat
+            .send_with_reader(unauthorized, &sink, Some(&reader))
+            .await
+            .is_err());
+    }
+}
+
+#[tokio::test]
 async fn disconnected_after_submission_reuses_pending_session_and_does_not_start_over() {
     let temp = tempfile::tempdir().unwrap();
     let driver = Arc::new(Fake::new("interactive", HistoryMode::ProviderSession));
@@ -143,7 +232,7 @@ async fn recovered_run_reuses_the_exact_saved_answer_without_submitting_or_sendi
         session = result.conversation_id;
         if phase != "queued" {
             assert!(db
-                .claim_message("a", &claim.id, &binding.to_string())
+                .claim_message("a", &claim.id, &binding.to_string(), "早安！")
                 .unwrap()
                 .is_none());
         }
@@ -169,7 +258,7 @@ async fn recovered_run_reuses_the_exact_saved_answer_without_submitting_or_sendi
         assert_eq!(latest.state, progress);
         assert_eq!(latest.delivery.as_deref(), Some(delivery));
         assert_eq!(
-            db.claim_message("a", &claim.id, &binding.to_string())
+            db.claim_message("a", &claim.id, &binding.to_string(), "早安！")
                 .unwrap()
                 .as_deref(),
             Some(delivery)

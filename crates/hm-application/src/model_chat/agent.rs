@@ -45,6 +45,10 @@ pub enum Tool {
         #[serde(default)]
         offset: usize,
     },
+    Parties {
+        #[serde(default)]
+        offset: usize,
+    },
     Timeline,
     Overview,
 }
@@ -163,13 +167,6 @@ impl TurnRunner<'_> {
                 )?;
                 (self.events)(Event::Step(Box::new(step)))?;
             }
-            if !job.guidance.is_empty() && job.checkpoint.is_empty() {
-                let mode = self.driver.capabilities().history;
-                let input = job.agent.as_ref().map_or(&job.input, |r| &r.input);
-                if !super::context::Size::question(input, mode).fit_directory(mode, &job.guidance) {
-                    job.guidance.clear();
-                }
-            }
             let agent = job.agent.as_ref();
             let delegated = agent.and_then(Run::active_delegation);
             let driver = match delegated {
@@ -177,6 +174,49 @@ impl TurnRunner<'_> {
                 None => self.driver,
             };
             let mode = driver.capabilities().history;
+            let tools = agent
+                .filter(|_| delegated.is_none() && mode == HistoryMode::Messages)
+                .map_or(&[][..], |r| r.past.as_slice());
+            let history = if delegated.is_some() {
+                &[][..]
+            } else {
+                self.thread.past.as_slice()
+            };
+            let original = agent.map_or(&job.input, |r| &r.input);
+            let mut required = super::context::Size::question(original, mode);
+            let mut manifest = super::memory::Manifest::default();
+            if delegated.is_none() && job.notes.manifest != Default::default() {
+                // Reuse an accepted request verbatim. Before a new tool round,
+                // recheck the same grants so a stale correction cannot reappear.
+                if job.checkpoint.is_empty() {
+                    let owner = job
+                        .tool_owner
+                        .as_deref()
+                        .ok_or_else(|| err("sync_account_changed"))?;
+                    let now = self.chat.history()?.notes_snapshot(owner, &job.scope)?;
+                    if now.manifest.versions != job.notes.manifest.versions {
+                        let omitted =
+                            job.notes.manifest.versions.len() + job.notes.manifest.omitted;
+                        job.notes = Default::default();
+                        job.notes.manifest.omitted = omitted;
+                    }
+                }
+                let mut with_notes = required;
+                manifest = with_notes.with_notes(mode, &job.notes);
+                if super::context::plan(mode, &[], tools, with_notes)
+                    .check()
+                    .is_ok()
+                {
+                    required = with_notes;
+                } else {
+                    manifest.omitted += manifest.versions.len();
+                    manifest.versions.clear();
+                    manifest.bytes = 0;
+                }
+            }
+            if job.checkpoint.is_empty() && !required.fit_directory(mode, &job.guidance) {
+                job.guidance.clear();
+            }
             let selected = decision.take();
             let latest = std::sync::Mutex::new(None::<super::jobs::Job>);
             let record = |point: &str, action: super::CheckpointAction| {
@@ -214,22 +254,15 @@ impl TurnRunner<'_> {
                 *last = Some(accepted);
                 (self.events)(Event::Submitted(job.view.conversation_id.clone()))
             };
-            let primary = job.primary_input();
+            let primary = job.primary_input(manifest.bytes > 0);
             let input = delegated.and_then(|d| d.brief.as_ref()).unwrap_or(&primary);
-            let tools = agent
-                .filter(|_| delegated.is_none() && mode == HistoryMode::Messages)
-                .map_or(&[][..], |r| r.past.as_slice());
-            let history = if delegated.is_some() {
-                &[][..]
-            } else {
-                self.thread.past.as_slice()
-            };
-            let budget = super::context::plan(
+            let mut budget = super::context::plan(
                 mode,
                 history,
                 tools,
                 super::context::Size::question(input, mode),
             );
+            budget.notes = manifest;
             budget.check()?;
             let kept = &history[history.len() - budget.included_turns..];
             let local_past;
@@ -529,8 +562,18 @@ impl TurnRunner<'_> {
                 out.state = Finish::Complete;
                 return Ok(out);
             }
+            let policy = match &next {
+                Action::Call(tool) if !run.calls.contains(tool) => run.grants().policy(tool),
+                _ => None,
+            };
+            let record = |contexts: &mut [super::context::StepContext]| {
+                if let (Some(receipt), Some(policy)) = (contexts.last_mut(), policy) {
+                    receipt.action = Some(format!("{}@{}", policy.name, policy.version));
+                }
+            };
             if let Action::Call(tool @ Tool::DraftWechat { .. }) = next {
                 let step = run.message_step(tool)?;
+                record(&mut job.contexts);
                 out.answer = "微信消息已拟好，请核对正文后确认发送。".into();
                 out.documents.clear();
                 out.suggestions.clear();
@@ -552,6 +595,7 @@ impl TurnRunner<'_> {
                 out.cursor,
                 &job.view.text,
             )?;
+            record(&mut job.contexts);
             job.checkpoint.clear();
             job.view.interaction = None;
             if self.driver.capabilities().collect_reply {

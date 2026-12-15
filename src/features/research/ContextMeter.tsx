@@ -9,6 +9,18 @@ import {
 import { composeAssistantText, type ContextPart } from './caseAssistant';
 import './context-meter.css';
 
+function IncludedNotes({ notes }: { notes: ContextBudget['notes'] }) {
+  if (!notes || (!notes.versions.length && !notes.omitted)) return null;
+  return (
+    <p>
+      本案要点 {notes.versions.length} 条 · {number.format(notes.bytes)} 字节
+      {notes.versions.map((version) => (
+        <code key={version}> {version.slice(0, 8)}</code>
+      ))}
+      {notes.omitted > 0 && <span> · {notes.omitted} 条未带入（预算或授权变化）</span>}
+    </p>
+  );
+}
 function StepReceipts({ steps }: { steps: ContextBudget['lastSteps'] }) {
   if (!steps?.length) return null;
   return (
@@ -28,6 +40,8 @@ function StepReceipts({ steps }: { steps: ContextBudget['lastSteps'] }) {
             本机文字 {number.format(step.inputBytes + step.historyBytes)} 字节
             {step.toolTurns > 0 && `，含 ${step.toolTurns} 轮工具交互`}
           </p>
+          {step.action && <span>调用工具 · {step.action}</span>}
+          <IncludedNotes notes={step.notes} />
           {step.files.map((file, i) => (
             <p key={i}>
               {file.name} <code>{file.version}</code>
@@ -59,6 +73,7 @@ export function useContextBudget(
   workspaceRead = false,
   wechat?: WechatIntent,
   specialized = false,
+  noteRevision = 0,
 ) {
   const draft = useMemo(
     () => ({
@@ -108,12 +123,14 @@ export function useContextBudget(
       live = false;
       clearTimeout(timer);
     };
-  }, [draft, paused, turnCount]);
+  }, [draft, paused, turnCount, noteRevision]);
   const previous = result?.draft;
   if (
     !previous ||
     previous.caseId !== caseId ||
     previous.provider !== service.id ||
+    previous.caseAgent !== caseAgent ||
+    previous.specialized !== specialized ||
     previous.connection !== service.profile ||
     previous.conversationId !== conversationId
   )
@@ -245,6 +262,7 @@ export default function ContextMeter({
                 本轮输入 {number.format(budget.inputBytes)} 字节 · 带入历史{' '}
                 {number.format(budget.historyBytes)} 字节
               </p>
+              <IncludedNotes notes={budget.notes} />
               {budget.toolBytes > 0 && (
                 <p>其中工具说明与台账 {number.format(budget.toolBytes)} 字节</p>
               )}

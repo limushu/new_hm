@@ -65,10 +65,12 @@ pub fn case_assistant_tool(
 #[tauri::command(async)]
 pub fn model_context_budget(
     window: WebviewWindow,
-    draft: context::ContextDraft,
+    mut draft: context::ContextDraft,
 ) -> DriverResult<context::ContextBudget> {
     local(&window)?;
-    if draft.workspace_read {
+    if draft.case_agent && !draft.specialized {
+        draft.note_owner = Some(super::sync::workspace_owner(window.app_handle())?);
+    } else if draft.workspace_read {
         super::sync::workspace_owner(window.app_handle())?;
     }
     window
@@ -104,6 +106,39 @@ pub async fn model_recover_next(
         .state::<ModelChat>()
         .recover_next(&case_id, &provider, &connection, &conversation_id)
         .await
+}
+#[tauri::command(async)]
+pub fn case_chat_notes(
+    window: WebviewWindow,
+    case_id: String,
+    provider: String,
+    connection: String,
+    request: memory::Action,
+) -> DriverResult<Vec<memory::Entry>> {
+    local(&window)?;
+    let owner = super::sync::workspace_owner(window.app_handle())?;
+    let app = window.state::<crate::AppState>();
+    agent::CaseReader::check_case(&app.0, &case_id)?;
+    window.state::<ModelChat>().history()?.case_notes(
+        &owner,
+        &case_id,
+        &provider,
+        &connection,
+        request,
+    )
+}
+#[tauri::command(async)]
+pub fn reject_chat_word_edit(
+    window: WebviewWindow,
+    case_id: String,
+    id: String,
+    turn: usize,
+) -> DriverResult<()> {
+    local(&window)?;
+    let owner = super::sync::workspace_owner(window.app_handle())?;
+    let chat = window.state::<ModelChat>();
+    chat.history()?.check_turn_owner(&owner, &id, turn)?;
+    chat.history()?.reject_word_edit(&case_id, &id, turn)
 }
 #[tauri::command(async)]
 pub fn model_history_list(window: WebviewWindow) -> DriverResult<Vec<history::Session>> {
@@ -143,6 +178,11 @@ pub fn apply_chat_word_edit(
     author: Option<String>,
 ) -> DriverResult<String> {
     local(&window)?;
+    let owner = super::sync::workspace_owner(window.app_handle())?;
+    window
+        .state::<ModelChat>()
+        .history()?
+        .check_turn_owner(&owner, &id, turn)?;
     let app = window.state::<crate::AppState>();
     let store = app.0.lock()?;
     window.state::<ModelChat>().apply_word_edit(
@@ -285,10 +325,7 @@ pub async fn model_send(
     if request.wechat == WechatIntent::Draft && !can_draft(window.app_handle()) {
         return Err(error("agent_wechat_unavailable"));
     }
-    let owner = if request.wechat == WechatIntent::Draft
-        || request.workspace_read
-        || state.pending_tool_owner(&request)?.is_some()
-    {
+    let owner = if state.prepare_interactive(&mut request)? {
         let app = window.app_handle().clone();
         Some(
             tauri::async_runtime::spawn_blocking(move || super::sync::workspace_owner(&app))

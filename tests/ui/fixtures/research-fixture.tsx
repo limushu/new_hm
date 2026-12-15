@@ -9,6 +9,7 @@ import '../../../src/components/buttons.css';
 import { emptyWorkspace, type CaseFile, type Material } from '../../../src/domain/types';
 const calls: unknown[] = [];
 const savedTurns: { question: string; answer: string; refs: string[] }[] = [];
+let note: { text: string; enabled: boolean } | undefined;
 let mainStatus = 'closed';
 const plan = {
   account: null as string | null,
@@ -83,6 +84,34 @@ Object.assign(window, {
               },
             ]
           : [];
+      if (name === 'case_chat_notes') {
+        const request = args.request as {
+          action: string;
+          query?: string;
+          text: string;
+          enabled: boolean;
+        };
+        if (request.action === 'save') note = { text: request.text, enabled: true };
+        if (request.action === 'forget') note = undefined;
+        if (request.action === 'share' && note) note.enabled = request.enabled;
+        if (!note && !['source', 'search'].includes(request.action)) return [];
+        return savedTurns
+          .filter(
+            (t) =>
+              !request.query ||
+              t.question.includes(request.query) ||
+              t.answer.includes(request.query),
+          )
+          .map((t, turn) => ({
+            ...t,
+            session: 'fixture-main',
+            turn,
+            title: t.question,
+            version: note ? '12345678' : '',
+            enabled: !!note?.enabled,
+            text: note?.text ?? null,
+          }));
+      }
       if (name === 'model_history_open') return savedTurns.slice();
       if (name === 'model_pending_turn') return null;
       if (name === 'model_context_budget') {
@@ -308,6 +337,7 @@ Object.assign(window, {
             enabled: false,
             receipts: [],
           };
+        if (action.action === 'reject_draft') return (draftState = 'canceled');
         if (action.action === 'message_status') return draftState;
         if (
           action.action === 'send_draft' &&

@@ -1,5 +1,22 @@
 //! One immutable draft or scheduled run per transmission. Claim it durably before contacting the driver.
-use super::{ScheduledTasks, SendResult};
+use super::{PersonalMessageDriver, ScheduledTasks, SendResult};
+use crate::model_chat::actions::{decide, Consent, INBOX};
+
+pub struct DeliveryPermit<'a> {
+    pub(super) binding: &'a str,
+    pub(super) id: &'a str,
+    pub(super) text: std::borrow::Cow<'a, str>,
+}
+impl DeliveryPermit<'_> {
+    pub fn send<D: PersonalMessageDriver + ?Sized>(self, driver: &D) -> SendResult {
+        driver.send_to_self(self.binding, self.id, &self.text)
+    }
+}
+pub enum Dispatch<'a> {
+    Existing(String),
+    Ready(DeliveryPermit<'a>),
+}
+
 use hm_core::{Error, Result};
 use rusqlite::{params, OptionalExtension};
 
@@ -24,12 +41,56 @@ impl ScheduledTasks {
             .optional()?)
     }
 
-    /// None grants the single send lease. A known rejection permits a user-confirmed retry.
-    pub fn claim_message(
+    pub fn reject_message(&mut self, owner: &str, id: &str) -> Result<()> {
+        let tx = self
+            .0
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let changed = tx.execute(
+            "UPDATE personal_messages SET state='canceled'
+          WHERE owner=? AND id=? AND state IN ('draft','activate','reconnect','failed','canceled')
+          AND NOT EXISTS(SELECT 1 FROM agent_runs WHERE id=personal_messages.id)",
+            params![owner, id],
+        )?;
+        if changed != 1 {
+            return Err(Error::Validation("agent_action_changed".into()));
+        }
+        // A failed attempt already has immutable consent. Cancel future retries without rewriting it.
+        let prior: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM action_decisions WHERE capability=? AND action_id=?)",
+            params![INBOX.name, id],
+            |r| r.get(0),
+        )?;
+        if !prior {
+            decide(&tx, INBOX, id, &[owner], Consent::Reject)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn authorize_message<'a>(
+        &mut self,
+        owner: &str,
+        id: &'a str,
+        binding: &'a str,
+        text: &'a str,
+    ) -> Result<Dispatch<'a>> {
+        match self.claim_message(owner, id, binding, text)? {
+            Some(previous) => Ok(Dispatch::Existing(previous)),
+            None => Ok(Dispatch::Ready(DeliveryPermit {
+                binding,
+                id,
+                text: text.into(),
+            })),
+        }
+    }
+
+    /// A known rejection permits a user-confirmed retry of the same content only.
+    pub(crate) fn claim_message(
         &mut self,
         owner: &str,
         id: &str,
         binding: &str,
+        text: &str,
     ) -> Result<Option<String>> {
         let tx = self
             .0
@@ -76,6 +137,15 @@ impl ScheduledTasks {
             tx.commit()?;
             return Ok(Some("canceled".into()));
         }
+        if text.trim().is_empty() || text.chars().count() > 12000 {
+            return Err(Error::Validation("agent_message_size".into()));
+        }
+        let consent = if scheduled.is_some() {
+            Consent::Scheduled
+        } else {
+            Consent::Confirm
+        };
+        decide(&tx, INBOX, id, &[owner, binding, text], consent)?;
         tx.execute(
             "UPDATE personal_messages SET state='sending',binding=? WHERE id=?",
             params![binding, id],

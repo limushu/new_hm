@@ -13,6 +13,7 @@ import { wechatIntent } from './chatToolIntent';
 import { archiveChatDocument } from './chatDocuments';
 import {
   recentChat,
+  storedTurn,
   forgetChat,
   rememberChat,
   messageForAssistant,
@@ -31,6 +32,7 @@ export function useModelConversation({
   wordMaterials = [],
   initialQuestion = '',
   sessionId,
+  fresh = false,
   service,
   refs,
   onBusy,
@@ -50,6 +52,7 @@ export function useModelConversation({
   wordMaterials?: { id: string; name: string }[];
   initialQuestion?: string;
   sessionId?: string;
+  fresh?: boolean;
   service: Connection;
   refs: ContextPart[];
   onBusy?: (busy: boolean) => void;
@@ -60,6 +63,7 @@ export function useModelConversation({
   archiveDocument?: (session: string, turn: number, name: string) => Promise<string>;
 }) {
   const scope = JSON.stringify([caseId, service.id, service.profile]);
+  const initialChat = fresh ? undefined : recentChat(scope);
   const website = service.login === 'website';
   const [partial, setPartial] = useState('');
   const [steps, setSteps] = useState<AgentStep[]>([]);
@@ -70,13 +74,11 @@ export function useModelConversation({
   const [windowTokens, setWindowTokens] = useState<number | null>(null);
   const [status, setStatus] = useState<ModelStatus>('closed'),
     [question, setQuestion] = useState(initialQuestion),
-    [handle, setHandle] = useState<string | null>(() => recentChat(scope)?.handle ?? null);
-  const [turns, setTurns] = useState<AssistantTurn[]>(() => recentChat(scope)?.turns ?? []),
+    [handle, setHandle] = useState<string | null>(() => initialChat?.handle ?? null);
+  const [turns, setTurns] = useState<AssistantTurn[]>(() => initialChat?.turns ?? []),
     [pending, setPending] = useState(''),
-    [uncertain, setUncertain] = useState(() => !!recentChat(scope)?.pending);
-  const [toCollect, setToCollect] = useState<PendingReply | undefined>(
-    () => recentChat(scope)?.pending,
-  );
+    [uncertain, setUncertain] = useState(() => !!initialChat?.pending);
+  const [toCollect, setToCollect] = useState<PendingReply | undefined>(() => initialChat?.pending);
   const [opening, setOpening] = useState(!!sessionId);
   const [paused, setPaused] = useState(false);
   const [turnIssue, setTurnIssue] = useState<{ question: string; detail: string }>();
@@ -88,11 +90,11 @@ export function useModelConversation({
   }, [archiveDocument]);
   useEffect(() => {
     let live = true;
-    const current = sessionId ?? recentChat(scope)?.handle ?? null;
+    const current = sessionId ?? (fresh ? null : recentChat(scope)?.handle) ?? null;
     setOpening(true);
     void (async () => {
       let id = current;
-      if (!id && !recentChat(scope)) {
+      if (!fresh && !id && !recentChat(scope)) {
         id =
           (await modelHistory.list()).find(
             (s) =>
@@ -134,7 +136,7 @@ export function useModelConversation({
     return () => {
       live = false;
     };
-  }, [sessionId, scope, setError, website, caseId, service.id, service.profile]);
+  }, [sessionId, fresh, scope, setError, website, caseId, service.id, service.profile]);
   useEffect(() => {
     let live = true;
     let checking = false;
@@ -388,6 +390,7 @@ export function useModelConversation({
       if (!r.conversationId || !r.answer.trim()) throw Error('未取得完整答复，请检查模型连接。');
       const completed = {
         ...turn(r.answer, r.state),
+        saved: r.historySaved !== false,
         steps: r.steps,
         documents: r.documents ?? [],
         suggestions: r.suggestions ?? [],
@@ -407,9 +410,7 @@ export function useModelConversation({
       else {
         window.dispatchEvent(new Event('anjian:chat-history-changed'));
         if (archiveDocument && completed.documents.length) {
-          const ordinal = turns.filter(
-            (t) => t.state !== 'stopped' && t.state !== 'interrupted',
-          ).length;
+          const ordinal = turns.filter(storedTurn).length;
           for (const name of completed.documents) {
             void archiveChatDocument(archiveDocument, r.conversationId, ordinal, name);
           }

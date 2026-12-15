@@ -61,7 +61,7 @@ pub struct SavedTurn {
 pub struct HistoryStore {
     path: PathBuf,
 }
-fn storage<E>(_: E) -> hm_runtime::platform::DriverError {
+pub(super) fn storage<E>(_: E) -> hm_runtime::platform::DriverError {
     err("model_history_unavailable")
 }
 impl HistoryStore {
@@ -87,6 +87,8 @@ impl HistoryStore {
         CREATE TABLE IF NOT EXISTS output_errors(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(seq,name));
         CREATE TABLE IF NOT EXISTS output_times(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,timing TEXT NOT NULL,PRIMARY KEY(seq,name));
         CREATE TABLE IF NOT EXISTS archived_outputs(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,material_id TEXT NOT NULL,PRIMARY KEY(seq,name));").map_err(storage)?;
+        super::memory::initialize(&db).map_err(storage)?;
+        super::actions::initialize(&db).map_err(storage)?;
         Ok(db)
     }
     pub(super) fn checkpoint(&self, id: &str, scope: &Scope) -> DriverResult<Option<Thread>> {
@@ -444,26 +446,92 @@ impl HistoryStore {
         }
         Ok(())
     }
-    pub(super) fn prepare_word_edit(
+    pub fn check_turn_owner(&self, owner: &str, id: &str, turn: usize) -> DriverResult<()> {
+        let expected: Option<String> = self.open()?.query_row(
+            "SELECT a.owner FROM turns t LEFT JOIN assistant_attempts a ON a.attempt_id=t.request_id
+             WHERE t.session_id=? ORDER BY t.seq LIMIT 1 OFFSET ?",
+            params![id, i64::try_from(turn).map_err(storage)?],
+            |r| r.get(0),
+        ).map_err(storage)?;
+        if expected.as_deref().is_some_and(|v| v != owner) {
+            return Err(err("sync_account_changed"));
+        }
+        Ok(())
+    }
+    pub(super) fn word_decision(
         &self,
+        case: &str,
         id: &str,
         turn: usize,
-        selection: &str,
-        author: &str,
-        expected: &str,
+        step: &super::agent::EditProposal,
+        confirmation: Option<(&str, &str, &str)>,
     ) -> DriverResult<()> {
-        let changed = self.open()?.execute(
+        use super::actions::{decide, Consent, WORD};
+        let mut db = self.open()?;
+        let tx = db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        let (seq, request): (i64, String) = tx
+            .query_row(
+                "SELECT t.seq,t.request_id FROM turns t JOIN sessions s ON t.session_id=s.id
+             WHERE s.id=?1 AND s.case_id=?2 ORDER BY t.seq LIMIT 1 OFFSET ?3",
+                params![id, case, i64::try_from(turn).map_err(storage)?],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(storage)?;
+        let (selection, author, expected) = confirmation.unwrap_or_default();
+        let consent = if confirmation.is_some() {
+            Consent::Confirm
+        } else {
+            Consent::Reject
+        };
+        decide(
+            &tx,
+            WORD,
+            &request,
+            &[
+                case,
+                id,
+                &step.material,
+                &step.digest,
+                selection,
+                author,
+                expected,
+            ],
+            consent,
+        )
+        .map_err(|_| err("agent_action_changed"))?;
+        let changed = if confirmation.is_some() {
+            tx.execute(
             "UPDATE turns SET receipts=json_set(receipts,'$.word_selection',?1,'$.word_author',?2,'$.word_expected',?3)
-             WHERE seq=(SELECT seq FROM turns WHERE session_id=?4 ORDER BY seq LIMIT 1 OFFSET ?5)
+             WHERE seq=?4 AND json_extract(receipts,'$.word_rejected') IS NULL
                AND (json_extract(receipts,'$.word_selection') IS NULL OR json_extract(receipts,'$.word_selection')=?1)
                AND (json_extract(receipts,'$.word_author') IS NULL OR json_extract(receipts,'$.word_author')=?2)
                AND (json_extract(receipts,'$.word_expected') IS NULL OR json_extract(receipts,'$.word_expected')=?3)",
-            params![selection, author, expected, id, i64::try_from(turn).map_err(storage)?],
-        ).map_err(storage)?;
+                params![selection, author, expected, seq],
+            )
+        } else {
+            tx.execute(
+                "UPDATE turns SET receipts=json_set(receipts,'$.word_rejected','rejected')
+            WHERE seq=? AND json_extract(receipts,'$.word_selection') IS NULL
+            AND json_extract(receipts,'$.word_edit') IS NULL",
+                [seq],
+            )
+        }.map_err(storage)?;
         if changed != 1 {
-            return Err(err("word_review_selection"));
+            return Err(err("agent_action_changed"));
         }
-        Ok(())
+        tx.commit().map_err(storage)
+    }
+
+    pub fn reject_word_edit(&self, case: &str, id: &str, turn: usize) -> DriverResult<()> {
+        self.case_session(case, id)?;
+        let turns = self.turns(id)?;
+        let proposal = turns
+            .get(turn)
+            .and_then(|t| t.steps.iter().find_map(|s| s.edit.as_ref()))
+            .ok_or_else(|| err("word_edit_anchor"))?;
+        self.word_decision(case, id, turn, proposal, None)
     }
     pub fn receipt(&self, id: &str, turn: usize, kind: &str) -> DriverResult<()> {
         let (path, label) = match kind {

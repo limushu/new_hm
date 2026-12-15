@@ -3,7 +3,7 @@ use super::{local, workspace_owner as owner, Automations};
 use crate::platforms::NativeDrivers;
 use crate::subsystems::{identity::with_local_owner, sync::SyncState};
 use hm_application::{
-    automations::personal::{PersonalInboxDriver, Planner},
+    automations::personal::{Dispatch, PersonalInboxDriver, Planner},
     model_chat::ModelChat,
 };
 use hm_runtime::platform::DriverError;
@@ -18,6 +18,9 @@ use uuid::Uuid;
 pub enum Action {
     Status,
     MessageStatus {
+        id: String,
+    },
+    RejectDraft {
         id: String,
     },
     SendDraft {
@@ -97,15 +100,15 @@ pub(super) fn send_message(
             return Err(DriverError::invalid_state("sync_account_changed"));
         }
         app.state::<SyncState>().check_workspace_owner(current)?;
-        let existing = state
+        let permit = state
             .lock()
             .map_err(DriverError::io)?
-            .claim_message(current, id, binding)
+            .authorize_message(current, id, binding, text)
             .map_err(hm_application::errors::core_error)?;
-        if let Some(status) = existing {
-            return Ok(status);
-        }
-        let result = d.send_to_self(binding, id, text);
+        let result = match permit {
+            Dispatch::Existing(status) => return Ok(status),
+            Dispatch::Ready(permit) => permit.send(d.as_ref()),
+        };
         state
             .lock()
             .map_err(DriverError::io)?
@@ -128,6 +131,13 @@ fn edit(app: &AppHandle, a: Action) -> Result<Value, String> {
             .lock()?
             .message_state(&owner_id, &id)
             .map_err(|e| e.to_string())?)),
+        Action::RejectDraft { id } => {
+            state
+                .lock()?
+                .reject_message(&owner_id, &id)
+                .map_err(|e| e.to_string())?;
+            Ok(json!("canceled"))
+        }
         Action::SendDraft {
             session,
             id,
@@ -272,8 +282,8 @@ fn dispatch(app: &AppHandle, d: &dyn PersonalInboxDriver, owner_id: &str) -> Res
             .begin_personal_send(&job, current, &today)
             .map_err(DriverError::io)?;
         // The daily task database stays available while the network call is in flight.
-        if started {
-            let receipt = job.send(d);
+        if let Some(permit) = started {
+            let receipt = permit.send(d);
             state
                 .lock()
                 .map_err(DriverError::io)?

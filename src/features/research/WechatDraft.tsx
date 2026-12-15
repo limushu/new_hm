@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { MessageCircle } from 'lucide-react';
+import Dialog from '../../components/Dialog';
 import Button from '../../components/Button';
 import { personalWechat, type InboxStatus } from '../../platform/scheduledTasks';
 import { errorMessage } from '../../services/errors';
@@ -16,6 +17,7 @@ export default function WechatDraft({
   const [status, setStatus] = useState<string | null>();
   const [issue, setIssue] = useState('');
   const [busy, setBusy] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
   const [pairing, setPairing] = useState(false);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
@@ -45,7 +47,7 @@ export default function WechatDraft({
   const canConfirm =
     status === 'draft' || status === 'activate' || status === 'failed' || status === 'reconnect';
   async function confirm() {
-    if (busy || !canConfirm || !inbox?.binding) return;
+    if (rejecting || busy || !canConfirm || !inbox?.binding) return;
     setBusy(true);
     try {
       setStatus(await personalWechat.sendDraft(session, draft.id, inbox.binding));
@@ -74,6 +76,29 @@ export default function WechatDraft({
         ) : (
           <Button onClick={() => setPairing(true)}>扫码连接本人微信</Button>
         ))}
+      {canConfirm && (
+        <Button variant="ghost" disabled={busy} onClick={() => setRejecting(true)}>
+          放弃草稿
+        </Button>
+      )}
+      {rejecting && (
+        <Dialog
+          title="放弃这条微信草稿？"
+          danger
+          submitLabel="确认放弃"
+          onClose={() => setRejecting(false)}
+          onSubmit={async () => {
+            try {
+              setStatus(await personalWechat.rejectDraft(draft.id));
+              setIssue('');
+            } catch (e) {
+              throw errorMessage(e);
+            }
+          }}
+        >
+          <p>保留对话记录。这条草稿将无法再发送。</p>
+        </Dialog>
+      )}
       {issue && (
         <Button variant="ghost" onClick={() => setRevision((r) => r + 1)}>
           刷新状态
