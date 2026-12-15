@@ -5,8 +5,9 @@ mod delegation;
 pub use assistant_tools::MessageDraft;
 pub(super) use assistant_tools::{register_context, wechat_guidance, TOOL_QUESTION};
 pub(super) mod capabilities;
+mod permissions;
 mod registry;
-pub use registry::{tool_catalog, ToolInfo};
+pub use registry::{catalog_for, tool_catalog, ToolInfo};
 pub(super) use registry::{PROMPT_PREFIX, REGISTER_GUIDE, WECHAT_GUIDE};
 mod review_sections;
 pub(crate) use review_sections::ReviewSections;
@@ -155,6 +156,16 @@ impl TurnRunner<'_> {
                     suggestions: vec![],
                 });
             }
+            if job.awaiting_permission() {
+                let Some(choice) = decision.take() else {
+                    return job.permission_prompt();
+                };
+                let step = job.resolve_permission(choice, self.reader)?;
+                self.chat.record_job(self.thread, job, self.durable)?;
+                (self.events)(Event::Step(Box::new(step)))?;
+                (self.events)(Event::Submitted(job.view.conversation_id.clone()))?;
+                continue;
+            }
             if let Some(run) = job.agent.as_mut().filter(|run| {
                 run.workspace_read
                     && run.steps.is_empty()
@@ -293,7 +304,13 @@ impl TurnRunner<'_> {
                 record: &record,
             };
             let quiet = |_: Event| Ok(());
-            let sink: &super::Sink = if agent.is_some() { &quiet } else { self.events };
+            let gated = permissions::Stream::default();
+            let stream = |event| gated.emit(event, self.events);
+            let sink: &super::Sink = match agent {
+                None => self.events,
+                Some(run) if run.interactive.is_some() && !run.wechat_draft => &stream,
+                _ => &quiet,
+            };
             let mut out = driver.run(exchange, cancel.clone(), sink).await?;
             if delegated.is_some()
                 && mode == HistoryMode::ProviderSession
@@ -340,6 +357,10 @@ impl TurnRunner<'_> {
                 return Ok(out);
             }
             if out.state == Finish::Waiting {
+                // A remote form must never impersonate a local capability request.
+                if let Some(form) = &mut out.interaction {
+                    form.permission = None;
+                }
                 return Ok(out);
             }
             if let Some(step) = run.transition_delegation(&out, &job.input)? {
@@ -563,6 +584,17 @@ impl TurnRunner<'_> {
                 out.state = Finish::Complete;
                 return Ok(out);
             }
+            if let Action::Call(tool) = &next {
+                if run.offer_permission(tool, &job.scope, mode, out.cursor.as_deref())? {
+                    return job.permission_prompt();
+                }
+                if run.interactive.is_some() && !run.grants().permits(tool) {
+                    out.answer = "该操作没有获得新的授权，或无法定位所需的资料。已停止本次请求，没有读取更多内容。".into();
+                    out.documents.clear();
+                    out.suggestions.clear();
+                    return Ok(out);
+                }
+            }
             let policy = match &next {
                 Action::Call(tool) if !run.calls.contains(tool) => run.grants().policy(tool),
                 _ => None,
@@ -621,6 +653,8 @@ pub struct Observation {
 pub(super) struct Run {
     #[serde(default)]
     workspace_read: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    interactive: Option<permissions::Access>,
     #[serde(default)]
     wechat_draft: bool,
     #[serde(default)]
@@ -747,6 +781,7 @@ impl Run {
         Self {
             allow_case_reads: true,
             workspace_read: false,
+            interactive: None,
             wechat_draft: false,
             retried_message: false,
             review_sections: None,
@@ -806,6 +841,15 @@ impl Run {
             Action::Invalid => Observation::notice("工具请求无效", "请使用列出的工具名称和参数。"),
             Action::Answer => return Err(err("research_protocol_invalid")),
         };
+        self.accept_observation(call, observation, cursor, original)
+    }
+    fn accept_observation(
+        &mut self,
+        call: String,
+        observation: Observation,
+        cursor: Option<String>,
+        original: &str,
+    ) -> DriverResult<Step> {
         let mut data = observation.text;
         for material in observation.materials {
             let n = match self.materials.iter().position(|m| m.id == material.id) {

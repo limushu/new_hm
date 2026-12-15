@@ -373,6 +373,7 @@ impl Conversation {
         ))
         .map_err(|_| error("research_protocol_invalid"))?;
         Ok(Interaction {
+            permission: None,
             id: format!("{:x}", Sha256::digest(data)),
             prompt: r.prompt.clone(),
             options: r.options.clone(),

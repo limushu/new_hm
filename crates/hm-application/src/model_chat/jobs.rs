@@ -48,13 +48,19 @@ impl ModelChat {
     /// Bind new case turns to this workspace, including selected-only turns that
     /// may later become a note source. A suspended turn keeps its original scope.
     pub fn prepare_interactive(&self, input: &mut super::Input) -> DriverResult<bool> {
+        input.interactive = input.display.is_some()
+            && input.collect_request_id.is_none()
+            && input.annotate_material.is_none()
+            && input.edit_material.is_none()
+            && input.research_provider.is_none();
         if input.collect_request_id.is_some() {
             input.use_case_notes = false;
             return Ok(self.pending_tool_owner(input)?.is_some());
         }
         let case_bound = input.case_id != uuid::Uuid::nil().to_string();
         input.use_case_notes = case_bound && input.case_agent;
-        Ok(case_bound
+        Ok(input.interactive
+            || case_bound
             || input.annotate_material.is_some()
             || input.edit_material.is_some()
             || input.wechat == super::WechatIntent::Draft
@@ -163,7 +169,12 @@ impl ModelChat {
             if let Some(json) = json {
                 let mut job: Job =
                     serde_json::from_str(&json).map_err(|_| err("model_history_unavailable"))?;
-                if let Some(form) = &job.view.interaction {
+                if let Some(form) = job
+                    .view
+                    .interaction
+                    .as_ref()
+                    .filter(|form| form.permission.is_none())
+                {
                     if self
                         .driver(job.active_expert().map_or(&scope.provider, |r| &r.provider))?
                         .committed_choice(&job.checkpoint)

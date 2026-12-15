@@ -1371,6 +1371,7 @@ export default function CaseChat({
       {guide !== undefined && (
         <AssistantGuide
           scope={{
+            hasCase: !!work,
             caseRead: caseAgent,
             register: workspaceRead,
             wechat: canMessage ? wechatIntent(question) : undefined,

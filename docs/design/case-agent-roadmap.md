@@ -34,6 +34,8 @@ Windows 1.10.7 接入了第一组智能体工具。案件内的每个提问可�
 
 ## 跨会话记忆与通用技能
 
+2026 年 12 月 15 日调整。先补 ARCH-02 的授权与发现，再验收用户在对话中创建、管理和复用 Skill 的能力。市场分发列为后续候选。参见[下一周期范围](case-agent-version-map.md#下一周期)和[运行图与对照验收](agent-capabilities-and-skills.md)。下方保留旧版观察。
+
 截至 Windows 1.10.9，案笺可以恢复指定会话。历史入口按案名和话题标题过滤。模型可以查找本案文件、阅读原文、查询时间线和概况，每轮最多六步。新话题自动召回旧讨论、个人偏好记忆和通用技能加载均为待开发能力。[历史入口](../../src/features/research/ChatHistory.tsx) · [案件工具](../../crates/hm-application/src/model_chat/agent.rs)
 
 DeepSeek Harness 的会话查询可以先找出匹配的会话，再定位其中的发言。技能系统先列出名称和用途，模型选中后才读取详细说明。其社区另有插件将个人偏好与工作区记忆分别保存，并索引历史发言。这三种机制在案笺中分别对应找回旧讨论、复用操作方法和记住律师的工作习惯。[会话查询](https://deepseek-harness.github.io/deepseek-harness/reference/subsystems/session-query) · [技能系统](https://deepseek-harness.github.io/deepseek-harness/reference/subsystems/skills) · [社区记忆插件](https://github.com/douglarek/dsh-memory)

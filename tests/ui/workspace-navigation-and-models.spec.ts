@@ -498,6 +498,38 @@ for (const theme of ['light', 'dark']) {
   });
 }
 
+for (const [label, index] of [
+  ['拒绝', 1],
+  ['仅允许这一次', 0],
+] as const) {
+  test(`本机读取申请在原会话显示范围和去向，${label}后只提交本地决定`, async ({ page }) => {
+    await page.goto('/tests/ui/fixtures/research.html?newUser');
+    await page.evaluate(() => {
+      Reflect.set(window, 'permissionScenario', true);
+    });
+    await page.getByRole('button', { name: '案件助手', exact: true }).click();
+    const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
+    await chat.getByLabel('普通对话问题').fill('请核对本案当事人');
+    await chat.getByRole('button', { name: '发送给DeepSeek' }).click();
+    const prompt = chat.locator('.ca-turn-choice');
+    await expect(prompt).toContainText('本案当事人姓名和立场');
+    await expect(prompt).toContainText('当前模型（DeepSeek）');
+    await prompt.getByRole('button', { name: label, exact: true }).click();
+    await expect(chat.locator('.ca-turn')).toHaveCount(1);
+    await expect(chat.locator('.ca-answer-bubble')).toContainText('第二段');
+    const calls = await page.evaluate(
+      () =>
+        Reflect.get(window, 'researchCalls') as { name: string; args: Record<string, unknown> }[],
+    );
+    const sends = calls.filter((c) => c.name === 'model_send');
+    expect(sends).toHaveLength(2);
+    expect(sends[1].args).toMatchObject({
+      conversationId: 'fixture-api',
+      decision: { id: 'local-approval', selected: [index] },
+    });
+  });
+}
+
 test('模型配置从本案进入对应服务，切换供应商保持草稿并用已存密钥选模型', async ({ page }, info) => {
   await page.setViewportSize({ width: 1100, height: 650 });
   await page.goto('/tests/ui/fixtures/research.html');
@@ -641,8 +673,9 @@ test('需求地图分别展示本轮办案验收、已发布版本和候选需�
   const requirements = (text: string) => new Set(text.match(/\b[A-Z]{2,}-\d{2,}\b/g) ?? []);
   const active = requirements(await plan.innerText());
   const backlog = requirements(await candidates.innerText());
-  expect(active.size).toBeGreaterThan(0);
-  expect(backlog.size).toBeGreaterThan(0);
+  for (const id of ['ARCH-02', 'PERM-01', 'SKILL-01', 'RAG-01', 'KG-01'])
+    expect(active.has(id)).toBe(true);
+  expect(backlog.has('SKILL-02')).toBe(true);
   expect([...active].filter((id) => backlog.has(id))).toEqual([]);
   await expect(guide.getByRole('heading', { name: 'Windows 1.10.29' })).toBeVisible();
 });

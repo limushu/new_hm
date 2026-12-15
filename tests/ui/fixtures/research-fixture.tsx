@@ -362,6 +362,26 @@ Object.assign(window, {
         const id = String(requestId);
         calls.push({ name, args: payload });
         channel.onmessage({ type: 'ready' });
+        if (Reflect.get(window, 'permissionScenario') && !payload.decision) {
+          return {
+            state: 'waiting',
+            conversationId: 'fixture-api',
+            answer: '',
+            interaction: {
+              permission: {
+                operation: '查看当事人及立场',
+                target: '本案当事人姓名和立场',
+                provider: 'DeepSeek',
+                capability: 'case.parties',
+                version: 1,
+              },
+              prompt: '查看当事人及立场',
+              id: 'local-approval',
+              options: ['仅允许这一次', '拒绝'],
+              multiple: false,
+            },
+          };
+        }
         if (payload.wechat === 'draft') {
           return {
             state: 'complete',

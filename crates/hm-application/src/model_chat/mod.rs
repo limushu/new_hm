@@ -344,8 +344,12 @@ impl ModelChat {
         } else {
             None
         };
+        if incoming.interactive && incoming.tool_owner.as_deref().is_none_or(str::is_empty) {
+            return Err(err("sync_account_changed"));
+        }
         let agent_enabled = existing_job.as_ref().map_or(
-            incoming.case_agent
+            incoming.interactive
+                || incoming.case_agent
                 || incoming.workspace_read
                 || incoming.wechat != WechatIntent::None
                 || review.is_some()
@@ -499,7 +503,12 @@ impl ModelChat {
                         incoming.workspace_read,
                         incoming.wechat,
                     )
-                    .instructions(&self.device_features),
+                    .directory(
+                        &self.device_features,
+                        incoming
+                            .interactive
+                            .then(|| thread.scope.case_id != Uuid::nil().to_string()),
+                    ),
                 )
             } else {
                 String::new()
@@ -520,6 +529,9 @@ impl ModelChat {
                     instruction,
                 );
                 run.allow_case_reads = incoming.case_agent;
+                if incoming.interactive {
+                    run.enable_interactive(&incoming.input);
+                }
                 run.review_sections = review_sections;
                 if let Some(route) = delegated {
                     run.delegate(route, &incoming.input);

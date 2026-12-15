@@ -61,6 +61,13 @@ export type ContextDraft = {
   files: FileRef[];
 };
 export type Interaction = {
+  permission?: {
+    capability: string;
+    version: number;
+    operation: string;
+    target: string;
+    provider: string;
+  };
   id: string;
   prompt: string;
   options: string[];
@@ -213,13 +220,19 @@ export type SwitchModel = {
   model?: string;
   confirmTransfer: boolean;
 };
-export type ToolScope = { caseRead: boolean; register: boolean; wechat?: WechatIntent };
+export type ToolScope = {
+  hasCase?: boolean;
+  caseRead: boolean;
+  register: boolean;
+  wechat?: WechatIntent;
+};
 export type ToolInfo = {
   id: string;
   title: string;
   grant: string;
   proposal: boolean;
   available: boolean;
+  requestable?: boolean;
 };
 export const modelChat = {
   switchModel: (edit: SwitchModel) => nativeInvoke<void>('model_switch', { edit }),

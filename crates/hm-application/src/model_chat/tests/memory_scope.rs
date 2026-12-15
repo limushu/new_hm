@@ -3,6 +3,7 @@ use memory::Action;
 
 fn ask(provider: &str, session: Option<String>, question: &str) -> Input {
     let mut input = req(provider, session, question);
+    input.interactive = true;
     input.case_agent = true;
     input.use_case_notes = true;
     input.tool_owner = Some("alice".into());

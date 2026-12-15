@@ -597,6 +597,20 @@
   margin-bottom: 10px;
   overflow-wrap: anywhere;
 }
+.ca-permission {
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+.ca-permission .ca-choice-title {
+  align-items: center;
+}
+.ca-permission svg {
+  color: var(--accent-text);
+}
+.ca-permission small {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
 .ca-choice-meta,
 .ca-choice-footer [role='status'] {
   font-size: var(--text-xs);

@@ -68,7 +68,7 @@ pub fn model_context_budget(
     mut draft: context::ContextDraft,
 ) -> DriverResult<context::ContextBudget> {
     local(&window)?;
-    if draft.case_agent && !draft.specialized {
+    if !draft.specialized {
         draft.note_owner = Some(super::sync::workspace_owner(window.app_handle())?);
     } else if draft.workspace_read {
         super::sync::workspace_owner(window.app_handle())?;
@@ -255,12 +255,14 @@ pub fn model_tool_catalog(
     case_read: bool,
     register: bool,
     wechat: Option<WechatIntent>,
+    has_case: Option<bool>,
 ) -> DriverResult<Vec<agent::ToolInfo>> {
     local(&window)?;
-    Ok(agent::tool_catalog(
+    Ok(agent::catalog_for(
         case_read,
         register,
         wechat.unwrap_or_default(),
+        has_case.unwrap_or(case_read),
     ))
 }
 #[tauri::command]

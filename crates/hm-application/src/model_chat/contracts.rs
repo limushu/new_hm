@@ -87,6 +87,9 @@ pub struct Input {
     /// Set by the host after resolving the current workspace. Never accepted from IPC.
     #[serde(skip)]
     pub tool_owner: Option<String>,
+    /// Host-issued. A background task and a provider cannot opt into user prompts.
+    #[serde(skip)]
+    pub interactive: bool,
     #[serde(default)]
     pub workspace_read: bool,
     #[serde(default)]
@@ -121,6 +124,8 @@ pub struct Input {
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Interaction {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<PermissionView>,
     pub id: String,
     pub prompt: String,
     pub options: Vec<String>,
@@ -128,6 +133,15 @@ pub struct Interaction {
     pub multiple: bool,
     #[serde(default)]
     pub groups: Vec<ChoiceGroup>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PermissionView {
+    pub operation: String,
+    pub target: String,
+    pub provider: String,
+    pub version: u16,
+    pub capability: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ChoiceGroup {

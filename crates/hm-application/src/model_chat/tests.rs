@@ -1,5 +1,6 @@
 use super::*;
 mod memory_scope;
+mod permissions;
 mod switching;
 mod task_runtime;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -228,6 +229,7 @@ impl ModelDriver for Fake {
                         out.state = Finish::Waiting;
                         out.cursor = Some("expert-form".into());
                         out.interaction = Some(Interaction {
+                            permission: None,
                             id: "er".into(),
                             prompt: "研究范围".into(),
                             options: vec!["合同".into(), "签收".into()],
@@ -276,6 +278,7 @@ impl ModelDriver for Fake {
                             documents: vec![],
                             suggestions: vec![],
                             interaction: Some(Interaction {
+                                permission: None,
                                 id: "ask".into(),
                                 prompt: "查正文吗？".into(),
                                 options: vec!["查阅".into()],
@@ -310,6 +313,7 @@ impl ModelDriver for Fake {
                         documents: vec![],
                         suggestions: vec![],
                         interaction: Some(Interaction {
+                            permission: None,
                             id: "form".into(),
                             prompt: "选择顺序".into(),
                             options: vec!["时间".into(), "类别".into()],
@@ -374,7 +378,10 @@ impl ModelDriver for Fake {
                     cursor: None,
                 });
             }
-            let answer = if self.id == "policy-test" && t.input.question.ends_with("查阅本案当事人")
+            let answer = if self.id == "policy-test" && t.input.question.ends_with("查阅所有在办")
+            {
+                r#"{"tool":"case_register","offset":0}"#
+            } else if self.id == "policy-test" && t.input.question.ends_with("查阅本案当事人")
             {
                 r#"{"tool":"parties","offset":0}"#
             } else if self.id == "policy-test" && t.input.question.ends_with("越权拟稿") {
@@ -725,6 +732,7 @@ async fn agent_edit_is_scoped_persisted_and_only_applied_after_confirmation() {
 fn req(provider: &str, handle: Option<String>, question: &str) -> Input {
     Input {
         use_case_notes: false,
+        interactive: false,
         tool_owner: None,
         workspace_read: false,
         wechat: super::WechatIntent::None,

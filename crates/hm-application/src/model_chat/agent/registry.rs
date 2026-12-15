@@ -21,11 +21,11 @@ impl Grant {
     }
 }
 
-struct Definition {
-    title: &'static str,
-    policy: Policy,
+pub(super) struct Definition {
+    pub(super) title: &'static str,
+    pub(super) policy: Policy,
     example: Tool,
-    grant: Grant,
+    pub(super) grant: Grant,
     description: &'static str,
 }
 
@@ -91,6 +91,37 @@ static CATALOG: LazyLock<Vec<Definition>> = LazyLock::new(|| {
     ]
 });
 
+impl Definition {
+    fn requestable(&self, scope: Scope, has_case: bool) -> bool {
+        self.policy.effect == Effect::Read
+            && !scope.allows(self.grant)
+            && (has_case || self.grant != Grant::CaseRead)
+    }
+}
+pub(super) fn requestable(
+    scope: Scope,
+    has_case: bool,
+    tool: &Tool,
+) -> Option<&'static Definition> {
+    CATALOG.iter().find(|entry| {
+        entry.requestable(scope, has_case) && discriminant(&entry.example) == discriminant(tool)
+    })
+}
+pub(super) fn requests(scope: Scope, has_case: bool) -> String {
+    CATALOG
+        .iter()
+        .filter(|entry| entry.requestable(scope, has_case))
+        .map(|entry| {
+            format!(
+                "{} {}",
+                serde_json::to_string(&entry.example).expect("tool schema"),
+                entry.title
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Names only. Describing a capability does not disclose a tool schema or grant access.
 pub(super) fn tool_names() -> String {
     CATALOG
@@ -109,12 +140,22 @@ pub struct ToolInfo {
     grant: &'static str,
     proposal: bool,
     available: bool,
+    requestable: bool,
 }
 
 pub fn tool_catalog(
     case_read: bool,
     register: bool,
     wechat: super::super::WechatIntent,
+) -> Vec<ToolInfo> {
+    catalog_for(case_read, register, wechat, case_read)
+}
+
+pub fn catalog_for(
+    case_read: bool,
+    register: bool,
+    wechat: super::super::WechatIntent,
+    has_case: bool,
 ) -> Vec<ToolInfo> {
     let scope = Scope::new(case_read, register, wechat);
     CATALOG
@@ -126,6 +167,7 @@ pub fn tool_catalog(
             grant: entry.grant.label(),
             proposal: entry.policy.effect == Effect::Propose,
             available: scope.permits(&entry.example),
+            requestable: entry.requestable(scope, has_case),
         })
         .collect()
 }

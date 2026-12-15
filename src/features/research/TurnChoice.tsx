@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ArrowRight, Check, ChevronLeft, Square } from 'lucide-react';
+import { ArrowRight, Check, ChevronLeft, ShieldCheck, Square } from 'lucide-react';
 import Button from '../../components/Button';
 import type { Decision, Interaction } from '../../services/modelChat';
 
@@ -51,6 +51,51 @@ export default function TurnChoice({
     });
   }
 
+  if (choice.permission) {
+    const { operation, target, provider } = choice.permission;
+    return (
+      <section className="ca-turn-choice" aria-labelledby={groupId} aria-busy={submitting}>
+        <header className="ca-choice-heading ca-choice-content ca-permission">
+          <div className="ca-choice-title">
+            <ShieldCheck size={17} />
+            <h3 ref={title} id={groupId} tabIndex={-1}>
+              {operation}
+            </h3>
+          </div>
+          <span>{target}</span>
+          <small>
+            允许后，案笺会把本次读取结果交给当前模型（{provider}
+            ）。本次授权不会修改文件，也不适用于其他请求。
+          </small>
+        </header>
+        <div className="ca-choice-footer">
+          <span role="status">{submitting ? '正在处理…' : '案笺权限申请'}</span>
+          {submitting ? (
+            <Button variant="ghost" icon={Square} disabled={stopping} onClick={stop}>
+              停止接收
+            </Button>
+          ) : (
+            <>
+              <Button
+                variant="ghost"
+                disabled={disabled}
+                onClick={() => respond({ id: choice.id, selected: [1] })}
+              >
+                拒绝
+              </Button>
+              <Button
+                variant="primary"
+                disabled={disabled}
+                onClick={() => respond({ id: choice.id, selected: [0] })}
+              >
+                仅允许这一次
+              </Button>
+            </>
+          )}
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="ca-turn-choice" aria-labelledby={groupId} aria-busy={submitting}>
       <div className="ca-choice-content">

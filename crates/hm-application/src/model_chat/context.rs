@@ -303,7 +303,13 @@ impl ModelChat {
                 draft.workspace_read,
                 draft.wechat,
             )
-            .instructions(&self.device_features);
+            .directory(
+                &self.device_features,
+                draft
+                    .note_owner
+                    .as_ref()
+                    .map(|_| scope.case_id != uuid::Uuid::nil().to_string()),
+            );
             if size.fit_directory(mode, &directory) {
                 directory_bytes = directory.len();
                 size.text += directory_bytes;
