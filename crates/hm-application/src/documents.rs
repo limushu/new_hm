@@ -149,6 +149,7 @@ pub async fn open_word(
     workspace: &crate::workspace::WorkspaceCell,
     chat: &crate::model_chat::ModelChat,
     source: &WordSource,
+    owner: impl FnOnce() -> DriverResult<String>,
 ) -> DriverResult<WordSnapshot> {
     use WordSource::*;
     let bytes = match source {
@@ -163,16 +164,9 @@ pub async fn open_word(
             name,
         } => {
             standalone(case_id)?;
-            let history = chat.history()?;
-            if let Some(bytes) = history.word_draft(case_id, id, *turn, name)? {
-                bytes
-            } else {
-                let original = chat.document_bytes(case_id, id, *turn, name).await?;
-                history.save_word_draft(case_id, id, *turn, name, None, &original)?;
-                history
-                    .word_draft(case_id, id, *turn, name)?
-                    .ok_or_else(|| DriverError::invalid_state("model_document_missing"))?
-            }
+            chat.session(&owner()?, id)?
+                .open_draft(case_id, *turn, name)
+                .await?
         }
     };
     Ok(encode(&bytes))
@@ -181,6 +175,7 @@ pub fn save_word(
     workspace: &crate::workspace::WorkspaceCell,
     chat: &crate::model_chat::ModelChat,
     source: &WordSource,
+    owner: impl FnOnce() -> DriverResult<String>,
     expected: &str,
     content: &str,
 ) -> DriverResult<String> {
@@ -207,13 +202,11 @@ pub fn save_word(
             name,
         } => {
             standalone(case_id)?;
-            let history = chat.history()?;
-            let original = history
-                .word_draft(case_id, id, *turn, name)?
-                .ok_or_else(|| DriverError::invalid_state("model_document_missing"))?;
+            let session = chat.session(&owner()?, id)?;
+            let original = session.draft(case_id, *turn, name)?;
             hm_core::word_comments::preserve_review(&original, &bytes)
                 .map_err(crate::errors::core_error)?;
-            history.save_word_draft(case_id, id, *turn, name, Some(expected), &bytes)?;
+            session.save_draft(case_id, *turn, name, expected, &bytes)?;
             Ok(hash(&bytes))
         }
     }

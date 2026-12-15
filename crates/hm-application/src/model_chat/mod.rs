@@ -13,6 +13,8 @@ mod jobs;
 pub mod memory;
 mod relevance;
 mod scheduled;
+mod session;
+pub use session::SessionAccess;
 pub mod skills;
 pub mod sources;
 mod switching;
@@ -447,6 +449,10 @@ impl ModelChat {
             (id, existing)
         };
         let _active = Running(self, &incoming.request_id);
+        if let (Some(history), Some(session)) = (&self.history, incoming.conversation_id.as_deref())
+        {
+            history.check_session_owner(session, incoming.tool_owner.as_deref())?;
+        }
         if model.is_some() && model != thread.model.as_deref() {
             return Err(err("model_thread_changed"));
         }

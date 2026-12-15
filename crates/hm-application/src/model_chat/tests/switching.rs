@@ -129,7 +129,7 @@ async fn keep_session_across_restart_and_never_move_cursors_files_or_hidden_inpu
         assert!(!prompt.contains("材料.docx") && !prompt.contains("provider-private-cursor"));
     }
     assert_eq!(site.seen.lock().unwrap()[1], (None, 0));
-    let sessions = history.list().unwrap();
+    let sessions = history.list_for_owner("owner").unwrap();
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].id, id);
     assert_eq!(sessions[0].title, "首问");
@@ -143,4 +143,127 @@ async fn keep_session_across_restart_and_never_move_cursors_files_or_hidden_inpu
             .provider,
         "site"
     );
+}
+
+#[tokio::test]
+async fn saved_session_is_scoped_before_listing_reading_resuming_or_previewing_any_turn() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("chat.db");
+    let fake = Arc::new(Fake::new("api", HistoryMode::Messages));
+    let make = || ModelChat::new([fake.clone() as Arc<dyn ModelDriver>]).with_history(path.clone());
+    let chat = make();
+    let input = turn("api", None, "私人提问甲");
+    let id = chat
+        .send(input, &sink)
+        .await
+        .unwrap()
+        .conversation_id
+        .unwrap();
+    let other = make();
+    for app in [&chat, &other] {
+        let h = app.history().unwrap();
+        assert_eq!(h.list_for_owner("owner").unwrap()[0].title, "私人提问甲");
+        assert_eq!(
+            app.session("owner", &id).unwrap().turns().unwrap()[0].question,
+            "私人提问甲"
+        );
+        assert!(h.list_for_owner("bob").unwrap().is_empty());
+        assert!(matches!(app.session("bob",&id),Err(e) if e.code=="sync_account_changed"));
+        let mut next = turn("api", Some(id.clone()), "泄露了吗");
+        next.tool_owner = Some("bob".into());
+        assert!(matches!(app.send(next,&sink).await,Err(e) if e.code=="sync_account_changed"));
+        assert!(
+            matches!(app.recover_next(CASE,"api","p",&id,"bob").await,Err(e) if e.code=="sync_account_changed")
+        );
+        for owner in [Some("bob".to_owned()), None] {
+            let draft = context::ContextDraft {
+                skill: None,
+                note_query: String::new(),
+                note_owner: owner,
+                specialized: true,
+                case_id: CASE.into(),
+                provider: "api".into(),
+                connection: "p".into(),
+                conversation_id: Some(id.clone()),
+                case_agent: false,
+                workspace_read: false,
+                wechat: WechatIntent::None,
+                text_bytes: 0,
+                files: vec![],
+            };
+            assert!(
+                matches!(app.context_budget(draft,None),Err(e) if e.code=="sync_account_changed")
+            );
+        }
+    }
+    assert_eq!(fake.seen.lock().unwrap().len(), 1);
+    let db = chat.history().unwrap().open().unwrap();
+    // An old workspace did not record owners. Do not invent one. A failed
+    // dispatch with no saved turn or live job must not claim old history.
+    db.execute("DELETE FROM assistant_attempts", []).unwrap();
+    let mut failed = turn("api", Some(id.clone()), "未提交");
+    failed.tool_owner = Some("bob".into());
+    chat.history().unwrap().claim_attempt(&failed, &id).unwrap();
+    assert_eq!(
+        chat.session("owner", &id).unwrap().turns().unwrap().len(),
+        1
+    );
+    chat.send(turn("api", Some(id.clone()), "继续甲"), &sink)
+        .await
+        .unwrap();
+    assert!(chat.session("bob", &id).is_err());
+    assert!(chat
+        .history()
+        .unwrap()
+        .case_notes(
+            "bob",
+            CASE,
+            "api",
+            "p",
+            memory::Action::Search {
+                query: "私人提问".into()
+            }
+        )
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        chat.session("owner", &id).unwrap().turns().unwrap().len(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn restoring_latest_waiting_interaction_skips_other_accounts_without_hiding_own() {
+    let temp = tempfile::tempdir().unwrap();
+    let chat = ModelChat::new([
+        Arc::new(Fake::new("interactive", HistoryMode::ProviderSession)) as Arc<dyn ModelDriver>,
+    ])
+    .with_history(temp.path().join("chat.db"));
+    for actor in ["owner", "bob"] {
+        let mut request = turn("interactive", None, actor);
+        request.input.question = "choose".into();
+        request.tool_owner = Some(actor.into());
+        assert_eq!(
+            chat.send(request, &sink).await.unwrap().state,
+            Finish::Waiting
+        );
+    }
+    for actor in ["owner", "bob", "unrelated"] {
+        let pending = chat
+            .pending_for_owner(CASE.into(), "interactive".into(), "p".into(), None, || {
+                Ok(actor.into())
+            })
+            .unwrap();
+        let sessions = chat.history().unwrap().list_for_owner(actor).unwrap();
+        if actor == "unrelated" {
+            assert!(pending.is_none() && sessions.is_empty());
+        } else {
+            assert_eq!(pending.unwrap().text, actor);
+            assert_eq!(sessions.len(), 1);
+            assert_eq!(sessions[0].title, actor);
+            assert!(
+                matches!(chat.recover_next(CASE,"interactive","p",&sessions[0].id,"unrelated").await,Err(e) if e.code=="sync_account_changed")
+            );
+        }
+    }
 }

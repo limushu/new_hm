@@ -103,7 +103,8 @@ pub struct WordSelection<'a> {
 }
 
 impl ModelChat {
-    pub fn apply_word_edit(
+    #[cfg(test)]
+    pub(super) fn apply_word_edit(
         &self,
         store: &Store,
         case: &str,
@@ -125,7 +126,7 @@ impl ModelChat {
         )
     }
 
-    pub fn commit_word_selection(
+    pub(super) fn commit_word_selection(
         &self,
         store: &Store,
         case: &str,
@@ -224,7 +225,7 @@ impl ModelChat {
         h.record_word_edit(id, turn, &result)?;
         Ok(step.material.clone())
     }
-    pub async fn archive_document(
+    pub(super) async fn archive_document(
         &self,
         workspace: &WorkspaceCell,
         case: &str,
@@ -278,7 +279,7 @@ impl ModelChat {
         }
         result
     }
-    pub async fn document_bytes(
+    pub(super) async fn document_bytes(
         &self,
         case: &str,
         session: &str,
@@ -308,7 +309,7 @@ impl ModelChat {
     }
     /// An immutable snapshot belongs to the case and travels with its materials.
     /// The same session revision always resolves to the same material, including after a retry.
-    pub fn archive_transcript(
+    pub(super) fn archive_transcript(
         &self,
         store: &Store,
         case: &str,

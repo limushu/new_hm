@@ -657,7 +657,7 @@ async fn delegated_research_resumes_choices_and_local_review_without_rerunning_t
     );
     assert_eq!(expert.seen.lock().unwrap().len(), 2);
     let h = app.history().unwrap();
-    assert_eq!(h.list().unwrap()[0].provider, "planner");
+    assert_eq!(h.list_for_owner("local").unwrap()[0].provider, "planner");
     assert!(h.source(&wrong_case, &id, 0, "研究交付.docx").is_err());
     assert!(app
         .archive_document(&workspace, CASE, &id, 0, "研究交付.docx")
@@ -845,10 +845,7 @@ async fn pending_interaction_survives_restart_is_scoped_and_does_not_resubmit() 
     unrelated.conversation_id = None;
     assert!(app.send(unrelated, &sink).await.is_ok());
     alternate.collect_request_id = Some(pending.request_id.clone());
-    assert_eq!(
-        app.pending_tool_owner(&alternate).unwrap().as_deref(),
-        Some("workspace-owner")
-    );
+    assert!(app.prepare_interactive(&mut alternate).unwrap());
     alternate.tool_owner = Some("other-owner".into());
     assert!(
         matches!(app.send(alternate.clone(),&sink).await,Err(e) if e.code=="sync_account_changed")
@@ -1254,7 +1251,12 @@ async fn device_history_survives_restart_without_crossing_case_or_connection() {
         .unwrap();
     let restarted = make();
     assert_eq!(
-        restarted.history().unwrap().list().unwrap()[0].title,
+        restarted
+            .history()
+            .unwrap()
+            .list_for_owner("local")
+            .unwrap()[0]
+            .title,
         "question"
     );
     let saved = restarted.history().unwrap().turns(&id).unwrap();

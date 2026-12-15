@@ -365,6 +365,9 @@ impl ModelChat {
         let Some(id) = draft.conversation_id else {
             return Ok(preview(None));
         };
+        if let Some(history) = &self.history {
+            history.check_session_owner(&id, draft.note_owner.as_deref())?;
+        }
         let measure = |t: &super::Thread| {
             let mut budget = preview(Some(t));
             budget.last_steps.clone_from(&t.last_steps);

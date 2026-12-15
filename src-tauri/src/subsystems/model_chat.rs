@@ -73,11 +73,7 @@ pub fn model_context_budget(
     mut draft: context::ContextDraft,
 ) -> DriverResult<context::ContextBudget> {
     local(&window)?;
-    if !draft.specialized {
-        draft.note_owner = Some(super::sync::workspace_owner(window.app_handle())?);
-    } else if draft.workspace_read {
-        super::sync::workspace_owner(window.app_handle())?;
-    }
+    draft.note_owner = Some(super::sync::workspace_owner(window.app_handle())?);
     window
         .state::<ModelChat>()
         .context_budget(draft, Some(&window.state::<crate::AppState>().0))
@@ -110,7 +106,13 @@ pub async fn model_recover_next(
     local(&window)?;
     window
         .state::<ModelChat>()
-        .recover_next(&case_id, &provider, &connection, &conversation_id)
+        .recover_next(
+            &case_id,
+            &provider,
+            &connection,
+            &conversation_id,
+            &super::sync::workspace_owner(window.app_handle())?,
+        )
         .await
 }
 #[tauri::command(async)]
@@ -172,13 +174,15 @@ pub fn reject_chat_word_edit(
     local(&window)?;
     let owner = super::sync::workspace_owner(window.app_handle())?;
     let chat = window.state::<ModelChat>();
-    chat.history()?.check_turn_owner(&owner, &id, turn)?;
-    chat.history()?.reject_word_edit(&case_id, &id, turn)
+    chat.session(&owner, &id)?.reject_word_edit(&case_id, turn)
 }
 #[tauri::command(async)]
 pub fn model_history_list(window: WebviewWindow) -> DriverResult<Vec<history::Session>> {
     local(&window)?;
-    window.state::<ModelChat>().history()?.list()
+    window
+        .state::<ModelChat>()
+        .history()?
+        .list_for_owner(&super::sync::workspace_owner(window.app_handle())?)
 }
 #[tauri::command(async)]
 pub fn model_history_open(
@@ -186,7 +190,10 @@ pub fn model_history_open(
     id: String,
 ) -> DriverResult<Vec<history::SavedTurn>> {
     local(&window)?;
-    window.state::<ModelChat>().history()?.turns(&id)
+    window
+        .state::<ModelChat>()
+        .session(&super::sync::workspace_owner(window.app_handle())?, &id)?
+        .turns()
 }
 #[tauri::command]
 pub async fn archive_chat_document(
@@ -200,7 +207,8 @@ pub async fn archive_chat_document(
     let model = window.state::<ModelChat>();
     let app = window.state::<crate::AppState>();
     model
-        .archive_document(&app.0, &case_id, &id, turn, &name)
+        .session(&super::sync::workspace_owner(window.app_handle())?, &id)?
+        .archive_document(&app.0, &case_id, turn, &name)
         .await
 }
 #[tauri::command(async)]
@@ -215,16 +223,13 @@ pub fn apply_chat_word_edit(
 ) -> DriverResult<String> {
     local(&window)?;
     let owner = super::sync::workspace_owner(window.app_handle())?;
-    window
-        .state::<ModelChat>()
-        .history()?
-        .check_turn_owner(&owner, &id, turn)?;
+    let chat = window.state::<ModelChat>();
+    let session = chat.session(&owner, &id)?;
     let app = window.state::<crate::AppState>();
     let store = app.0.lock()?;
-    window.state::<ModelChat>().commit_word_selection(
+    session.commit_word_selection(
         &store,
         &case_id,
-        &id,
         turn,
         documents::WordSelection {
             selected: &selected,
@@ -240,11 +245,12 @@ pub fn archive_chat_transcript(
     id: String,
 ) -> DriverResult<String> {
     local(&window)?;
+    let owner = super::sync::workspace_owner(window.app_handle())?;
+    let chat = window.state::<ModelChat>();
+    let session = chat.session(&owner, &id)?;
     let app = window.state::<crate::AppState>();
     let store = app.0.lock()?;
-    window
-        .state::<ModelChat>()
-        .archive_transcript(&store, &case_id, &id)
+    session.archive_transcript(&store, &case_id)
 }
 #[tauri::command]
 pub async fn export_chat_document(
@@ -258,13 +264,16 @@ pub async fn export_chat_document(
     use hm_runtime::Capability;
     local(&window)?;
     let model = window.state::<ModelChat>();
-    let saved = model.history()?.word_draft(&case_id, &id, turn, &name)?;
-    let bytes = match saved {
-        Some(b) => b,
-        None => model.document_bytes(&case_id, &id, turn, &name).await?,
-    };
+    let owner = super::sync::workspace_owner(window.app_handle())?;
+    let bytes = model
+        .session(&owner, &id)?
+        .document_bytes(&case_id, turn, &name)
+        .await?;
     let app = window.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
+        if super::sync::workspace_owner(&app)? != owner {
+            return Err(error("sync_account_changed"));
+        }
         let platform = app.state::<NativeDrivers>();
         platform.manifest().require(Capability::FileExport)?;
         platform
@@ -285,8 +294,8 @@ pub fn model_history_receipt(
     local(&window)?;
     window
         .state::<ModelChat>()
-        .history()?
-        .receipt(&id, turn, &kind)
+        .session(&super::sync::workspace_owner(window.app_handle())?, &id)?
+        .receipt(turn, &kind)
 }
 #[tauri::command]
 pub fn model_tool_catalog(

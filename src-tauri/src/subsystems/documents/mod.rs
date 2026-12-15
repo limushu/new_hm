@@ -22,7 +22,10 @@ pub async fn open_word_document(
     if window.label() != "main" {
         return Err(DriverError::invalid_state("permission_denied"));
     }
-    open_word(&state.0, &chat, &source).await
+    open_word(&state.0, &chat, &source, || {
+        super::sync::workspace_owner(window.app_handle())
+    })
+    .await
 }
 #[tauri::command(async)]
 pub fn save_word_document(
@@ -36,7 +39,14 @@ pub fn save_word_document(
     if window.label() != "main" {
         return Err(DriverError::invalid_state("permission_denied"));
     }
-    save_word(&state.0, &chat, &source, &expected, &content)
+    save_word(
+        &state.0,
+        &chat,
+        &source,
+        || super::sync::workspace_owner(window.app_handle()),
+        &expected,
+        &content,
+    )
 }
 #[tauri::command(async)]
 pub fn create_text_document(
