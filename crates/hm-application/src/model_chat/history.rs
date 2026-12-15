@@ -78,6 +78,7 @@ impl HistoryStore {
         CREATE TABLE IF NOT EXISTS turn_suggestions(seq INTEGER PRIMARY KEY REFERENCES turns(seq) ON DELETE CASCADE,items TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS turn_agent_steps(seq INTEGER PRIMARY KEY REFERENCES turns(seq) ON DELETE CASCADE,steps TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS output_positions(seq INTEGER PRIMARY KEY REFERENCES turns(seq) ON DELETE CASCADE,cursor TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS turn_routes(seq INTEGER PRIMARY KEY REFERENCES turns(seq) ON DELETE CASCADE,provider TEXT NOT NULL,connection TEXT NOT NULL,cursor TEXT);
         CREATE TABLE IF NOT EXISTS output_origins(seq INTEGER PRIMARY KEY REFERENCES turns(seq) ON DELETE CASCADE,provider TEXT NOT NULL,connection TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS assistant_jobs(session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE, request_id TEXT UNIQUE NOT NULL, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS assistant_attempts(
@@ -90,6 +91,25 @@ impl HistoryStore {
         super::memory::initialize(&db).map_err(storage)?;
         super::actions::initialize(&db).map_err(storage)?;
         Ok(db)
+    }
+    /// An interactive route change must never redirect a later scheduled run.
+    pub(super) fn route_changed(
+        &self,
+        session: &str,
+        case: &str,
+        provider: &str,
+        connection: &str,
+    ) -> DriverResult<bool> {
+        self.open()?
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sessions s WHERE s.id=? AND s.case_id=?
+             AND (s.provider<>? OR s.connection<>?) AND EXISTS (
+             SELECT 1 FROM turns t JOIN turn_routes r USING(seq) WHERE t.session_id=s.id
+             AND r.provider=? AND r.connection=?))",
+                params![session, case, provider, connection, provider, connection],
+                |row| row.get(0),
+            )
+            .map_err(storage)
     }
     pub(super) fn checkpoint(&self, id: &str, scope: &Scope) -> DriverResult<Option<Thread>> {
         let db = self.open()?;
@@ -219,7 +239,7 @@ impl HistoryStore {
     pub fn turns(&self, id: &str) -> DriverResult<Vec<SavedTurn>> {
         let db = self.open()?;
         let mut query=db.prepare("SELECT question,answer,refs,state,receipts,documents,
-            (SELECT json_group_object(a.name,a.material_id) FROM archived_outputs a WHERE a.seq=turns.seq),s.provider,
+            (SELECT json_group_object(a.name,a.material_id) FROM archived_outputs a WHERE a.seq=turns.seq),coalesce((SELECT provider FROM turn_routes WHERE seq=turns.seq),s.provider),
             (SELECT items FROM turn_suggestions WHERE seq=turns.seq),
             (SELECT steps FROM turn_agent_steps WHERE seq=turns.seq),
             (SELECT json_group_object(e.name,e.code) FROM output_errors e WHERE e.seq=turns.seq),
@@ -351,7 +371,22 @@ impl HistoryStore {
             FROM turns t JOIN sessions s ON s.id=t.session_id LEFT JOIN turn_outputs o ON o.seq=t.seq
             LEFT JOIN output_positions p ON p.seq=t.seq LEFT JOIN output_origins g ON g.seq=t.seq
             WHERE s.id=? AND s.case_id=? ORDER BY t.seq LIMIT 1 OFFSET ?",params![id,case,i64::try_from(ordinal).map_err(storage)?], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,Option<String>>(3)?,r.get::<_,Option<String>>(4)?,r.get::<_,Option<String>>(5)?,r.get::<_,Option<String>>(6)?))).optional().map_err(storage)?.ok_or_else(||err("model_thread_changed"))?;
-        let thread: super::Thread = serde_json::from_str(&row.0).map_err(storage)?;
+        let mut thread: super::Thread = serde_json::from_str(&row.0).map_err(storage)?;
+        if let Some((provider, connection, cursor)) = db
+            .query_row(
+                "SELECT r.provider,r.connection,r.cursor FROM turn_routes r WHERE r.seq=(
+             SELECT seq FROM turns WHERE session_id=? ORDER BY seq LIMIT 1 OFFSET ?)",
+                params![id, i64::try_from(ordinal).map_err(storage)?],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .map_err(storage)?
+        {
+            thread.scope.provider = provider;
+            thread.scope.connection = connection;
+            thread.cursor = cursor;
+            thread.model = None;
+        }
         // Old releases kept the answer but lost the file cards. The driver will additionally
         // verify the card in the original turn before allowing the download.
         let known = match row.3 {

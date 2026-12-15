@@ -67,10 +67,16 @@ pub(in crate::model_chat) struct Scope {
 }
 
 static INDEX: LazyLock<String> = LazyLock::new(|| {
-    let mut text = String::from("你是案笺（Anjian）的案件助手。用户问功能时按索引说明入口、操作和条件。未列能力说明待核实。勿虚构数据和操作结果。其他问题直接回答。\n");
+    let mut text = String::from(
+        "你是案笺（Anjian）的案件助手。按索引介绍功能，未列待核实，勿虚构操作结果。\n",
+    );
     for [_, name, path, note] in DIRECTORY.iter() {
         text.push_str(&format!("{name}|{path}|{note}\n"));
     }
+    text.push_str(&format!(
+        "工具目录（非授权）含{}。\n",
+        super::registry::tool_names()
+    ));
     text
 });
 
@@ -103,9 +109,7 @@ impl Scope {
         } else {
             text.push_str(&tools.join("、"));
         }
-        text.push_str(
-            "。缺少授权时说明如何开启。目录不代表已连接、已授权或已执行。\n以下为本轮请求\n",
-        );
+        text.push_str("。未授权时说明开启方法。目录不代表已执行。\n以下为本轮请求\n");
         text
     }
 }
@@ -165,6 +169,7 @@ mod tests {
         assert!(plain.len() < 5 * 1024, "directory bytes: {}", plain.len());
         assert!(plain.contains("不可调用本机工具"));
         assert!(plain.contains("ClawBot"));
+        assert!(plain.contains("查看未完成待办"));
         let authorized = Scope {
             register: true,
             ..Default::default()

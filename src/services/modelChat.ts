@@ -203,7 +203,27 @@ export type Capabilities = {
   originalExtensions: string[];
   collectReply: boolean;
 };
+export type SwitchModel = {
+  session: string;
+  caseId: string;
+  provider: string;
+  connection: string;
+  targetProvider: string;
+  targetConnection: string;
+  model?: string;
+  confirmTransfer: boolean;
+};
+export type ToolScope = { caseRead: boolean; register: boolean; wechat?: WechatIntent };
+export type ToolInfo = {
+  id: string;
+  title: string;
+  grant: string;
+  proposal: boolean;
+  available: boolean;
+};
 export const modelChat = {
+  switchModel: (edit: SwitchModel) => nativeInvoke<void>('model_switch', { edit }),
+  tools: (scope: ToolScope) => nativeInvoke<ToolInfo[]>('model_tool_catalog', scope),
   contextBudget: (draft: ContextDraft) =>
     nativeInvoke<ContextBudget>('model_context_budget', { draft }),
   recoverNext: (caseId: string, provider: string, connection: string, conversationId: string) =>

@@ -54,7 +54,12 @@ export type ContextPart = {
   truncated?: boolean;
   file?: FileRef;
 };
-export type ComposerDraft = { question: string; refs: ContextPart[] };
+export type ComposerDraft = {
+  question: string;
+  refs: ContextPart[];
+  reviewId?: string;
+  editId?: string;
+};
 export type CaseChatEntry = Pick<SessionSummary, 'provider' | 'connection'> & {
   sessionId?: string;
   browse?: boolean;
@@ -65,6 +70,7 @@ export type AssistantNavigation = {
   enter: (id: string | null, browse: boolean) => void;
   browse: boolean;
   openSession: (session: SessionSummary) => void;
+  continueSession?: (session: string, provider: string, connection: string) => void;
   newSession: () => void;
   fresh?: boolean;
   openCase?: (id: string, tab?: 'overview' | 'materials', materialId?: string) => void;

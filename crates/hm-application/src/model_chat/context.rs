@@ -296,8 +296,9 @@ impl ModelChat {
                 .check_case(&scope.case_id)?;
             notes = size.with_notes(mode, &self.history()?.notes_snapshot(owner, &scope)?);
         }
+        let mut directory = String::new();
         if !draft.specialized {
-            let directory = agent::capabilities::Scope::new(
+            directory = agent::capabilities::Scope::new(
                 draft.case_agent,
                 draft.workspace_read,
                 draft.wechat,
@@ -308,8 +309,22 @@ impl ModelChat {
                 size.text += directory_bytes;
             }
         }
-        let preview = |past: &[Past]| {
-            let mut budget = plan(mode, past, &[], size);
+        let preview = |thread: Option<&super::Thread>| {
+            let mut size = size;
+            let mut directory_bytes = directory_bytes;
+            if let Some(thread) =
+                thread.filter(|_| !draft.specialized && mode == HistoryMode::ProviderSession)
+            {
+                let combined = thread.guidance(mode, directory.clone());
+                size.text -= directory_bytes;
+                directory_bytes = if size.fit_directory(mode, &combined) {
+                    combined.len()
+                } else {
+                    0
+                };
+                size.text += directory_bytes;
+            }
+            let mut budget = plan(mode, thread.map_or(&[], |t| t.past.as_slice()), &[], size);
             budget.notes = notes.clone();
             budget.specialized = draft.specialized;
             budget.directory_bytes = directory_bytes;
@@ -318,10 +333,10 @@ impl ModelChat {
             budget
         };
         let Some(id) = draft.conversation_id else {
-            return Ok(preview(&[]));
+            return Ok(preview(None));
         };
         let measure = |t: &super::Thread| {
-            let mut budget = preview(&t.past);
+            let mut budget = preview(Some(t));
             budget.last_steps.clone_from(&t.last_steps);
             if mode == HistoryMode::Messages {
                 budget.omitted_turns += t.earlier_turns.unwrap_or(0);

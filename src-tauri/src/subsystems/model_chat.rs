@@ -250,9 +250,29 @@ pub fn model_history_receipt(
         .receipt(&id, turn, &kind)
 }
 #[tauri::command]
+pub fn model_tool_catalog(
+    window: WebviewWindow,
+    case_read: bool,
+    register: bool,
+    wechat: Option<WechatIntent>,
+) -> DriverResult<Vec<agent::ToolInfo>> {
+    local(&window)?;
+    Ok(agent::tool_catalog(
+        case_read,
+        register,
+        wechat.unwrap_or_default(),
+    ))
+}
+#[tauri::command]
 pub fn model_catalog(window: WebviewWindow) -> DriverResult<Vec<(&'static str, Capabilities)>> {
     local(&window)?;
     Ok(window.state::<ModelChat>().catalog())
+}
+#[tauri::command]
+pub async fn model_switch(window: WebviewWindow, edit: SwitchModel) -> DriverResult<()> {
+    local(&window)?;
+    let owner = super::sync::workspace_owner(window.app_handle())?;
+    window.state::<ModelChat>().switch_model(edit, &owner).await
 }
 #[tauri::command]
 pub async fn model_status(

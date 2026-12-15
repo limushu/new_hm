@@ -20,6 +20,7 @@ writeFileSync(join(root, '.portable'), 'isolated smoke workspace');
 mkdirSync(join(root, 'branding'));
 copyFileSync(resolve('src-tauri/icons/icon.ico'), join(root, 'branding/hm-mark.ico'));
 const prompts = [];
+const models = [];
 const longReview = longWordReview();
 const originalParagraphs = [
   '约定交货日为三月十日。',
@@ -48,6 +49,7 @@ const loopback = createServer(async (req, res) => {
     for await (const chunk of req) body += chunk;
     const payload = JSON.parse(body);
     prompts.push(payload.messages);
+    models.push(payload.model);
     const last = payload.messages.at(-1).content;
     let answer = prompts.length === 1 ? '收到青竹' : '青竹';
     answer = longReview.reply(last) ?? answer;
@@ -915,6 +917,67 @@ try {
   console.log(
     'PASS: rejected message, shared only a confirmed note in a new chat, inspected its source, revoked it before next request.',
   );
+  const menu = page.getByRole('group', { name: '选择对话模型' });
+  const picker = activeChat.locator('.ca-model-trigger');
+  await picker.click();
+  await menu.getByRole('button', { name: '能力与工具' }).click();
+  const guide = page.getByRole('dialog', { name: '功能地图与使用指南' });
+  await guide.getByRole('button', { name: '内置工具' }).click();
+  await expect(guide.locator('.capability-directory section')).toHaveCount(8);
+  await expect(guide.getByText('查看案件脉络')).toBeVisible();
+  await expect(guide.locator('section').filter({ hasText: '可申请' })).toHaveCount(6);
+  await page.keyboard.press('Escape');
+  const thread = (await invoke('model_history_list')).find((s) => s.title === '请核对本案代号');
+  assert.ok(thread);
+  const beforeSwitch = prompts.length;
+  const filesToggle = activeChat.locator('.ca-inspect-toggle');
+  if ((await filesToggle.getAttribute('aria-expanded')) === 'false') await filesToggle.click();
+  await activeChat.locator('.inspector-tabs').getByRole('button', { name: /材料/ }).click();
+  await activeChat.getByRole('button', { name: '引用本机摘录.md', exact: true }).click();
+  const removeRef = activeChat.getByRole('button', { name: '移除本机摘录.md' });
+  await expect(removeRef).toBeVisible();
+  await activeChat.getByLabel('继续追问').fill('切换后保持草稿');
+  await picker.click();
+  await menu.getByRole('button', { name: '智合', exact: true }).click();
+  const consent = page.getByRole('dialog', { name: '在当前会话使用智合？' });
+  await expect(consent).toContainText('最近最多');
+  await consent.getByRole('button', { name: '取消' }).click();
+  await expect(removeRef).toBeVisible();
+  await picker.click();
+  await menu.getByRole('button', { name: '选择 自定义模型服务 的模型' }).click();
+  await menu.getByRole('button', { name: 'fixture-task' }).click();
+  await expect(picker).toContainText('fixture-task');
+  await expect(activeChat.locator('.ca-answer')).toHaveCount(2);
+  await expect(activeChat.getByLabel('继续追问')).toHaveValue('切换后保持草稿');
+  await expect(removeRef).toBeVisible();
+  await removeRef.click();
+  assert.equal(prompts.length, beforeSwitch);
+  await activeChat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await expect(activeChat.locator('.ca-answer')).toHaveCount(3);
+  assert.equal(models.at(-1), 'fixture-task');
+  assert.ok(JSON.stringify(prompts.at(-1)).includes('再次核对本案代号'));
+  assert.ok(!JSON.stringify(prompts.at(-1)).includes('28-moss'));
+  assert.equal((await invoke('model_history_open', { id: thread.id })).length, 3);
+  assert.equal((await invoke('model_status', { provider: 'compatible' })).model, 'fixture-law');
+  console.log(
+    'PASS: tool directory, same conversation after model change, retained draft and role history, isolated global default.',
+  );
+  await page.getByRole('tab', { name: '脉络', exact: true }).click();
+  await page
+    .locator('.chronicle-entry-title')
+    .filter({ hasText: originalName })
+    .first()
+    .click({ timeout: 8000 });
+  const details = page.getByRole('dialog', { name: '对象详情', exact: true });
+  await expect(details.locator('.text-document-preview')).toContainText('已复核。');
+  await details.getByRole('button', { name: '打开 Word 文档' }).click();
+  await expect(doc).toBeVisible();
+  await doc.getByRole('button', { name: '关闭 Word 文档' }).click();
+  await expect(details).toBeVisible();
+  await page.keyboard.press('Escape');
+  console.log(
+    'PASS: opened the edited DOCX from the timeline, read its last paragraph and returned from Word to the original object.',
+  );
   // Model the crash window after the immutable answer has committed and
   // before the worker records its result. Only touch this portable fixture.
   const previousCount = prompts.length;
@@ -943,6 +1006,18 @@ try {
   assert.equal(runs[0].id, automation.run);
   assert.equal(runs[0].session, automation.session);
   assert.equal(prompts.length, previousCount);
+  const restored = (await invoke('model_history_list')).find((s) => s.id === thread.id);
+  assert.equal(
+    (
+      await invoke('model_status', {
+        provider: restored.provider,
+        connection: restored.connection,
+        caseId: id,
+        session: thread.id,
+      })
+    ).model,
+    'fixture-task',
+  );
   assert.equal(
     await invoke('personal_wechat', { request: { action: 'message_status', id: draftId } }),
     'canceled',

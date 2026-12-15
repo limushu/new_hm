@@ -46,6 +46,7 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
 
 [target.'cfg(windows)'.dependencies]
+dunce = "1"
 jsonwebtoken = { version = "9", default-features = false }
 winreg = "0.56"
 webview2-com = "0.39"

@@ -33,6 +33,7 @@ import { useModelConversation } from './useModelConversation';
 import {
   caseContext,
   canReadCaseFiles,
+  forgetChat,
   rememberCaseFileAccess,
   confirmWork,
   proposeWork,
@@ -49,6 +50,7 @@ import {
   modelHistory,
   officialChat,
   type ModelStatus,
+  type SwitchModel,
   type Connection,
 } from '../../services/modelChat';
 import { modelActions } from '../../services/modelPresentation';
@@ -152,8 +154,7 @@ export default function CaseChat({
   const workspaceMenu = !word && !embedded && workspaceExpanded;
   const workspaceToggle = useRef<HTMLButtonElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
-  const [editId, setEditId] = useState<string>();
-  const [reviewId, setReviewId] = useState<string>();
+  const [transfer, setTransfer] = useState<{ edit: SwitchModel; label: string }>();
   const [researchProvider, setResearchProvider] = useState('');
   const [connectedResearch, setConnectedResearch] = useState('');
   useEffect(() => {
@@ -265,7 +266,13 @@ export default function CaseChat({
   );
   const draftKey = (id: string) => JSON.stringify([id, service.id, service.profile]);
   const currentDraftKey = draftKey(caseId);
-  const savedDraft = navigation?.sessionId ? undefined : navigation?.drafts.get(currentDraftKey);
+  const transferKey = navigation?.sessionId ? 'transfer:' + navigation.sessionId : undefined;
+  const savedDraft = navigation?.drafts.get(transferKey ?? currentDraftKey);
+  const [editId, setEditId] = useState(savedDraft?.editId);
+  const [reviewId, setReviewId] = useState(savedDraft?.reviewId);
+  useEffect(() => {
+    if (transferKey) navigation?.drafts.delete(transferKey);
+  }, [transferKey, navigation?.drafts]);
   useEffect(() => {
     if (embedded && navigation?.browse) navigation.drafts.delete(currentDraftKey);
   }, [embedded, navigation?.browse, navigation?.drafts, currentDraftKey]);
@@ -443,6 +450,41 @@ export default function CaseChat({
     if (chat.handle && storedTurn(turns[draft.index]))
       await modelHistory.receipt(chat.handle, turnNumber(draft.index), draft.kind);
   }
+  async function continueWith(edit: SwitchModel) {
+    if (!navigation?.continueSession || edit.session !== chat.handle || pending || uncertain)
+      throw Error('请先处理当前提问。');
+    await modelChat.switchModel(edit);
+    forgetChat(currentDraftKey);
+    navigation.drafts.delete(currentDraftKey);
+    navigation.drafts.set('transfer:' + edit.session, { question, refs, reviewId, editId });
+    navigation.continueSession(edit.session, edit.targetProvider, edit.targetConnection);
+  }
+  async function selectRoute(provider: string, model?: string, connection?: string) {
+    const target = serviceOptions?.find((o) => o.id === provider);
+    if (!chat.handle || !turns.length || !navigation?.continueSession || !target?.connection) {
+      navigation?.drafts.set(currentDraftKey, { question, refs, reviewId, editId });
+      if (model) await chooseModel?.(provider, model);
+      else onSelectService?.(provider);
+      return;
+    }
+    if (turns.some((t) => t.saved === false))
+      throw Error('答复尚未写入本机历史，请先复制答复并检查磁盘空间。');
+    const edit: SwitchModel = {
+      session: chat.handle,
+      caseId,
+      provider: service.id,
+      connection: service.profile,
+      targetProvider: provider,
+      targetConnection: connection ?? target.connection,
+      model: model || target.model || undefined,
+      confirmTransfer: false,
+    };
+    if (provider !== service.id || status !== 'ready') {
+      setTransfer({ edit, label: target.name });
+      return;
+    }
+    await continueWith(edit);
+  }
   const activeQuestion = pending || chat.waitingQuestion || chat.turnIssue?.question || '';
   const openUsage = modelActions(service.id).usage;
   const empty = !turns.length && !activeQuestion;
@@ -608,6 +650,28 @@ export default function CaseChat({
           changed={() => refreshNotes((x) => x + 1)}
           close={() => setNotePanel(undefined)}
         />
+      )}
+      {transfer && (
+        <Dialog
+          title={'在当前会话使用' + transfer.label + '？'}
+          submitLabel="切换并保留会话"
+          onClose={() => setTransfer(undefined)}
+          onSubmit={async () => {
+            try {
+              await continueWith({ ...transfer.edit, confirmTransfer: true });
+            } catch (e) {
+              throw errorMessage(e);
+            }
+          }}
+        >
+          <p>
+            切换时不会发送内容。下次提问时，新服务可收到最近最多 6
+            轮问答的文字摘录，可能包含案情。不会附带历史附件或要点授权。
+          </p>
+          <p>
+            草稿和待发送的引用会保留。发送前请核对引用和本案查阅范围。若要隔离历史，请先开始新话题。
+          </p>
+        </Dialog>
       )}
       {rejecting !== undefined && chat.handle && (
         <Dialog
@@ -1118,17 +1182,13 @@ export default function CaseChat({
                     provider={service.id}
                     options={serviceOptions || []}
                     modelChoices={modelChoices}
-                    chooseModel={async (provider, id) => {
-                      navigation?.drafts.set(currentDraftKey, { question, refs });
-                      await chooseModel?.(provider, id);
+                    chooseModel={async (provider, id, connection) => {
+                      await a.run(() => selectRoute(provider, id, connection));
                     }}
                     state={statusText[status]}
                     ready={status === 'ready'}
-                    disabled={a.busy || editing || !!pending || chat.opening}
-                    select={(id) => {
-                      navigation?.drafts.set(currentDraftKey, { question, refs });
-                      onSelectService?.(id);
-                    }}
+                    disabled={a.busy || editing || !!pending || uncertain || chat.opening}
+                    select={(id) => void a.run(() => selectRoute(id))}
                     manage={onManageService || (() => void a.run(open))}
                     more={onServices}
                     guide={() => setGuide('')}
@@ -1309,7 +1369,15 @@ export default function CaseChat({
         )}
       </div>
       {guide !== undefined && (
-        <AssistantGuide initialQuery={guide} close={() => setGuide(undefined)} />
+        <AssistantGuide
+          scope={{
+            caseRead: caseAgent,
+            register: workspaceRead,
+            wechat: canMessage ? wechatIntent(question) : undefined,
+          }}
+          initialQuery={guide}
+          close={() => setGuide(undefined)}
+        />
       )}
       {confirmRegister && (
         <Dialog

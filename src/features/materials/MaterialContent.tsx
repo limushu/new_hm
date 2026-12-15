@@ -3,6 +3,8 @@ import { ChevronLeft, ChevronRight, Minus, Plus, FileText, Maximize2 } from 'luc
 import { materialSource } from '../../platform/documents';
 import type { PDFDocumentProxy, PDFDocumentLoadingTask } from 'pdfjs-dist';
 import { createPdfLoadingTask } from '../../services/pdfDocument';
+import { readCaseMaterialExcerpt } from '../../services/caseMaterialExcerpt';
+import { errorMessage } from '../../services/errors';
 import { command } from '../../services/repository';
 import type { Material, SaveAction } from '../../domain/types';
 import { useSubsystems } from '../../platform/SubsystemProvider';
@@ -45,13 +47,25 @@ export default function MaterialContent({
     setZoom(1);
     let loading: PDFDocumentLoadingTask | undefined;
     setError('');
+    if (extension === 'docx') {
+      void readCaseMaterialExcerpt(item.caseId, item.id)
+        .then((excerpt) => {
+          if (!canceled) setText(excerpt.text + (excerpt.truncated ? '\n…' : ''));
+        })
+        .catch((reason) => {
+          if (!canceled) setError(errorMessage(reason));
+        });
+      return () => {
+        canceled = true;
+      };
+    }
     if (extension === 'md' || extension === 'txt') {
       void command('read_text_document', { id: item.id })
         .then((value) => {
           if (!canceled) setText(value);
         })
         .catch((reason) => {
-          if (!canceled) setError(String(reason));
+          if (!canceled) setError(errorMessage(reason));
         });
       return () => {
         canceled = true;
@@ -73,13 +87,13 @@ export default function MaterialContent({
         }
       })
       .catch((reason) => {
-        if (!canceled) setError(String(reason));
+        if (!canceled) setError(errorMessage(reason));
       });
     return () => {
       canceled = true;
       void loading?.destroy();
     };
-  }, [item.id, extension]);
+  }, [item.caseId, item.id, extension]);
   useEffect(() => {
     if (!pdf || !canvas.current) return;
     let canceled = false;
@@ -106,7 +120,7 @@ export default function MaterialContent({
         return task.promise;
       })
       .catch((reason) => {
-        if (!canceled) setError(String(reason));
+        if (!canceled) setError(errorMessage(reason));
       });
     return () => {
       canceled = true;
@@ -167,9 +181,9 @@ export default function MaterialContent({
             </div>
           )}
 
-          {onExpand && (image || ['pdf', 'md', 'txt', 'mp4'].includes(extension ?? '')) && (
+          {onExpand && (image || ['pdf', 'md', 'txt', 'mp4', 'docx'].includes(extension ?? '')) && (
             <button type="button" className="material-expand" onClick={onExpand}>
-              <Maximize2 /> 全屏预览
+              <Maximize2 /> {extension === 'docx' ? '打开 Word 文档' : '全屏预览'}
             </button>
           )}
         </div>

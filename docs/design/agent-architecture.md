@@ -395,3 +395,37 @@ flowchart TD
 5. 例子：原问答写了「已签收六箱」，核对后只保存「已签收五箱，还有一箱待查」。同案新话题可引用更正及编号。换连接时先核对要点，再允许使用。换到另案搜索不应找到此条。是否采纳和如何表述仍需核对模型答复。
 
 **能力边界**　当前支持人工确认的跨会话要点和关键词检索。尚未实现自动全卷向量召回、知识图谱推断或任意第三方脚本加载。下一阶段验证材料定位、版本失效和主张与证据的关联。
+
+## 十一、Windows 1.10.29 的能力边界
+
+```mermaid
+flowchart LR
+    User[使用者] --> Draft[当前案件与草稿]
+    Index[产品功能索引] --> Guide[操作说明]
+    Index --> Prompt[模型上下文]
+    Registry[工具注册表] --> List[内置工具页]
+    Registry --> Scope[本轮授权范围]
+    Draft --> Scope
+    Scope --> Prompt
+    Prompt --> Driver[模型驱动]
+    Driver --> Request[结构化申请]
+    Request --> Check[核对工具、账号、案件和额度]
+    Scope --> Check
+    Check --> Read[只读查询]
+    Read --> Prompt
+    Check --> Proposal[生成草稿]
+    Proposal --> Confirm[用户核对目标和内容]
+    Confirm --> Commit[公共用例执行并记录回执]
+    Commit --> User
+```
+
+| 层次 | 事实来源 | 可以做什么 |
+| --- | --- | --- |
+| 功能知识 | [产品功能索引](../assistant-capabilities.json)与本机能力清单 | 解释功能、入口与限制。索引中的条目不会自动注册为动作 |
+| 工具申请 | [公共注册表](../../crates/hm-application/src/model_chat/agent/registry.rs)与[本轮权限](../../crates/hm-application/src/model_chat/agent/capabilities.rs) | 从同一份定义生成名称、工具协议、指南和准入判定。普通对话和自动化使用同一模型子系统 |
+| 执行与回执 | [动作策略](../../crates/hm-application/src/model_chat/actions.rs)和具体业务用例 | 仅开放读取与提案。交互发送、Word 写回经用户确认。自动化按配置的授权范围复核。模型不能构造确认 |
+| 驱动边界 | [模型契约](../../crates/hm-application/src/model_chat/contracts.rs)与[桌面文件驱动](../../src-tauri/src/platforms/desktop/mod.rs) | 驱动负责服务协议和系统窗口。安装、授权、调用成功各自独立 |
+
+**会话与连接**　[切换用例](../../crates/hm-application/src/model_chat/switching.rs)在同一事务中核对原会话与待接收请求，记录旧轮次的文档来源，切换后续请求的连接。保留本地会话编号。消息式驱动使用最多六轮可见问答摘录，服务端会话驱动从空游标起步，首次普通问答在预算允许时带入文字。跨服务切换需先确认。若手动切换了自动化原会话，任务下次按任务指定连接另开会话，不把新对话发回旧服务。
+
+**扩展顺序**　每个子系统先列出业务意图、输入输出、授权范围和副作用。只读工具检查访问范围、版本与分页。写操作先出可编辑提案，确认后由业务用例幂等提交，返回可打开的记录。凭据、登录授权、永久删除等保留本人操作入口。当前未实现所有子系统的自动接入。
