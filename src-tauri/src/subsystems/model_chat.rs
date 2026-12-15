@@ -325,19 +325,7 @@ pub async fn model_send(
     if request.wechat == WechatIntent::Draft && !can_draft(window.app_handle()) {
         return Err(error("agent_wechat_unavailable"));
     }
-    if request.case_agent && request.collect_request_id.is_none() {
-        request.use_case_notes = true;
-    }
-    let new_case_turn =
-        request.collect_request_id.is_none() && request.case_id != uuid::Uuid::nil().to_string();
-    let owner = if new_case_turn
-        || request.use_case_notes
-        || request.annotate_material.is_some()
-        || request.edit_material.is_some()
-        || request.wechat == WechatIntent::Draft
-        || request.workspace_read
-        || state.pending_tool_owner(&request)?.is_some()
-    {
+    let owner = if state.prepare_interactive(&mut request)? {
         let app = window.app_handle().clone();
         Some(
             tauri::async_runtime::spawn_blocking(move || super::sync::workspace_owner(&app))

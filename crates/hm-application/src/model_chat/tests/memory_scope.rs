@@ -28,6 +28,16 @@ async fn corrected_notes_survive_long_history_and_scope_changes_without_resendin
             .with_history(dir.path().join("chat.db"))
     };
     let app = make();
+    let mut policy = req("a", None, "仅引用");
+    assert!(app.prepare_interactive(&mut policy).unwrap());
+    assert!(!policy.use_case_notes);
+    policy.case_agent = true;
+    assert!(app.prepare_interactive(&mut policy).unwrap() && policy.use_case_notes);
+    policy.case_id = Uuid::nil().to_string();
+    policy.case_agent = false;
+    assert!(!app.prepare_interactive(&mut policy).unwrap() && !policy.use_case_notes);
+    policy.workspace_read = true;
+    assert!(app.prepare_interactive(&mut policy).unwrap());
     let session = app
         .send_with_reader(ask("a", None, "原话777"), &sink, Some(&reader))
         .await

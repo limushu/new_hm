@@ -45,6 +45,22 @@ pub(super) struct Job {
 }
 
 impl ModelChat {
+    /// Bind new case turns to this workspace, including selected-only turns that
+    /// may later become a note source. A suspended turn keeps its original scope.
+    pub fn prepare_interactive(&self, input: &mut super::Input) -> DriverResult<bool> {
+        if input.collect_request_id.is_some() {
+            input.use_case_notes = false;
+            return Ok(self.pending_tool_owner(input)?.is_some());
+        }
+        let case_bound = input.case_id != uuid::Uuid::nil().to_string();
+        input.use_case_notes = case_bound && input.case_agent;
+        Ok(case_bound
+            || input.annotate_material.is_some()
+            || input.edit_material.is_some()
+            || input.wechat == super::WechatIntent::Draft
+            || input.workspace_read)
+    }
+
     /// Resolve the scope of a suspended, explicitly authorized workspace tool.
     pub fn pending_tool_owner(&self, input: &super::Input) -> DriverResult<Option<String>> {
         let Some(id) = input.collect_request_id.as_deref() else {
