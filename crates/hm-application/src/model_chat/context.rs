@@ -61,6 +61,21 @@ impl Size {
     pub(super) fn fit_directory(self, mode: HistoryMode, directory: &str) -> bool {
         self.text.saturating_add(directory.len()) <= text_limit(mode)
     }
+    pub(super) fn with_notes(
+        &mut self,
+        mode: HistoryMode,
+        notes: &super::memory::Snapshot,
+    ) -> super::memory::Manifest {
+        let mut manifest = notes.manifest.clone();
+        if self.fit_directory(mode, &notes.prefix) {
+            self.text += notes.prefix.len();
+        } else {
+            manifest.omitted += manifest.versions.len();
+            manifest.versions.clear();
+            manifest.bytes = 0;
+        }
+        manifest
+    }
     fn turn(turn: &Past) -> Self {
         let mut size = Self::question(&turn.input, HistoryMode::Messages);
         size.text = size.text.saturating_add(turn.answer.len());
@@ -73,6 +88,10 @@ impl Size {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StepContext {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+    #[serde(default)]
+    pub notes: super::memory::Manifest,
     pub delegated: bool,
     pub provider_session: bool,
     pub input_bytes: usize,
@@ -105,6 +124,7 @@ impl StepContext {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContextBudget {
+    pub notes: super::memory::Manifest,
     pub mode: HistoryMode,
     pub limit_bytes: usize,
     pub input_bytes: usize,
@@ -131,6 +151,8 @@ impl ContextBudget {
     ) -> StepContext {
         let web = self.mode == HistoryMode::ProviderSession;
         let mut receipt = StepContext {
+            action: None,
+            notes: self.notes.clone(),
             delegated,
             provider_session: web,
             input_bytes: self.input_bytes,
@@ -191,6 +213,7 @@ pub(super) fn plan(mode: HistoryMode, past: &[Past], tools: &[Past], draft: Size
         }
     }
     ContextBudget {
+        notes: Default::default(),
         mode,
         limit_bytes: limit,
         input_bytes: required.text,
@@ -210,6 +233,8 @@ pub(super) fn plan(mode: HistoryMode, past: &[Past], tools: &[Past], draft: Size
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContextDraft {
+    #[serde(skip)]
+    pub note_owner: Option<String>,
     #[serde(default)]
     pub specialized: bool,
     pub case_id: String,
@@ -260,6 +285,17 @@ impl ModelChat {
         let mut size = Size::input(bytes, &draft.files, mode);
         let file_text_bytes = size.text.saturating_sub(bytes);
         let mut directory_bytes = 0;
+        let mut notes = super::memory::Manifest::default();
+        if let Some(owner) = draft
+            .note_owner
+            .as_deref()
+            .filter(|_| draft.case_agent && !draft.specialized)
+        {
+            reader
+                .ok_or_else(|| err("agent_case_required"))?
+                .check_case(&scope.case_id)?;
+            notes = size.with_notes(mode, &self.history()?.notes_snapshot(owner, &scope)?);
+        }
         if !draft.specialized {
             let directory = agent::capabilities::Scope::new(
                 draft.case_agent,
@@ -274,6 +310,7 @@ impl ModelChat {
         }
         let preview = |past: &[Past]| {
             let mut budget = plan(mode, past, &[], size);
+            budget.notes = notes.clone();
             budget.specialized = draft.specialized;
             budget.directory_bytes = directory_bytes;
             budget.file_text_bytes = file_text_bytes;

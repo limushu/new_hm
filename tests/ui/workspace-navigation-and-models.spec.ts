@@ -572,6 +572,10 @@ test('在输入框切换服务保留草稿，模型窗口与正在编辑的预�
     .click();
   const menu = page.getByRole('group', { name: '选择对话模型' });
   await expect(menu).toBeInViewport();
+  await menu.getByRole('button', { name: 'DeepSeek', exact: true }).click();
+  await expect(menu.getByRole('button', { name: 'fixture-review' })).toBeVisible();
+  await menu.getByRole('button', { name: 'DeepSeek', exact: true }).click();
+  await expect(menu.getByRole('button', { name: 'fixture-review' })).toHaveCount(0);
   await menu.getByRole('button', { name: '选择 DeepSeek 的模型' }).click();
   await expect(menu.getByRole('button', { name: 'fixture-review' })).toBeVisible();
   await expect(menu.getByRole('button', { name: '返回模型供应商' })).toHaveCount(0);

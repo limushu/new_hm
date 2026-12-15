@@ -501,8 +501,8 @@ export default function ChatComposer(p: Props) {
                 !p.caseTitle
                   ? '允许本次会话按需提供在办案件的节点、工作记录和待办'
                   : p.caseAgent
-                    ? '允许按需向当前模型提供本案文件摘录和节点。点击改为仅发送选中引用。'
-                    : '仅发送本次输入和选中的引用。点击允许智能体查阅本案。'
+                    ? '允许按需查阅本案材料、节点、当事人和已授权要点。点击改为仅选中引用。'
+                    : '不再新增案卷查询与要点。原对话历史仍会保留，点击允许查阅本案。'
               }
               disabled={p.pending || p.locked || reading || voiceActive}
               onClick={p.onMode}

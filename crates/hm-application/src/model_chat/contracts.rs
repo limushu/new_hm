@@ -101,6 +101,8 @@ pub struct Input {
     pub edit_material: Option<String>,
     #[serde(default)]
     pub case_agent: bool,
+    #[serde(skip)]
+    pub use_case_notes: bool,
     pub provider: String,
     pub connection: String,
     pub case_id: String,

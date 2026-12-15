@@ -33,6 +33,8 @@ pub(super) struct Job {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub guidance: String,
     #[serde(default)]
+    pub notes: super::memory::Snapshot,
+    #[serde(default)]
     pub tool_owner: Option<String>,
     #[serde(default)]
     pub agent: Option<super::agent::Run>,
@@ -114,6 +116,7 @@ impl ModelChat {
         };
         let job = Job {
             contexts: vec![],
+            notes: Default::default(),
             guidance: String::new(),
             tool_owner: None,
             agent: None,
@@ -254,7 +257,14 @@ impl ModelChat {
     }
 }
 impl Job {
-    pub(super) fn primary_input(&self) -> std::borrow::Cow<'_, Question> {
+    pub(super) fn primary_input(&self, include_notes: bool) -> std::borrow::Cow<'_, Question> {
+        let mut input = self.guided_question();
+        if include_notes {
+            input.to_mut().question.insert_str(0, &self.notes.prefix);
+        }
+        input
+    }
+    fn guided_question(&self) -> std::borrow::Cow<'_, Question> {
         use std::borrow::Cow;
         let input = self.agent.as_ref().map_or(&self.input, |r| &r.input);
         if self.guidance.is_empty()

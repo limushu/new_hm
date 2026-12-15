@@ -125,22 +125,28 @@ fn personal_wechat_sends_authorized_counts_and_confirmed_drafts_once_each() {
         .claim_personal("local", &day, driver.active(&key).unwrap())
         .unwrap()
         .unwrap();
-    assert!(tasks.begin_personal_send(&job, "local", &day).unwrap());
-    tasks.finish_personal(&job.id, &job.send(&driver)).unwrap();
+    let permit = tasks
+        .begin_personal_send(&job, "local", &day)
+        .unwrap()
+        .unwrap();
+    tasks
+        .finish_personal(&job.id, &permit.send(&driver))
+        .unwrap();
     assert_eq!(tasks.personal_receipts(&key).unwrap()[0].state, "accepted");
     assert!(tasks.claim_personal("local", &day, true).unwrap().is_none());
     let draft = "draft-fixture";
     tasks.register_message_draft("local", draft).unwrap();
-    assert_eq!(tasks.claim_message("local", draft, &key).unwrap(), None);
-    let receipt = driver.send_to_self(&key, draft, "早安！今天核对示例借条。");
+    use hm_application::automations::personal::Dispatch;
+    let text = "早安！今天核对示例借条。";
+    let Dispatch::Ready(permit) = tasks.authorize_message("local", draft, &key, text).unwrap()
+    else {
+        panic!("missing send permit")
+    };
+    let receipt = permit.send(&driver);
     assert_eq!(receipt, SendResult::Accepted);
     tasks.finish_message("local", draft, &receipt).unwrap();
-    assert_eq!(
-        tasks
-            .claim_message("local", draft, &key)
-            .unwrap()
-            .as_deref(),
-        Some("accepted")
+    assert!(
+        matches!(tasks.authorize_message("local",draft,&key,text).unwrap(),Dispatch::Existing(status) if status=="accepted")
     );
     transport.join().unwrap();
 }

@@ -14,6 +14,7 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
       UNIQUE(binding,day));
       CREATE TABLE IF NOT EXISTS personal_messages(
         id TEXT PRIMARY KEY,owner TEXT NOT NULL,binding TEXT,state TEXT NOT NULL);")?;
+    crate::model_chat::actions::initialize(db)?;
     Ok(())
 }
 pub(super) fn pause(db: &Connection) -> Result<()> {
@@ -69,9 +70,6 @@ impl Delivery {
             "案笺每日待办 · {}\n逾期 {} 项，今天 {} 项，以后 {} 项，未定日期 {} 项。",
             self.day, c.overdue, c.today, c.upcoming, c.undated
         )
-    }
-    pub fn send<D: PersonalMessageDriver + ?Sized>(&self, driver: &D) -> SendResult {
-        driver.send_to_self(&self.binding, &self.id, &self.text())
     }
 }
 #[derive(PartialEq, Eq, Debug)]
@@ -279,11 +277,49 @@ impl ScheduledTasks {
         Ok(())
     }
     /// Recheck consent immediately before invoking the external side effect.
-    pub fn begin_personal_send(&self, job: &Delivery, owner: &str, day: &str) -> Result<bool> {
-        Ok(self.0.execute("UPDATE personal_delivery SET state='sending' WHERE id=?1 AND day=?2 AND state='planning'
-          AND EXISTS(SELECT 1 FROM personal_inbox WHERE personal_inbox.binding=personal_delivery.binding AND owner=?3 AND enabled=1)
-          AND EXISTS(SELECT 1 FROM schedules WHERE kind='daily-todos' AND enabled=1)",
-          params![job.id,day,owner])?==1)
+    pub fn begin_personal_send<'a>(
+        &mut self,
+        job: &'a Delivery,
+        owner: &str,
+        day: &str,
+    ) -> Result<Option<DeliveryPermit<'a>>> {
+        use crate::model_chat::actions::{decide, Consent, INBOX};
+        if day != job.day {
+            return Ok(None);
+        }
+        let tx = self
+            .0
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let changed = tx.execute(
+            "UPDATE personal_delivery SET state='sending'
+             WHERE id=?1 AND day=?2 AND state='planning' AND binding=?4 AND counts=?5
+             AND EXISTS(SELECT 1 FROM personal_inbox WHERE binding=?4 AND owner=?3 AND enabled=1)
+             AND EXISTS(SELECT 1 FROM schedules WHERE kind='daily-todos' AND enabled=1)",
+            params![
+                job.id,
+                day,
+                owner,
+                job.binding,
+                serde_json::to_string(&job.counts)?
+            ],
+        )?;
+        if changed == 0 {
+            return Ok(None);
+        }
+        let text = job.text();
+        decide(
+            &tx,
+            INBOX,
+            &job.id,
+            &[owner, &job.binding, &text],
+            Consent::Scheduled,
+        )?;
+        tx.commit()?;
+        Ok(Some(DeliveryPermit {
+            id: &job.id,
+            binding: &job.binding,
+            text: text.into(),
+        }))
     }
     pub fn finish_personal(&self, id: &str, result: &SendResult) -> Result<()> {
         self.0.execute(
@@ -294,5 +330,6 @@ impl ScheduledTasks {
     }
 }
 mod messages;
+pub use messages::{DeliveryPermit, Dispatch};
 #[cfg(test)]
 mod tests;

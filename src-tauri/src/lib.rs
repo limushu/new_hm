@@ -346,6 +346,8 @@ pub fn run() {
             #[cfg(windows)]
             subsystems::model_chat::chatgpt::chatgpt_other_account,
             subsystems::model_chat::model_context_budget,
+            subsystems::model_chat::case_chat_notes,
+            subsystems::model_chat::reject_chat_word_edit,
             subsystems::model_chat::model_history_list,
             subsystems::model_chat::model_pending_turn,
             subsystems::model_chat::model_recover_next,

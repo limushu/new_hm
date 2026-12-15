@@ -238,7 +238,7 @@ fn scheduled_delivery_checks_answer_and_never_replays_a_closed_run() {
             db.enable_agent_task("owner", &id, false, now).unwrap();
         }
         let acquire = |db: &mut ScheduledTasks| {
-            db.claim_message("owner", &claim.id, &binding.to_string())
+            db.claim_message("owner", &claim.id, &binding.to_string(), "早安！")
                 .unwrap()
         };
         if expected == "canceled" {

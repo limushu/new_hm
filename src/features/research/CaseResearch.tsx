@@ -154,12 +154,13 @@ export default function CaseResearch({
       } else if (!embedded) setLocation({ id, browse });
     },
     sessionId: location.sessionId,
+    fresh: !!location.revision,
     newSession: () =>
       setLocation((prev) => ({
         id: prev.id,
         browse: false,
         revision: (prev.revision ?? 0) + 1,
-        historicalConnection: prev.historicalConnection,
+        // Historical connections can pin an automation model. New topics use the active profile.
       })),
     openSession: (s) => {
       if (s.caseId !== generalChatId && !data.cases.some((c) => c.id === s.caseId && !c.deletedAt))

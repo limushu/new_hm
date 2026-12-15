@@ -1,4 +1,5 @@
 //! Case- and connection-bound conversation lifecycle. Drivers own provider protocols and secrets.
+pub(crate) mod actions;
 pub mod agent;
 pub mod case_tools;
 pub mod context;
@@ -8,6 +9,7 @@ pub mod documents;
 pub mod excerpt;
 pub mod history;
 mod jobs;
+pub mod memory;
 mod scheduled;
 pub(crate) mod task_runtime;
 pub use jobs::PendingTurn;
@@ -468,8 +470,25 @@ impl ModelChat {
             .collect_request_id
             .as_ref()
             .unwrap_or(&incoming.request_id);
+        // Scheduled and delegated work cannot inherit interactive note sharing.
+        let notes = if existing_job.is_none()
+            && incoming.case_agent
+            && incoming.use_case_notes
+            && review.is_none()
+            && requested_expert.is_none()
+            && incoming.case_id != Uuid::nil().to_string()
+        {
+            let owner = incoming
+                .tool_owner
+                .as_deref()
+                .ok_or_else(|| err("sync_account_changed"))?;
+            self.history()?.notes_snapshot(owner, &thread.scope)?
+        } else {
+            memory::Snapshot::default()
+        };
         let mut job = existing_job.unwrap_or_else(|| jobs::Job {
             contexts: vec![],
+            notes,
             guidance: if review.is_none() && requested_expert.is_none() {
                 agent::capabilities::Scope::new(
                     incoming.case_agent,
@@ -599,9 +618,11 @@ impl ModelChat {
             .and_then(|r| r.cursor.clone())
             .or_else(|| out.cursor.clone());
         let output_origin = report.and_then(|r| r.origin.clone());
-        let submitted = report
-            .map(|r| r.submitted.clone())
-            .unwrap_or_else(|| job.primary_input().into_owned().question);
+        let submitted = report.map(|r| r.submitted.clone()).unwrap_or_else(|| {
+            job.primary_input(job.contexts.last().is_some_and(|step| step.notes.bytes > 0))
+                .into_owned()
+                .question
+        });
         let mut steps = job.agent.map(|r| r.steps).unwrap_or_default();
         steps.extend(job.view.choices.iter().map(|choice| agent::Step {
             message: None,

@@ -253,7 +253,13 @@ test('原件批注由所选本案文件指定，只有发送才交给智能体',
   const review = chat.getByRole('button', { name: '批注原件：验收条件.docx' });
   await review.click();
   await expect(input).toHaveValue(/添加批注/);
+  const edit = chat.getByRole('button', { name: '修改原件：验收条件.docx' });
+  await edit.click();
+  await expect(input).toHaveValue(/修改原件/);
+  await review.click();
+  await expect(input).toHaveValue(/添加批注/);
   await chat.getByRole('button', { name: '移除验收条件.docx' }).click();
+  await expect(input).toHaveValue('');
   await input.fill('@验收');
   await chat.getByRole('option', { name: /验收条件.docx/ }).click();
   await expect(review).toHaveAttribute('aria-pressed', 'false');
@@ -509,4 +515,48 @@ test('在案件助手打开真实 DOCX，在同一文件保存修改并重新打
   await document.getByRole('button', { name: '关闭 Word 文档' }).click();
   await card.click();
   await expect(document.getByText(/已核对。/).first()).toBeAttached();
+});
+
+test('本案要点可追溯原话，切换授权、更正与撤回不覆盖追问草稿', async ({ page }, testInfo) => {
+  await page.goto('/tests/ui/fixtures/research.html');
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const chat = page.getByRole('region', { name: '智合普通对话' });
+  await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
+  await chat
+    .getByLabel('普通对话问题')
+    .fill('核对这次签收数量和发货单的出库数量是否一致，请列出缺失证据和核查顺序');
+  await chat.getByRole('button', { name: '发送给智合' }).click();
+  await chat.getByLabel('继续追问').fill('保留此草稿');
+  await chat.getByRole('button', { name: '记为本案要点' }).click();
+  const panel = page.getByRole('dialog', { name: '本案要点' });
+  await panel.getByRole('textbox').fill('发货单列明 6 箱，签收件数待核验。');
+  await panel.getByRole('button', { name: '保存要点' }).click();
+  await expect(panel.getByText('发货单列明 6 箱，签收件数待核验。')).toBeVisible();
+  await panel.getByRole('button', { name: '已允许 · 停用' }).click();
+  await panel.getByRole('button', { name: '允许当前连接使用' }).click();
+  await panel.getByRole('button', { name: '更正' }).click();
+  await panel.getByRole('textbox').fill('签收单确认 5 箱，余下 1 箱核对物流签收凭据。');
+  await panel.getByRole('button', { name: '保存要点' }).click();
+  await expect(panel.getByText(/签收单确认/)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(chat.getByLabel('继续追问')).toHaveValue('保留此草稿');
+  await chat.getByRole('button', { name: '本案要点', exact: true }).click();
+  await expect(panel.getByText(/签收单确认/)).toBeVisible();
+  await panel.screenshot({ path: testInfo.outputPath('notes-dark.png') });
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = 'light';
+  });
+  expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await panel.screenshot({ path: testInfo.outputPath('notes-light.png') });
+  await panel.getByLabel('搜索本案历史原话').fill('收到');
+  await panel.getByRole('button', { name: '查看原话' }).click();
+  await expect(panel.getByText('收到', { exact: true })).toBeVisible();
+  await panel.getByRole('button', { name: '返回要点' }).click();
+  await panel.getByLabel('搜索本案历史原话').clear();
+  await panel.getByRole('button', { name: '撤回' }).click();
+  await panel.getByRole('button', { name: '确认撤回' }).click();
+  await expect(panel.getByText('还没有保存要点')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(chat.getByLabel('继续追问')).toHaveValue('保留此草稿');
 });

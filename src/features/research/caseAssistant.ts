@@ -17,7 +17,10 @@ export function rememberCaseFileAccess(caseId: string, enabled: boolean) {
     // The current turn still uses the choice when device storage is unavailable.
   }
 }
-export type AssistantTurn = SessionTurn;
+export type AssistantTurn = SessionTurn & { saved?: boolean };
+export function storedTurn(t: AssistantTurn) {
+  return t.saved !== false && t.state !== 'stopped' && t.state !== 'interrupted';
+}
 // Cache open views and outstanding requests. Completed sessions also live in the device history store.
 export type PendingReply = Omit<PendingTurn, 'conversationId'> & { conversationId?: string };
 const recent = new Map<
@@ -63,6 +66,7 @@ export type AssistantNavigation = {
   browse: boolean;
   openSession: (session: SessionSummary) => void;
   newSession: () => void;
+  fresh?: boolean;
   openCase?: (id: string, tab?: 'overview' | 'materials', materialId?: string) => void;
   sessionId?: string;
 };

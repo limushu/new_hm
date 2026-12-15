@@ -118,6 +118,9 @@ impl ModelChat {
         let selection =
             serde_json::to_string(selected).map_err(|_| err("word_review_selection"))?;
         let receipts = &turns[turn].receipts;
+        if receipts.contains_key("word_rejected") {
+            return Err(err("agent_action_changed"));
+        }
         if receipts
             .get("word_selection")
             .is_some_and(|s| s != &selection)
@@ -166,7 +169,7 @@ impl ModelChat {
         }
         let bytes = operation.apply(&current, author).map_err(core_error)?;
         let expected = format!("{:x}", Sha256::digest(&bytes));
-        h.prepare_word_edit(id, turn, &selection, author, &expected)?;
+        h.word_decision(case, id, turn, step, Some((&selection, author, &expected)))?;
         let result = store
             .update_case_word(case, &step.material, &step.digest, |_| Ok(bytes))
             .map_err(core_error)?;

@@ -20,7 +20,9 @@ type ModelUsage = {
   totalTokens?: number | null;
   windowTokens: number | null;
 };
+type NoteManifest = { versions: string[]; bytes: number; omitted: number };
 export type ContextBudget = {
+  notes?: NoteManifest;
   mode: 'messages' | 'providerSession';
   limitBytes: number;
   inputBytes: number;
@@ -33,6 +35,8 @@ export type ContextBudget = {
   fileTextBytes: number;
   specialized: boolean;
   lastSteps: {
+    action?: string;
+    notes?: NoteManifest;
     delegated: boolean;
     providerSession: boolean;
     inputBytes: number;
@@ -144,7 +148,10 @@ export type SessionTurn = {
   refs: string[];
   state?: 'complete' | 'length' | 'stopped' | 'interrupted';
   receipts?: Partial<
-    Record<'task' | 'record' | 'word_edit' | 'word_selection' | 'word_author', string>
+    Record<
+      'task' | 'record' | 'word_edit' | 'word_rejected' | 'word_selection' | 'word_author',
+      string
+    >
   >;
 };
 export type TransferTimes = {
@@ -152,7 +159,34 @@ export type TransferTimes = {
   validateMs: number | null;
   archiveMs: number | null;
 };
+export type TurnAddress = { session: string; turn: number };
+export type CaseNote = TurnAddress & {
+  title: string;
+  question: string;
+  answer: string;
+  refs: string[];
+  excerpts?: { name: string; version: string; quote: string }[];
+  text: string | null;
+  version: string | null;
+  enabled: boolean;
+};
+export type NoteRequest =
+  | { action: 'list' }
+  | { action: 'search'; query: string }
+  | ({ action: 'source' } & TurnAddress)
+  | ({ action: 'save'; text: string; version: string | null } & TurnAddress)
+  | { action: 'share'; version: string; enabled: boolean }
+  | { action: 'forget'; version: string };
 export const modelHistory = {
+  caseNotes: (caseId: string, service: Pick<Connection, 'id' | 'profile'>, request: NoteRequest) =>
+    nativeInvoke<CaseNote[]>('case_chat_notes', {
+      caseId,
+      provider: service.id,
+      connection: service.profile,
+      request,
+    }),
+  rejectWord: (caseId: string, id: string, turn: number) =>
+    nativeInvoke<void>('reject_chat_word_edit', { caseId, id, turn }),
   list: () => nativeInvoke<SessionSummary[]>('model_history_list'),
   open: (id: string) => nativeInvoke<SessionTurn[]>('model_history_open', { id }),
   receipt: (id: string, turn: number, kind: 'task' | 'record') =>
