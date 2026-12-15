@@ -139,6 +139,10 @@ pub struct Interaction {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct PermissionView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remember_minutes: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     pub operation: String,
     pub target: String,
     pub provider: String,

@@ -33,9 +33,7 @@ import { useAction } from '../../components/useAction';
 import { useModelConversation } from './useModelConversation';
 import {
   caseContext,
-  canReadCaseFiles,
   forgetChat,
-  rememberCaseFileAccess,
   confirmWork,
   proposeWork,
   starters,
@@ -63,6 +61,7 @@ import { useContextBudget } from './ContextMeter';
 import CaseInspector from './CaseInspector';
 import CaseNotes from './CaseNotes';
 import SkillLibrary from './SkillLibrary';
+import ToolPermissions from './ToolPermissions';
 import ChatHistory from './ChatHistory';
 import CaseWorkspaceNav from './CaseWorkspaceNav';
 import AgentSteps from './AgentSteps';
@@ -143,7 +142,8 @@ export default function CaseChat({
   const website = service.login === 'website',
     openLabel = website ? '打开智合官方登录页' : '配置模型连接',
     detailsLabel = website ? '继续登录' : '查看模型连接';
-  const [caseAgent, setCaseAgent] = useState(() => !!work && canReadCaseFiles(caseId));
+  const [caseAgent, setCaseAgent] = useState(false);
+  const [permissionPanel, setPermissionPanel] = useState(false);
   const [skillPanel, setSkillPanel] = useState<SkillDraft | true>();
   const [notePanel, setNotePanel] = useState<{ session: string; turn: number } | true>();
   const [noteRevision, refreshNotes] = useState(0);
@@ -345,6 +345,8 @@ export default function CaseChat({
     onBusy,
     setError,
     beforeSend: () => {
+      setCaseAgent(false);
+      setWorkspaceRead(false);
       navigation?.drafts.delete(draftKey(caseId));
       setRefs([]);
       archive.clear();
@@ -376,6 +378,11 @@ export default function CaseChat({
     send,
     collect,
   } = chat;
+  useEffect(() => {
+    setCaseAgent(false);
+    setWorkspaceRead(false);
+    setPermissionPanel(false);
+  }, [caseId, service.id, service.profile, chat.handle, chat.activeModel]);
   const skillLocked = a.busy || editing || chat.opening || !!pending || !!uncertain;
   const lastFocus = useRef(0);
   useEffect(() => {
@@ -485,6 +492,8 @@ export default function CaseChat({
     requestAnimationFrame(() => composerInput.current?.focus());
   }
   function clearEditor() {
+    setCaseAgent(false);
+    setWorkspaceRead(false);
     setReasking(undefined);
     setReviewId(undefined);
     setEditId(undefined);
@@ -738,6 +747,18 @@ export default function CaseChat({
           )}
         </div>
       </header>
+      {permissionPanel && (
+        <ToolPermissions
+          session={chat.handle}
+          inCase={!!work}
+          enabled={work ? caseAgent : workspaceRead}
+          destination={[service.label, chat.activeModel].filter(Boolean).join(' · ')}
+          change={
+            skillLocked || chat.interaction ? undefined : work ? setCaseAgent : setWorkspaceRead
+          }
+          close={() => setPermissionPanel(false)}
+        />
+      )}
       {skillPanel && (
         <SkillLibrary
           caseId={caseId}
@@ -1319,6 +1340,7 @@ export default function CaseChat({
               <TurnChoice
                 key={chat.interaction.id}
                 choice={chat.interaction}
+                manage={() => setPermissionPanel(true)}
                 busy={a.busy || status !== 'ready'}
                 submitting={!!pending}
                 stopping={stopping}
@@ -1453,14 +1475,7 @@ export default function CaseChat({
                 service={service.label}
                 caseAgent={caseAgent}
                 workspaceRead={workspaceRead}
-                onMode={
-                  work
-                    ? () => {
-                        rememberCaseFileAccess(caseId, !caseAgent);
-                        setCaseAgent(!caseAgent);
-                      }
-                    : () => setWorkspaceRead(!workspaceRead)
-                }
+                onMode={() => setPermissionPanel(true)}
                 refs={refs}
                 setRefs={setRefs}
                 question={question}

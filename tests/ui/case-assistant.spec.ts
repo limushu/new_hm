@@ -34,7 +34,7 @@ test('案件工作区可以恢复会话和创建新会话，窄屏导航可收�
   await expect(nav).toBeVisible();
   await expect(chat.getByRole('button', { name: '允许智能体查阅本案材料' })).toHaveAttribute(
     'aria-pressed',
-    'true',
+    'false',
   );
   await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
   await chat.getByLabel('普通对话问题').fill('核对本案材料');
@@ -52,6 +52,31 @@ test('案件工作区可以恢复会话和创建新会话，窄屏导航可收�
   await page.keyboard.press('Escape');
   await expect(nav).toHaveCount(0);
   await expect(chat.getByLabel('继续追问')).toBeVisible();
+});
+test('旧设备偏好不能给新会话授权，扩大本案查阅范围只生效一轮', async ({ page }) => {
+  await page.goto('/tests/ui/fixtures/research.html');
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const chat = page.getByRole('region', { name: '智合普通对话' });
+  await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
+  const access = chat.getByRole('button', { name: '允许智能体查阅本案材料' });
+  await expect(access).toHaveAttribute('aria-pressed', 'false');
+  await access.click();
+  const panel = page.getByRole('dialog', { name: '工具权限' });
+  await panel.getByRole('button', { name: '仅允许下一次提问' }).click();
+  await expect(access).toHaveAttribute('aria-pressed', 'true');
+  await chat.getByLabel('普通对话问题').fill('记住青竹');
+  const send = chat.getByRole('button', { name: '发送给智合' });
+  await send.click();
+  await expect(chat.locator('.research-turn')).toContainText('收到');
+  await expect(access).toHaveAttribute('aria-pressed', 'false');
+  await chat.getByLabel('继续追问').fill('哪两个字？');
+  await send.click();
+  await expect(chat.locator('.research-turn').last()).toContainText('青竹');
+  const sends = await page.evaluate(() =>
+    Reflect.get(window, 'researchCalls').filter((c: { name: string }) => c.name === 'model_send'),
+  );
+  expect(sends[0].args.caseAgent).toBe(true);
+  expect(sends[1].args.caseAgent).toBeUndefined();
 });
 test('同一会话内完成选择、继续追问并从失效的旧回执恢复', async ({ page }) => {
   await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });

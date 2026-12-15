@@ -108,6 +108,19 @@ pub async fn model_recover_next(
         .await
 }
 #[tauri::command(async)]
+pub fn assistant_read_permissions(
+    window: WebviewWindow,
+    request: grants::Manage,
+) -> DriverResult<Vec<grants::ReadLease>> {
+    local(&window)?;
+    let owner = super::sync::workspace_owner(window.app_handle())?;
+    window
+        .state::<ModelChat>()
+        .history()?
+        .read_leases(&owner, request)
+}
+
+#[tauri::command(async)]
 pub fn assistant_skills(
     window: WebviewWindow,
     case_id: String,

@@ -8,21 +8,6 @@ import type {
   SessionTurn,
 } from '../../services/modelChat';
 export type CaseWork = { item: CaseFile; data: Workspace; save: SaveAction };
-// The read scope is a device preference and follows the case across its sessions.
-export function canReadCaseFiles(caseId: string) {
-  try {
-    return localStorage.getItem('anjian-case-file-access/' + caseId) !== 'selected';
-  } catch {
-    return false;
-  }
-}
-export function rememberCaseFileAccess(caseId: string, enabled: boolean) {
-  try {
-    localStorage.setItem('anjian-case-file-access/' + caseId, enabled ? 'case' : 'selected');
-  } catch {
-    // The current turn still uses the choice when device storage is unavailable.
-  }
-}
 export type AssistantTurn = SessionTurn & { saved?: boolean };
 export function storedTurn(t: AssistantTurn) {
   return t.saved !== false && t.state !== 'stopped' && t.state !== 'interrupted';

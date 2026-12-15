@@ -189,6 +189,11 @@ impl ModelChat {
             ],
         )
         .map_err(storage)?;
+        tx.execute(
+            "DELETE FROM assistant_read_leases WHERE session=?1",
+            [&edit.session],
+        )
+        .map_err(storage)?;
         tx.commit().map_err(storage)?;
         // Reload the verified checkpoint on the next send, including after restart.
         state.threads.remove(&edit.session);

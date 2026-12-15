@@ -12,6 +12,14 @@ pub(super) enum Grant {
 }
 
 impl Grant {
+    pub(super) fn key(self) -> &'static str {
+        match self {
+            Self::CaseRead => "case-read",
+            Self::RegisterRead => "register-read",
+            Self::WechatDraft => "wechat-draft",
+        }
+    }
+
     pub(super) fn label(self) -> &'static str {
         match self {
             Self::CaseRead => "查阅本案",
@@ -97,6 +105,14 @@ impl Definition {
             && !scope.allows(self.grant)
             && (has_case || self.grant != Grant::CaseRead)
     }
+}
+/// A material alias can denote another file on the next turn. Cross-case and
+/// external reads likewise need a fresh decision. Opt in by stable operation.
+pub(super) fn repeatable(tool: &Tool) -> bool {
+    matches!(
+        tool,
+        Tool::Tasks { .. } | Tool::Parties { .. } | Tool::Timeline | Tool::Overview
+    )
 }
 pub(super) fn requestable(
     scope: Scope,

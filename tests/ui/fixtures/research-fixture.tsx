@@ -353,6 +353,26 @@ Object.assign(window, {
         }
         throw Error('Unexpected personal_wechat action');
       }
+      if (name === 'assistant_read_permissions') {
+        const cmd = args.request as { action: string; id?: string };
+        calls.push({ name, args });
+        if (cmd.action === 'revoke' && cmd.id === 'lease-test')
+          Reflect.set(window, 'temporaryRead', false);
+        return Reflect.get(window, 'temporaryRead')
+          ? [
+              {
+                id: 'lease-test',
+                operation: '查看当事人及立场',
+                target: '本案当事人姓名和立场',
+                title: '待办核对',
+                model: 'model-test',
+                provider: 'DeepSeek',
+                session: 'fixture-api',
+                expires: Date.now() + 1_800_000,
+              },
+            ]
+          : [];
+      }
       if (name === 'assistant_skills') {
         const req = args.request as SkillRequest;
         calls.push({ name, args });
@@ -408,6 +428,8 @@ Object.assign(window, {
             conversationId: 'fixture-api',
           };
         }
+        if ((payload.decision as { selected: number[] } | undefined)?.selected[0] === 2)
+          Reflect.set(window, 'temporaryRead', true);
         if (Reflect.get(window, 'permissionScenario') && !payload.decision) {
           return {
             state: 'waiting',
@@ -419,11 +441,13 @@ Object.assign(window, {
                 target: '本案当事人姓名和立场',
                 provider: 'DeepSeek',
                 capability: 'case.parties',
+                model: 'model-test',
+                rememberMinutes: 30,
                 version: 1,
               },
               prompt: '查看当事人及立场',
               id: 'local-approval',
-              options: ['仅允许这一次', '拒绝'],
+              options: ['仅允许这一次', '拒绝', '本会话允许 30 分钟'],
               multiple: false,
             },
           };

@@ -592,6 +592,7 @@ for (const theme of ['light', 'dark']) {
 for (const [label, index] of [
   ['拒绝', 1],
   ['仅允许这一次', 0],
+  ['允许 30 分钟', 2],
 ] as const) {
   test(`本机读取申请在原会话显示范围和去向，${label}后只提交本地决定`, async ({ page }) => {
     await page.goto('/tests/ui/fixtures/research.html?newUser');
@@ -605,6 +606,13 @@ for (const [label, index] of [
     const prompt = chat.locator('.ca-turn-choice');
     await expect(prompt).toContainText('本案当事人姓名和立场');
     await expect(prompt).toContainText('当前模型（DeepSeek）');
+    if (index === 2) {
+      await prompt.getByRole('button', { name: '管理授权' }).click();
+      const access = page.getByRole('dialog', { name: '工具权限' });
+      await expect(access).toContainText('暂无临时授权');
+      await access.getByRole('button', { name: '关闭', exact: true }).click();
+      await prompt.getByLabel(/记住 30 分钟/).check();
+    }
     await prompt.getByRole('button', { name: label, exact: true }).click();
     await expect(chat.locator('.ca-turn')).toHaveCount(1);
     await expect(chat.locator('.ca-answer-bubble')).toContainText('第二段');
@@ -618,6 +626,15 @@ for (const [label, index] of [
       conversationId: 'fixture-api',
       decision: { id: 'local-approval', selected: [index] },
     });
+    if (index === 2) {
+      await page.setViewportSize({ width: 414, height: 740 });
+      await chat.locator('.ca-mode').click();
+      const access = page.getByRole('dialog', { name: '工具权限' });
+      await expect(access).toContainText('当前会话 · DeepSeek · model-test');
+      expect(await access.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await access.getByRole('button', { name: '撤销 查看当事人及立场' }).click();
+      await expect(access).toContainText('暂无临时授权');
+    }
   });
 }
 

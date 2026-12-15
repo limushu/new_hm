@@ -504,19 +504,14 @@ export default function ChatComposer(p: Props) {
               className="ca-mode"
               aria-label={p.caseTitle ? '允许智能体查阅本案材料' : '允许智能体查阅在办案件台账'}
               aria-pressed={p.caseTitle ? p.caseAgent : p.workspaceRead}
-              title={
-                !p.caseTitle
-                  ? '允许本次会话按需提供在办案件的节点、工作记录和待办'
-                  : p.caseAgent
-                    ? '允许按需查阅本案材料、节点、当事人和已授权要点。点击改为仅选中引用。'
-                    : '不再新增案卷查询与要点。原对话历史仍会保留，点击允许查阅本案。'
-              }
+              aria-haspopup="dialog"
+              title="工具权限 · 管理临时授权，选择本轮可查阅的范围"
               disabled={p.pending || p.locked || reading || voiceActive}
               onClick={p.onMode}
             >
               <BookOpen size={15} />
               <span>
-                {p.workspaceRead ? '可查阅在办台账' : p.caseAgent ? '可查阅本案' : '仅选中引用'}
+                {p.workspaceRead ? '本轮查阅台账' : p.caseAgent ? '本轮查阅本案' : '按需询问'}
               </span>
             </button>
           )}

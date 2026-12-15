@@ -183,6 +183,7 @@ export const operationMessages: Record<string, string> = {
   model_turn_pending: '当前会话有一条进行中的提问，请先接收进度。',
   agent_skill_unavailable: '当前专项任务暂不支持额外技能，请先移除技能或关闭专项模式。',
   agent_skill_invalid: '请核对技能名称、用途、步骤和依赖。名称不能包含换行或斜杠。',
+  agent_lease_changed: '读取授权已撤销、过期或接收模型已改变，请重新提问。',
   agent_skill_changed: '技能已变化、停用或不在当前范围，请重新打开技能库。',
   model_choice_changed: '选择已更新，请读取最新进度。',
   model_choice_not_ready: '选项尚未确认，已保留你的勾选，可以重新提交。',

@@ -128,7 +128,7 @@ impl ModelDriver for Fake {
                 Access {
                     status: "ready",
                     connection: Some("p".into()),
-                    model: None,
+                    model: (self.id == "policy-test").then(|| "local-policy-model".into()),
                     window_tokens: None,
                 }
             } else {

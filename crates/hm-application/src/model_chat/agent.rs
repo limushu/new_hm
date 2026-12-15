@@ -138,6 +138,7 @@ impl WordOperation {
 pub(super) struct TurnRunner<'a> {
     pub chat: &'a super::ModelChat,
     pub driver: &'a dyn super::ModelDriver,
+    pub model: &'a str,
     pub thread: &'a super::Thread,
     pub durable: bool,
     pub events: &'a super::Sink<'a>,
@@ -163,11 +164,19 @@ impl TurnRunner<'_> {
                     suggestions: vec![],
                 });
             }
+            if job.checkpoint.is_empty() || job.awaiting_permission() {
+                job.check_leases(self.chat)?;
+            }
             if job.awaiting_permission() {
                 let Some(choice) = decision.take() else {
                     return job.permission_prompt();
                 };
-                let step = job.resolve_permission(choice, self.reader, self.chat)?;
+                let step = job.resolve_permission(
+                    permissions::Authorization::Decision(choice),
+                    self.model,
+                    self.reader,
+                    self.chat,
+                )?;
                 self.chat.record_job(self.thread, job, self.durable)?;
                 (self.events)(Event::Step(Box::new(step)))?;
                 (self.events)(Event::Submitted(job.view.conversation_id.clone()))?;
@@ -600,8 +609,23 @@ impl TurnRunner<'_> {
                     mode,
                     out.cursor.as_deref(),
                     &self.chat.extensions,
+                    self.model,
                 )? {
-                    permissions::Plan::Request => return job.permission_prompt(),
+                    permissions::Plan::Request => {
+                        if let Some(id) = job.remembered(self.chat, self.model)? {
+                            let step = job.resolve_permission(
+                                permissions::Authorization::Remembered(id),
+                                self.model,
+                                self.reader,
+                                self.chat,
+                            )?;
+                            self.chat.record_job(self.thread, job, self.durable)?;
+                            (self.events)(Event::Step(Box::new(step)))?;
+                            (self.events)(Event::Submitted(job.view.conversation_id.clone()))?;
+                            continue;
+                        }
+                        return job.permission_prompt();
+                    }
                     permissions::Plan::Draft(step) => {
                         out.answer = step.detail.clone();
                         out.documents.clear();

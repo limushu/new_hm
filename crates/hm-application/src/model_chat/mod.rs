@@ -7,6 +7,7 @@ mod contracts;
 mod digest_skill;
 pub mod documents;
 pub mod excerpt;
+pub mod grants;
 pub mod history;
 mod jobs;
 pub mod memory;
@@ -589,6 +590,7 @@ impl ModelChat {
                 }
                 run.enable_tools(incoming.workspace_read, incoming.wechat, &incoming.input);
                 if let Some((prefix, receipt)) = selected_skill {
+                    run.mark_skill_selected();
                     run.input.question.insert_str(0, &prefix);
                     run.steps.push(receipt);
                 }
@@ -615,6 +617,11 @@ impl ModelChat {
             checkpoint: String::new(),
         });
         let runner = agent::TurnRunner {
+            model: access
+                .model
+                .as_deref()
+                .or(thread.model.as_deref())
+                .unwrap_or_default(),
             chat: self,
             driver,
             thread: &thread,
@@ -628,7 +635,10 @@ impl ModelChat {
             Err(e) => {
                 if matches!(
                     e.code.as_str(),
-                    "model_delivery_absent" | "model_turn_ended" | "model_quota_exhausted"
+                    "model_delivery_absent"
+                        | "model_turn_ended"
+                        | "model_quota_exhausted"
+                        | "agent_lease_changed"
                 ) || ((cap.collect_reply || job.active_expert().is_some())
                     && e.code == "model_action_required")
                 {

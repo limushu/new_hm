@@ -89,6 +89,10 @@ async fn no_grant_prompts_before_io_and_one_decision_survives_restart_in_both_tr
             let session = response.conversation_id.unwrap();
             let card = response.interaction.unwrap();
             assert_eq!(card.permission.as_ref().unwrap().capability, expected);
+            assert_eq!(
+                card.permission.as_ref().unwrap().remember_minutes,
+                (case == CASE).then_some(grants::MINUTES)
+            );
             assert_eq!(reader.0.load(Ordering::SeqCst), 0);
             let restart = make();
             let resume = |selection: Option<usize>| {
@@ -121,6 +125,12 @@ async fn no_grant_prompts_before_io_and_one_decision_survives_restart_in_both_tr
             assert_eq!(waiting.interaction, Some(card.clone()));
             assert_eq!(model.seen.lock().unwrap().len(), 1);
             assert_eq!(reader.0.load(Ordering::SeqCst), 0);
+            if case != CASE {
+                assert!(restart
+                    .send_with_reader(resume(Some(2)), &sink, Some(&reader))
+                    .await
+                    .is_err());
+            }
             let replay = resume(Some(0));
             let response = restart
                 .send_with_reader(resume(Some(choice)), &sink, Some(&reader))
@@ -175,4 +185,137 @@ async fn interactive_prose_streams_and_does_not_touch_data() {
     .unwrap();
     assert!(seen.load(Ordering::SeqCst));
     assert_eq!(reader.0.load(Ordering::SeqCst), 0);
+}
+
+async fn remember(app: &ModelChat, reader: &Reader) -> String {
+    let input = ask(app, CASE, "查阅本案当事人");
+    let mut approve = ask(app, CASE, "获取原答复");
+    approve.collect_request_id = Some(input.request_id.clone());
+    let waiting = app
+        .send_with_reader(input, &sink, Some(reader))
+        .await
+        .unwrap();
+    let session = waiting.conversation_id.unwrap();
+    let card = waiting.interaction.unwrap();
+    assert_eq!(card.options.len(), 3);
+    approve.decision = Some(Decision {
+        id: card.id,
+        selected: vec![2],
+    });
+    approve.conversation_id = Some(session.clone());
+    assert!(app.prepare_interactive(&mut approve).unwrap());
+    let reply = app
+        .send_with_reader(approve, &sink, Some(reader))
+        .await
+        .unwrap();
+    assert_eq!(reply.state, Finish::Complete);
+    assert!(reply.steps[0].detail.contains("30 分钟"));
+    session
+}
+#[tokio::test]
+async fn temporary_reads_are_narrow_non_sliding_local_and_revocable() {
+    for expire in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let make = || {
+            ModelChat::new([
+                Arc::new(Fake::new("policy-test", HistoryMode::Messages)) as Arc<dyn ModelDriver>
+            ])
+            .with_history(dir.path().join("history.db"))
+        };
+        let reader = Reader(AtomicUsize::new(0));
+        let session = remember(&make(), &reader).await;
+        let app = make();
+        let history = app.history().unwrap();
+        let list = || history.read_leases("actor", grants::Manage::List).unwrap();
+        let grants = list();
+        assert_eq!(grants.len(), 1);
+        let lease = &grants[0];
+        assert_eq!(lease.session, session);
+        assert_eq!(lease.model, "local-policy-model");
+        assert!(!serde_json::to_string(lease).unwrap().contains("机密标记"));
+        let revoke = || grants::Manage::Revoke {
+            id: lease.id().into(),
+        };
+        assert!(history.read_leases("other", revoke()).unwrap().is_empty());
+        let next = || {
+            let mut input = ask(&app, CASE, "查阅本案当事人");
+            input.conversation_id = Some(session.clone());
+            input
+        };
+        let auto = app
+            .send_with_reader(next(), &sink, Some(&reader))
+            .await
+            .unwrap();
+        assert_eq!(auto.state, Finish::Complete);
+        assert!(auto.steps[0].detail.contains("沿用本会话授权"));
+        assert_eq!(list()[0].expires, lease.expires);
+        let fresh = ask(&app, CASE, "查阅本案当事人");
+        assert_eq!(
+            app.send_with_reader(fresh, &sink, Some(&reader))
+                .await
+                .unwrap()
+                .state,
+            Finish::Waiting
+        );
+        if expire {
+            history
+                .open()
+                .unwrap()
+                .execute("UPDATE assistant_read_leases SET expires=0", [])
+                .unwrap();
+        } else {
+            assert!(history.read_leases("actor", revoke()).unwrap().is_empty());
+        }
+        assert!(list().is_empty());
+        assert_eq!(
+            app.send_with_reader(next(), &sink, Some(&reader))
+                .await
+                .unwrap()
+                .state,
+            Finish::Waiting
+        );
+        assert_eq!(reader.0.load(Ordering::SeqCst), 2);
+    }
+}
+#[tokio::test]
+async fn revoking_between_local_observation_and_model_submission_stops_the_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = Arc::new(Fake::new("policy-test", HistoryMode::Messages));
+    let app = ModelChat::new([model.clone() as Arc<dyn ModelDriver>])
+        .with_history(dir.path().join("history.db"));
+    let reader = Reader(AtomicUsize::new(0));
+    let session = remember(&app, &reader).await;
+    let mut input = ask(&app, CASE, "查阅本案当事人");
+    input.conversation_id = Some(session.clone());
+    let history = app.history().unwrap();
+    let result = app
+        .send_with_reader(
+            input,
+            &|event| {
+                if let Event::Step(_) = event {
+                    let grants = history.read_leases("actor", grants::Manage::List)?;
+                    history.read_leases(
+                        "actor",
+                        grants::Manage::Revoke {
+                            id: grants[0].id().into(),
+                        },
+                    )?;
+                }
+                Ok(())
+            },
+            Some(&reader),
+        )
+        .await;
+    assert_eq!(result.err().unwrap().code, "agent_lease_changed");
+    assert_eq!(model.questions.lock().unwrap().len(), 3);
+    assert_eq!(reader.0.load(Ordering::SeqCst), 2);
+    let mut retry = ask(&app, CASE, "查阅本案当事人");
+    retry.conversation_id = Some(session);
+    assert_eq!(
+        app.send_with_reader(retry, &sink, Some(&reader))
+            .await
+            .unwrap()
+            .state,
+        Finish::Waiting
+    );
 }

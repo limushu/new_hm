@@ -6,8 +6,11 @@ use super::{
     registry, CaseReader, Observation, Run, Step, Tool,
 };
 use crate::model_chat::{
-    err, jobs::Job, Decision, Event, Finish, HistoryMode, Interaction, Outcome, PermissionView,
-    Question, Scope, Sink,
+    err,
+    grants::{Binding, MINUTES},
+    jobs::Job,
+    Decision, Event, Finish, HistoryMode, Interaction, Outcome, PermissionView, Question, Scope,
+    Sink,
 };
 use hm_runtime::platform::DriverResult;
 use serde::{Deserialize, Serialize};
@@ -19,12 +22,18 @@ pub(super) struct Access {
     #[serde(default)]
     discovery: Discovery,
     pending: Option<Request>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    leases: Vec<String>,
+    #[serde(default)]
+    external_context: bool,
     denied: Vec<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Request {
     id: String,
+    #[serde(default)]
+    requested_at: i64,
     call: Tool,
     view: PermissionView,
 }
@@ -50,6 +59,12 @@ impl Run {
         }
     }
 
+    pub(in crate::model_chat) fn mark_skill_selected(&mut self) {
+        if let Some(access) = &mut self.interactive {
+            access.external_context = true;
+        }
+    }
+
     pub(super) fn propose(
         &mut self,
         tool: &Tool,
@@ -57,6 +72,7 @@ impl Run {
         mode: HistoryMode,
         cursor: Option<&str>,
         registry: &Registry,
+        model: &str,
     ) -> DriverResult<Plan> {
         let grants = self.grants();
         let Some(access) = &mut self.interactive else {
@@ -86,7 +102,11 @@ impl Run {
             let Some(def) = registry::requestable(grants, has_case, tool) else {
                 return Ok(Plan::Existing);
             };
-            if access.denied.iter().any(|k| k == def.grant.label()) {
+            if access
+                .denied
+                .iter()
+                .any(|k| k == def.grant.key() || k == def.grant.label())
+            {
                 return Ok(Plan::Existing);
             }
             let target = match tool {
@@ -126,8 +146,14 @@ impl Run {
         };
         access.pending = Some(Request {
             id: Uuid::new_v4().to_string(),
+            requested_at: chrono::Utc::now().timestamp_millis(),
             call: tool.clone(),
             view: PermissionView {
+                remember_minutes: (registry::repeatable(tool)
+                    && !access.external_context
+                    && !model.trim().is_empty())
+                .then_some(MINUTES),
+                model: Some(model.to_owned()),
                 capability: policy.name.into(),
                 version: policy.version,
                 operation: title.into(),
@@ -140,7 +166,47 @@ impl Run {
     }
 }
 
+pub(super) enum Authorization<'a> {
+    Decision(&'a Decision),
+    Remembered(String),
+}
 impl Job {
+    pub(super) fn check_leases(&self, chat: &crate::model_chat::ModelChat) -> DriverResult<()> {
+        let Some(access) = self.agent.as_ref().and_then(|run| run.interactive.as_ref()) else {
+            return Ok(());
+        };
+        for id in &access.leases {
+            if !chat.history()?.lease_current(
+                self.tool_owner.as_deref().unwrap_or_default(),
+                &self.view.conversation_id,
+                id,
+            )? {
+                return Err(err("agent_lease_changed"));
+            }
+        }
+        Ok(())
+    }
+    pub(super) fn remembered(
+        &self,
+        chat: &crate::model_chat::ModelChat,
+        model: &str,
+    ) -> DriverResult<Option<String>> {
+        let req = self.request().ok_or_else(|| err("model_choice_changed"))?;
+        if req.view.remember_minutes != Some(MINUTES) || !registry::repeatable(&req.call) {
+            return Ok(None);
+        }
+        let arguments =
+            serde_json::to_string(&req.call).map_err(|_| err("model_choice_changed"))?;
+        chat.history()?.find_read(&Binding {
+            owner: self.tool_owner.as_deref().unwrap_or_default(),
+            session: &self.view.conversation_id,
+            scope: &self.scope,
+            model,
+            capability: &req.view.capability,
+            version: req.view.version,
+            arguments: &arguments,
+        })
+    }
     fn request(&self) -> Option<&Request> {
         self.agent.as_ref()?.interactive.as_ref()?.pending.as_ref()
     }
@@ -161,7 +227,13 @@ impl Job {
                 permission: Some(req.view.clone()),
                 id: req.id.clone(),
                 prompt: req.view.operation.clone(),
-                options: vec!["仅允许这一次".into(), "拒绝".into()],
+                options: {
+                    let mut options = vec!["仅允许这一次".into(), "拒绝".into()];
+                    if req.view.remember_minutes.is_some() {
+                        options.push(format!("本会话允许 {MINUTES} 分钟"));
+                    }
+                    options
+                },
                 multiple: false,
                 groups: vec![],
             }),
@@ -170,21 +242,45 @@ impl Job {
 
     pub(super) fn resolve_permission(
         &mut self,
-        choice: &Decision,
+        authorization: Authorization<'_>,
+        model: &str,
         reader: Option<&dyn CaseReader>,
         chat: &crate::model_chat::ModelChat,
     ) -> DriverResult<Step> {
         let invalid = || err("model_choice_changed");
         let req = self.request().ok_or_else(invalid)?.clone();
-        if self.tool_owner.as_deref().is_none_or(str::is_empty)
-            || req.id != choice.id
-            || req.id != self.checkpoint
-            || self.view.interaction != self.permission_prompt()?.interaction
+        let owner = self
+            .tool_owner
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(invalid)?;
+        let age_ms = chrono::Utc::now()
+            .timestamp_millis()
+            .saturating_sub(req.requested_at);
+        if !(0..86_400_000).contains(&age_ms)
             || req.view.provider != self.scope.provider
-            || !matches!(choice.selected.as_slice(), [0] | [1])
+            || req.view.model.as_deref().is_some_and(|v| v != model)
         {
-            return Err(invalid());
+            return Err(err("agent_lease_changed"));
         }
+        let choice = match authorization {
+            Authorization::Decision(choice) => {
+                if req.id != choice.id
+                    || req.id != self.checkpoint
+                    || self.view.interaction != self.permission_prompt()?.interaction
+                    || !matches!(choice.selected.as_slice(), [0] | [1] | [2])
+                {
+                    return Err(invalid());
+                }
+                choice.selected[0]
+            }
+            Authorization::Remembered(ref id) => {
+                if self.remembered(chat, model)?.as_ref() != Some(id) {
+                    return Err(err("agent_lease_changed"));
+                }
+                3
+            }
+        };
         let run = self.agent.as_mut().ok_or_else(invalid)?;
         let grants = run.grants();
         let access = run.interactive.as_mut().ok_or_else(invalid)?;
@@ -204,15 +300,50 @@ impl Job {
                 &req.call,
             )
             .ok_or_else(invalid)?;
-            (definition.policy, definition.grant.label())
+            (definition.policy, definition.grant.key())
         };
         if policy.name != req.view.capability || policy.version != req.view.version {
             return Err(invalid());
         }
         let call = serde_json::to_string(&req.call).map_err(|_| invalid())?;
 
+        let binding = Binding {
+            owner,
+            session: &self.view.conversation_id,
+            scope: &self.scope,
+            model,
+            capability: policy.name,
+            version: policy.version,
+            arguments: &call,
+        };
+        if choice >= 2
+            && (req.view.remember_minutes != Some(MINUTES)
+                || !registry::repeatable(&req.call)
+                || model.trim().is_empty()
+                || access.external_context)
+        {
+            return Err(invalid());
+        }
+        let authorized_by = match authorization {
+            Authorization::Remembered(id) => Some(id),
+            Authorization::Decision(_) if choice == 2 => Some(chat.history()?.remember_read(
+                &binding,
+                &req.view.operation,
+                &req.view.target,
+            )?),
+            Authorization::Decision(_) => None,
+        };
+        if let Some(id) = authorized_by {
+            if !chat
+                .history()?
+                .lease_current(owner, &self.view.conversation_id, &id)?
+            {
+                return Err(err("agent_lease_changed"));
+            }
+            access.leases.push(id);
+        }
         access.pending.take();
-        let accepted = choice.selected[0] == 0;
+        let accepted = choice != 1;
         let mut observation = if accepted {
             let result = if let Tool::Extension { name, input } = &req.call {
                 let ctx = Context {
@@ -228,6 +359,9 @@ impl Job {
                         },
                     ),
                 };
+                // An extension can bring in new instructions. It cannot inherit
+                // ambient permissions from earlier unrelated turns.
+                access.external_context = true;
                 chat.extensions.read(&access.discovery, name, input, &ctx)
             } else {
                 let host = reader.ok_or_else(|| err("agent_case_required"))?;
@@ -248,15 +382,21 @@ impl Job {
                 "{}@{}:{}",
                 policy.name,
                 policy.version,
-                if accepted { "once" } else { "denied" }
+                match choice {
+                    0 => "once",
+                    1 => "denied",
+                    2 => "allow-30m",
+                    _ => "remembered",
+                }
             ));
         }
         observation.step.detail = format!(
             "{} · {} · {}",
-            if accepted {
-                "仅允许一次"
-            } else {
-                "已拒绝"
+            match choice {
+                0 => "仅允许一次",
+                1 => "已拒绝",
+                2 => "本会话允许 30 分钟",
+                _ => "沿用本会话授权",
             },
             req.view.operation,
             observation.step.detail

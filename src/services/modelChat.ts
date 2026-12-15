@@ -82,8 +82,21 @@ export type ContextDraft = {
   specialized?: boolean;
   files: FileRef[];
 };
+export type ReadLease = {
+  id: string;
+  session: string;
+  title: string;
+  operation: string;
+  target: string;
+  provider: string;
+  model: string;
+  expires: number;
+};
+export type ReadPermissions = { action: 'list' } | { action: 'revoke'; id: string };
 export type Interaction = {
   permission?: {
+    model?: string;
+    rememberMinutes?: number;
     capability: string;
     version: number;
     operation: string;
@@ -259,6 +272,8 @@ export type ToolInfo = {
   requestable?: boolean;
 };
 export const modelChat = {
+  permissions: (request: ReadPermissions) =>
+    nativeInvoke<ReadLease[]>('assistant_read_permissions', { request }),
   skills: (caseId: string, request: SkillRequest) =>
     nativeInvoke<SkillEntry[]>('assistant_skills', { caseId, request }),
   switchModel: (edit: SwitchModel) => nativeInvoke<void>('model_switch', { edit }),

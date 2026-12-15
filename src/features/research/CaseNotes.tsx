@@ -177,7 +177,7 @@ export default function CaseNotes({
                 '仅在本机搜索，显示最近 30 条匹配的完整问答。'
               ) : (
                 <>
-                  仅在「可查阅本案」时带入已授权要点。当前连接为 {connectionLabel}。
+                  选择「本轮查阅本案」才会带入已授权要点。当前连接为 {connectionLabel}。
                   {!reading && '当前只使用选中引用。'}
                 </>
               )}

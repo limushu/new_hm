@@ -10,15 +10,18 @@ export default function TurnChoice({
   stopping,
   stop,
   respond,
+  manage,
 }: {
   choice: Interaction;
   busy: boolean;
   submitting: boolean;
   stopping: boolean;
+  manage?: () => void;
   stop: () => void;
   respond: (decision: Decision) => void;
 }) {
   const [selected, setSelected] = useState<number[]>([]);
+  const [remember, setRemember] = useState(false);
   const [page, setPage] = useState(0);
   const groupId = useId();
   const title = useRef<HTMLHeadingElement>(null);
@@ -52,7 +55,7 @@ export default function TurnChoice({
   }
 
   if (choice.permission) {
-    const { operation, target, provider } = choice.permission;
+    const { operation, target, provider, model, rememberMinutes } = choice.permission;
     return (
       <section className="ca-turn-choice" aria-labelledby={groupId} aria-busy={submitting}>
         <header className="ca-choice-heading ca-choice-content ca-permission">
@@ -64,12 +67,33 @@ export default function TurnChoice({
           </div>
           <span>{target}</span>
           <small>
-            允许后，案笺会把本次读取结果交给当前模型（{provider}
-            ）。本次授权不会修改文件，也不适用于其他请求。
+            允许后将读取结果交给当前模型（{provider}）{model ? ' · ' + model : ''}
+            ，仅用于回答本次提问。不会修改文件。
           </small>
+          {!!rememberMinutes && (
+            <label className="ca-remember">
+              <input
+                type="checkbox"
+                checked={remember}
+                disabled={disabled}
+                onChange={(e) => setRemember(e.target.checked)}
+              />
+              本会话内对相同范围的读取记住 {rememberMinutes} 分钟
+            </label>
+          )}
         </header>
         <div className="ca-choice-footer">
-          <span role="status">{submitting ? '正在处理…' : '案笺权限申请'}</span>
+          <span role="status">
+            {submitting ? (
+              '正在处理…'
+            ) : manage ? (
+              <button type="button" onClick={manage}>
+                管理授权
+              </button>
+            ) : (
+              '案笺权限申请'
+            )}
+          </span>
           {submitting ? (
             <Button variant="ghost" icon={Square} disabled={stopping} onClick={stop}>
               停止接收
@@ -86,9 +110,11 @@ export default function TurnChoice({
               <Button
                 variant="primary"
                 disabled={disabled}
-                onClick={() => respond({ id: choice.id, selected: [0] })}
+                onClick={() =>
+                  respond({ id: choice.id, selected: [remember && rememberMinutes ? 2 : 0] })
+                }
               >
-                仅允许这一次
+                {remember && rememberMinutes ? `允许 ${rememberMinutes} 分钟` : '仅允许这一次'}
               </Button>
             </>
           )}
