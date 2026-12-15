@@ -108,7 +108,8 @@ export default function App() {
   const [chatDrafts] = useState(() => new Map<string, ComposerDraft>());
   const openAssistant = useCallback(() => {
     if (!nativeRuntime) return;
-    if (opened && opened !== draft?.id) setCaseTab('conversations');
+    if (opened && opened !== draft?.id && caseNavigation.current)
+      caseNavigation.current.openAssistant();
     else setAssistant(true);
   }, [opened, draft?.id]);
   useEffect(() => {

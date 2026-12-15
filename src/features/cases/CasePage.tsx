@@ -37,6 +37,7 @@ import Materials from '../materials/Materials';
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import {
   BookOpen,
+  ChevronDown,
   CircleDot,
   Tag,
   ChevronRight,
@@ -55,6 +56,7 @@ import { createCaseHeaderQueue } from '../../domain/caseHeaderQueue';
 import { CaseEditorLeave, type LeaveCase } from './caseLeave';
 
 export interface CaseNavigation {
+  openAssistant: () => void;
   leave: (destination: () => void) => Promise<void>;
 }
 
@@ -102,6 +104,16 @@ export default function CasePage({
   const [workflowName, setWorkflowName] = useState('');
   const [statusId, setStatusId] = useState(item.statusId);
   const inChat = tab === 'conversations';
+  const [focusRequest, setFocusRequest] = useState(0);
+  const [showDetails, setShowDetails] = useState(false);
+  function openAssistant() {
+    if (draft) return;
+    setTab('conversations');
+    setShowDetails(false);
+    setFocusRequest((n) => n + 1);
+  }
+  const [saved, setSaved] = useState(!draft);
+  const compact = inChat && !showDetails && saved && title.trim() === item.title;
   const [visitedChat, setVisitedChat] = useState(inChat);
   if (inChat && !visitedChat) setVisitedChat(true);
   const tabs = [
@@ -123,7 +135,6 @@ export default function CasePage({
   const [headerPending, setHeaderPending] = useState(0);
   const [localError, setLocalError] = useState('');
   const [programForm, setProgramForm] = useState(false);
-  const [saved, setSaved] = useState(!draft);
   const [remove, setRemove] = useState(false);
   const [leaveDestination, setLeaveDestination] = useState<(() => void) | null>(null);
   const editorLeave = useRef<LeaveCase>(null);
@@ -203,7 +214,7 @@ export default function CasePage({
       observer.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [title]);
+  }, [title, compact]);
   useEffect(() => {
     setSaved(!draft);
   }, [draft]);
@@ -316,7 +327,7 @@ export default function CasePage({
     else finish();
   }
   const onClose = () => requestLeave(close);
-  useImperativeHandle(navigationRef, () => ({ leave: requestLeave }));
+  useImperativeHandle(navigationRef, () => ({ leave: requestLeave, openAssistant }));
   useBackNavigation(onClose, 20);
 
   return (
@@ -332,6 +343,7 @@ export default function CasePage({
         className={`case-page case-redesigned ${expanded ? 'expanded' : ''}`}
         aria-label="案件详情"
         data-tab={tab}
+        data-compact={compact || undefined}
       >
         <header className="case-toolbar">
           <button
@@ -343,28 +355,43 @@ export default function CasePage({
             <ChevronLeft aria-hidden="true" />
             <span>案件</span>
           </button>
-          <div className="case-title-row">
-            <BookOpen className="case-page-icon" aria-hidden="true" />
-            <div className="case-title-field">
-              <span aria-hidden="true">{title || '新建案件'}</span>
-              <textarea
-                ref={titleInput}
-                rows={1}
-                aria-label="案件名称"
-                className="page-title-input"
-                placeholder="新建案件"
-                value={title}
-                maxLength={120}
-                onChange={(e) => setTitle(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    void commit();
-                  }
-                }}
-              />
+          {compact ? (
+            <button
+              className="case-compact-title"
+              type="button"
+              title={title}
+              aria-label={'展开案件信息 · ' + title}
+              aria-expanded={false}
+              onClick={() => setShowDetails(true)}
+            >
+              <BookOpen size={17} />
+              <span>{title}</span>
+              <ChevronDown size={14} />
+            </button>
+          ) : (
+            <div className="case-title-row">
+              <BookOpen className="case-page-icon" aria-hidden="true" />
+              <div className="case-title-field">
+                <span aria-hidden="true">{title || '新建案件'}</span>
+                <textarea
+                  ref={titleInput}
+                  rows={1}
+                  aria-label="案件名称"
+                  className="page-title-input"
+                  placeholder="新建案件"
+                  value={title}
+                  maxLength={120}
+                  onChange={(e) => setTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      void commit();
+                    }
+                  }}
+                />
+              </div>
             </div>
-          </div>
+          )}
           {(title.trim() !== item.title || !saved) && (
             <div className="case-name-confirm">
               <Button
@@ -387,7 +414,7 @@ export default function CasePage({
               </button>
             </div>
           )}
-          <div className="case-properties">
+          <div className="case-properties" hidden={compact}>
             <div className="case-status-property">
               <span>
                 <CircleDot aria-hidden="true" />
@@ -437,6 +464,18 @@ export default function CasePage({
             </div>
           </div>
           <div className="case-heading-actions">
+            {inChat && !compact && saved && title.trim() === item.title && (
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="收起案件信息"
+                title="收起案件信息"
+                aria-expanded={true}
+                onClick={() => setShowDetails(false)}
+              >
+                <ChevronDown style={{ transform: 'rotate(180deg)' }} />
+              </button>
+            )}
             <span className="save-state" aria-live="polite">
               {saving || headerPending
                 ? '保存中…'
@@ -481,7 +520,7 @@ export default function CasePage({
                 aria-selected={tab === id}
                 tabIndex={tab === id ? 0 : -1}
                 className={tab === id ? 'active' : ''}
-                onClick={() => setTab(id)}
+                onClick={() => (id === 'conversations' ? openAssistant() : setTab(id))}
                 onKeyDown={(e) => {
                   const ids = tabs.map((t) => t.id);
                   const next =
@@ -826,6 +865,7 @@ export default function CasePage({
                   <CaseResearch
                     embedded
                     visible={inChat}
+                    focusRequest={focusRequest}
                     item={item}
                     data={data}
                     save={save}
