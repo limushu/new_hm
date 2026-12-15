@@ -7,6 +7,8 @@ import '../../../src/themes.css';
 import '../../../src/components/workspace.css';
 import '../../../src/components/buttons.css';
 import { emptyWorkspace, type CaseFile, type Material } from '../../../src/domain/types';
+import type { SkillEntry, SkillRequest } from '../../../src/services/modelChat';
+let skills: SkillEntry[] = [];
 const calls: unknown[] = [];
 const savedTurns: { question: string; answer: string; refs: string[] }[] = [];
 let note: { text: string; enabled: boolean } | undefined;
@@ -351,6 +353,28 @@ Object.assign(window, {
         }
         throw Error('Unexpected personal_wechat action');
       }
+      if (name === 'assistant_skills') {
+        const req = args.request as SkillRequest;
+        calls.push({ name, args });
+        if (req.action === 'save') {
+          skills = [
+            {
+              draft: req.draft,
+              id: 'skill-a',
+              revision: 'revision-' + (skills.length + 1),
+              digest: '0123456789abcde',
+              version: skills.length + 1,
+              personal: req.personal,
+              enabled: req.enabled,
+            },
+            ...skills,
+          ];
+        } else if (req.action === 'versions') return skills;
+        else if (req.action === 'activate')
+          skills[0] = { ...skills[0], enabled: req.enabled, revision: skills[0].revision + 'x' };
+        else if (req.action === 'delete') skills = [];
+        return skills.slice(0, 1);
+      }
       if (name === 'model_stop') {
         stops.get(String(args.requestId))?.();
         return true;
@@ -362,6 +386,28 @@ Object.assign(window, {
         const id = String(requestId);
         calls.push({ name, args: payload });
         channel.onmessage({ type: 'ready' });
+        if (Reflect.get(window, 'skillScenario') && !payload.skill) {
+          return {
+            state: 'complete',
+            answer: '请审阅技能草案',
+            steps: [
+              {
+                skill: {
+                  name: '逐项核对',
+                  description: '核对两个来源的数字',
+                  inputs: '两个来源',
+                  instructions: '逐项比对内容再列出不同',
+                  outcome: '提供出处',
+                  dependencies: [],
+                },
+                label: '起草技能',
+                detail: '草案',
+                source: null,
+              },
+            ],
+            conversationId: 'fixture-api',
+          };
+        }
         if (Reflect.get(window, 'permissionScenario') && !payload.decision) {
           return {
             state: 'waiting',

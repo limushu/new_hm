@@ -5,6 +5,7 @@ mod delegation;
 pub use assistant_tools::MessageDraft;
 pub(super) use assistant_tools::{register_context, wechat_guidance, TOOL_QUESTION};
 pub(super) mod capabilities;
+pub(super) mod extensions;
 mod permissions;
 mod registry;
 pub use registry::{catalog_for, tool_catalog, ToolInfo};
@@ -23,6 +24,10 @@ const MAX_STEPS: usize = 6;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "tool", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Tool {
+    Extension {
+        name: String,
+        input: serde_json::Value,
+    },
     #[serde(rename = "case_register")]
     CaseRegister {
         #[serde(default)]
@@ -67,6 +72,8 @@ pub struct Source {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Step {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill: Option<super::skills::Draft>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<MessageDraft>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -160,7 +167,7 @@ impl TurnRunner<'_> {
                 let Some(choice) = decision.take() else {
                     return job.permission_prompt();
                 };
-                let step = job.resolve_permission(choice, self.reader)?;
+                let step = job.resolve_permission(choice, self.reader, self.chat)?;
                 self.chat.record_job(self.thread, job, self.durable)?;
                 (self.events)(Event::Step(Box::new(step)))?;
                 (self.events)(Event::Submitted(job.view.conversation_id.clone()))?;
@@ -168,7 +175,7 @@ impl TurnRunner<'_> {
             }
             if let Some(run) = job.agent.as_mut().filter(|run| {
                 run.workspace_read
-                    && run.steps.is_empty()
+                    && run.calls.is_empty()
                     && run.review.is_none()
                     && run.review_after_research.is_none()
                     && run.delegation.is_none()
@@ -446,6 +453,7 @@ impl TurnRunner<'_> {
                                 .push_str(" 已审阅全部分段，本次列出前 32 项建议。");
                         }
                         run.steps.push(Step {
+                            skill: None,
                             message: None,
                             label: label.into(),
                             detail: target.name.clone(),
@@ -534,6 +542,7 @@ impl TurnRunner<'_> {
                     return Ok(out);
                 };
                 let step = Step {
+                    skill: None,
                     message: None,
                     edit: None,
                     source: None,
@@ -585,8 +594,23 @@ impl TurnRunner<'_> {
                 return Ok(out);
             }
             if let Action::Call(tool) = &next {
-                if run.offer_permission(tool, &job.scope, mode, out.cursor.as_deref())? {
-                    return job.permission_prompt();
+                match run.propose(
+                    tool,
+                    &job.scope,
+                    mode,
+                    out.cursor.as_deref(),
+                    &self.chat.extensions,
+                )? {
+                    permissions::Plan::Request => return job.permission_prompt(),
+                    permissions::Plan::Draft(step) => {
+                        out.answer = step.detail.clone();
+                        out.documents.clear();
+                        out.suggestions.clear();
+                        run.steps.push((*step).clone());
+                        (self.events)(Event::Step(step))?;
+                        return Ok(out);
+                    }
+                    permissions::Plan::Existing => {}
                 }
                 if run.interactive.is_some() && !run.grants().permits(tool) {
                     out.answer = "该操作没有获得新的授权，或无法定位所需的资料。已停止本次请求，没有读取更多内容。".into();
@@ -891,6 +915,7 @@ impl Observation {
     fn notice(label: &str, detail: &str) -> Self {
         Self {
             step: Step {
+                skill: None,
                 message: None,
                 edit: None,
                 label: label.into(),

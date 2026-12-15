@@ -143,6 +143,23 @@ pub struct ToolInfo {
     requestable: bool,
 }
 
+impl ToolInfo {
+    pub(super) fn extension(policy: Policy, title: &'static str, offered: bool) -> Self {
+        let proposal = policy.effect == Effect::Propose;
+        Self {
+            id: policy.name,
+            title,
+            grant: "交互会话",
+            proposal,
+            available: offered && proposal,
+            requestable: offered && !proposal,
+        }
+    }
+    pub(in crate::model_chat) fn discoverable_id(&self) -> Option<&'static str> {
+        (self.available || self.requestable).then_some(self.id)
+    }
+}
+
 pub fn tool_catalog(
     case_read: bool,
     register: bool,

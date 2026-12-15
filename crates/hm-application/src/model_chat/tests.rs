@@ -1,6 +1,7 @@
 use super::*;
 mod memory_scope;
 mod permissions;
+mod skills;
 mod switching;
 mod task_runtime;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -378,8 +379,14 @@ impl ModelDriver for Fake {
                     cursor: None,
                 });
             }
-            let answer = if self.id == "policy-test" && t.input.question.ends_with("查阅所有在办")
+            let answer = if self.id == "policy-test" && t.input.question.ends_with("总结对照方法")
             {
+                r#"{"tool":"extension","name":"skill.draft","input":{"name":"对照方法","description":"比较差异","instructions":"步骤机密7921","outcome":"列出两份依据"}}"#
+            } else if self.id == "policy-test" && t.input.question.ends_with("比较差异") {
+                r#"{"tool":"extension","name":"skill.load","input":{"index":1}}"#
+            } else if self.id == "policy-test" && t.input.question.ends_with("检索测试来源") {
+                r#"{"tool":"extension","name":"test.source","input":{"query":"证据"}}"#
+            } else if self.id == "policy-test" && t.input.question.ends_with("查阅所有在办") {
                 r#"{"tool":"case_register","offset":0}"#
             } else if self.id == "policy-test" && t.input.question.ends_with("查阅本案当事人")
             {
@@ -732,6 +739,7 @@ async fn agent_edit_is_scoped_persisted_and_only_applied_after_confirmation() {
 fn req(provider: &str, handle: Option<String>, question: &str) -> Input {
     Input {
         use_case_notes: false,
+        skill: None,
         interactive: false,
         tool_owner: None,
         workspace_read: false,
@@ -942,6 +950,7 @@ async fn next_request_matches_the_budget_after_restart_and_does_not_borrow_anoth
         .conversation_id
         .unwrap();
     let draft = |case_id: &str| context::ContextDraft {
+        skill: None,
         note_owner: None,
         specialized: false,
         case_id: case_id.into(),
@@ -1171,6 +1180,7 @@ async fn long_conversation_keeps_recent_context_available() {
     let budget = s
         .context_budget(
             context::ContextDraft {
+                skill: None,
                 note_owner: None,
                 specialized: false,
                 case_id: CASE.into(),

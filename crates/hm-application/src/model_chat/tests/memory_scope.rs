@@ -125,6 +125,7 @@ async fn corrected_notes_survive_long_history_and_scope_changes_without_resendin
         assert_eq!(sent.contains("新结论888"), enabled);
         assert!(!sent.contains("旧结论") && !sent.contains("原话777"));
         let draft = context::ContextDraft {
+            skill: None,
             note_owner: Some("alice".into()),
             specialized: false,
             case_id: CASE.into(),

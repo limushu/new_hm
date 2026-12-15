@@ -70,8 +70,26 @@ static INDEX: LazyLock<String> = LazyLock::new(|| {
     let mut text = String::from(
         "你是案笺（Anjian）的案件助手。按索引介绍功能，未列待核实，勿虚构操作结果。\n",
     );
-    for [_, name, path, note] in DIRECTORY.iter() {
-        text.push_str(&format!("{name}|{path}|{note}\n"));
+    for [id, name, path, note] in DIRECTORY.iter() {
+        // Retain full help in the guide. Navigation-only entries need no
+        // additional examples in every provider's turn budget.
+        text.push_str(&format!("{name}|{path}"));
+        if !matches!(
+            *id,
+            "today"
+                | "search"
+                | "timeline"
+                | "people"
+                | "fees"
+                | "appearance"
+                | "help"
+                | "history"
+                | "cases"
+        ) {
+            text.push('|');
+            text.push_str(note);
+        }
+        text.push('\n');
     }
     text.push_str(&format!(
         "工具目录（非授权）含{}。\n",
@@ -101,11 +119,12 @@ impl Scope {
     }
     #[cfg(test)]
     pub fn instructions(self, device: &str) -> String {
-        self.directory(device, None)
+        self.directory(device, &Default::default(), None)
     }
     pub(in crate::model_chat) fn directory(
         self,
         device: &str,
+        discovery: &super::extensions::Discovery,
         interactive_case: Option<bool>,
     ) -> String {
         let mut text = INDEX.clone();
@@ -125,6 +144,7 @@ impl Scope {
                 text.push_str(&options);
                 text.push('\n');
             }
+            text.push_str(&discovery.guidance());
             text.push_str("只报告已收到的工具结果。以下为用户请求\n");
             return text;
         }
@@ -174,6 +194,8 @@ mod tests {
             "backup",
             "fees",
             "people",
+            "skills",
+            "permissions",
             "context",
             "memory",
         ] {

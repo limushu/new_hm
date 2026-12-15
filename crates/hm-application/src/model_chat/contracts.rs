@@ -91,6 +91,8 @@ pub struct Input {
     #[serde(skip)]
     pub interactive: bool,
     #[serde(default)]
+    pub skill: Option<super::skills::Base>,
+    #[serde(default)]
     pub workspace_read: bool,
     #[serde(default)]
     pub wechat: super::WechatIntent,

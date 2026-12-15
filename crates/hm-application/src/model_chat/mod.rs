@@ -11,6 +11,7 @@ pub mod history;
 mod jobs;
 pub mod memory;
 mod scheduled;
+pub mod skills;
 mod switching;
 pub use switching::SwitchModel;
 pub(crate) mod task_runtime;
@@ -74,6 +75,7 @@ struct State {
 #[derive(Default)]
 pub struct ModelChat {
     device_features: String,
+    extensions: agent::extensions::Registry,
     history: Option<history::HistoryStore>,
     drivers: HashMap<&'static str, Arc<dyn ModelDriver>>,
     state: Mutex<State>,
@@ -94,6 +96,7 @@ impl ModelChat {
     }
     pub fn new(drivers: impl IntoIterator<Item = Arc<dyn ModelDriver>>) -> Self {
         let mut s = Self::default();
+        skills::register(&mut s.extensions);
         for driver in drivers {
             assert!(
                 s.drivers.insert(driver.id(), driver).is_none(),
@@ -108,6 +111,25 @@ impl ModelChat {
             .map(|d| d.as_ref())
             .ok_or_else(|| err("model_driver_unavailable"))
     }
+    /// The guide and skill dependency checks use the same installed definitions
+    /// as the executor. A catalog lookup never opens a resource or grants access.
+    pub fn interactive_catalog(
+        &self,
+        owner: &str,
+        case: Option<&str>,
+        allow_case: bool,
+        register: bool,
+        wechat: WechatIntent,
+    ) -> DriverResult<Vec<agent::ToolInfo>> {
+        let nil = Uuid::nil().to_string();
+        let scope = case.unwrap_or(&nil);
+        let mut tools =
+            agent::catalog_for(allow_case && scope != nil, register, wechat, scope != nil);
+        let discovery = self.extensions.discover(self.history()?, owner, scope)?;
+        tools.extend(self.extensions.catalog(&discovery));
+        Ok(tools)
+    }
+
     pub fn catalog(&self) -> Vec<(&'static str, Capabilities)> {
         let mut v: Vec<_> = self
             .drivers
@@ -492,6 +514,34 @@ impl ModelChat {
         } else {
             memory::Snapshot::default()
         };
+        let discovery = if incoming.interactive && existing_job.is_none() {
+            self.extensions.discover(
+                self.history()?,
+                incoming
+                    .tool_owner
+                    .as_deref()
+                    .ok_or_else(|| err("sync_account_changed"))?,
+                &thread.scope.case_id,
+            )?
+        } else {
+            Default::default()
+        };
+        let selected_skill = match incoming.skill.as_ref() {
+            Some(skill) if incoming.interactive && existing_job.is_none() => Some(
+                self.history()?.selected_skill(
+                    incoming
+                        .tool_owner
+                        .as_deref()
+                        .ok_or_else(|| err("sync_account_changed"))?,
+                    &thread.scope.case_id,
+                    skill,
+                    &discovery,
+                    incoming.wechat,
+                )?,
+            ),
+            Some(_) => return Err(err("agent_skill_unavailable")),
+            None => None,
+        };
         let mut job = existing_job.unwrap_or_else(|| jobs::Job {
             contexts: vec![],
             notes,
@@ -505,6 +555,7 @@ impl ModelChat {
                     )
                     .directory(
                         &self.device_features,
+                        &discovery,
                         incoming
                             .interactive
                             .then(|| thread.scope.case_id != Uuid::nil().to_string()),
@@ -530,13 +581,17 @@ impl ModelChat {
                 );
                 run.allow_case_reads = incoming.case_agent;
                 if incoming.interactive {
-                    run.enable_interactive(&incoming.input);
+                    run.enable_interactive(&incoming.input, discovery);
                 }
                 run.review_sections = review_sections;
                 if let Some(route) = delegated {
                     run.delegate(route, &incoming.input);
                 }
                 run.enable_tools(incoming.workspace_read, incoming.wechat, &incoming.input);
+                if let Some((prefix, receipt)) = selected_skill {
+                    run.input.question.insert_str(0, &prefix);
+                    run.steps.push(receipt);
+                }
                 run
             }),
             view: PendingTurn {
@@ -642,6 +697,7 @@ impl ModelChat {
         });
         let mut steps = job.agent.map(|r| r.steps).unwrap_or_default();
         steps.extend(job.view.choices.iter().map(|choice| agent::Step {
+            skill: None,
             message: None,
             label: "已选研究方向".into(),
             detail: format!("{} · {}", choice.prompt, choice.selected.join("、")),

@@ -342,7 +342,12 @@ export default function ChatComposer(p: Props) {
               <X size={15} />
             </button>
           </div>
-          {part.file ? (
+          {part.skill ? (
+            <p>
+              {part.text}。发送时会核对当前版本，并将该版操作说明交给{p.service}
+              。如需调整，请打开技能库。
+            </p>
+          ) : part.file ? (
             p.editId === part.key.slice(5) || p.reviewId === part.key.slice(5) ? (
               <p>在本机读取 Word，只把审阅所需的正文交给模型。</p>
             ) : (
@@ -392,9 +397,11 @@ export default function ChatComposer(p: Props) {
                 <small>
                   {r.key === 'file:' + p.editId || r.key === 'file:' + p.reviewId
                     ? '本地原件'
-                    : r.file
-                      ? '原文件'
-                      : '摘录'}
+                    : r.skill
+                      ? '技能'
+                      : r.file
+                        ? '原文件'
+                        : '摘录'}
                 </small>
               </button>
               {r.key.startsWith('file:') && /\.docx$/i.test(r.label) && (

@@ -108,6 +108,22 @@ pub async fn model_recover_next(
         .await
 }
 #[tauri::command(async)]
+pub fn assistant_skills(
+    window: WebviewWindow,
+    case_id: String,
+    request: skills::Action,
+) -> DriverResult<Vec<skills::Entry>> {
+    local(&window)?;
+    let owner = super::sync::workspace_owner(window.app_handle())?;
+    if case_id != "00000000-0000-0000-0000-000000000000" {
+        agent::CaseReader::check_case(&window.state::<crate::AppState>().0, &case_id)?;
+    }
+    window
+        .state::<ModelChat>()
+        .history()?
+        .skills(&owner, &case_id, request)
+}
+#[tauri::command(async)]
 pub fn case_chat_notes(
     window: WebviewWindow,
     case_id: String,
@@ -255,15 +271,23 @@ pub fn model_tool_catalog(
     case_read: bool,
     register: bool,
     wechat: Option<WechatIntent>,
-    has_case: Option<bool>,
+    case_id: Option<String>,
 ) -> DriverResult<Vec<agent::ToolInfo>> {
     local(&window)?;
-    Ok(agent::catalog_for(
+    let owner = super::sync::workspace_owner(window.app_handle())?;
+    if let Some(case) = case_id
+        .as_deref()
+        .filter(|id| *id != "00000000-0000-0000-0000-000000000000")
+    {
+        agent::CaseReader::check_case(&window.state::<crate::AppState>().0, case)?;
+    }
+    window.state::<ModelChat>().interactive_catalog(
+        &owner,
+        case_id.as_deref(),
         case_read,
         register,
         wechat.unwrap_or_default(),
-        has_case.unwrap_or(case_read),
-    ))
+    )
 }
 #[tauri::command]
 pub fn model_catalog(window: WebviewWindow) -> DriverResult<Vec<(&'static str, Capabilities)>> {

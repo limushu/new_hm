@@ -78,7 +78,9 @@ fn observe(
             result.text = format!("本机日期 {date}。tasks 为最早五项未完成的待办及计划日期，events 为最近三个节点，last_record 为最近工作记录。缺失信息须标为待核实。\n{}", serde_json::to_string(&page).map_err(|_|super::err("research_protocol_invalid"))?);
             Ok(result)
         }
-        Tool::DraftWechat { .. } => Err(super::err("research_arguments_invalid")),
+        Tool::Extension { .. } | Tool::DraftWechat { .. } => {
+            Err(super::err("research_arguments_invalid"))
+        }
         Tool::Overview => {
             let header = store.case_header(case).map_err(core_error)?;
             let notes = store

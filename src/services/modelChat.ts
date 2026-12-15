@@ -48,7 +48,29 @@ export type ContextBudget = {
     usage: ModelUsage | null;
   }[];
 };
+export type SkillDraft = {
+  name: string;
+  description: string;
+  instructions: string;
+  inputs: string;
+  outcome: string;
+  dependencies: string[];
+};
+export type SkillBase = { id: string; revision: string };
+export type SkillEntry = SkillBase & {
+  draft: SkillDraft;
+  personal: boolean;
+  enabled: boolean;
+  version: number;
+  digest: string;
+};
+export type SkillRequest =
+  | { action: 'list' }
+  | { action: 'save'; base?: SkillBase; personal: boolean; enabled: boolean; draft: SkillDraft }
+  | { action: 'versions' | 'delete'; base: SkillBase }
+  | { action: 'activate'; base: SkillBase; enabled: boolean };
 export type ContextDraft = {
+  skill?: SkillBase;
   caseId: string;
   provider: string;
   connection: string;
@@ -76,6 +98,7 @@ export type Interaction = {
 };
 export type Decision = { id: string; selected: number[] };
 export type AgentStep = {
+  skill?: SkillDraft;
   message?: { id: string; text: string };
   edit?: { material: string; digest: string } & (
     | { changes: { before: string; after: string }[]; comments?: never }
@@ -116,6 +139,7 @@ export type Event =
   | { type: 'step'; text: AgentStep }
   | { type: 'delta'; text: string };
 export type Request = {
+  skill?: SkillBase;
   researchProvider?: string;
   researchFirst?: boolean;
   annotateMaterial?: string;
@@ -221,7 +245,7 @@ export type SwitchModel = {
   confirmTransfer: boolean;
 };
 export type ToolScope = {
-  hasCase?: boolean;
+  caseId?: string;
   caseRead: boolean;
   register: boolean;
   wechat?: WechatIntent;
@@ -235,6 +259,8 @@ export type ToolInfo = {
   requestable?: boolean;
 };
 export const modelChat = {
+  skills: (caseId: string, request: SkillRequest) =>
+    nativeInvoke<SkillEntry[]>('assistant_skills', { caseId, request }),
   switchModel: (edit: SwitchModel) => nativeInvoke<void>('model_switch', { edit }),
   tools: (scope: ToolScope) => nativeInvoke<ToolInfo[]>('model_tool_catalog', scope),
   contextBudget: (draft: ContextDraft) =>

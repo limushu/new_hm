@@ -11,12 +11,12 @@ import { errorMessage } from '../../services/errors';
 function ToolDirectory({ scope }: { scope?: ToolScope }) {
   const [tools, setTools] = useState<ToolInfo[]>();
   const [error, setError] = useState('');
-  const { hasCase, caseRead = false, register = false, wechat } = scope ?? {};
+  const { caseId, caseRead = false, register = false, wechat } = scope ?? {};
   useEffect(() => {
     let live = true;
     setError('');
     setTools(undefined);
-    void modelChat.tools({ hasCase, caseRead, register, wechat }).then(
+    void modelChat.tools({ caseId, caseRead, register, wechat }).then(
       (entries) => {
         if (live) setTools(entries);
       },
@@ -27,7 +27,7 @@ function ToolDirectory({ scope }: { scope?: ToolScope }) {
     return () => {
       live = false;
     };
-  }, [hasCase, caseRead, register, wechat]);
+  }, [caseId, caseRead, register, wechat]);
   if (error) return <p role="alert">{error}</p>;
   if (!tools) return <p role="status">正在读取工具…</p>;
   return (
@@ -41,6 +41,7 @@ function ToolDirectory({ scope }: { scope?: ToolScope }) {
       {tools.map((tool) => (
         <section key={tool.id}>
           <h3>{tool.title}</h3>
+          <code>{tool.id}</code>
           <span>
             {tool.grant} · {tool.proposal ? '仅拟稿' : '只读'}
             {scope &&

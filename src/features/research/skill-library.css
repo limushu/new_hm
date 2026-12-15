@@ -1,0 +1,130 @@
+.workspace-dialog.ca-skill-dialog {
+  width: min(640px, calc(100vw - 28px));
+}
+.skill-library,
+.skill-flags,
+.skill-row > span,
+.skill-empty {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.skill-library {
+  gap: 16px;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.skill-library small,
+.skill-empty,
+.skill-search {
+  font-size: 13px;
+  color: var(--muted);
+}
+.skill-library p {
+  margin: 0;
+}
+.skill-library strong {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+.skill-tools,
+.skill-search,
+.skill-item,
+.skill-row,
+.workspace-dialog .skill-flags label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.skill-tools {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.skill-search {
+  flex: 1 1 164px;
+  min-width: 0;
+  padding: 3px 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.skill-search:focus-within {
+  border-color: var(--accent-text);
+}
+.workspace-dialog .skill-search input {
+  flex: 1;
+  min-width: 0;
+  outline: none;
+  box-shadow: none;
+  border: 0;
+  background: transparent;
+  padding: 6px 0;
+}
+.skill-empty {
+  justify-items: center;
+  text-align: center;
+  padding: 28px 10px;
+}
+.skill-item {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.skill-library button.skill-row {
+  flex: 1 1 230px;
+  min-width: 0;
+  background: none;
+  border: 0;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 9px;
+  justify-content: space-between;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.skill-row > span {
+  gap: 2px;
+}
+.skill-row > svg {
+  flex: none;
+}
+.skill-library button.skill-row:hover {
+  background: var(--surface-soft);
+  color: var(--accent-text);
+}
+.skill-item .skill-tools {
+  margin-left: auto;
+}
+.skill-library textarea {
+  resize: vertical;
+  min-height: 110px;
+}
+.workspace-dialog .skill-flags input {
+  width: auto;
+  flex: none;
+  accent-color: var(--accent-text);
+}
+.skill-library [role='alert'] {
+  color: var(--danger);
+}
+.ca-skill-review {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  color: var(--accent-text);
+  background: var(--surface-soft);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 540px) {
+  .skill-search {
+    flex-basis: 100%;
+  }
+}

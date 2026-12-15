@@ -85,6 +85,7 @@ export function useContextBudget(
       specialized,
       workspaceRead,
       wechat,
+      skill: refs.find((r) => r.skill)?.skill,
       textBytes: new TextEncoder().encode(composeAssistantText(question, refs)).length,
       files: refs.flatMap((part) => (part.file ? [part.file] : [])),
     }),

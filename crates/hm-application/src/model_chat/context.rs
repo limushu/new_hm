@@ -236,6 +236,8 @@ pub struct ContextDraft {
     #[serde(skip)]
     pub note_owner: Option<String>,
     #[serde(default)]
+    pub skill: Option<super::skills::Base>,
+    #[serde(default)]
     pub specialized: bool,
     pub case_id: String,
     pub provider: String,
@@ -282,6 +284,22 @@ impl ModelChat {
         if let Some(guide) = agent::wechat_guidance(draft.wechat) {
             bytes = bytes.saturating_add(guide.len() + 1);
         }
+        let discovery = match draft.note_owner.as_deref().filter(|_| !draft.specialized) {
+            Some(owner) => self
+                .extensions
+                .discover(self.history()?, owner, &scope.case_id)?,
+            None => Default::default(),
+        };
+        if let (Some(skill), Some(owner)) = (&draft.skill, &draft.note_owner) {
+            let (prefix, _) = self.history()?.selected_skill(
+                owner,
+                &scope.case_id,
+                skill,
+                &discovery,
+                draft.wechat,
+            )?;
+            bytes = bytes.saturating_add(prefix.len());
+        }
         let mut size = Size::input(bytes, &draft.files, mode);
         let file_text_bytes = size.text.saturating_sub(bytes);
         let mut directory_bytes = 0;
@@ -305,6 +323,7 @@ impl ModelChat {
             )
             .directory(
                 &self.device_features,
+                &discovery,
                 draft
                     .note_owner
                     .as_ref()

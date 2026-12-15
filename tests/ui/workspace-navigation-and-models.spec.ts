@@ -530,6 +530,58 @@ for (const [label, index] of [
   });
 }
 
+test('助手起草、审核、保存、引用指定版本和停用技能都由用户控制', async ({ page }) => {
+  await page.setViewportSize({ width: 420, height: 740 });
+  await page.goto('/tests/ui/fixtures/research.html?newUser');
+  await page.evaluate(() => {
+    Reflect.set(window, 'skillScenario', true);
+  });
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
+  const question = chat.getByLabel('普通对话问题');
+  await question.fill('把方法整理成技能');
+  const send = chat.getByRole('button', { name: '发送给DeepSeek' });
+  await send.click();
+  await chat.getByRole('button', { name: /审阅技能草案/ }).click();
+  const dialog = page.getByRole('dialog').last();
+  await expect(dialog.getByLabel('操作步骤')).toHaveValue('逐项比对内容再列出不同');
+  await dialog.getByLabel('操作步骤').fill('先检查来源，逐项比对内容再列出不同');
+  await dialog.getByLabel(/在其他案件/).check();
+  const save = dialog.getByRole('button', { name: '保存技能' });
+  await expect(save).toBeDisabled();
+  await dialog.getByLabel(/已检查并移除/).check();
+  await save.click();
+  await dialog.getByRole('button', { name: '编辑技能 逐项核对' }).click();
+  await dialog.getByLabel('交付标准').fill('列出原文和出处');
+  await dialog.getByLabel(/已检查并移除/).check();
+  await dialog.getByRole('button', { name: '保存新版本' }).click();
+  await expect(dialog).toContainText('第 2 版');
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+  const follow = chat.getByLabel('继续追问');
+  await follow.fill('请核对');
+  await chat.getByRole('button', { name: '技能库' }).click();
+  await dialog.getByRole('button', { name: '使用', exact: true }).click();
+  await expect(follow).toHaveValue('请核对');
+  await expect(chat).toContainText('逐项核对 · v2');
+  await send.click();
+  await expect(chat).toContainText('第二段');
+  const request = await page.evaluate(
+    () =>
+      Reflect.get(window, 'researchCalls')
+        .filter((c: { name: string }) => c.name === 'model_send')
+        .at(-1).args,
+  );
+  expect(request.skill).toEqual({ id: 'skill-a', revision: 'revision-2' });
+  expect(JSON.stringify(request)).not.toContain('先检查来源');
+  await chat.getByRole('button', { name: '技能库' }).click();
+  await dialog.getByRole('button', { name: '停用' }).click();
+  await expect(dialog.getByRole('button', { name: '使用', exact: true })).toBeDisabled();
+  await dialog.getByRole('button', { name: '编辑技能 逐项核对' }).click();
+  await dialog.getByRole('button', { name: '删除技能' }).click();
+  await dialog.getByRole('button', { name: '确认删除' }).click();
+  await expect(dialog).toContainText('还没有保存技能');
+});
+
 test('模型配置从本案进入对应服务，切换供应商保持草稿并用已存密钥选模型', async ({ page }, info) => {
   await page.setViewportSize({ width: 1100, height: 650 });
   await page.goto('/tests/ui/fixtures/research.html');

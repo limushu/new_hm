@@ -289,6 +289,9 @@ export function useModelConversation({
       refs.some((p) => p.key.startsWith('file:') && p.key !== 'file:' + (edit ?? annotate))
     )
       throw Error('写回原件时请只引用目标 Word 文件。');
+    const skill = original ? undefined : refs.find((r) => r.skill)?.skill;
+    if (skill && (edit || annotate || researchProvider))
+      throw Error('请先移除技能，或关闭原件操作和专项研究。');
     const labels = original?.labels ?? refs.map((p) => p.label);
     const payload = original
       ? text
@@ -325,6 +328,7 @@ export function useModelConversation({
       const r = await modelChat.send(
         {
           caseId,
+          ...(skill ? { skill } : {}),
           ...(!original && annotate ? { annotateMaterial: annotate } : {}),
           ...(!original && edit ? { editMaterial: edit } : {}),
           ...(caseAgent ? { caseAgent: true } : {}),
