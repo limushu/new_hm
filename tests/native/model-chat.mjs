@@ -31,6 +31,13 @@ const originalParagraphs = [
   '往来邮件提到两次催告。',
 ];
 let finishFirstAnswer;
+let releaseControl;
+const waitForControl = new Promise((resolve) => {
+  releaseControl = resolve;
+});
+const controlGoal = '核对收款范围，完成后列出仍缺的凭据';
+const correction = '只分析金额，其中三万元属另案，不要查阅当事人';
+const queuedQuestion = '另列一份缺件清单';
 const firstAnswer = new Promise((resolve) => (finishFirstAnswer = resolve));
 const loopback = createServer(async (req, res) => {
   if (req.method === 'GET' && req.url === '/v1/models') {
@@ -59,6 +66,63 @@ const loopback = createServer(async (req, res) => {
         : 'resource.collect';
       assert(last.includes(name));
       answer = JSON.stringify({ tool: 'extension', name, input: {} });
+    }
+    if (last.includes('只清点文件和重复项。') && last.includes('本机查找得到')) {
+      answer = '已完成本机盘点，结果请在下方核对。';
+    }
+    if (last.includes('基于底本生成新文件的 Skill。') && last.includes('本机查找得到')) {
+      assert(!last.includes('意见书空白模板.docx'));
+      assert(last.includes('尚未保存'));
+      answer = JSON.stringify({
+        tool: 'extension',
+        name: 'skill.draft',
+        input: {
+          name: '核对意见书底本',
+          description: '结合本案待办核对意见书的交付日期',
+          instructions:
+            '先查阅指定底本和本案待办，核对交付日期，保留不能确认的事项，提交逐处改写。',
+          inputs: '文书类型和待核对事项',
+          outcome: '一份可核对的 Word 草案',
+          dependencies: ['resource.read', 'case.tasks', 'resource.compose'],
+        },
+      });
+    }
+    if (last.endsWith('用意见书空白模板新建文件')) {
+      assert(last.includes('先查阅指定底本和本案待办'));
+      answer = '请在下方资料库确认原样复制的底本。';
+    }
+    if (last.includes('验收以本案待办改写意见书')) {
+      if (last.endsWith('验收以本案待办改写意见书')) {
+        assert(last.includes('resource.read') && last.includes('先查阅指定底本和本案待办'));
+        assert(!last.includes(originalParagraphs[0]));
+        answer = JSON.stringify({
+          tool: 'extension',
+          name: 'resource.read',
+          input: { query: '意见书空白模板' },
+        });
+      } else if (last.includes(originalParagraphs[0])) {
+        assert(last.includes(originalParagraphs.at(-1)));
+        answer = JSON.stringify({ tool: 'tasks', offset: 0 });
+      } else {
+        const ref = JSON.stringify(payload.messages).match(
+          /(R[0-9a-f]{8}) · 《意见书空白模板\.docx》/u,
+        )?.[1];
+        assert(ref && last.includes('核对示例借条与转账材料'));
+        answer = JSON.stringify({
+          tool: 'extension',
+          name: 'resource.compose',
+          input: {
+            name: '意见书核对稿.docx',
+            reference: ref,
+            changes: [
+              {
+                before: originalParagraphs[0],
+                after: '本案待办为核对示例借条与转账材料，交付日期待核实。',
+              },
+            ],
+          },
+        });
+      }
     }
     if (last.endsWith('验收改期原待办') || last.endsWith('验收完成原待办')) {
       assert(last.includes('case.task.change.draft'));
@@ -224,6 +288,16 @@ const loopback = createServer(async (req, res) => {
       else if (last.includes('M1  本机摘录.md'))
         answer = JSON.stringify({ tool: 'read', material: 'M1' });
       else answer = JSON.stringify({ tool: 'materials', query: '本机摘录' });
+    }
+    if (last.endsWith(controlGoal)) {
+      await waitForControl;
+      answer = JSON.stringify({ tool: 'parties', offset: 0 });
+    } else if (last.includes(correction)) {
+      assert(last.includes(controlGoal));
+      answer = '已按补充调整核对范围，未查阅当事人。';
+    } else if (last.endsWith(queuedQuestion)) {
+      assert(last.includes(controlGoal));
+      answer = '排队问题已处理，请提供对应的付款凭证。';
     }
     if (prompts.length === 1) await firstAnswer;
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -1156,6 +1230,9 @@ try {
     'skill.load',
     'resource.collect',
     'resource.create',
+    'resource.inventory',
+    'resource.read',
+    'resource.compose',
     'source.wikisource',
     'source.directory',
   ];
@@ -1501,12 +1578,15 @@ try {
   await expect(assets.locator('pre')).toContainText(originalParagraphs.at(-1));
   await assets.getByRole('button', { name: '返回列表' }).click();
   await assets.getByRole('button', { name: '选择当前列表' }).click();
-  await expect(assets.getByRole('checkbox', { checked: true })).toHaveCount(2);
+  await expect(assets.getByRole('checkbox', { name: /^选择 /, checked: true })).toHaveCount(2);
+  await expect(assets.getByLabel('名称', { exact: true })).toHaveValue('核对意见书底本');
+  await expect(assets.getByRole('button', { name: /保存到本案库/ })).toBeDisabled();
+  await assets.getByLabel('已核对步骤，确认在本案保存此方法').check();
   if (process.env.ANJIAN_VERIFY_SCREENSHOTS)
     await page.screenshot({ path: join(testParent, 'library.png') });
   await assets.getByRole('button', { name: /保存到本案库/ }).click();
   await expect(assets).toContainText('本案资料库共 2 份');
-  assert.equal(prompts.length, beforeCollect + 2);
+  assert.equal(prompts.length, beforeCollect + 4);
   for (const messages of prompts.slice(beforeCollect)) {
     assert(!JSON.stringify(messages).includes('不应提供的名称'));
     assert(!JSON.stringify(messages).includes('绝不外发'));
@@ -1629,8 +1709,8 @@ try {
   const reopenedCase = page.getByRole('tabpanel', { name: '案件助手', exact: true });
   await reopenedCase.getByRole('button', { name: '开始新话题' }).click();
   const freshPrompt = reopenedCase.getByLabel('普通对话问题');
-  await freshPrompt.fill('/按模板创建文件');
-  await reopenedCase.getByRole('option', { name: /按模板创建文件/ }).click();
+  await freshPrompt.fill('/核对意见书底本');
+  await reopenedCase.getByRole('option', { name: /核对意见书底本/ }).click();
   await freshPrompt.fill('用意见书空白模板新建文件');
   await reopenedCase.getByRole('button', { name: '发送给自定义模型服务' }).click();
   await reopenedCase.getByRole('button', { name: '打开资料库' }).click();
@@ -1650,11 +1730,87 @@ try {
     source: { kind: 'caseMaterial', caseId: id, id: filed[0].id },
   });
   assert.deepEqual(Buffer.from(stored.content, 'base64'), Buffer.from(originalBytes));
-  assert.equal(prompts.length, previousCount);
+  assert.equal(prompts.length, previousCount + 1);
   console.log(
-    'PASS: new session after restart reused the saved skill, copied the exact reviewed bytes and did not touch the original.',
+    'PASS: explicit copy kept the exact original. The selected skill went through the model.',
+  );
+  await makeFile.getByRole('button', { name: '关闭', exact: true }).click();
+  await reopenedCase.getByRole('button', { name: '开始新话题' }).click();
+  await freshPrompt.fill('/核对意见书底本');
+  await reopenedCase.getByRole('option', { name: /核对意见书底本/ }).click();
+  await freshPrompt.fill('验收以本案待办改写意见书');
+  await reopenedCase.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await reopenedCase.getByRole('button', { name: '允许并预览' }).click();
+  const share = reopenedCase.getByRole('region', { name: '选择要发送的摘录' });
+  await expect(share).toContainText(originalParagraphs.at(-1));
+  await share.getByRole('checkbox').check();
+  await share.getByRole('button', { name: '发送 1 项摘录' }).click();
+  await reopenedCase.getByRole('button', { name: '仅允许这一次' }).click();
+  const composition = reopenedCase.getByRole('region', { name: '文书草稿 意见书核对稿.docx' });
+  await composition.getByRole('button', { name: /核对 1 处改写/ }).click();
+  await expect(composition.locator('ins')).toContainText('核对示例借条与转账材料');
+  const draftName = '意见书核对稿.docx';
+  const matchingDrafts = async () =>
+    (await invoke('load_workspace')).materials.filter(
+      (f) => f.caseId === id && f.name === draftName,
+    );
+  assert.equal((await matchingDrafts()).length, 0);
+  const saveDraft = composition.getByRole('button', { name: '确认另存到本案' });
+  await expect(saveDraft).toBeDisabled();
+  await composition.getByRole('checkbox').check();
+  await saveDraft.click();
+  await expect(composition).toContainText('已存入案件材料');
+  const results = await matchingDrafts();
+  assert.equal(results.length, 1);
+  const savedDraft = await invoke('open_word_document', {
+    source: { kind: 'caseMaterial', caseId: id, id: results[0].id },
+  });
+  const resultXml = strFromU8(
+    unzipSync(Buffer.from(savedDraft.content, 'base64'))['word/document.xml'],
+  ).replace(/<[^>]*>/g, '');
+  assert(
+    resultXml.includes('核对示例借条与转账材料') &&
+      resultXml.includes(originalParagraphs.at(-1)) &&
+      !resultXml.includes(originalParagraphs[0]),
+  );
+  assert.equal(readFileSync(template, 'utf8'), '替换原始来源以证实从库取件');
+  assert.equal(prompts.length, previousCount + 4);
+  assert(!JSON.stringify(prompts.slice(previousCount)).includes('绝不外发'));
+  console.log(
+    'PASS: separate session approved a library excerpt, combined it with case tasks and reviewed actual Word changes before saving.',
+  );
+  const previousControls = prompts.length;
+  await reopenedCase.getByRole('button', { name: '开始新话题' }).click();
+  await freshPrompt.fill('/goal ' + controlGoal);
+  await reopenedCase.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  const goalBar = reopenedCase.getByRole('region', { name: '会话目标' });
+  await expect(goalBar).toContainText(controlGoal);
+  await freshPrompt.fill(correction);
+  await reopenedCase.getByRole('button', { name: '补充当前任务' }).click();
+  const queue = reopenedCase.getByRole('region', { name: '待发送消息' });
+  await expect(queue).toContainText('当前补充 1');
+  await freshPrompt.fill(queuedQuestion);
+  await freshPrompt.press('Enter');
+  await expect(queue).toContainText('排队 1');
+  await freshPrompt.fill('未发出的本案草稿');
+  if (process.env.ANJIAN_VERIFY_SCREENSHOTS)
+    await page.screenshot({ path: join(testParent, 'controls.png') });
+  releaseControl();
+  await expect(reopenedCase.locator('.ca-answer')).toHaveCount(2, { timeout: 20000 });
+  await expect(reopenedCase.locator('.ca-answer').first()).toContainText('未查阅当事人');
+  await expect(reopenedCase.locator('.ca-answer').last()).toContainText('排队问题已处理');
+  await expect(reopenedCase.getByLabel('继续追问')).toHaveValue('未发出的本案草稿');
+  assert.equal(prompts.length, previousControls + 3);
+  await goalBar.getByRole('button', { name: '暂停目标' }).click();
+  await expect(goalBar).toContainText('已暂停');
+  await goalBar.getByRole('button', { name: '继续目标' }).click();
+  await goalBar.getByRole('button', { name: '结束目标' }).click();
+  await expect(goalBar).toContainText('已结束');
+  console.log(
+    'PASS: live API stream accepted a correction before executing a stale operation and dispatched one queued follow-up without clobbering typed text.',
   );
 } finally {
+  releaseControl();
   finishFirstAnswer();
   blocker.close();
   if (page)

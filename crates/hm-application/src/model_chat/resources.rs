@@ -1,6 +1,13 @@
 //! Local file sets: identify, inspect and group; explicit approval pins the
 //! chosen originals in a versioned skill. Provider-facing offers never receive bytes.
+mod collections;
+mod drafting;
+mod reading;
+pub use drafting::Composition;
+pub(super) use reading::method_handles;
 mod inspect;
+pub(super) use collections::initialize;
+pub use collections::Collection;
 mod routing;
 mod store;
 #[cfg(test)]
@@ -23,7 +30,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-pub(super) use store::Bundle;
+
 pub use store::Selection;
 use uuid::Uuid;
 pub trait ResourceDriver: Send + Sync {
@@ -107,7 +114,22 @@ pub enum Request {
         session: String,
         key: String,
     },
+    Collections,
+    Review {
+        request: String,
+    },
+    Bind {
+        skill: Base,
+        libraries: Vec<Base>,
+    },
+    Remove {
+        base: Base,
+    },
     Save {
+        #[serde(default)]
+        title: String,
+        library: Option<Base>,
+        draft: Option<Box<super::skills::Draft>>,
         session: String,
         request: Option<String>,
         keys: Vec<String>,
@@ -139,13 +161,28 @@ pub enum ResultView {
         text: String,
         truncated: bool,
     },
+    Reviewed {
+        digest: String,
+        text: String,
+        truncated: bool,
+        mixed: Vec<usize>,
+        original: String,
+    },
+    Collections {
+        rows: Vec<Collection>,
+    },
+    Bound {
+        base: Base,
+    },
     Saved {
+        skill: Option<Base>,
         base: Base,
         count: u32,
         personal: bool,
         added: usize,
     },
     Library {
+        base: Base,
         rows: Vec<Stored>,
     },
     Closed,
@@ -357,6 +394,8 @@ impl ModelChat {
             sessions: Mutex::default(),
         });
         routing::register(&mut self.extensions, library.clone());
+        self.extensions.install(reading::Read);
+        self.extensions.install(drafting::Compose);
         self.resources = Some(library);
         self
     }
@@ -400,7 +439,14 @@ impl ModelChat {
                     })
                 })?
             }
+            Request::Review { request } => self.review_composition(owner, case, &request)?,
+            Request::Collections => self.collections(owner, case)?,
+            Request::Bind { skill, libraries } => self.bind(owner, case, &skill, &libraries)?,
+            Request::Remove { base } => self.remove_collection(owner, case, &base)?,
             Request::Save {
+                title,
+                library,
+                draft,
                 session,
                 request,
                 keys,
@@ -424,7 +470,19 @@ impl ModelChat {
                 }
                 check()?;
                 return lib.with_session(&session, owner, case, |_| {
-                    self.save_collection(owner, case, personal, docs, request)
+                    self.save_collection(
+                        owner,
+                        case,
+                        collections::Save {
+                            session: &session,
+                            personal,
+                            docs,
+                            request,
+                            title,
+                            library,
+                            draft,
+                        },
+                    )
                 });
             }
             Request::Close { session } => {

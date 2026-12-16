@@ -5,6 +5,7 @@ import {
   type Connection,
   type Decision,
   type AgentStep,
+  type InboxMessage,
   type ModelStatus,
 } from '../../services/modelChat';
 import { errorMessage, isOperationError } from '../../services/errors';
@@ -73,6 +74,7 @@ export function useModelConversation({
   const website = service.login === 'website';
   const [partial, setPartial] = useState('');
   const [steps, setSteps] = useState<AgentStep[]>([]);
+  const [running, setRunning] = useState<string>();
   const [stopping, setStopping] = useState(false);
   const [connectionError, setConnectionError] = useState('');
   const active = useRef<{ id: string; ready: boolean; stopped: boolean } | null>(null);
@@ -111,7 +113,11 @@ export function useModelConversation({
       const job = await modelChat.pending(caseId, service.id, service.profile, id);
       const values = await modelHistory.open(id);
       if (!live) return;
-      if (!values.length && !job) throw Error('这段对话在本机没有记录。');
+      if (!values.length && !job) {
+        const controls = await modelChat.control(caseId, id, { action: 'list' });
+        if (!live) return;
+        if (!controls?.messages?.length && !controls?.goal) throw Error('这段对话在本机没有记录。');
+      }
       setHandle(id);
       setTurns(values);
       setSteps([]);
@@ -257,19 +263,23 @@ export function useModelConversation({
     decision?: Decision,
     suggestion?: string,
     allowRegister = workspaceRead,
+    queued?: InboxMessage,
+    pinGoal = false,
   ) {
     const text = original?.text ?? suggestion ?? question.trim();
     if (!text || opening || status !== 'ready' || (!original && uncertain) || active.current)
       return;
-    const planOnly = !original && (planningMode || planning(text));
+    const planOnly = !original && !queued && (planningMode || planning(text));
+    const parts = queued ? [] : refs;
     if (planOnly && !planGoal(text).trim()) throw Error('请写下想让助手规划的目标。');
     if (planOnly && (refs.length || researchProvider))
       throw Error('仅拟计划使用当前对话，请先移除引用或关闭专项研究。');
-    let annotate = reviewTarget;
-    let edit = editTarget;
+    let annotate = queued ? undefined : reviewTarget;
+    let edit = queued ? undefined : editTarget;
     if (
       !original &&
       !planOnly &&
+      !queued &&
       caseId !== '00000000-0000-0000-0000-000000000000' &&
       !edit &&
       !annotate
@@ -306,30 +316,33 @@ export function useModelConversation({
       refs.some((p) => p.key.startsWith('file:') && p.key !== 'file:' + (edit ?? annotate))
     )
       throw Error('写回原件时请只引用目标 Word 文件。');
-    const skill = original ? undefined : refs.find((r) => r.skill)?.skill;
+    const skill = original || queued ? undefined : refs.find((r) => r.skill)?.skill;
     if (skill && (edit || annotate || researchProvider))
       throw Error('请先移除技能，或关闭原件操作和专项研究。');
     const localFiles =
-      original || edit || annotate ? [] : refs.flatMap((part) => (part.local ? [part.local] : []));
+      original || edit || annotate || queued
+        ? []
+        : refs.flatMap((part) => (part.local ? [part.local] : []));
     if (localFiles.length && researchProvider)
       throw Error('本机查阅仅供主办模型使用。请先关闭专项研究，或单独提供研究摘录。');
-    const labels = original?.labels ?? refs.map((p) => p.label);
-    const payload = original
-      ? text
-      : messageForAssistant(
-          text,
-          edit || annotate ? refs.filter((p) => p.key !== 'file:' + (edit ?? annotate)) : refs,
-        );
+    const labels = original?.labels ?? parts.map((p) => p.label);
+    const payload =
+      original || queued
+        ? text
+        : messageForAssistant(
+            text,
+            edit || annotate ? refs.filter((p) => p.key !== 'file:' + (edit ?? annotate)) : refs,
+          );
     if (!original || decision) attempts.current = 0;
     setTurnIssue(undefined);
     setPaused(false);
-    if (!original) beforeSend();
-    if (!original) setQuestion('');
+    if (!original && !queued) beforeSend();
+    if (!original && !queued) setQuestion('');
     setPending(text);
     setPartial('');
     if (!original) setSteps([]);
     setStopping(false);
-    const rref = { id: crypto.randomUUID(), ready: false, stopped: false };
+    const rref = { id: queued?.id ?? crypto.randomUUID(), ready: false, stopped: false };
     let received = '';
     const turn = (answer: string, state: AssistantTurn['state']): AssistantTurn => ({
       question: text,
@@ -349,15 +362,23 @@ export function useModelConversation({
       const r = await modelChat.send(
         {
           caseId,
+          ...(queued ? { queueRevision: queued.revision } : {}),
+          ...(pinGoal ? { goal: text } : {}),
           ...(skill ? { skill } : {}),
           ...(localFiles.length ? { localFiles } : {}),
           ...(!original && annotate ? { annotateMaterial: annotate } : {}),
           ...(!original && edit ? { editMaterial: edit } : {}),
-          ...(planOnly ? { planOnly: true } : !original && autoLocal ? { autoLocal: true } : {}),
-          ...(!planOnly && caseAgent ? { caseAgent: true } : {}),
-          ...(!planOnly && allowRegister ? { workspaceRead: true } : {}),
-          wechat: !planOnly && canMessage ? wechatIntent(text) : undefined,
-          ...(!original && researchProvider ? { researchProvider, researchFirst: true } : {}),
+          ...(planOnly
+            ? { planOnly: true }
+            : !original && !queued && autoLocal
+              ? { autoLocal: true }
+              : {}),
+          ...(!queued && !planOnly && caseAgent ? { caseAgent: true } : {}),
+          ...(!queued && !planOnly && allowRegister ? { workspaceRead: true } : {}),
+          wechat: !queued && !planOnly && canMessage ? wechatIntent(text) : undefined,
+          ...(!original && !queued && researchProvider
+            ? { researchProvider, researchFirst: true }
+            : {}),
           provider: service.id,
           connection: service.profile,
           conversationId: original?.conversationId ?? handle,
@@ -367,7 +388,7 @@ export function useModelConversation({
           input: {
             question: payload,
             files:
-              original || annotate || edit ? [] : refs.flatMap((p) => (p.file ? [p.file] : [])),
+              original || annotate || edit ? [] : parts.flatMap((p) => (p.file ? [p.file] : [])),
           },
           display: { question: text, refs: labels },
           history: [],
@@ -376,12 +397,19 @@ export function useModelConversation({
           if (event.type === 'ready') {
             rref.ready = true;
             if (rref.stopped) void modelChat.stop(rref.id).catch(() => {});
+          } else if (event.type === 'running') {
+            setRunning(receipt.requestId);
+            setHandle(event.text);
           } else if (event.type === 'submitted') {
             accepted = true;
             receipt = { ...receipt, conversationId: event.text };
             setHandle(event.text);
             keepReceipt();
           } else if (event.type === 'step') {
+            if (event.text.direction || event.text.goal) {
+              received = '';
+              setPartial('');
+            }
             if (event.text.plan) receipt = { ...receipt, plan: event.text.plan };
             setSteps((prior) => [...prior, event.text]);
           } else {
@@ -396,7 +424,7 @@ export function useModelConversation({
           else replace([...turns, turn(r.answer || received, 'stopped')]);
         }
         if (accepted) keepReceipt();
-        if (!accepted && !original) {
+        if (!accepted && !original && !queued) {
           setQuestion(text);
           restore(refs);
         }
@@ -438,7 +466,7 @@ export function useModelConversation({
       setHandle(r.conversationId);
       setToCollect(undefined);
       setUncertain(false);
-      afterSend();
+      if (!queued) afterSend();
       if (r.historySaved === false)
         setError('已收到答复，但本机历史未能保存。可以先复制这条答复，再检查磁盘空间。');
       else {
@@ -470,7 +498,10 @@ export function useModelConversation({
         setReconcile(true);
       const definitelyUnsent =
         !accepted || (isOperationError(e) && e.code === 'model_delivery_absent');
-      if ((!original && (definitelyUnsent || missing)) || (dailyLimit && !question.trim())) {
+      if (
+        !queued &&
+        ((!original && (definitelyUnsent || missing)) || (dailyLimit && !question.trim()))
+      ) {
         setQuestion(text);
         restore(refs);
       }
@@ -519,6 +550,7 @@ export function useModelConversation({
     } finally {
       setPending('');
       active.current = null;
+      setRunning(undefined);
       setStopping(false);
       onBusy?.(false);
     }
@@ -590,6 +622,10 @@ export function useModelConversation({
     uncertain,
     send: (suggestion?: string, allowRegister = workspaceRead) =>
       runTurn(undefined, undefined, suggestion, allowRegister),
+    requestId: running ?? toCollect?.requestId,
+    sendQueued: (row: InboxMessage) => runTurn(undefined, undefined, row.text, false, row),
+    startGoal: (text: string, pin: boolean) =>
+      runTurn(undefined, undefined, text, workspaceRead, undefined, pin),
     interaction: toCollect?.interaction,
     selectedChoices: toCollect?.choices,
     waitingQuestion: toCollect?.text,

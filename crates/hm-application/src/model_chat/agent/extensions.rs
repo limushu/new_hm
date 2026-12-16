@@ -49,7 +49,10 @@ impl Discovery {
     }
     /// Only trusted local reads can issue handles. A provider cannot submit a
     /// raw object id. Private values stay within this run, including on resume.
-    pub(super) fn retain_handles(&mut self, handles: Vec<Handle>) -> DriverResult<()> {
+    pub(in crate::model_chat) fn retain_handles(
+        &mut self,
+        handles: Vec<Handle>,
+    ) -> DriverResult<()> {
         for handle in handles {
             let Some(offer) = self.0.get_mut(handle.capability) else {
                 continue;
@@ -65,8 +68,10 @@ impl Discovery {
         }
         Ok(())
     }
-    pub(super) fn has_explicit_source(&self) -> bool {
-        self.0.values().any(|v| v.private["location"].is_string())
+    pub(super) fn requires_preparation(&self, name: &str) -> bool {
+        self.0
+            .values()
+            .any(|v| v.private["location"].is_string() && v.private["prepares"] == name)
     }
     pub(super) fn scoped_preview(&self, name: &str) -> bool {
         self.selected_reads(name)
@@ -74,6 +79,11 @@ impl Discovery {
                 .0
                 .get(name)
                 .is_some_and(|o| o.private["location"].is_string())
+    }
+    pub(super) fn can_prepare(&self, name: &str) -> bool {
+        self.0.get(name).is_some_and(|o| {
+            o.private["localPreparation"] == true && o.private["location"].is_string()
+        })
     }
     pub(super) fn selected_reads(&self, name: &str) -> bool {
         self.0
@@ -139,13 +149,25 @@ pub(in crate::model_chat) struct Inspection {
 }
 
 pub(in crate::model_chat) enum Proposal {
-    Inspect { target: String, purpose: String },
-    Read { target: String },
+    Inspect {
+        target: String,
+        purpose: String,
+    },
+    /// Produce a local intermediate without returning its private contents.
+    Prepare {
+        target: String,
+        purpose: String,
+        step: Box<Step>,
+    },
+    Read {
+        target: String,
+    },
     Draft(Box<Step>),
     Ask(super::clarification::QuestionSpec),
     Progress(super::progress::WorkPlan),
 }
 /// Bound by the job, never by the model. Only available after inspection approval.
+#[derive(Clone)]
 pub(in crate::model_chat) struct InspectionScope {
     pub history: HistoryStore,
     pub owner: String,
@@ -158,7 +180,17 @@ pub(in crate::model_chat) trait LocalTask: Send {
         stop: Arc<std::sync::atomic::AtomicBool>,
         step: &mut Step,
         progress: &dyn Fn(&str),
-    ) -> DriverResult<()>;
+    ) -> DriverResult<LocalReport>;
+}
+
+/// Only this bounded summary can return to the model. Candidate handles,
+/// paths, source data and UI actions stay on the local step.
+pub(in crate::model_chat) enum LocalReport {
+    Ready {
+        summary: String,
+        follow_up: Option<&'static str>,
+    },
+    Blocked(&'static str),
 }
 
 pub(in crate::model_chat) trait Capability: Send + Sync {
@@ -166,8 +198,7 @@ pub(in crate::model_chat) trait Capability: Send + Sync {
     fn title(&self) -> &'static str;
     fn offer(&self, ctx: &Context<'_>) -> DriverResult<Option<Offer>>;
     fn propose(&self, input: &Value, offer: &Offer) -> DriverResult<Proposal>;
-    /// Read-only local work requires a target derived from the human message.
-    /// The model can request the operation but cannot supply that target.
+    /// A private target from the human message or a host-owned picker.
     fn local_task(&self, _offer: &Offer) -> Option<Box<dyn LocalTask>> {
         None
     }
@@ -178,6 +209,15 @@ pub(in crate::model_chat) trait Capability: Send + Sync {
         _offer: &Offer,
     ) -> DriverResult<Inspection> {
         Err(err("permission_denied"))
+    }
+    // The same pinned capability can validate a delayed disclosure and issue
+    // private, turn-scoped references for subsequent tools.
+    fn disclose(
+        &self,
+        _scope: &InspectionScope,
+        _selected: &[&Candidate],
+    ) -> DriverResult<Vec<Handle>> {
+        Ok(vec![])
     }
     fn read(
         &self,
@@ -281,6 +321,7 @@ impl Registry {
         if !matches!(
             (policy.effect, &plan),
             (Effect::Propose, Proposal::Draft(_))
+                | (Effect::Read, Proposal::Prepare { .. })
                 | (Effect::Ask, Proposal::Ask(_))
                 | (Effect::Progress, Proposal::Progress(_))
                 | (
@@ -291,6 +332,19 @@ impl Registry {
             return Err(err("permission_denied"));
         }
         Ok((policy, cap.title(), plan))
+    }
+    pub(super) fn disclose(
+        &self,
+        scope: &InspectionScope,
+        discovery: &Discovery,
+        name: &str,
+        rows: &[&Candidate],
+    ) -> DriverResult<Vec<Handle>> {
+        let (cap, _) = self.resolve(discovery, name)?;
+        if cap.policy().effect != Effect::Read {
+            return Err(err("permission_denied"));
+        }
+        cap.disclose(scope, rows)
     }
     pub(super) async fn inspect(
         &self,

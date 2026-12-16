@@ -10,6 +10,8 @@ import '../../../src/features/cases/case-workspace.css';
 import { emptyWorkspace, type CaseFile, type Material } from '../../../src/domain/types';
 import type { Commands } from '../../../src/domain/types';
 import type { SkillEntry, SkillRequest, SessionTurn } from '../../../src/services/modelChat';
+import type { ControlCommand, SessionControls } from '../../../src/services/modelChat';
+const panel: SessionControls = { messages: [] };
 let skills: SkillEntry[] = [];
 const calls: unknown[] = [];
 const savedTurns: SessionTurn[] = [];
@@ -121,6 +123,28 @@ Object.assign(window, {
       }
       if (name === 'model_history_open') return savedTurns.slice();
       if (name === 'model_pending_turn') return null;
+      if (name === 'model_control') {
+        const cmd = args.command as ControlCommand;
+        if (cmd.action === 'set_goal')
+          panel.goal = { revision: crypto.randomUUID(), text: cmd.text, phase: 'active' };
+        if (cmd.action === 'change' && panel.goal)
+          panel.goal = { ...panel.goal, phase: cmd.phase, revision: crypto.randomUUID() };
+        if (cmd.action === 'add')
+          panel.messages.push({
+            id: crypto.randomUUID(),
+            request: cmd.request,
+            mode: cmd.mode,
+            text: cmd.text,
+            revision: crypto.randomUUID(),
+            held: false,
+          });
+        if (cmd.action === 'remove') panel.messages = panel.messages.filter((m) => m.id !== cmd.id);
+        if (cmd.action === 'edit')
+          panel.messages = panel.messages.map((m) =>
+            m.id === cmd.id ? { ...m, text: cmd.text, revision: crypto.randomUUID() } : m,
+          );
+        return structuredClone(panel);
+      }
       if (name === 'model_context_budget') {
         const draft = args.draft as {
           provider: string;
@@ -318,6 +342,22 @@ Object.assign(window, {
           type: 'submitted',
           text: 'fixture-main',
         });
+        if (request.goal)
+          panel.goal = {
+            revision: crypto.randomUUID(),
+            text: String(request.goal),
+            phase: 'active',
+          };
+        if (request.queueRevision) {
+          const item = panel.messages.find((m) => m.id === request.requestId);
+          if (!item || request.queueRevision !== item.revision)
+            throw { code: 'agent_control_changed' };
+          panel.messages = panel.messages.filter((m) => m !== item);
+        }
+        if (Reflect.get(window, 'controlScenario') && request.goal) {
+          await new Promise<void>((done) => Reflect.set(window, 'returnTestStep', done));
+          panel.messages = panel.messages.filter((m) => m.mode !== 'steer');
+        }
         if (request.collectRequestId && Reflect.get(window, 'missingReceipt'))
           throw { code: 'model_reply_unavailable' };
         const offered = Reflect.get(window, 'offerChoice');
@@ -494,6 +534,7 @@ Object.assign(window, {
       if (name === 'assistant_resources' && Reflect.get(window, 'localCollection')) {
         const request = args.request as { action: string; keys?: string[] };
         calls.push({ name, args });
+        if (request.action === 'collections') return { kind: 'collections', rows: [] };
         if (request.action === 'list')
           return {
             kind: 'list',

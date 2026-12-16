@@ -48,6 +48,9 @@ type Edit = {
   dependencies: string;
 };
 
+import { SkillFields, parseDependencies } from './SkillFields';
+import LibraryManager from './LibraryManager';
+
 export default function SkillLibrary({
   caseId,
   initial,
@@ -77,6 +80,7 @@ export default function SkillLibrary({
     };
   }
   const [edit, setEdit] = useState<Edit | undefined>(() => (initial ? form(initial) : undefined));
+  const [manager, setManager] = useState<SkillEntry | true>();
   const [entries, setEntries] = useState<SkillEntry[]>();
   const [query, setQuery] = useState('');
   const [versions, setVersions] = useState<SkillEntry[]>();
@@ -178,7 +182,7 @@ export default function SkillLibrary({
       ...edit.draft,
       name: edit.draft.name.trim(),
       description: edit.draft.description.trim(),
-      dependencies: [...new Set(edit.dependencies.split(/[,，\s]+/).filter(Boolean))],
+      dependencies: parseDependencies(edit.dependencies),
     };
     await apply({
       action: 'save',
@@ -226,31 +230,21 @@ export default function SkillLibrary({
     else if (edit) show();
     else close();
   }
-  function field(
-    key: Exclude<keyof SkillDraft, 'dependencies' | 'manualOnly'>,
-    label: string,
-    placeholder: string,
-    max: number,
-    rows?: number,
-  ) {
-    if (!edit) return null;
-    const props = {
-      value: edit.draft[key],
-      placeholder,
-      maxLength: max,
-      required: ['name', 'instructions', 'description'].includes(key),
-      onChange: (event: React.ChangeEvent<HTMLTextAreaElement | HTMLInputElement>) => {
-        setConfirmed(false);
-        setEdit({ ...edit, draft: { ...edit.draft, [key]: event.target.value } });
-      },
-    };
+  if (manager && resource)
     return (
-      <label>
-        {label}
-        {rows ? <textarea {...props} rows={rows} /> : <input {...props} />}
-      </label>
+      <LibraryManager
+        caseId={caseId}
+        skill={manager === true ? undefined : manager}
+        resource={resource}
+        close={(items) => {
+          setManager(undefined);
+          if (items) {
+            setEntries(items);
+            changed(items);
+          }
+        }}
+      />
     );
-  }
   return (
     <Dialog
       title={title}
@@ -307,7 +301,10 @@ export default function SkillLibrary({
           </>
         ) : deleting && edit?.original ? (
           <>
-            <p>要删除「{edit.draft.name}」及其所有版本吗？已完成的对话和办理记录会保留。</p>
+            <p>
+              要删除「{edit.draft.name}
+              」及其所有版本吗？关联的资料库、已完成的对话和办理记录会保留。
+            </p>
             <div className="skill-tools">
               <Button variant="ghost" onClick={back} disabled={busy}>
                 取消
@@ -369,12 +366,13 @@ export default function SkillLibrary({
                 技能库
               </Button>
               {edit.original?.resources && <small>资料库 · {edit.original.resources} 份文件</small>}
-              {edit.original && !edit.preview && !edit.original.resources && (
+              {edit.original && !edit.preview && (
                 <>
                   <Button
                     variant="ghost"
                     icon={FileOutput}
-                    disabled={busy}
+                    disabled={busy || !!edit.original.resources}
+                    title={edit.original.resources ? '导出前请先解除资料库关联' : undefined}
                     onClick={() => {
                       setExporting(true);
                       setNotice('');
@@ -466,28 +464,14 @@ export default function SkillLibrary({
                 </Button>
               </div>
             )}
-            {field('name', '名称', '例如，核对两份材料', 48)}
-            {field('description', '适用场景', '什么情况下应当使用这个技能？', 160)}
-            {field('inputs', '所需信息', '每次使用时重新询问的参数', 512)}
-            {field(
-              'instructions',
-              '操作步骤',
-              '写明核对顺序、缺少信息时如何处理以及注意事项',
-              4000,
-              6,
-            )}
-            {field('outcome', '交付标准', '例如，逐项列出差异、出处和未核实事项', 512)}
-            <label>
-              依赖工具（选填）
-              <input
-                placeholder="例如 case.materials, case.read"
-                value={edit.dependencies}
-                onChange={(e) => {
-                  setConfirmed(false);
-                  setEdit({ ...edit, dependencies: e.target.value });
-                }}
-              />
-            </label>
+            <SkillFields
+              draft={edit.draft}
+              dependencies={edit.dependencies}
+              change={(draft, dependencies) => {
+                setConfirmed(false);
+                setEdit({ ...edit, draft, dependencies });
+              }}
+            />
             {edit.original && (added.length > 0 || removed.length > 0) && (
               <div className="skill-origin">
                 {added.length > 0 && <p>新增依赖　{added.join('、')}</p>}
@@ -572,8 +556,8 @@ export default function SkillLibrary({
                 />
               </div>
               {resource && (
-                <Button disabled={busy} onClick={() => resource({ action: 'collect' })}>
-                  整理本机资料
+                <Button icon={BookOpen} disabled={busy} onClick={() => setManager(true)}>
+                  资料库
                 </Button>
               )}
               <Button icon={FileInput} disabled={busy} onClick={() => void pickFile()}>
@@ -612,13 +596,10 @@ export default function SkillLibrary({
                 >
                   <span>
                     <strong>{item.draft.name}</strong>
-                    <small>
-                      {item.resources
-                        ? '资料库 · ' + item.resources + ' 份文件'
-                        : item.draft.description}
-                    </small>
+                    <small>{item.draft.description}</small>
                     <small>
                       {item.personal ? '个人' : '本案'} · 第 {item.version} 版
+                      {item.resources ? ' · 资料 ' + item.resources + ' 份' : ''}
                       {item.draft.manualOnly && ' · 仅手动使用'}
                       {item.enabled ? '' : ' · 已停用'}
                     </small>
@@ -635,23 +616,27 @@ export default function SkillLibrary({
                   >
                     {item.enabled ? '停用' : '启用'}
                   </Button>
+                  {resource && (
+                    <Button variant="ghost" disabled={busy} onClick={() => setManager(item)}>
+                      关联资料库
+                    </Button>
+                  )}
                   <Button
                     icon={ArrowUpRight}
                     disabled={busy || !item.enabled}
                     onClick={() =>
-                      item.resources && resource
-                        ? resource({ action: 'browse', base: base(item) })
-                        : useSkill({
-                            ...base(item),
-                            name: item.draft.name,
-                            description: item.draft.description,
-                            personal: item.personal,
-                            version: item.version,
-                            manualOnly: item.draft.manualOnly,
-                          })
+                      useSkill({
+                        resources: item.resources,
+                        ...base(item),
+                        name: item.draft.name,
+                        description: item.draft.description,
+                        personal: item.personal,
+                        version: item.version,
+                        manualOnly: item.draft.manualOnly,
+                      })
                     }
                   >
-                    {item.resources && resource ? '打开资料库' : '使用'}
+                    使用
                   </Button>
                 </div>
               </div>

@@ -25,6 +25,36 @@
 .ca-resource-stack .ca-library-stats {
   margin-top: -10px;
 }
+.ca-composition {
+  min-width: 0;
+  width: 100%;
+}
+.ca-composition .ca-resource-action[aria-expanded='true'] > svg:last-child {
+  transform: rotate(180deg);
+}
+.ca-draft-details {
+  padding: 14px 0 4px;
+  width: min(100%, 640px);
+}
+.ca-draft-details summary {
+  cursor: pointer;
+  color: var(--accent-text);
+  padding: 6px 0;
+}
+.ca-replacement {
+  display: grid;
+  gap: 4px;
+  border-inline-start: 2px solid var(--accent-line);
+  padding-inline-start: 12px;
+  white-space: pre-wrap;
+}
+.ca-replacement del {
+  color: var(--muted);
+}
+.ca-replacement ins {
+  text-decoration: none;
+  color: var(--text);
+}
 .case-assistant button.ca-resource-action {
   display: grid;
   grid-template-columns: 36px minmax(0, 1fr) 16px;
@@ -73,6 +103,44 @@
 .ca-file-status {
   font-size: 12px;
   white-space: nowrap;
+}
+.ca-library-options {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
+}
+.ca-method-review {
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+}
+.ca-method-review textarea {
+  resize: vertical;
+}
+.ca-library-options label,
+.ca-method-review :is(input, textarea) {
+  min-width: 0;
+  max-width: 100%;
+}
+.skill-library .skill-item .ca-binding-row {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 10px;
+  align-items: center;
+  padding: 10px;
+  overflow-wrap: anywhere;
+}
+.ca-binding-row span {
+  display: grid;
+  gap: 3px;
+}
+.ca-binding-row input[type='checkbox'] {
+  width: 16px;
+  min-height: 0;
+  height: 16px;
+  accent-color: var(--accent-text);
 }
 
 .ca-resource-stack {

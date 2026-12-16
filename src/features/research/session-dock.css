@@ -1,0 +1,88 @@
+.ca-session-dock:empty {
+  display: none;
+}
+.ca-session-dock {
+  margin-bottom: 6px;
+  font-size: 13px;
+  max-height: min(220px, 28dvh);
+  overflow: auto;
+}
+.ca-session-dock section {
+  padding: 2px 6px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+}
+.ca-control-line,
+.ca-control-text,
+.ca-control-form,
+.ca-buffer-actions {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+.case-assistant .ca-session-dock button,
+.case-assistant .ca-buffer-actions button {
+  color: var(--muted);
+  background: transparent;
+  flex-shrink: 0;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.ca-control-line > span,
+.ca-control-text span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  text-align: left;
+}
+.ca-control-line > svg {
+  color: var(--accent-text);
+  margin-left: 6px;
+  flex: none;
+}
+.ca-control-line strong,
+.ca-control-line small {
+  flex: none;
+  font-weight: 500;
+}
+.case-assistant .ca-session-dock .ca-control-text {
+  flex: 1 1 auto;
+  justify-content: flex-start;
+  padding-inline: 4px;
+}
+.ca-control-form textarea {
+  flex: 1;
+  min-width: 0;
+  resize: vertical;
+  font-size: 14px;
+}
+.ca-queue-list {
+  padding: 2px 0 2px 8px;
+  color: var(--muted);
+}
+.ca-buffer-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.case-assistant .ca-buffer-actions button:last-child {
+  color: var(--accent-text);
+  background: var(--accent-faint);
+}
+.case-assistant
+  :is(.ca-session-dock, .ca-buffer-actions)
+  button:enabled:is(:hover, :focus-visible) {
+  background: var(--item-emphasis);
+  color: var(--text);
+}
+@media (pointer: coarse) {
+  .case-assistant :is(.ca-session-dock, .ca-buffer-actions) button {
+    min-height: 40px;
+  }
+}

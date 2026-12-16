@@ -3,7 +3,9 @@ use super::{Intent, Library};
 use crate::model_chat::{
     actions::{Effect, Policy},
     agent::{
-        extensions::{Capability, Context, InspectionScope, LocalTask, Offer, Proposal, Registry},
+        extensions::{
+            Capability, Context, InspectionScope, LocalReport, LocalTask, Offer, Proposal, Registry,
+        },
         Step,
     },
     err,
@@ -33,7 +35,7 @@ fn propose(intent: Intent, title: &str, detail: &str) -> Proposal {
 }
 struct Prepare {
     library: Arc<Library>,
-    location: String,
+    location: Option<String>,
 }
 impl LocalTask for Prepare {
     fn execute(
@@ -42,7 +44,7 @@ impl LocalTask for Prepare {
         stop: Arc<AtomicBool>,
         step: &mut Step,
         progress: &dyn Fn(&str),
-    ) -> DriverResult<()> {
+    ) -> DriverResult<LocalReport> {
         let Some(Intent::Collect {
             session, inventory, ..
         }) = &mut step.resource
@@ -54,7 +56,7 @@ impl LocalTask for Prepare {
             &scope.owner,
             &scope.case,
             &id,
-            Some(&self.location),
+            self.location.as_deref(),
             stop,
             progress,
         )?;
@@ -89,10 +91,24 @@ impl LocalTask for Prepare {
             } else {
                 "请核对后一起入库。"
             });
-            step.detail = detail;
             *session = Some(id);
+            step.detail = detail;
+            if !*inventory && rows.iter().all(|r| !r.available) {
+                return Ok(LocalReport::Blocked(
+                    "没有可用的候选资料，无法创建带资料的技能。",
+                ));
+            }
+            let summary = format!("本机查找得到 {} 项（已合并 {duplicates} 份重复内容，建议核对 {suggested} 份，跳过 {skipped} 项，覆盖不全 {incomplete}）。未提供任何名称或正文，尚未保存。",rows.len());
+            return Ok(LocalReport::Ready {
+                summary: if *inventory {
+                    summary
+                } else {
+                    format!("{summary}请用 skill.draft 按用户目标编写可复用的方法，并列出依赖。由用户在会话中同时审查方法和资料。")
+                },
+                follow_up: (!*inventory).then_some("skill.draft"),
+            });
         }
-        Ok(())
+        Ok(LocalReport::Blocked("未选取位置，本次没有取得资料。"))
     }
 }
 impl Capability for Discover {
@@ -103,7 +119,7 @@ impl Capability for Discover {
             } else {
                 "resource.collect"
             },
-            Effect::Propose,
+            Effect::Read,
         )
     }
     fn title(&self) -> &'static str {
@@ -116,20 +132,20 @@ impl Capability for Discover {
     fn offer(&self, ctx: &Context<'_>) -> DriverResult<Option<Offer>> {
         let location = self.0.driver.location(ctx.query);
         let guidance = if self.1 {
-            r#"只需在本机清点文件、查重、查看分类时输出 {"tool":"extension","name":"resource.inventory","input":{}}。结果直接在本机展示。"#
+            r#"本机盘点、查重、查看分类时输出 {"tool":"extension","name":"resource.inventory","input":{}}。结果直接在本机展示。"#
         } else {
-            r#"当任务要求依据真实文件建立库、归集资源、生成可反复使用这些文件的技能时，首先输出 {"tool":"extension","name":"resource.collect","input":{}}。此工具已包含查找、检查内容、查重和批量入库审核，无需先申请逐个阅读。提供方法文本不能代替实际入库。用户确认后才保存。"#
+            r#"建立资料库并创建技能时先输出 {"tool":"extension","name":"resource.collect","input":{}}。查找去重后用 skill.draft 编写方法。扫描不等于保存。"#
         };
         Ok(Some(Offer {
             guidance: guidance.into(),
-            private: json!({"location":location}),
+            private: json!({"location":location,"localPreparation":true,"prepares":(!self.1).then_some("skill.draft")}),
             ..Default::default()
         }))
     }
     fn local_task(&self, offer: &Offer) -> Option<Box<dyn LocalTask>> {
         Some(Box::new(Prepare {
             library: self.0.clone(),
-            location: offer.private["location"].as_str()?.to_owned(),
+            location: offer.private["location"].as_str().map(str::to_owned),
         }))
     }
     fn propose(&self, input: &Value, offer: &Offer) -> DriverResult<Proposal> {
@@ -137,20 +153,25 @@ impl Capability for Discover {
             return Err(err("agent_skill_invalid"));
         }
         let location = offer.private["location"].as_str().map(str::to_owned);
-        let detail = if location.is_some() {
-            "可以在本机查找文件、核对内容并去重。原件会保留。"
-        } else {
-            "请指定要查找的文件夹。原件会保留。"
-        };
-        Ok(propose(
-            Intent::Collect {
-                location,
-                session: None,
-                inventory: self.1,
-            },
-            self.title(),
-            detail,
-        ))
+        let target = location
+            .as_deref()
+            .map(|root| format!("在 {root} 递归查找文档"))
+            .unwrap_or_else(|| "选择本机文件夹".into());
+        Ok(Proposal::Prepare {
+            target,
+            purpose:
+                "在本机检查格式、正文和重复内容。仅返回统计数字，文件名和正文留在本机。不修改原件。"
+                    .into(),
+            step: Box::new(Step {
+                label: self.title().into(),
+                resource: Some(Intent::Collect {
+                    location,
+                    session: None,
+                    inventory: self.1,
+                }),
+                ..Default::default()
+            }),
+        })
     }
 }
 
@@ -181,7 +202,7 @@ impl Capability for Use {
             "可从技能库或 / 手动调用带资料的技能。".into()
         } else {
             format!(
-                r#"按已保存底本新建时只输出 {{"tool":"extension","name":"resource.create","input":{{"index":1,"query":"用户指定的文书类型或名称"}}}}。按下列顺序从 1 编号，查询和生成均在本机完成。{}"#,
+                r#"仅在用户明确要求原样复制底本时输出 {{"tool":"extension","name":"resource.create","input":{{"index":1,"query":"用户指定的文书类型或名称"}}}}。按下列顺序从 1 编号，本机仅复制，不可用于起草或修改正文。{}"#,
                 json!(names)
             )
         };

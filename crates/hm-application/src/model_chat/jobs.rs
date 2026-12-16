@@ -53,6 +53,9 @@ pub(super) struct Job {
     pub checkpoint: String,
 }
 
+// A local dispatch marker for a non-resumable stream is not a provider
+// receipt. Startup must never send such an exchange a second time.
+pub(super) const LIVE_STREAM: &str = "local/streaming-without-replay/v1";
 impl Job {
     fn into_view(mut self) -> PendingTurn {
         self.view.plan = self
@@ -187,7 +190,7 @@ impl ModelChat {
             let json: Option<String> = db.query_row(
                 "SELECT j.data FROM assistant_jobs j JOIN sessions s ON s.id=j.session_id
                  WHERE s.case_id=?1 AND s.provider=?2 AND s.connection=?3 AND (?4 IS NULL OR s.id=?4)
-                 AND (?5 IS NULL OR NOT EXISTS(SELECT 1 FROM session_actors a WHERE a.session_id=s.id AND a.owner IS NOT ?5))
+                 AND (?5 IS NULL OR NOT EXISTS(SELECT 1 FROM assistant_session_owners a WHERE a.session_id=s.id AND a.owner IS NOT ?5))
                  ORDER BY s.updated DESC, s.rowid DESC LIMIT 1",
                 params![scope.case_id, scope.provider, scope.connection, session, discover_for], |r| r.get(0),
             ).optional().map_err(|_| err("model_history_unavailable"))?;
@@ -297,6 +300,7 @@ impl ModelChat {
             if count != 1 {
                 return Err(err("model_turn_pending"));
             }
+            super::controls::checkpoint(&tx, job)?;
             tx.commit().map_err(fail)?;
         }
         let mut state = self.lock()?;
@@ -306,6 +310,15 @@ impl ModelChat {
         state
             .jobs
             .insert(job.view.conversation_id.clone(), job.clone());
+        Ok(())
+    }
+
+    pub(super) fn forget_stopped_stream(&self, job: &Job) -> DriverResult<()> {
+        if let Some(pending) = self.job(&job.scope, Some(&job.view.conversation_id))? {
+            if pending.view.request_id == job.view.request_id && pending.checkpoint == LIVE_STREAM {
+                self.finish_job(&job.view.conversation_id, &job.view.request_id)?;
+            }
+        }
         Ok(())
     }
 
@@ -321,7 +334,7 @@ impl ModelChat {
                 )
                 .map_err(fail)?;
             if removed == 1 {
-                tx.execute("DELETE FROM sessions WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM turns WHERE session_id=?1) AND NOT EXISTS(SELECT 1 FROM assistant_jobs WHERE session_id=?1)",[id]).map_err(fail)?;
+                tx.execute("DELETE FROM sessions WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM turns WHERE session_id=?1) AND NOT EXISTS(SELECT 1 FROM assistant_jobs WHERE session_id=?1) AND NOT EXISTS(SELECT 1 FROM assistant_session_owners WHERE session_id=?1)",[id]).map_err(fail)?;
             }
             tx.commit().map_err(fail)?;
         }

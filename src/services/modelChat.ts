@@ -95,11 +95,30 @@ export type StoredResource = {
   creatable: boolean;
   enabled: boolean;
 };
+export type ResourceCollection = {
+  base: SkillBase;
+  title: string;
+  count: number;
+  personal: boolean;
+  skills: string[];
+};
 type ResourceRequest =
+  | { action: 'collections' }
+  | { action: 'review'; request: string }
+  | { action: 'bind'; skill: SkillBase; libraries: SkillBase[] }
+  | { action: 'remove'; base: SkillBase }
   | ((
       | { action: 'scan'; location?: string }
       | { action: 'preview'; key: string }
-      | { action: 'save'; keys: string[]; personal: boolean; request?: string }
+      | {
+          action: 'save';
+          keys: string[];
+          personal: boolean;
+          request?: string;
+          title: string;
+          library?: SkillBase;
+          draft?: SkillDraft;
+        }
       | { action: 'list' | 'close' }
     ) & { session: string })
   | { action: 'browse'; base: SkillBase }
@@ -107,8 +126,25 @@ type ResourceRequest =
 export type ResourceResult =
   | { kind: 'list'; rows: Candidate[]; incomplete: boolean; skipped: number; duplicates: number }
   | { kind: 'preview'; name: string; text: string; truncated: boolean }
-  | { kind: 'saved'; base: SkillBase; count: number; personal: boolean; added: number }
-  | { kind: 'library'; rows: StoredResource[] }
+  | { kind: 'collections'; rows: ResourceCollection[] }
+  | {
+      kind: 'reviewed';
+      digest: string;
+      original: string;
+      text: string;
+      truncated: boolean;
+      mixed: number[];
+    }
+  | { kind: 'bound'; base: SkillBase }
+  | {
+      kind: 'saved';
+      skill?: SkillBase | null;
+      base: SkillBase;
+      count: number;
+      personal: boolean;
+      added: number;
+    }
+  | { kind: 'library'; base: SkillBase; rows: StoredResource[] }
   | { kind: 'closed' };
 export type SkillChoice = SkillBase & { resources?: number } & Pick<
     SkillDraft,
@@ -206,11 +242,29 @@ export type RecallExcerpt = TurnAddress & {
 };
 export type WorkPlan = {
   proposed?: boolean;
-  items: { text: string; state: 'pending' | 'in_progress' | 'blocked' | 'completed' }[];
+  items: {
+    text: string;
+    tool?: string;
+    state: 'pending' | 'in_progress' | 'blocked' | 'completed';
+  }[];
 };
 export type SkillUse = { base: SkillBase; version: number; via: 'selected' | 'approved' };
 export type AgentStep = {
+  direction?: string;
+  goal?: SessionGoal;
+  receipt?: {
+    tool: string;
+    state: 'observed' | 'prepared' | 'review' | 'denied' | 'blocked';
+    followUp?: string;
+  };
   resource?: ResourceIntent;
+  composition?: {
+    base: SkillBase;
+    key: string;
+    digest: string;
+    name: string;
+    changes: { before: string; after: string }[];
+  };
   skillUse?: SkillUse;
   plan?: WorkPlan;
   history?: RecallExcerpt[];
@@ -261,10 +315,31 @@ export type Reply = {
 };
 export type Event =
   | { type: 'ready' }
+  | { type: 'running'; text: string }
   | { type: 'submitted'; text: string }
   | { type: 'step'; text: AgentStep }
   | { type: 'delta'; text: string };
+export type GoalPhase = 'active' | 'paused' | 'complete';
+export type SessionGoal = { text: string; revision: string; phase: GoalPhase };
+export type InboxMessage = {
+  id: string;
+  revision: string;
+  request: string;
+  text: string;
+  mode: 'steer' | 'queue';
+  held: boolean;
+};
+export type SessionControls = { goal?: SessionGoal | null; messages: InboxMessage[] };
+export type ControlCommand =
+  | { action: 'list' }
+  | { action: 'add'; mode: InboxMessage['mode']; request: string; text: string }
+  | { action: 'remove'; id: string; revision: string }
+  | { action: 'edit'; id: string; revision: string; text: string }
+  | { action: 'set_goal'; text: string; revision?: string }
+  | { action: 'change'; revision: string; phase: GoalPhase };
 export type Request = {
+  goal?: string;
+  queueRevision?: string;
   autoLocal?: boolean;
   localFiles?: FileRef[];
   skill?: SkillBase;
@@ -317,6 +392,7 @@ export type SessionTurn = {
       | 'record_receipt'
       | 'task_receipt'
       | 'library_receipt'
+      | 'composition_receipt'
       | 'word_edit'
       | 'word_rejected'
       | 'word_selection'
@@ -411,6 +487,8 @@ export type Passage = {
   after: string;
 };
 export const modelChat = {
+  control: (caseId: string, session: string, command: ControlCommand) =>
+    nativeInvoke<SessionControls>('model_control', { caseId, session, command }),
   locate: ({ session, ...address }: PassageAddress) =>
     nativeInvoke<Passage>('model_locate_source', { id: session, ...address }),
   permissions: (request: ReadPermissions) =>

@@ -27,6 +27,10 @@ pub struct WorkPlan {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Item {
+    /// A verifiable step names a registered tool. Old, narrative plans
+    /// remain valid, but cannot produce execution receipts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
     pub text: String,
     pub state: Status,
 }
@@ -99,10 +103,10 @@ impl Capability for UpdatePlan {
     }
     fn offer(&self, _: &Context<'_>) -> DriverResult<Option<Offer>> {
         let guidance = concat!(
-            "复杂多步工作可先列办理计划，简答不必。更新时仅输出 ",
+            "多步委托先列计划，简答不必。实际操作步骤用 tool 指定目录标识，按依赖顺序列出。仅输出 ",
             r#"{"tool":"extension","name":"plan.update","input":{"items":[{"text":"核对材料","state":"in_progress"},{"text":"列明争议","state":"pending"}]}}"#,
             "。整表2至8项，每项至多96字，最多更新4次，有待办时恰一项进行中。",
-            "已处理 completed，受阻 blocked。只标分析进度，不能代表授权、已保存或发送。"
+            "已处理 completed，受阻 blocked。工具回执由案笺核对，计划不构成授权。"
         );
         Ok(Some(Offer {
             guidance: guidance.into(),
@@ -170,6 +174,9 @@ impl Run {
         self.steps.iter().filter(|s| s.plan.is_some()).count()
     }
     pub(super) fn progress(&self, plan: WorkPlan) -> Observation {
+        if let Err(reason) = self.check_plan(&plan) {
+            return Observation::notice("计划需调整", reason);
+        }
         if self.plan_count() >= MAX_UPDATES || self.latest_plan() == Some(&plan) {
             return Observation::notice(
                 "保留已有计划",

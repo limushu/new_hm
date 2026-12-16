@@ -176,6 +176,24 @@ pub fn assistant_skills(
 }
 
 #[tauri::command(async)]
+pub fn model_control(
+    window: WebviewWindow,
+    case_id: String,
+    session: String,
+    command: controls::Command,
+) -> DriverResult<controls::Panel> {
+    let owner = skill_owner(&window, &case_id)?;
+    let result = window
+        .state::<ModelChat>()
+        .history()?
+        .control(&owner, &case_id, &session, command)?;
+    if skill_owner(&window, &case_id)? != owner {
+        return Err(error("sync_account_changed"));
+    }
+    Ok(result)
+}
+
+#[tauri::command(async)]
 pub fn assistant_resources(
     window: WebviewWindow,
     case_id: String,

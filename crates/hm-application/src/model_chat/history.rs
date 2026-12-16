@@ -98,6 +98,7 @@ impl HistoryStore {
         CREATE TABLE IF NOT EXISTS output_errors(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(seq,name));
         CREATE TABLE IF NOT EXISTS output_times(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,timing TEXT NOT NULL,PRIMARY KEY(seq,name));
         CREATE TABLE IF NOT EXISTS archived_outputs(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,material_id TEXT NOT NULL,PRIMARY KEY(seq,name));").map_err(storage)?;
+        super::controls::initialize(&db).map_err(storage)?;
         super::grants::initialize(&db).map_err(storage)?;
         super::skills::initialize(&db).map_err(storage)?;
         super::memory::initialize(&db).map_err(storage)?;
@@ -215,6 +216,11 @@ impl HistoryStore {
         )
         .map_err(storage)?;
         tx.execute(
+            "DELETE FROM assistant_inbox WHERE session=? AND id=? AND mode='queue'",
+            params![id, request],
+        )
+        .map_err(storage)?;
+        tx.execute(
             "DELETE FROM assistant_jobs WHERE session_id=? AND request_id=?",
             params![id, request],
         )
@@ -230,7 +236,7 @@ impl HistoryStore {
     ) -> DriverResult<()> {
         let denied: bool = db
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM session_actors WHERE session_id=? AND owner IS NOT ?)",
+                "SELECT EXISTS(SELECT 1 FROM assistant_session_owners WHERE session_id=? AND owner IS NOT ?)",
                 params![id, owner],
                 |r| r.get(0),
             )
@@ -248,7 +254,7 @@ impl HistoryStore {
     pub fn list_for_owner(&self, owner: &str) -> DriverResult<Vec<Session>> {
         let db = self.open()?;
         let mut query=db.prepare("SELECT id,case_id,provider,connection,title,updated FROM sessions s
-            WHERE NOT EXISTS(SELECT 1 FROM session_actors a WHERE a.session_id=s.id AND a.owner IS NOT ?)
+            WHERE NOT EXISTS(SELECT 1 FROM assistant_session_owners a WHERE a.session_id=s.id AND a.owner IS NOT ?)
             ORDER BY updated DESC,rowid DESC").map_err(storage)?;
         let rows = query
             .query_map([owner], |r| {

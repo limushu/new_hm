@@ -205,6 +205,9 @@ export const operationMessages: Record<string, string> = {
   agent_source_changed: '文件已变化或本次查找已过期。请重新查找并核对。',
   agent_source_location: '请指定一个可访问的本机磁盘或文件夹。',
   agent_source_format: '无法读取文件正文，请检查文件格式或加密状态。',
+  agent_control_changed: '任务、连接或排队内容已变化。请核对当前会话后重试。',
+  agent_control_invalid:
+    '请填写目标或补充内容。目标最多 4000 字，单条消息最多 8000 字，队列最多 32 条。',
   agent_skill_changed: '技能已变化、停用或不在当前范围，请重新打开技能库。',
   model_choice_changed: '选择已更新，请读取最新进度。',
   model_choice_not_ready: '选项尚未确认，已保留你的勾选，可以重新提交。',

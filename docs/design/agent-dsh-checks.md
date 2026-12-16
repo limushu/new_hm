@@ -1,0 +1,97 @@
+# 案笺独立 Agent 的验收表
+
+2026 年 12 月 17 日，Windows 开发验证。[版本与需求地图](case-agent-version-map.md)维护正式发布记录。本表中的“通过”表示所列行为已有开发验证，真实第三方账号表现、移动端及正式签名包单独验收。
+
+## 范围与计数
+
+以 [DSH 5cbf6b8d 的基础配置](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/bundle/base/cordis.patch.yml)、[标准 SDK 配置](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/bundle/sdk-app/cordis.patch.yml)和 [Web 配置](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/bundle/web-app/cordis.patch.yml)为参照。只读源码，案笺引擎独立运行。基础配置 104 个标识，标准 SDK 补丁 28 个，Web 补丁 147 个，合并去重后 233 个。保留可选、条件启用和平台特有模块，清单中的出现不代表每个环境默认启用。
+
+把共同服务一个行为的配置项归入同一组，每组按表中的操作验收。每个来源标识只索引一次，其他组也可能依赖它。60 组等权是本次开发设定的核对口径，无官方等价度评分。通过达到 54 组才满足此表的 90% 门槛。部分、待测、未做均记零。独有的办案功能不折算为 DSH 通用能力。没有把测试条数、配置项个数、界面相似度或能输出工具名当成通过率。
+
+运行 `node scripts/check-agent-alignment.mjs` 可重算分布。可选传入上述 DSH 快照根目录核对配置标识覆盖。脚本只检查清单和计数，测试结果仍需按下列步骤复核。
+
+| 序号 | 验收行为 | 结论 | 验证入口或缺口 | DSH 配置标识 |
+| --- | --- | --- | --- | --- |
+| 01 | 模型连续选择不同工具，结果回送下一步，保留主问题 | 通过 | 引擎 goal、library_drafting，桌面起草 | `agent` `agent-loop` `system-prompt` `tools` |
+| 02 | 按可用性投放工具名、参数和权限，拒绝未知版本和伪造引用 | 通过 | 引擎 permissions、skills，桌面工具目录 | `tool-registry-native` `typert` `typert-loader` |
+| 03 | 切换服务和模型，按能力选择消息历史或服务端会话 | 通过 | 引擎 switching，桌面模型切换 | `llm` `llm-pi-ai` `llm-deepseek` `deepseek-llm-api-extensions` |
+| 04 | 区分发送前失败和结果未知，按预算退避、取消和续收 | 部分 | 已核对网页续收，自动重试策略不完整 | `llm-retry` `timeout-policy` |
+| 05 | 重启只沿用原请求，已完成任务不重复调用 | 通过 | 桌面网页中止、定时任务恢复，消息驱动另测 | `session-checkpoint-policy` `session-data-persisted` `session-persistence-jsonl` |
+| 06 | 检测重复和无进展，裁剪冗余工具历史并说明遗漏 | 部分 | 已限制重复调用，仍缺自适应历史裁剪 | `repeat-tool-reminder` `tool-result-pruner` |
+| 07 | 按服务和轮次展示上下文用量，区分本机估计和服务回报 | 通过 | 引擎 context，UI 用量环 | `token-meter` `session-stats` |
+| 08 | 主动或自动压缩长会话，保留约定、出处及未办事项 | 部分 | 已保留必要输入与近期历史，没有独立压缩操作 | `compaction-basic` `command-compact` |
+| 09 | 大结果分段留存，支持从原偏移继续取回文本和图像 | 部分 | 已测五段长 Word 和 PDF 指定页，通用图像留存待做 | `spill-local` `spill-policy` `image-offload` |
+| 10 | 按工作区加载规则、角色及模型配置，核对规则来源与优先级 | 部分 | 案件要点和手选方法已接入，缺少独立角色配置 | `agent-instructions` `agent-preset-registry` `ui-agent-preset` |
+| 11 | 显式目标可在后续轮次保留、更新、暂停、结束，重启可恢复 | 通过 | 引擎 controls，桌面 /goal 和目标栏 | `goal` `command-goal` `ui-goal` |
+| 12 | 无用户输入时按目标继续办理，阻塞时交给用户，旧版本不得继续 | 部分 | 轮内会核对未办事项，尚无完整的跨轮唤醒 | `goal-round-driver` `tool-goal` |
+| 13 | 只拟计划不执行，选定部分后再开始，随时回看计划 | 通过 | 引擎 progress，桌面计划操作 | `plan-mode` `ui-plan` |
+| 14 | 步骤可更新，显示受阻与完成，模型不能代替宿主提供执行回执 | 通过 | 引擎 goal、progress，桌面计划记录 | `tool-todo` |
+| 15 | 主动提问、单选、多选、补充、跳过和恢复 | 通过 | 引擎 clarification，桌面主动澄清 | `user-questions` `tool-ask-user` `ui-user-questions` |
+| 16 | 处理中纠正任务，旧操作暂缓，同一会话继续 | 通过 | 引擎 controls，桌面阻塞首个 API 响应再补充 | `session-controller` `ui-conversation` |
+| 17 | 排队、编辑和移除，下一轮按序提交，保留输入框草稿 | 通过 | 引擎 controls，UI agent-controls，桌面队列 | `commands` `ui-commands` `ui-input-trigger` |
+| 18 | 新建、恢复、搜索、重命名、归档会话和自动标题 | 部分 | 已测新建、历史和搜索，生命周期管理待补 | `session` `ui-session` `ui-session-panel` `session-title` `session-title-llm` |
+| 19 | 另一会话查原话，选择片段，保留位置并能回到原文 | 通过 | 引擎 history_recall，桌面选择摘录和回查 | `session-query-sqlite` `session-reference` `message-quotes` `ui-reference` |
+| 20 | 会话级操作、按轮次定位及轨迹导航 | 部分 | 可回看办理记录，长会话目录与跳转待补 | `tool-session-control` `session-turn-outline` `ui-trajectory` |
+| 21 | 一次性、限时授权、拒绝和撤回，批准与澄清分离 | 通过 | 引擎 permissions，桌面本案授权 | `permission` `approval` `ui-approval` `ui-permission` |
+| 22 | 凭据保留本机，在界面、日志、导出和上下文中保护敏感值 | 部分 | 有本机凭据驱动，通用脱敏评测待补 | `authorization` `ui-secret-mask` `credentials` |
+| 23 | 限定工作区、真实路径与读写，拦截链接逃逸和越权 | 部分 | 现有文件源已做校验，缺泛化执行沙箱 | `sandbox` `sandbox-policy` `fs-sandbox` `fs-observation-policy` |
+| 24 | 切换工作区、展示当前范围并隔离案件、账号和授权 | 通过 | 引擎 source_access、memory_scope，桌面跨案隔离 | `working-directory` `working-directory-context` `workspace` `workspace-controller` `ui-workspace` |
+| 25 | 选择本机位置，拒绝后继续，会话能复查实际范围 | 待测 | 已实现系统选取，需桌面入口回归 | `directory-picker` `ui-directory-picker-browse` `ui-directory-picker-native` |
+| 26 | 递归查找、全文定位、分页、丢失及未覆盖范围反馈 | 部分 | 已测资料归集与本案查找，通用目录分页待补 | `tool-fs-search` |
+| 27 | 文件树与文件读写、移动或重命名、删除，写入前检查目标 | 部分 | 已有案件材料管理和版本核验，任意工作区操作待补 | `tool-fs` `workspace-files` `ui-sidebar-files` `ui-file-actions` |
+| 28 | 汇总本轮实际文件变动，查看差异、确认及恢复 | 部分 | Word 逐处审阅，缺少通用变更清单 | `workspace-changes` |
+| 29 | 拖放或点选附件，选择仅本机查阅或提供给指定连接 | 通过 | 引擎 selected_files，桌面拖放、附件及权限 | `attachment-local` `file-upload` `ui-attachment` `ui-file-drag` `file-reference-local` |
+| 30 | 阅读和编辑常见办公格式，保留样式、图表、批注和末段 | 部分 | Word 实测，表格与演示文稿通用编辑待补 | `office-kit` `skill-office` `tool-document` `ui-sidebar-documentpreview` |
+| 31 | 从答复回到真实产物，重启可开，同一文件归档防重 | 通过 | 桌面 Word 和文件归档，UI 文档下载 | `deliverable-file-references` `present` `ui-deliverables` `open-in-app` `ui-open-in-app` |
+| 32 | 发现、批准后加载、手动限定、编辑、停用及旧版复用 | 通过 | 引擎 skills，桌面手选，UI 技能管理 | `skill` `tool-skill` `ui-skill` |
+| 33 | 导入导出带相对资源及依赖声明的方法，校验来源、版本和路径 | 部分 | 单份 SKILL.md 和独立资料库已接，缺通用资源包 | `skill-filesystem` `upstream-skills` `workspace-dependencies` |
+| 34 | 多个网络搜索提供器可发现、选择，保留结果出处 | 部分 | 仅维基文库和独立研究驱动 | `tool-web` `web` `web-search-deepseek` `web-deepseek-api` `ui-settings-web-search` |
+| 35 | 按用户指定公网地址读取网页，预览正文、时间和链接，防越权 | 未做 | 任意公开页面驱动待接 | `web-fetch-http` `ui-sidebar-browser` |
+| 36 | 限定平台和目录的命令执行、授权、停止和输出检查 | 未做 | 主程序无通用命令解释器 | `tool-bash` `tool-pwsh` `subprocess` `shell-env` `pwsh-sandbox` `bash-sandbox` `ui-settings-shell` |
+| 37 | 交互终端输入、输出和会话恢复 | 未做 | 尚无终端工作区 | `terminal-controller` `ui-sidebar-terminal` |
+| 38 | 委托隔离的子任务，指定模型和范围，取回结果 | 通过 | 桌面主模型委托专家，原文和草案分别核对 | `subagent` `subagent-spawn-in-process` `tool-subagent` `subagent-model-selection-settings` `ui-subagent` `ui-settings-subagent` |
+| 39 | 按检查点分支、并发执行、单独停止和重新汇总 | 部分 | 已支持一次隔离委托，分支控制待接 | `subagent-fork-in-process` `tool-subagent-fork` `tool-subagent-control` |
+| 40 | 持久团队、任务分配、消息和成员状态管理 | 未做 | 现有主办和专家未形成团队 | `agent-team` `tool-agent-team` `ui-agent-team` |
+| 41 | 可复用工作流、依赖和运行历史，每步复用同一权限检查 | 部分 | 有可重用方法和定时任务，缺通用依赖图 | `workflow-ptc` `tool-workflow` `ptc-runtime` `tool-registry-ptc` `ui-workflow-run` |
+| 42 | 列出、检查、停止和续办后台作业，准确区分等待与完成 | 部分 | 已测定时任务和待办状态，缺通用作业控制 | `jobs` `tool-jobs` `job-controller` `ui-jobs` |
+| 43 | 定时触发、查看运行记录、恢复同一会话并防止重复 | 通过 | 桌面 Windows 时钟与重启恢复 | `timer` `schedule` `time-context` `tool-schedule` `ui-schedule` |
+| 44 | MCP 服务注册、连接、资源发现、调用与撤权 | 未做 | 未接 MCP | `mcp-resources` `mcp-manager` `mcp-account` |
+| 45 | 发现扩展、安装审核、更新、停用和卸载 | 未做 | 只有内建注册 | `plugin-manager` `tool-plugin-manager` `ui-plugin-manager` `plugin-inventory` `plugin-package-inventory-deepseek` `plugin-recommendations` `client-ui-plugin-recommendations` |
+| 46 | 从第二客户端使用独立协议管理任务和接收事件 | 未做 | 独立引擎只暴露本机应用接口 | `typert-gateway` `sdk-app-startup` `sdk-jsonrpc-server` `api-remotes` `webserver` `web-runtime` `web-startup` |
+| 47 | 经过认证的远程设备接入、状态和撤销 | 未做 | 业务同步不计作远程运行能力 | `remote-access` `authentication-token` `remote-connection` `device-hub` `ui-device-info` |
+| 48 | 服务登录、状态、过期和退出，账号间隔离 | 通过 | 桌面受控网页登录、退出和权限清除，未用个人账号 | `ui-connector-account` `cli-account` `llm-deepseek-account` `deepseek-account` `deepseek-auth` `ui-account-notifications` `ui-settings-account` |
+| 49 | 在会话内选择服务和具体模型，保留草稿与全局默认配置 | 通过 | 桌面服务与模型切换，UI workspace-navigation-and-models | `connection` `agent-default-model` `ui-model-selection` `ui-settings-models` |
+| 50 | 流式答复、工具过程折叠、状态显示、停止和继续 | 通过 | 桌面网页、API 和 UI case-assistant | `ui-chat` `ui-session-status` `ui-tool` |
+| 51 | 多栏布局和窄屏抽屉，主题、触控、长标题可用 | 部分 | 已测宽窄和主题，窄屏操作仍需优化 | `ui-sidebar` `ui-sidebar-right` `ui-layout` `ui-dockkit` `ui-responsive` `ui-primitives` `ui-react` `ui-renderer` `ui-theme` `locale` `ui-brand-official` `resources` |
+| 52 | 复制、引用、编辑重问、键盘和上下文快捷操作 | 部分 | 已测复制重问与快捷提交，缺完整上下文菜单 | `ui-context-menu` `shortcuts` `ui-shortcuts` |
+| 53 | 上下文建议、行动卡片、用户选择后填入或执行 | 通过 | 桌面待办、日程和材料，UI 建议追问 | `action-cards` `client-ui-action-cards` `creation-recommendations` `client-ui-creation-recommendations` `entry-customization` |
+| 54 | 逐条反馈、纠正和回查反馈记录 | 部分 | 可纠正案件要点，缺逐条反馈 | `message-feedback` `ui-message-feedback` `command-feedback` |
+| 55 | 设置、能力与运行预算有统一入口并可回退 | 部分 | 连接与工作模式可配置，运行预算缺统一入口 | `config-editor` `settings` `settings-controller` `ui-settings` `ui-settings-agent-loop` `ui-settings-general` |
+| 56 | 查看并导出可脱敏的工具、模型、权限与用量记录 | 部分 | 有办理记录、用量和会话文档，缺脱敏运行日志 | `session-log-deepseek` `session-log-download` `ui-settings-session-log` |
+| 57 | 导入外部聊天记录，来源保留且不继承权限 | 未做 | 只能读取本机历史 | `deepseek-chat-import` |
+| 58 | 历史、待处理状态、回执与资料持久化，重启后可重建 | 通过 | 引擎 task_runtime、resources，桌面任务和技能恢复 | `session-projection` `session-projection-cache` `storage` `storage-domain` `storage-json` |
+| 59 | 运行时、工具耗时与失败率分项统计，数据可控 | 部分 | 已有部分用量和接收耗时，缺完整统计 | `otel` `session-telemetry-otel` `product-analytics` `desktop-product-telemetry` |
+| 60 | 扩展运行时、动态界面插槽、隔离执行与热更新 | 未做 | 页面和平台依赖已有分层，无任意扩展运行时 | `hmr` `client-hmr` `harness-dev-context` `cordis-host-runner` `cordis-client-runner` `tool-cordis` `ui-cordis` `modules` `script-realm` `script-realm-iframe` `ui-slots` `shared-texture` |
+
+## 验证路径
+
+- 引擎使用 `cargo test --locked -p hm-application --lib model_chat`。主要测试在 [model_chat/tests](../../crates/hm-application/src/model_chat/tests)。消息历史和服务端会话由不同配置的受控驱动复现。
+- 公开文库单测使用 `cargo test --locked -p hm-application --lib public_collection_returns_a_pinned_revision -- --ignored --nocapture`。只发公开查询词，验证读取指定版本。文库和测试网页不提供法律结论。
+- UI 使用 `npm run test:ui -- tests/ui/agent-controls.spec.ts tests/ui/case-assistant.spec.ts tests/ui/workspace-navigation-and-models.spec.ts tests/ui/zhihe-page.spec.ts`。用独立测试数据核对浏览器入口。
+- 桌面使用 `npx tauri build --debug --no-bundle --ci` 和 `node --no-warnings tests/native/model-chat.mjs target/debug/hm-app.exe --website`。测试在独立工作区打开 WebView2、SQLite、受控网页和回环流式模型。代码见 [桌面验收](../../tests/native/model-chat.mjs)。本地开发文件不对外分发。
+- 评审同时执行 `npm run check` 和 `npm run docs:check`。正式 Windows 版遵循原有标签工作流和签名检查。
+
+## 专项场景与实现位置
+
+| 场景 | 核对要点 | 公共模块及驱动 |
+| --- | --- | --- |
+| 中途补充、暂停、排队及恢复 | 在原请求返回前改口，检查旧工具执行次数为零。队列更改版本后旧内容不能发送。恢复时已经提交的请求沿用原标识 | 公共层 `controls.rs`、`agent/directions.rs` 和 `jobs.rs`。桌面装配在 `src-tauri/src/subsystems/model_chat.rs`。界面 `SessionDock.tsx` |
+| 独立资料库和技能 | 空库以外的多库关联，个人和本案范围，旧资料迁移，修改、停用、重启及重复保存 | 公共层 `skills.rs`、`resources/collections.rs`、`resources/store.rs`。位置选取和原件获取经 ResourceDriver |
+| 跨会话用底本起草 | 入库后替换外部文件，重启并另开会话。核实所选摘录、本案依据和成稿差异，确认后核对 Word 末段、原件字节和回执。另测原样副本 | 公共层 `resources/reading.rs`、`resources/drafting.rs` 与核心 Word 修改器。界面 `CompositionReview.tsx` |
+| 两处资料互相矛盾 | 两个来源的片段分别授权，未取得的内容不能推定。核对金额更正和相反证据的出处 | 目前验证了分来源批准和文件引用，完整跨来源对照待验收 |
+
+## 已知限制
+
+- 当前排队仅接收文字。恢复会话后主动继续，未授权的附件、技能和工具不会从前一轮转入。流式服务中断时没有服务端续收凭据的请求禁止自动重投。
+- 资料库在本机按账号和案件隔离。库内正文查阅以名称、类别及库名定位，按位置续读。锚定改写支持 DOCX、UTF-8 TXT 和 Markdown。签名文档、歧义锚点或无法安全验证的格式拒绝改写。正文预览不覆盖页眉、批注、修订和所有隐藏内容。
+- 受控模型用于复现正常、错误及恶意返回。真实模型对工具的选择率、真实网站适配、个人账号与真机状态均需另行核验。

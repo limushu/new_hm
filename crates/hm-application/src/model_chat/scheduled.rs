@@ -98,6 +98,8 @@ impl ModelChat {
             research_first: false,
             annotate_material: None,
             edit_material: None,
+            queue_revision: None,
+            goal: None,
             collect_request_id: None,
             decision: None,
         };

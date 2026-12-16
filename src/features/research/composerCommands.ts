@@ -5,7 +5,7 @@ import { errorMessage } from '../../services/errors';
 export type CommandMatch = { kind: 'command'; end: number; filter: string };
 export type Command = { key: string; label: string; description: string } & (
   | { action: 'skill'; entry: SkillChoice }
-  | { action: 'plan' | 'library' }
+  | { action: 'plan' | 'library' | 'goal' }
 );
 
 // Only offer a menu for a leading token. File paths, citations, URLs, and
@@ -72,6 +72,8 @@ export function useComposerCommands(caseId: string, session: string | null, quer
       label: '仅拟计划',
       description: '/plan',
     });
+  if ('goal会话目标'.includes(filter))
+    commands.push({ key: 'goal', action: 'goal', label: '设定会话目标', description: '/goal' });
   if ('skills技能库'.includes(filter))
     commands.push({
       key: 'library',

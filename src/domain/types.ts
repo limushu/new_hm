@@ -193,7 +193,7 @@ export interface Commands {
       caseId: string;
       name: string;
       requestId: string;
-      selection: { base: { id: string; revision: string }; key: string };
+      selection: { base: { id: string; revision: string }; key: string; review?: string };
     };
     result: string;
   };

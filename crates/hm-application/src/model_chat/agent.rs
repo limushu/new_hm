@@ -6,8 +6,10 @@ pub use assistant_tools::MessageDraft;
 pub(super) use assistant_tools::{register_context, wechat_guidance, TOOL_QUESTION};
 pub(super) mod capabilities;
 pub(super) mod clarification;
+mod directions;
 mod execution;
 pub(super) mod extensions;
+pub mod goal;
 mod permissions;
 pub mod progress;
 mod registry;
@@ -94,6 +96,12 @@ pub struct Source {
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 pub struct Step {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receipt: Option<goal::Receipt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direction: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal: Option<super::controls::Goal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<progress::WorkPlan>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub history: Vec<super::history_search::Excerpt>,
@@ -103,6 +111,8 @@ pub struct Step {
     pub skill: Option<super::skills::Draft>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource: Option<super::resources::Intent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub composition: Option<super::resources::Composition>,
     #[serde(default, rename = "skillUse", skip_serializing_if = "Option::is_none")]
     pub skill_use: Option<super::skills::SkillUse>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -197,6 +207,9 @@ impl TurnRunner<'_> {
         mut instructions: Option<super::context::Instructions>,
     ) -> DriverResult<super::Outcome> {
         use super::{Event, Exchange, Finish, HistoryMode};
+        if job.checkpoint == super::jobs::LIVE_STREAM {
+            return Err(err("model_turn_ended"));
+        }
         loop {
             if *cancel.borrow() {
                 return Ok(super::Outcome {
@@ -208,6 +221,12 @@ impl TurnRunner<'_> {
                     interaction: None,
                     suggestions: vec![],
                 });
+            }
+            if job.checkpoint.is_empty() && self.respond_to_controls(job, None)? {
+                if job.goal_paused() {
+                    return Ok(directions::stopped());
+                }
+                continue;
             }
             if job.checkpoint.is_empty() || job.awaiting_permission() || job.awaiting_answer() {
                 job.check_leases(self.chat, self.model)?;
@@ -229,9 +248,8 @@ impl TurnRunner<'_> {
                 let Some(step) = job
                     .resolve_permission(
                         permissions::Authorization::Decision(choice),
-                        self.model,
-                        self.reader,
-                        self.chat,
+                        self,
+                        cancel.clone(),
                     )
                     .await?
                 else {
@@ -407,10 +425,21 @@ impl TurnRunner<'_> {
             let stream = |event| gated.emit(event, self.events);
             let sink: &super::Sink = match agent {
                 None => self.events,
-                Some(run) if run.plan_only => &quiet,
+                Some(run) if run.plan_only || run.next_operation().is_some() => &quiet,
                 Some(run) if run.interactive.is_some() && !run.wechat_draft => &stream,
                 _ => &quiet,
             };
+            if self.durable
+                && job.can_steer()
+                && job.checkpoint.is_empty()
+                && mode == HistoryMode::Messages
+                && !driver.capabilities().collect_reply
+            {
+                let mut live = job.clone();
+                live.checkpoint = super::jobs::LIVE_STREAM.into();
+                self.chat.record_job(self.thread, &live, true)?;
+                (self.events)(Event::Running(job.view.conversation_id.clone()))?;
+            }
             let mut out = driver.run(exchange, cancel.clone(), sink).await?;
             if delegated.is_some()
                 && mode == HistoryMode::ProviderSession
@@ -456,6 +485,14 @@ impl TurnRunner<'_> {
                 // Provider forms can never request local approval or free text.
                 form.permission = None;
                 form.clarification = false;
+            }
+            if matches!(out.state, Finish::Complete | Finish::Length)
+                && self.respond_to_controls(job, Some(&out))?
+            {
+                if job.goal_paused() {
+                    return Ok(directions::stopped());
+                }
+                continue;
             }
             let Some(run) = job.agent.as_mut() else {
                 return Ok(out);
@@ -624,6 +661,26 @@ impl TurnRunner<'_> {
             }
             let next = action(&out.answer);
             if matches!(next, Action::Answer) {
+                if let Some(reason) = run.next_required() {
+                    if out.state == Finish::Complete {
+                        if let Some(step) =
+                            run.recover(out.cursor.clone(), &job.view.text, &reason)?
+                        {
+                            job.checkpoint.clear();
+                            job.view.interaction = None;
+                            self.chat.record_job(self.thread, job, self.durable)?;
+                            (self.events)(Event::Step(Box::new(step)))?;
+                            (self.events)(Event::Submitted(job.view.conversation_id.clone()))?;
+                            continue;
+                        }
+                    }
+                    out.answer = format!(
+                        "任务尚未完成。{reason}已保留本轮的查阅和办理记录，未确认的操作没有执行。"
+                    );
+                    out.documents.clear();
+                    out.suggestions.clear();
+                    return Ok(out);
+                }
                 if out.state != Finish::Complete {
                     return Ok(out);
                 }
@@ -798,12 +855,7 @@ impl TurnRunner<'_> {
                         };
                         if let Some(authorization) = approval {
                             let Some(step) = job
-                                .resolve_permission(
-                                    authorization,
-                                    self.model,
-                                    self.reader,
-                                    self.chat,
-                                )
+                                .resolve_permission(authorization, self, cancel.clone())
                                 .await?
                             else {
                                 return job.permission_prompt();
@@ -815,21 +867,11 @@ impl TurnRunner<'_> {
                         }
                         return job.permission_prompt();
                     }
-                    permissions::Plan::Draft(mut step) => {
-                        if let Some(task) = run.local_task(tool, &self.chat.extensions) {
-                            self.execute_local(
-                                task,
-                                job.tool_owner.as_deref(),
-                                &job.scope,
-                                &mut step,
-                                cancel.clone(),
-                            )
-                            .await?;
-                            if *cancel.borrow() {
-                                self.chat
-                                    .finish_job(&job.view.conversation_id, &job.view.request_id)?;
-                                continue;
-                            }
+                    permissions::Plan::Draft(step) => {
+                        if let (Some(context), Some(receipt)) =
+                            (job.contexts.last_mut(), &step.receipt)
+                        {
+                            context.action = Some(format!("{}@1:review", receipt.tool));
                         }
                         out.answer = step.detail.clone();
                         out.documents.clear();
@@ -907,7 +949,11 @@ pub struct Observation {
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Run {
     #[serde(default)]
+    recovery_rounds: u8,
+    #[serde(default)]
     pub plan_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) goal: Option<super::controls::Goal>,
     #[serde(default)]
     pub auto_local: bool,
     #[serde(default)]
@@ -1042,6 +1088,8 @@ impl Run {
             PROMPT_PREFIX.as_str()
         };
         Self {
+            goal: None,
+            recovery_rounds: 0,
             plan_only: false,
             auto_local: false,
             allow_case_reads: true,
@@ -1086,7 +1134,17 @@ impl Run {
     pub fn at_limit(&self) -> bool {
         // Progress snapshots do not consume a read, clarification or draft step.
         // Duplicate plans count against the ordinary limit to prevent loops.
-        self.steps.len() >= MAX_STEPS + self.plan_count().min(progress::MAX_UPDATES)
+        let actions = if self.latest_plan().is_some()
+            || self
+                .steps
+                .iter()
+                .any(|s| s.receipt.as_ref().is_some_and(|r| r.follow_up.is_some()))
+        {
+            24
+        } else {
+            MAX_STEPS
+        };
+        self.steps.len() >= actions + self.plan_count().min(progress::MAX_UPDATES)
     }
     pub fn advance(
         &mut self,
@@ -1107,7 +1165,12 @@ impl Run {
         };
         let observation = match action {
             Action::Call(tool) if !self.calls.contains(&tool) => {
-                let observed = reader.observe(case, &tool, &self.materials)?;
+                let mut observed = reader.observe(case, &tool, &self.materials)?;
+                if let Some(policy) = self.grants().policy(&tool) {
+                    observed
+                        .step
+                        .record(policy.name, goal::State::Observed, None);
+                }
                 self.calls.push(tool);
                 observed
             }
@@ -1150,14 +1213,14 @@ impl Run {
         let direction = if self.at_limit() {
             "本轮案笺工具查阅已结束。请继续完成原任务，根据实际读到的材料回答，并注明仍缺的信息。"
         } else {
-            "请继续完成原任务。需要更多本案材料时可再次请求案笺工具。"
+            "请继续完成原任务。可调用本轮已登记的工具。草稿、计划、预览不能代替实际保存。"
         };
         // Each messages-mode exchange also works with stateless model services.
         // User and previous tool messages are supplied through the driver history.
         self.input = Question {
             question: format!(
                 "{direction}\n用户原问题：{}\n本机工具返回的数据（JSON 字符串）\n{}",
-                original.chars().take(1300).collect::<String>(),
+                self.continuing_objective(original),
                 serde_json::to_string(&data).map_err(|_| err("research_protocol_invalid"))?
             ),
             files: vec![],

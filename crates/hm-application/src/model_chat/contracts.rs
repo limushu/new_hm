@@ -122,6 +122,10 @@ pub struct Input {
     pub connection: String,
     pub case_id: String,
     pub request_id: String,
+    #[serde(default)]
+    pub queue_revision: Option<String>,
+    #[serde(default)]
+    pub goal: Option<String>,
     /// Collect an earlier request without a second provider submission.
     pub collect_request_id: Option<String>,
     #[serde(default)]
@@ -281,6 +285,7 @@ pub struct Reply {
 #[serde(tag = "type", content = "text", rename_all = "lowercase")]
 pub enum Event {
     Ready,
+    Running(String),
     Submitted(String),
     Delta(String),
     Step(Box<super::agent::Step>),

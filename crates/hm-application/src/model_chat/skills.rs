@@ -34,12 +34,9 @@ pub(super) fn initialize(db: &Connection) -> rusqlite::Result<()> {
         id TEXT NOT NULL, version INTEGER NOT NULL, origin TEXT NOT NULL,
         PRIMARY KEY(id,version),
         FOREIGN KEY(id,version) REFERENCES assistant_skill_versions(id,version) ON DELETE CASCADE);
-        CREATE TABLE IF NOT EXISTS assistant_skill_assets(
-        id TEXT NOT NULL REFERENCES assistant_skills ON DELETE CASCADE,
-        resource_id TEXT PRIMARY KEY,name TEXT NOT NULL,origin TEXT NOT NULL,category TEXT NOT NULL,
-        digest TEXT NOT NULL,content BLOB NOT NULL, enabled INTEGER NOT NULL,
-        UNIQUE(id,digest));",
-    )
+        ",
+    )?;
+    super::resources::initialize(db)
 }
 
 struct Author;
@@ -57,7 +54,7 @@ impl Capability for Author {
         "起草技能"
     }
     fn offer(&self, _: &Context<'_>) -> DriverResult<Option<Offer>> {
-        Ok(Some(Offer { guidance: r#"只用于纯方法。用户要求先查找、整理、绑定真实资料时，须先使用对应的资源工具，不得用此动作代替。用户想提炼或保存 Skill 时，去掉具体案情、路径和身份信息，保留方法和参数。用户指定仅手动使用时在 input 加 manualOnly 为 true。必要时先询问。起草时只输出 {"tool":"extension","name":"skill.draft","input":{"name":"名称","description":"用途和适用条件","inputs":"待填参数","instructions":"操作步骤与限制","outcome":"交付和检查标准","dependencies":[]}}。用户在本机审核后保存。技能只能提供指引，不能授权。"#.into(),
+        Ok(Some(Offer { guidance: r#"起草可复用 Skill。需绑定真实资料时先调用资源准备工具。剔除案情、路径和身份，保留方法和参数。仅限手动时加 manualOnly 为 true。只输出 {"tool":"extension","name":"skill.draft","input":{"name":"名称","description":"用途和适用条件","inputs":"待填参数","instructions":"操作步骤与限制","outcome":"交付和检查标准","dependencies":[]}}。用户在本机审核后保存。技能只能提供指引，不能授权。"#.into(),
             ..Default::default()
         }))
     }
@@ -146,7 +143,7 @@ impl Capability for Load {
             step: entry.receipt(ctx.available, Invocation::Approved),
             text:format!("已选技能方法，仅按用户本次目标使用。依赖只表示需要的工具，未获准的操作必须另行申请。未提供的事实不得用旧案代填。\n{value}"),
             materials: vec![],
-            handles: vec![],
+            handles: entry.resources.map(|_| super::resources::method_handles(&entry.base)).unwrap_or_default(),
         })
     }
 }
@@ -323,7 +320,12 @@ impl Entry {
     }
     fn guidance(&self, available: &[&str]) -> DriverResult<String> {
         Ok(format!(
-            "{}{}",
+            "{}{}{}",
+            if self.resources.is_some() {
+                "此方法已关联资料库。需要底本时先用 resource.read 查阅，结合本案核实的事实起草副本时用 resource.compose。不得用旧案信息补缺。\n"
+            } else {
+                ""
+            },
             serde_json::to_string(&self.draft).map_err(storage)?,
             self.missing(available)
         ))
@@ -351,7 +353,7 @@ impl Entry {
         }
     }
 }
-fn personal_scope(case: &str) -> &str {
+pub(super) fn personal_scope(case: &str) -> &str {
     if case == Uuid::nil().to_string() {
         ""
     } else {
@@ -369,7 +371,7 @@ fn entries(
 ) -> DriverResult<Vec<Entry>> {
     let mut q = db
         .prepare(
-            "SELECT s.id,s.revision,s.scope,s.enabled,v.version,v.digest,v.body,i.origin,(SELECT NULLIF(count(*),0) FROM assistant_skill_assets a WHERE a.id=s.id)
+            "SELECT s.id,s.revision,s.scope,s.enabled,v.version,v.digest,v.body,i.origin,(SELECT NULLIF(count(*),0) FROM assistant_skill_libraries l JOIN assistant_skill_assets a ON a.id=l.library WHERE l.skill=s.id)
           FROM assistant_skills s JOIN assistant_skill_versions v ON v.id=s.id
           LEFT JOIN assistant_skill_sources i ON v.id=i.id AND v.version=i.version
           WHERE s.owner=?1 AND s.scope IN ('',?2)
@@ -424,17 +426,47 @@ fn entries(
     .collect()
 }
 
+fn store_version(tx: &Connection, id: &str, version: u32, draft: &Draft) -> DriverResult<()> {
+    let body = serde_json::to_string(draft).map_err(storage)?;
+    let digest = format!("{:x}", Sha256::digest(body.as_bytes()));
+    tx.execute(
+        "INSERT INTO assistant_skill_versions VALUES(?,?,?,?)",
+        params![id, version, digest, body],
+    )
+    .map_err(storage)?;
+    Ok(())
+}
+
+pub(super) fn insert_method(
+    tx: &Connection,
+    owner: &str,
+    scope: &str,
+    enabled: bool,
+    draft: &Draft,
+) -> DriverResult<Base> {
+    draft.validate()?;
+    let base = Base {
+        id: Uuid::new_v4().to_string(),
+        revision: Uuid::new_v4().to_string(),
+    };
+    tx.execute(
+        "INSERT INTO assistant_skills VALUES(?,?,?,1,?,?,?)",
+        params![
+            base.id,
+            owner,
+            scope,
+            enabled,
+            base.revision,
+            chrono::Utc::now().timestamp_millis()
+        ],
+    )
+    .map_err(storage)?;
+    store_version(tx, &base.id, 1, draft)?;
+    Ok(base)
+}
+
 impl HistoryStore {
     pub fn skills(&self, owner: &str, case: &str, action: Action) -> DriverResult<Vec<Entry>> {
-        self.save_bundle(owner, case, action, None)
-    }
-    pub(super) fn save_bundle(
-        &self,
-        owner: &str,
-        case: &str,
-        action: Action,
-        bundle: Option<&super::resources::Bundle>,
-    ) -> DriverResult<Vec<Entry>> {
         if owner.is_empty() || Uuid::parse_str(case).is_err() {
             return Err(err("permission_denied"));
         }
@@ -473,42 +505,19 @@ impl HistoryStore {
                     return Err(err("agent_skill_invalid"));
                 }
                 let scope = if personal { "" } else { case };
-                if let Some(batch) = bundle {
-                    if let Some(id) = batch.current(&tx, owner, scope)? {
-                        batch.append(&tx, &id)?;
-                        let result = entries(&tx, owner, case, None)?;
-                        tx.commit().map_err(storage)?;
-                        return Ok(result);
-                    }
-                }
                 let (id, version) = if let Some(base) = base {
                     let (original, current) = check(&base)?;
-                    if original != scope || source.is_some() && tx.query_row("SELECT EXISTS(SELECT 1 FROM assistant_skill_assets WHERE id=?)",[&base.id],|r|r.get::<_,bool>(0)).map_err(storage)? {
+                    if original != scope || source.is_some() && tx.query_row("SELECT EXISTS(SELECT 1 FROM assistant_skill_libraries WHERE skill=?)",[&base.id],|r|r.get::<_,bool>(0)).map_err(storage)? {
                         return Err(changed());
                     }
                     let next = current.checked_add(1).ok_or_else(changed)?;
                     tx.execute("UPDATE assistant_skills SET current=?,enabled=?,revision=?,updated=? WHERE id=?",
                         params![next,enabled,revision,now,base.id]).map_err(storage)?;
+                    store_version(&tx, &base.id, next, &draft)?;
                     (base.id, next)
                 } else {
-                    let id = bundle.map_or_else(|| Uuid::new_v4().to_string(), |b| b.id.clone());
-                    tx.execute(
-                        "INSERT INTO assistant_skills VALUES(?,?,?,1,?,?,?)",
-                        params![id, owner, scope, enabled, revision, now],
-                    )
-                    .map_err(storage)?;
-                    (id, 1)
+                    (insert_method(&tx, owner, scope, enabled, &draft)?.id, 1)
                 };
-                if let Some(batch) = bundle {
-                    batch.append(&tx, &id)?;
-                }
-                let body = serde_json::to_string(&draft).map_err(storage)?;
-                let digest = format!("{:x}", Sha256::digest(body.as_bytes()));
-                tx.execute(
-                    "INSERT INTO assistant_skill_versions VALUES(?,?,?,?)",
-                    params![id, version, digest, body],
-                )
-                .map_err(storage)?;
                 if let Some(origin) = &source {
                     tx.execute(
                         "INSERT INTO assistant_skill_sources VALUES(?,?,?)",
@@ -553,7 +562,7 @@ impl HistoryStore {
         let mut q = db.prepare(
             "SELECT s.id,v.version,json_extract(v.body,'$.name'),json_extract(v.body,'$.description'),
                     s.revision,s.scope='',coalesce(json_extract(v.body,'$.manualOnly'),0),
-                    (SELECT NULLIF(count(*),0) FROM assistant_skill_assets a WHERE a.id=s.id)
+                    (SELECT NULLIF(count(*),0) FROM assistant_skill_libraries l JOIN assistant_skill_assets a ON a.id=l.library WHERE l.skill=s.id)
              FROM assistant_skills s JOIN assistant_skill_versions v ON s.id=v.id AND s.current=v.version
              WHERE s.owner=?1 AND s.scope IN ('',?2) AND s.enabled=1 ORDER BY s.updated DESC,s.id"
         ).map_err(storage)?;

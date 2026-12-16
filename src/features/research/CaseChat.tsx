@@ -41,6 +41,8 @@ import { asksForCaseRegister, wechatIntent } from './chatToolIntent';
 import WechatDraft from './WechatDraft';
 import AssistantMark from '../../components/AssistantMark';
 import { useAction } from '../../components/useAction';
+import { useSessionControls } from './useSessionControls';
+import SessionDock from './SessionDock';
 import { useModelConversation } from './useModelConversation';
 import {
   caseContext,
@@ -75,6 +77,7 @@ import ComposerModelPicker, { type ServiceOption } from './ComposerModelPicker';
 import { useContextBudget } from './ContextMeter';
 import CaseInspector from './CaseInspector';
 import CaseNotes, { type NoteStart } from './CaseNotes';
+import CompositionReview from './CompositionReview';
 import ResourceLibrary, { ResourceAction } from './ResourceLibrary';
 import SkillLibrary from './SkillLibrary';
 import ToolPermissions from './ToolPermissions';
@@ -173,7 +176,11 @@ export default function CaseChat({
     setMode(next);
   }
   const [permissionPanel, setPermissionPanel] = useState(false);
-  const [resource, setResource] = useState<{ intent: ResourceIntent; request?: string }>();
+  const [resource, setResource] = useState<{
+    intent: ResourceIntent;
+    request?: string;
+    draft?: SkillDraft;
+  }>();
   const [skillPanel, setSkillPanel] = useState<SkillDraft | true>();
   const [notePanel, setNotePanel] = useState<NoteStart | true>();
   const [contextRevision, refreshContext] = useState(0);
@@ -421,6 +428,51 @@ export default function CaseChat({
   useEffect(() => {
     setMode('ask');
   }, [caseId, service.id, service.profile, chat.activeModel, navigation?.sessionId]);
+  const controls = useSessionControls({
+    caseId,
+    session: chat.handle,
+    request: chat.requestId,
+    ready:
+      status === 'ready' &&
+      !uncertain &&
+      !a.busy &&
+      !editing &&
+      !chat.opening &&
+      !chat.paused &&
+      !chat.turnIssue &&
+      !reasking,
+    busy: !!pending || chat.awaitingReply,
+    visible,
+    refreshKey: turns.length + '-' + chat.steps.length,
+    send: chat.sendQueued,
+    error: setError,
+  });
+  const goalCommand = /^[／/](?:goal|目标)(?:\s+|$)/iu;
+  const goalText = goalCommand.test(question)
+    ? question.replace(goalCommand, '').trim()
+    : undefined;
+  async function sendGoal() {
+    if (
+      !goalText ||
+      goalText.length > 4000 ||
+      mode === 'plan' ||
+      researchProvider ||
+      reviewId ||
+      editId
+    ) {
+      throw Error('请在普通会话中写下 1 到 4000 字的目标，关闭仅拟计划、原件操作和专项研究。');
+    }
+    if (
+      chat.handle &&
+      !(await controls.change({
+        action: 'set_goal',
+        text: goalText,
+        revision: controls.panel?.goal?.revision,
+      }))
+    )
+      return;
+    await chat.startGoal(goalText, !chat.handle);
+  }
   const skillLocked = a.busy || editing || chat.opening || !!pending || !!uncertain;
   const lastFocus = useRef(0);
   useEffect(() => {
@@ -869,16 +921,19 @@ export default function CaseChat({
         <ResourceLibrary
           intent={resource.intent}
           request={resource.request}
+          draft={resource.draft}
+          refresh={() => refreshContext((n) => n + 1)}
           caseId={caseId}
           caseTitle={work?.item.title}
           cases={navigation?.cases}
           save={work?.save ?? saveMaterial}
           close={() => setResource(undefined)}
-          changed={(saved) => {
+          changed={(saved, attached) => {
             refreshContext((n) => n + 1);
-            if (resource.request) {
+            if (resource.request && attached) {
               const receipt = JSON.stringify({
                 ...saved.base,
+                skill: saved.skill,
                 personal: saved.personal,
                 count: saved.count,
               });
@@ -1156,9 +1211,44 @@ export default function CaseChat({
                             />
                           );
                         })}
+                      {work &&
+                        storedTurn(t) &&
+                        t.requestId &&
+                        t.steps?.map(
+                          (step, idx) =>
+                            step.composition && (
+                              <CompositionReview
+                                key={'composition-' + idx}
+                                proposal={step.composition}
+                                caseId={caseId}
+                                caseTitle={work.item.title}
+                                request={t.requestId!}
+                                disabled={skillLocked || planOnly}
+                                open={openMaterial}
+                                save={work.save}
+                                material={t.receipts?.composition_receipt}
+                                saved={(material) =>
+                                  chat.replace(
+                                    turns.map((row) =>
+                                      row.requestId === t.requestId
+                                        ? {
+                                            ...row,
+                                            receipts: {
+                                              ...row.receipts,
+                                              composition_receipt: material,
+                                            },
+                                          }
+                                        : row,
+                                    ),
+                                  )
+                                }
+                              />
+                            ),
+                        )}
                       {t.steps?.map(
                         (step, idx) =>
-                          step.resource && (
+                          step.resource &&
+                          !t.steps?.some((s) => s.composition) && (
                             <ResourceAction
                               key={'resource-' + idx}
                               intent={step.resource}
@@ -1167,6 +1257,10 @@ export default function CaseChat({
                               open={(intent) =>
                                 setResource({
                                   intent,
+                                  draft:
+                                    step.receipt?.followUp === 'skill.draft'
+                                      ? t.steps?.find((s) => s.skill)?.skill
+                                      : undefined,
                                   request: storedTurn(t) ? t.requestId : undefined,
                                 })
                               }
@@ -1175,7 +1269,12 @@ export default function CaseChat({
                       )}
                       {t.steps?.map(
                         (step, idx) =>
-                          step.skill && (
+                          step.skill &&
+                          !t.steps?.some(
+                            (s) =>
+                              s.receipt?.followUp === 'skill.draft' &&
+                              s.resource?.action === 'collect',
+                          ) && (
                             <button
                               type="button"
                               className="ca-skill-review"
@@ -1570,6 +1669,16 @@ export default function CaseChat({
             )}
           </div>
           <footer className="ca-dock">
+            <SessionDock
+              key={chat.handle ?? 'new'}
+              control={controls}
+              restore={!question.trim() ? fillComposer : undefined}
+              resume={
+                !pending && chat.paused && collect && !chat.interaction
+                  ? () => void a.run(collect)
+                  : undefined
+              }
+            />
             {reasking && !pending && !uncertain && (
               <div className="ca-reask">
                 <span>
@@ -1723,6 +1832,15 @@ export default function CaseChat({
                 followup={!!turns.length}
                 pending={!!pending || chat.awaitingReply}
                 stopping={stopping}
+                buffering={controls.updating}
+                enqueue={
+                  chat.requestId && chat.handle && !chat.interaction && !reasking
+                    ? async (mode, text) => {
+                        if (await controls.add(mode, text))
+                          setQuestion((value) => (value === text ? '' : value));
+                      }
+                    : undefined
+                }
                 canSend={
                   status === 'ready' &&
                   !uncertain &&
@@ -1732,6 +1850,10 @@ export default function CaseChat({
                   !!question.trim()
                 }
                 send={() => {
+                  if (goalText !== undefined) {
+                    void a.run(sendGoal);
+                    return;
+                  }
                   if (!planOnly && !workspaceRead && asksForCaseRegister(question)) {
                     if (mode === 'auto' && !work) void a.run(() => send(undefined, true));
                     else setConfirmRegister(true);

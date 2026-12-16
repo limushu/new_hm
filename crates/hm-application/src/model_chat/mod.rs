@@ -5,6 +5,7 @@ pub mod attachments;
 pub mod case_tools;
 pub mod context;
 mod contracts;
+pub mod controls;
 mod digest_skill;
 pub mod documents;
 pub mod excerpt;
@@ -534,7 +535,7 @@ impl ModelChat {
         } else {
             memory::Snapshot::default()
         };
-        let discovery = if incoming.interactive && existing_job.is_none() {
+        let mut discovery = if incoming.interactive && existing_job.is_none() {
             self.extensions.discover_for(
                 self.history()?,
                 incoming
@@ -548,7 +549,7 @@ impl ModelChat {
         } else {
             Default::default()
         };
-        let selected_skill = match incoming.skill.as_ref() {
+        let mut selected_skill = match incoming.skill.as_ref() {
             Some(skill) if incoming.interactive && existing_job.is_none() => Some(
                 self.history()?.selected_skill(
                     incoming
@@ -600,23 +601,14 @@ impl ModelChat {
             }
             _ => String::new(),
         };
-        let mut local_review = if ordinary
-            && incoming.interactive
-            && !incoming.plan_only
-            && incoming.local_files.is_empty()
-            && incoming.input.files.is_empty()
-        {
-            selected_skill
-                .as_ref()
-                .and_then(|(_, step)| step.resource.as_ref().map(|_| step.clone()))
-        } else {
-            None
-        };
         if let Some(resources::Intent::Browse {
             base,
             query: filter,
-        }) = local_review.as_mut().and_then(|s| s.resource.as_mut())
+        }) = selected_skill
+            .as_mut()
+            .and_then(|(_, s)| s.resource.as_mut())
         {
+            discovery.retain_handles(resources::method_handles(base))?;
             *filter = self.resource_filter(
                 incoming
                     .tool_owner
@@ -647,6 +639,31 @@ impl ModelChat {
             .with_status(status)
             .with_transfer(Some(&thread), cap.history)
         });
+        let goal = if ordinary && incoming.interactive && !incoming.plan_only {
+            let owner = incoming
+                .tool_owner
+                .as_deref()
+                .ok_or_else(|| err("sync_account_changed"))?;
+            let existing = if incoming.conversation_id.is_some() {
+                self.history()?.current_goal(&id, owner)?
+            } else {
+                None
+            };
+            if let Some(text) = incoming.goal.as_deref() {
+                if existing.is_some()
+                    || incoming.display.as_ref().is_none_or(|d| d.question != text)
+                {
+                    return Err(err("agent_control_changed"));
+                }
+                Some(controls::Goal::initial(text)?)
+            } else {
+                existing.filter(|g| g.phase == controls::Phase::Active)
+            }
+        } else if incoming.goal.is_some() {
+            return Err(err("agent_control_invalid"));
+        } else {
+            None
+        };
         let mut job = existing_job.unwrap_or_else(|| jobs::Job {
             contexts: vec![],
             notes,
@@ -672,6 +689,10 @@ impl ModelChat {
                 run.allow_case_reads = incoming.case_agent;
                 if incoming.interactive {
                     run.enable_interactive(&incoming.input, discovery, destination);
+                    if let Some(goal) = goal {
+                        run.input.question.insert_str(0, &goal.guidance());
+                        run.goal = Some(goal);
+                    }
                     run.auto_local = incoming.auto_local
                         && ordinary
                         && !incoming.plan_only
@@ -727,38 +748,18 @@ impl ModelChat {
             events,
             reader,
         };
-        let local_only = local_review.is_some();
-        let result = if let Some(mut step) = local_review {
-            if step.skill_use.is_some() {
-                step.detail = "请核对要使用的底本和新文件名。确认后将副本存入案件材料。".into();
-            }
-            let answer = step.detail.clone();
-            let run = job
-                .agent
-                .as_mut()
-                .ok_or_else(|| err("agent_skill_unavailable"))?;
-            if step.skill_use.is_some() {
-                run.steps.pop();
-            }
-            run.steps.push(step.clone());
-            events(Event::Step(Box::new(step)))?;
-            Ok(Outcome {
-                state: Finish::Complete,
-                answer,
-                cursor: thread.cursor.clone(),
-                usage: None,
-                documents: vec![],
-                interaction: None,
-                suggestions: vec![],
-            })
-        } else {
-            runner
-                .drive(&mut job, incoming.decision.as_ref(), rx, instructions)
-                .await
-        };
+        let result = runner
+            .drive(&mut job, incoming.decision.as_ref(), rx, instructions)
+            .await;
         let out = match result {
             Ok(o) => o,
             Err(e) => {
+                if !cap.collect_reply
+                    && cap.history == HistoryMode::Messages
+                    && incoming.display.is_some()
+                {
+                    self.forget_stopped_stream(&job)?;
+                }
                 if matches!(
                     e.code.as_str(),
                     "model_delivery_absent"
@@ -777,6 +778,12 @@ impl ModelChat {
             }
         };
         if out.state == Finish::Stopped {
+            if !cap.collect_reply
+                && cap.history == HistoryMode::Messages
+                && incoming.display.is_some()
+            {
+                self.forget_stopped_stream(&job)?;
+            }
             if cap.history == HistoryMode::ProviderSession && !cap.collect_reply {
                 self.lock()?.threads.remove(&id);
             }
@@ -815,8 +822,7 @@ impl ModelChat {
         }
         if out.answer.trim().is_empty()
             || out.answer.len() > 512 * 1024
-            || (!local_only
-                && cap.history == HistoryMode::ProviderSession
+            || (cap.history == HistoryMode::ProviderSession
                 && out.cursor.as_deref().is_none_or(str::is_empty))
         {
             return Err(err("research_protocol_invalid"));
@@ -827,15 +833,11 @@ impl ModelChat {
             .and_then(|r| r.cursor.clone())
             .or_else(|| out.cursor.clone());
         let output_origin = report.and_then(|r| r.origin.clone());
-        let submitted = if local_only {
-            String::new()
-        } else {
-            report.map(|r| r.submitted.clone()).unwrap_or_else(|| {
-                job.primary_input(job.contexts.last().is_some_and(|step| step.notes.bytes > 0))
-                    .into_owned()
-                    .question
-            })
-        };
+        let submitted = report.map(|r| r.submitted.clone()).unwrap_or_else(|| {
+            job.primary_input(job.contexts.last().is_some_and(|step| step.notes.bytes > 0))
+                .into_owned()
+                .question
+        });
         if cap.history == HistoryMode::Messages {
             // Preserve the user's answers in the same model's history. The
             // displayed question and cross-service handoff remain unchanged.
@@ -849,16 +851,15 @@ impl ModelChat {
             detail: format!("{} · {}", choice.prompt, choice.selected.join("、")),
             ..Default::default()
         }));
-        let local_resource = steps.iter().any(|s| s.resource.is_some());
-        if !local_only && cap.history == HistoryMode::ProviderSession {
+        if cap.history == HistoryMode::ProviderSession {
             thread.past.clear();
         }
         thread.cursor = out.cursor;
-        if !local_only {
-            thread.last_usage = out.usage;
-            thread.last_steps = job.contexts;
-        }
-        if !local_only && !local_resource && cap.history == HistoryMode::Messages {
+        thread.last_usage = out.usage;
+        thread.last_steps = job.contexts;
+        // Local steps can include paths, previews and drafts that were never sent.
+        // Keep only the original submitted input and the response in model history.
+        if cap.history == HistoryMode::Messages {
             thread.past.push(Past {
                 input: incoming.input,
                 answer: out.answer.clone(),

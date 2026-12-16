@@ -19,9 +19,12 @@ import {
   modelChat,
   type ResourceIntent,
   type ResourceResult,
+  type SkillDraft,
+  type ResourceCollection,
   type StoredResource,
 } from '../../services/modelChat';
 import { generalChatId, type AssistantNavigation } from './caseAssistant';
+import { SkillFields, parseDependencies } from './SkillFields';
 import './resources.css';
 
 export function ResourceAction({
@@ -97,7 +100,9 @@ type Props = {
   cases?: AssistantNavigation['cases'];
   close: () => void;
   open: (caseId: string, id: string) => void;
-  changed: (result: Saved) => void;
+  changed: (result: Saved, attached: boolean) => void;
+  draft?: SkillDraft;
+  refresh: () => void;
 };
 export default function ResourceLibrary(p: Props) {
   const [current, openLibrary] = useState(p.intent);
@@ -236,13 +241,22 @@ export default function ResourceLibrary(p: Props) {
           )}
         </div>
       ) : current.action === 'browse' ? (
-        <Shelf caseId={p.caseId} intent={current} choose={setCreate} />
+        <Shelf
+          caseId={p.caseId}
+          intent={current}
+          choose={setCreate}
+          updated={(base) => {
+            openLibrary({ ...current, base });
+            p.refresh();
+          }}
+        />
       ) : (
         <Collection
           caseId={p.caseId}
           intent={current}
           changed={p.changed}
           request={p.request}
+          draft={p.draft}
           writing={setWriting}
           openLibrary={openLibrary}
         />
@@ -270,6 +284,7 @@ function Filter({ query, change }: { query: string; change: (s: string) => void 
   );
 }
 function Collection({
+  draft: proposed,
   request,
   caseId,
   intent,
@@ -281,10 +296,22 @@ function Collection({
   request?: string;
   intent: Extract<ResourceIntent, { action: 'collect' }>;
   writing: (v: boolean) => void;
-  changed: (result: Saved) => void;
+  changed: Props['changed'];
+  draft?: SkillDraft;
   openLibrary: (v: Browse) => void;
 }) {
   const general = caseId === generalChatId;
+  const [catalog, setCatalog] = useState<ResourceCollection[]>([]);
+  const [target, setTarget] = useState('');
+  const [title, setTitle] = useState(
+    proposed?.name || intent.location?.split(/[\\/]/).filter(Boolean).at(-1) || '本机资料',
+  );
+  const [draft, setDraft] = useState(proposed);
+  const [dependencies, setDependencies] = useState(proposed?.dependencies.join(', ') || '');
+  const [include, setInclude] = useState(!!proposed);
+  const [confirmed, setConfirmed] = useState(false);
+  const [collect, setCollect] = useState(!intent.inventory);
+  const [attached, setAttached] = useState(false);
   const [location, setLocation] = useState(intent.location || '');
   const [personal, setPersonal] = useState(general);
   const [query, setQuery] = useState('');
@@ -312,6 +339,14 @@ function Collection({
   }
   useEffect(() => {
     let live = true;
+    void modelChat.resources(caseId, { action: 'collections' }).then(
+      (r) => {
+        if (live && r.kind === 'collections') setCatalog(r.rows);
+      },
+      (e) => {
+        if (live) setError(errorMessage(e));
+      },
+    );
     if (intent.session) {
       setBusy('正在打开结果…');
       modelChat
@@ -367,21 +402,49 @@ function Collection({
       setBusy('');
     }
   }
+  const available = catalog.filter((row) => row.personal === personal);
+  const selected = available.find((row) => row.base.id === target);
+  const canSave =
+    !busy &&
+    keys.length > 0 &&
+    keys.length <= 200 &&
+    (target ? !!selected : !!title.trim()) &&
+    (!include ||
+      (draft?.name.trim() && draft.description.trim() && draft.instructions.trim() && confirmed));
   async function save() {
+    if (!canSave) return;
     writing(true);
     setBusy('正在校验并保存…');
     setError('');
     try {
       const result = await modelChat.resources(caseId, {
         action: 'save',
-        request,
+        title: selected?.title || title.trim(),
+        library: selected?.base,
+        draft:
+          include && draft
+            ? { ...draft, dependencies: parseDependencies(dependencies) }
+            : undefined,
+        request: session.current === intent.session ? request : undefined,
         session: session.current,
         keys,
         personal,
       });
       if (result.kind === 'saved') {
         setSaved(result);
-        changed(result);
+        const linked = !!request && session.current === intent.session;
+        setAttached(linked);
+        changed(result, linked);
+        setCatalog((rows) => [
+          {
+            base: result.base,
+            personal,
+            title: selected?.title || title.trim(),
+            count: result.count,
+            skills: [],
+          },
+          ...rows.filter((r) => r.base.id !== result.base.id),
+        ]);
       }
     } catch (e) {
       setError(errorMessage(e));
@@ -397,16 +460,25 @@ function Collection({
           <Check size={16} /> 已新增 {saved.added} 份，{saved.personal ? '个人' : '本案'}资料库共{' '}
           {saved.count} 份
         </strong>
-        <span>「按模板创建文件」可检索这些底本。下次输入 / 选择技能，或直接描述要创建的文件。</span>
+        <span>
+          {saved.skill
+            ? '已关联技能「' + draft?.name + '」。下次在对话框输入 / 可选用。'
+            : '可在技能库中将这些资料关联到一个或多个技能。'}
+        </span>
         <div className="ca-resource-row">
-          <Button
-            onClick={() => {
-              setSaved(undefined);
-              setKeys([]);
-            }}
-          >
-            继续整理
-          </Button>
+          {!attached && (
+            <Button
+              onClick={() => {
+                setTarget(saved.base.id);
+                setInclude(false);
+                setConfirmed(false);
+                setSaved(undefined);
+                setKeys([]);
+              }}
+            >
+              继续整理
+            </Button>
+          )}
           <Button
             variant="primary"
             icon={BookOpen}
@@ -508,7 +580,7 @@ function Collection({
                 setLimit(60);
               }}
             />
-            {!filter && !intent.inventory && (
+            {!filter && collect && (
               <Button
                 variant="ghost"
                 onClick={() => {
@@ -520,7 +592,7 @@ function Collection({
               </Button>
             )}
           </div>
-          {!intent.inventory && usable.length > 0 && (
+          {collect && usable.length > 0 && (
             <div className="ca-resource-head">
               <button
                 type="button"
@@ -542,7 +614,7 @@ function Collection({
           <div className="ca-result-list">
             {visible.map((r) => (
               <div key={r.key} className="ca-result-row">
-                {!intent.inventory && (
+                {collect && (
                   <input
                     type="checkbox"
                     aria-label={'选择 ' + r.name}
@@ -573,13 +645,108 @@ function Collection({
               </Button>
             )}
           </div>
-          {intent.inventory ? (
-            <small>点文件名查看正文。以上为本机盘点结果，未保存文件。</small>
+          {!collect ? (
+            <div className="ca-resource-row">
+              <small>点文件名查看正文。尚未保存任何资料。</small>
+              <Button disabled={!!busy} onClick={() => setCollect(true)}>
+                选择文件入库
+              </Button>
+            </div>
           ) : (
             <>
               <small>
                 点击文件名预览。只保存勾选文件的完整副本，可能含旧案信息和批注。待转换资料仅留存。
               </small>
+              <div className="ca-library-options">
+                {available.length > 0 && (
+                  <label>
+                    存入资料库
+                    <Select
+                      aria-label="存入资料库"
+                      value={target}
+                      onValueChange={(value) => {
+                        setTarget(value);
+                        setConfirmed(false);
+                      }}
+                      disabled={!!busy}
+                    >
+                      <option value="">新建资料库</option>
+                      {available.map((r) => (
+                        <option value={r.base.id} key={r.base.id}>
+                          {r.title} · {r.count} 份
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                )}
+                {!target && (
+                  <label>
+                    资料库名称
+                    <input
+                      value={title}
+                      maxLength={80}
+                      disabled={!!busy}
+                      onChange={(e) => setTitle(e.target.value)}
+                    />
+                  </label>
+                )}
+              </div>
+              {!!selected?.skills.length && <small>已关联此库的技能也能检索新增资料。</small>}
+              {draft && (
+                <>
+                  <label className="ca-asset-check">
+                    <input
+                      type="checkbox"
+                      checked={include}
+                      disabled={!!busy}
+                      onChange={(e) => {
+                        setInclude(e.target.checked);
+                        setConfirmed(false);
+                      }}
+                    />
+                    同时保存并关联技能
+                  </label>
+                  {include && (
+                    <fieldset className="ca-resource-stack ca-method-review" disabled={!!busy}>
+                      <SkillFields
+                        draft={draft}
+                        dependencies={dependencies}
+                        change={(value, deps) => {
+                          setDraft(value);
+                          setDependencies(deps);
+                          setConfirmed(false);
+                        }}
+                      />
+                      <label className="ca-asset-check">
+                        <input
+                          type="checkbox"
+                          checked={!!draft.manualOnly}
+                          onChange={(e) => {
+                            setDraft({ ...draft, manualOnly: e.target.checked });
+                            setConfirmed(false);
+                          }}
+                        />
+                        仅手动使用
+                      </label>
+                      <small>
+                        保存后启用。
+                        {draft.manualOnly ? '仅在你选择后加载。' : '助手可看到名称和用途。'}
+                        查阅正文和写入文件需另行确认。
+                      </small>
+                      <label className="ca-asset-check">
+                        <input
+                          type="checkbox"
+                          checked={confirmed}
+                          onChange={(e) => setConfirmed(e.target.checked)}
+                        />
+                        {personal
+                          ? '已检查并移除方法中的个案信息、路径和凭据'
+                          : '已核对步骤，确认在本案保存此方法'}
+                      </label>
+                    </fieldset>
+                  )}
+                </>
+              )}
               <div className="ca-resource-row ca-resource-foot">
                 {!general && (
                   <label className="ca-asset-check">
@@ -587,7 +754,11 @@ function Collection({
                       type="checkbox"
                       disabled={!!busy}
                       checked={personal}
-                      onChange={(e) => setPersonal(e.target.checked)}
+                      onChange={(e) => {
+                        setPersonal(e.target.checked);
+                        setTarget('');
+                        setConfirmed(false);
+                      }}
                     />
                     允许其他案件使用
                   </label>
@@ -595,10 +766,10 @@ function Collection({
                 <Button
                   variant="primary"
                   icon={BookOpen}
-                  disabled={!!busy || !keys.length || keys.length > 200}
+                  disabled={!canSave}
                   onClick={() => void save()}
                 >
-                  保存到{personal ? '个人' : '本案'}库 · {keys.length} 份
+                  保存到{personal ? '个人' : '本案'}库 · {keys.length} 份{include ? '及技能' : ''}
                 </Button>
               </div>
               {keys.length > 200 && <small>每次最多保存 200 份，请减少选择。</small>}
@@ -614,10 +785,12 @@ function Shelf({
   caseId,
   intent,
   choose,
+  updated,
 }: {
   caseId: string;
   intent: Browse;
   choose: (row: StoredResource) => void;
+  updated: (base: Browse['base']) => void;
 }) {
   const [rows, setRows] = useState<StoredResource[]>([]);
   const [query, setQuery] = useState(intent.query || '');
@@ -634,7 +807,10 @@ function Shelf({
           ? { action: 'activate', base: intent.base, key: row.key, enabled: !row.enabled }
           : { action: 'browse', base: intent.base },
       );
-      if (r.kind === 'library') setRows(r.rows);
+      if (r.kind === 'library') {
+        setRows(r.rows);
+        if (row && r.base && r.base.revision !== intent.base.revision) updated(r.base);
+      }
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -662,7 +838,7 @@ function Shelf({
           ? '正在读取…'
           : !items.length
             ? '没有找到匹配的底本'
-            : '找到 ' + items.length + ' 份 · 选择底本新建文件'}
+            : '找到 ' + items.length + ' 份 · 启用或停用对关联技能同时生效'}
       </small>
       <div className="ca-result-list">
         {items.slice(0, limit).map((r) => (

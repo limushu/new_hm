@@ -74,6 +74,8 @@ type Props = {
   setQuestion: (text: string) => void;
   followup: boolean;
   pending: boolean;
+  buffering?: boolean;
+  enqueue?: (mode: 'queue' | 'steer', text: string) => Promise<void>;
   stopping: boolean;
   canSend: boolean;
   send: () => void;
@@ -227,11 +229,11 @@ export default function ChatComposer(p: Props) {
     };
   }, [!!menu, !!preview, p.visible]);
   function match(text: string, caret: number) {
-    if (planning(text)) return null;
+    if (p.pending || planning(text)) return null;
     return matchCommand(text, caret) ?? (p.caseTitle || general ? matchMention(text, caret) : null);
   }
   function update(text: string, caret: number) {
-    if (planning(text)) {
+    if (!p.pending && planning(text)) {
       p.changeMode('plan');
       text = planGoal(text);
       caret = 0;
@@ -256,7 +258,7 @@ export default function ChatComposer(p: Props) {
       if (command.action === 'skill' && !p.selectSkill(command.entry)) return;
       close();
       if (command.action === 'plan') p.changeMode('plan');
-      p.setQuestion(rest);
+      p.setQuestion(command.action === 'goal' ? '/goal ' + rest : rest);
       if (command.action === 'library') p.openSkills();
       else requestAnimationFrame(() => area.current?.focus());
       return;
@@ -595,14 +597,16 @@ export default function ChatComposer(p: Props) {
         aria-activedescendant={menu && choices[active] ? list + '-' + active : undefined}
         aria-autocomplete="list"
         rows={2}
-        disabled={p.pending || p.locked || reading}
+        disabled={p.locked || reading}
         value={p.question}
         placeholder={
-          p.caseTitle
-            ? '问案件助手，@ 引用材料，/ 选技能…'
-            : general
-              ? '提问，@ 查找案件，/ 选技能…'
-              : '提问，或输入 / 选技能…'
+          p.pending
+            ? '输入补充，或按 Enter 排到下一轮…'
+            : p.caseTitle
+              ? '问案件助手，@ 引用材料，/ 选技能…'
+              : general
+                ? '提问，@ 查找案件，/ 选技能…'
+                : '提问，或输入 / 选技能…'
         }
         onChange={(e) => update(e.target.value, e.target.selectionStart)}
         onClick={(e) => {
@@ -627,12 +631,37 @@ export default function ChatComposer(p: Props) {
           }
           if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
+            if (p.pending) {
+              if (p.enqueue && !p.buffering && p.question.trim())
+                void p.enqueue(e.ctrlKey || e.metaKey ? 'steer' : 'queue', p.question);
+              return;
+            }
             if (menu) {
               if (!loading && choices[active]) void choose(choices[active]);
             } else if (p.canSend && !voiceActive) p.send();
           }
         }}
       />
+      {p.pending && !!p.question.trim() && (
+        <div className="ca-buffer-actions">
+          <button
+            disabled={!p.enqueue || p.buffering}
+            type="button"
+            title="在下一步前加入当前任务 · Ctrl+Enter"
+            onClick={() => void p.enqueue?.('steer', p.question)}
+          >
+            补充当前任务
+          </button>
+          <button
+            disabled={!p.enqueue || p.buffering}
+            type="button"
+            title="当前任务完成后发送 · Enter"
+            onClick={() => void p.enqueue?.('queue', p.question)}
+          >
+            排到下一轮
+          </button>
+        </div>
+      )}
       <div className="ca-composer-bar">
         <div className="ca-source-tools">
           {!planOnly && (p.caseTitle || general) && (

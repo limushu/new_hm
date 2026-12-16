@@ -160,7 +160,10 @@ pub(super) fn request_schemas(scope: Scope, has_case: bool, excluded: &[String])
         .join("\n")
 }
 
-/// Names only. Describing a capability does not disclose a tool schema or grant access.
+pub(super) fn known(name: &str) -> bool {
+    CATALOG.iter().any(|item| item.policy.name == name)
+}
+/// A capability title is never a grant.
 pub(super) fn tool_names() -> String {
     CATALOG
         .iter()

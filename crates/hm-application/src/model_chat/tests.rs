@@ -1,7 +1,10 @@
 use super::*;
 mod case_work;
 mod clarification;
+mod controls;
+mod goal;
 mod history_recall;
+mod library_drafting;
 mod memory_scope;
 mod permissions;
 mod progress;
@@ -95,8 +98,10 @@ struct Fake {
     id: &'static str,
     mode: HistoryMode,
     configured: AtomicBool,
+    checkpoints: AtomicBool,
     seen: Mutex<Vec<(Option<String>, usize)>>,
     questions: Mutex<Vec<String>>,
+    replies: Mutex<std::collections::VecDeque<String>>,
 }
 impl Fake {
     fn new(id: &'static str, mode: HistoryMode) -> Self {
@@ -104,8 +109,10 @@ impl Fake {
             id,
             mode,
             configured: true.into(),
+            checkpoints: false.into(),
             seen: Default::default(),
             questions: Default::default(),
+            replies: Default::default(),
         }
     }
 }
@@ -203,6 +210,9 @@ impl ModelDriver for Fake {
                 .lock()
                 .unwrap()
                 .push(t.input.question.clone());
+            if self.checkpoints.load(Ordering::SeqCst) {
+                (t.record)(t.request_id, CheckpointAction::Progress)?;
+            }
             if self.id == "headless" {
                 assert!(t.input.question.contains("仅限查阅本案。"));
                 assert!(t.input.question.contains("自动化任务 → 微信提醒"));
@@ -394,7 +404,12 @@ impl ModelDriver for Fake {
                     cursor: None,
                 });
             }
-            let staged = source_access::script(self.id, &t.input.question)
+            let staged = self
+                .replies
+                .lock()
+                .unwrap()
+                .pop_front()
+                .or_else(|| source_access::script(self.id, &t.input.question))
                 .or_else(|| case_work::script(self.id, &t.input.question));
             let answer = if let Some(action) = staged.as_deref() {
                 action
@@ -807,6 +822,8 @@ fn req(provider: &str, handle: Option<String>, question: &str) -> Input {
         provider: provider.into(),
         case_id: CASE.into(),
         request_id: Uuid::new_v4().to_string(),
+        queue_revision: None,
+        goal: None,
         collect_request_id: None,
         connection: "p".into(),
         conversation_id: handle,

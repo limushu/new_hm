@@ -3,7 +3,7 @@
 //! account, case, session, request and destination. No grant bit is widened.
 use super::{
     extensions::{Context, Discovery, Inspection, Proposal, Registry},
-    registry, CaseReader, Observation, Run, Step, Tool,
+    registry, Observation, Run, Step, Tool,
 };
 use crate::model_chat::{
     err,
@@ -65,6 +65,8 @@ pub(super) fn inspection_error(code: &str) -> &'static str {
 impl Request {
     fn share(
         &self,
+        registry: &Registry,
+        scope: &super::extensions::InspectionScope,
         discovery: &mut Discovery,
         name: &str,
         preview: &Inspection,
@@ -89,6 +91,7 @@ impl Request {
         {
             return Err(invalid());
         }
+        let handles = registry.disclose(scope, discovery, name, &selected)?;
         discovery.retain_candidates(name, &selected)?;
         let mut result = Observation::notice(
             &self.view.operation,
@@ -99,6 +102,7 @@ impl Request {
                 preview.rows.len()
             ),
         );
+        result.handles = handles;
         result.step.history = selected
             .iter()
             .filter_map(|row| row.history.clone())
@@ -169,25 +173,6 @@ impl Run {
         }
     }
 
-    pub(super) fn local_task(
-        &self,
-        tool: &Tool,
-        registry: &Registry,
-    ) -> Option<Box<dyn super::extensions::LocalTask>> {
-        let Tool::Extension { name, .. } = tool else {
-            return None;
-        };
-        let access = self.interactive.as_ref()?;
-        if !self.auto_local
-            || self.plan_only
-            || access.external_context
-            || !access.denied.is_empty()
-        {
-            return None;
-        }
-        registry.local_task(&access.discovery, name)
-    }
-
     pub(super) fn preview_offers(&self) -> Option<&Discovery> {
         self.interactive.as_ref().map(|a| &a.discovery)
     }
@@ -227,6 +212,12 @@ impl Run {
         registry: &Registry,
         model: &str,
     ) -> DriverResult<Plan> {
+        let ready = match tool {
+            Tool::Extension { name, .. } => self.ready_for_review(name),
+            Tool::DraftWechat { .. } => self.ready_for_review("inbox.draft"),
+            _ => true,
+        };
+        let prepared = matches!(tool, Tool::Extension { name, .. } if self.prepared_for(name));
         let grants = self.grants();
         let Some(access) = &mut self.interactive else {
             return Ok(Plan::Existing);
@@ -267,16 +258,28 @@ impl Run {
                     self.cursor = cursor.map(str::to_owned);
                     return Ok(Plan::Ask);
                 }
-                Proposal::Draft(step)
-                    if step.skill.is_some() && access.discovery.has_explicit_source() =>
-                {
-                    return Ok(Plan::Skipped("有真实来源需要处理，单独的技能说明不能交付实际资料。请先用资料整理工具。若只需方法，先向用户澄清。"));
+                Proposal::Draft(_) if access.discovery.requires_preparation(name) && !prepared => {
+                    return Ok(Plan::Skipped("有用户指定的实际来源，不能仅交付说明。请先执行对应准备工具，若目的不清请向用户澄清。"));
                 }
-                Proposal::Draft(step) => return Ok(Plan::Draft(step)),
+                Proposal::Draft(_) if !ready => {
+                    return Ok(Plan::Skipped(
+                        "尚有前置操作没有回执。请回到当前目标，先完成该步骤。",
+                    ))
+                }
+                Proposal::Draft(mut step) => {
+                    step.record(policy.name, super::goal::State::Review, None);
+                    return Ok(Plan::Draft(step));
+                }
+                Proposal::Prepare {
+                    target, purpose, ..
+                } => (policy, title, target, Some(purpose)),
                 Proposal::Read { target } => (policy, title, target, None),
                 Proposal::Inspect { target, purpose } => (policy, title, target, Some(purpose)),
             }
         } else {
+            if !ready {
+                return Ok(Plan::Skipped("尚有前置操作未完成。"));
+            }
             if self.calls.contains(tool) {
                 return Ok(Plan::Existing);
             }
@@ -438,9 +441,10 @@ impl Job {
             && access.denied.is_empty()
             && req.inspection.is_none()
             && req.view.purpose.is_some()
-            && input.get("reference").is_none()
-            && input["query"].is_string()
-            && access.discovery.scoped_preview(name)
+            && ((input.get("reference").is_none()
+                && input["query"].is_string()
+                && access.discovery.scoped_preview(name))
+                || access.discovery.can_prepare(name))
     }
     pub(super) fn already_selected(&self) -> bool {
         let Some(req) = self.request() else {
@@ -511,10 +515,12 @@ impl Job {
     pub(super) async fn resolve_permission(
         &mut self,
         authorization: Authorization<'_>,
-        model: &str,
-        reader: Option<&dyn CaseReader>,
-        chat: &crate::model_chat::ModelChat,
+        runner: &super::TurnRunner<'_>,
+        cancel: tokio::sync::watch::Receiver<bool>,
     ) -> DriverResult<Option<Step>> {
+        let model = runner.model;
+        let reader = runner.reader;
+        let chat = runner.chat;
         let invalid = || err("model_choice_changed");
         let req = self.request().ok_or_else(invalid)?.clone();
         let owner = self
@@ -583,6 +589,7 @@ impl Job {
         let run = self.agent.as_mut().ok_or_else(invalid)?;
         let grants = run.grants();
         let access = run.interactive.as_mut().ok_or_else(invalid)?;
+        let mut preparation = None;
         let (policy, group) = if let Tool::Extension { name, input } = &req.call {
             let (policy, title, proposal) = chat
                 .extensions
@@ -596,6 +603,16 @@ impl Job {
                 }
                 Proposal::Inspect { target, purpose } => {
                     req.view.purpose.as_ref() == Some(&purpose) && target == req.view.target
+                }
+                Proposal::Prepare {
+                    target,
+                    purpose,
+                    step,
+                } => {
+                    preparation = Some(step);
+                    req.inspection.is_none()
+                        && req.view.purpose.as_ref() == Some(&purpose)
+                        && target == req.view.target
                 }
                 Proposal::Draft(_) | Proposal::Ask(_) | Proposal::Progress(_) => false,
             };
@@ -656,12 +673,64 @@ impl Job {
         }
         access.pending.take();
         let accepted = choice != 1;
-        let mut observation = if accepted {
+        use super::{extensions::LocalReport, goal::State};
+        let mut state = if accepted {
+            State::Observed
+        } else {
+            State::Denied
+        };
+        let mut next = None;
+        let mut observation = if !accepted {
+            access.denied.push(group.into());
+            Observation::notice(
+                "已拒绝读取",
+                "用户拒绝本次读取。请继续处理已有信息，不再请求同一范围。",
+            )
+        } else if let Some(mut step) = preparation {
+            let task = chat
+                .extensions
+                .local_task(&access.discovery, group)
+                .ok_or_else(invalid)?;
+            let report = runner
+                .execute_local(task, Some(owner), &self.scope, &mut step, cancel)
+                .await?;
+            match report {
+                LocalReport::Ready { summary, follow_up } => {
+                    if summary.len() > 4096 || summary.trim().is_empty() {
+                        return Err(invalid());
+                    }
+                    state = State::Prepared;
+                    next = follow_up;
+                    Observation {
+                        step: *step,
+                        text: summary,
+                        handles: vec![],
+                        materials: vec![],
+                    }
+                }
+                LocalReport::Blocked(reason) => {
+                    state = State::Blocked;
+                    access.denied.push(group.into());
+                    Observation::notice("本机操作未完成", reason)
+                }
+            }
+        } else {
             let result = if let Tool::Extension { name, input } = &req.call {
                 access.external_context = true;
+                let scope = super::extensions::InspectionScope {
+                    history: chat.history()?.clone(),
+                    owner: owner.to_owned(),
+                    case: self.scope.case_id.clone(),
+                };
                 if let Some(preview) = &req.inspection {
-                    let result =
-                        req.share(&mut access.discovery, name, preview, Some(&selection))?;
+                    let result = req.share(
+                        &chat.extensions,
+                        &scope,
+                        &mut access.discovery,
+                        name,
+                        preview,
+                        Some(&selection),
+                    )?;
                     if include_body
                         && access.discovery.selected_reads(name)
                         && preview.disclosure == Some(crate::model_chat::Disclosure::Names)
@@ -678,16 +747,7 @@ impl Job {
                 } else if req.view.purpose.is_some() {
                     match chat
                         .extensions
-                        .inspect(
-                            super::extensions::InspectionScope {
-                                history: chat.history()?.clone(),
-                                owner: owner.to_owned(),
-                                case: self.scope.case_id.clone(),
-                            },
-                            &access.discovery,
-                            name,
-                            input,
-                        )
+                        .inspect(scope.clone(), &access.discovery, name, input)
                         .await
                     {
                         Ok(preview) if !preview.rows.is_empty() => {
@@ -702,6 +762,8 @@ impl Job {
                                     return Err(invalid());
                                 }
                                 req.clone().stage(preview.clone()).share(
+                                    &chat.extensions,
+                                    &scope,
                                     &mut access.discovery,
                                     name,
                                     &preview,
@@ -720,11 +782,12 @@ impl Job {
                             }
                         }
                         Ok(preview) => {
-                            // Empty results and cancellations carry only trusted status text.
+                            state = State::Blocked;
                             access.denied.push(group.into());
                             Ok(Observation::notice(&req.view.operation, &preview.summary))
                         }
                         Err(e) => {
+                            state = State::Blocked;
                             access.denied.push(group.into());
                             Ok(Observation::notice("未能查阅", inspection_error(&e.code)))
                         }
@@ -753,15 +816,11 @@ impl Job {
                 host.observe(&self.scope.case_id, &req.call, &run.materials)
             };
             result.unwrap_or_else(|_| {
+                state = State::Blocked;
                 Observation::notice("读取未完成", "资料已变化或暂时无法读取。不要推测内容。")
             })
-        } else {
-            access.denied.push(group.into());
-            Observation::notice(
-                "已拒绝读取",
-                "用户拒绝本次读取。请继续处理已有信息，不再请求同一范围。",
-            )
         };
+        observation.step.record(policy.name, state, next);
         if let Some(context) = self.contexts.last_mut() {
             context.action = Some(format!(
                 "{}@{}:{}",

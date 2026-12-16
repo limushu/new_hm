@@ -7,7 +7,11 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 impl HistoryStore {
     pub(super) fn claim_attempt(&self, input: &Input, session: &str) -> DriverResult<()> {
-        let db = self.open()?;
+        let mut connection = self.open()?;
+        let db = connection
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(super::history::storage)?;
+        super::controls::check_queue(&db, input, session)?;
         // The SELECT and INSERT are one SQLite write. Older clients have
         // receipts but no attempt rows. A pending receipt is not a new turn.
         let inserted = db.execute(
@@ -24,7 +28,7 @@ impl HistoryStore {
         if inserted != 1 {
             return Err(err("model_request_repeated"));
         }
-        Ok(())
+        db.commit().map_err(super::history::storage)
     }
 }
 
