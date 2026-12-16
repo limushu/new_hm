@@ -751,7 +751,10 @@ impl ModelChat {
             input: incoming.input.clone(),
             checkpoint: String::new(),
         });
+        let measurements = self.history.as_ref().filter(|_| incoming.display.is_some());
+        let trace = history::activity::Recorder::begin(measurements, &job);
         let runner = agent::TurnRunner {
+            trace: &trace,
             model: destination,
             chat: self,
             driver,
@@ -763,6 +766,16 @@ impl ModelChat {
         let result = runner
             .drive(&mut job, incoming.decision.as_ref(), rx, instructions)
             .await;
+        trace.finish(incoming.collect_request_id.is_some(), &result);
+        // Local measurement failure cannot change or replay a received response.
+        let store_measurements = |job: &jobs::Job| {
+            if let Some(history) = measurements {
+                let _ = trace.persist(history, job);
+            }
+        };
+        if !matches!(&result,Ok(o) if matches!(o.state,Finish::Complete|Finish::Length)) {
+            store_measurements(&job);
+        }
         let mut out = match result {
             Ok(o) => o,
             Err(e) => {
@@ -859,7 +872,7 @@ impl ModelChat {
                 run.append_answers(&mut incoming.input.question);
             }
         }
-        let mut steps = job.agent.map(|r| r.steps).unwrap_or_default();
+        let mut steps = job.agent.take().map(|r| r.steps).unwrap_or_default();
         steps.extend(job.view.choices.iter().map(|choice| agent::Step {
             label: "已选研究方向".into(),
             detail: format!("{} · {}", choice.prompt, choice.selected.join("、")),
@@ -870,7 +883,7 @@ impl ModelChat {
         }
         thread.cursor = out.cursor;
         thread.last_usage = out.usage;
-        thread.last_steps = job.contexts;
+        thread.last_steps = std::mem::take(&mut job.contexts);
         // Local steps can include paths, previews and drafts that were never sent.
         // Keep only the original submitted input and the response in model history.
         if cap.history == HistoryMode::Messages {
@@ -927,6 +940,8 @@ impl ModelChat {
         if history_saved != Some(false) {
             s.jobs.remove(&id);
         }
+        drop(s);
+        store_measurements(&job);
         Ok(Reply {
             steps,
             state: out.state,

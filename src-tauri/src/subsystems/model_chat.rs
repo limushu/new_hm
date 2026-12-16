@@ -315,6 +315,55 @@ pub fn reject_chat_word_edit(
     chat.session(&owner, &id)?.reject_word_edit(&case_id, turn)
 }
 #[tauri::command(async)]
+pub fn model_activity(
+    window: WebviewWindow,
+    case_id: String,
+    session: String,
+    command: history::activity::Command,
+) -> DriverResult<history::activity::Report> {
+    let owner = skill_owner(&window, &case_id)?;
+    let result = window
+        .state::<ModelChat>()
+        .history()?
+        .activity(&owner, &case_id, &session, command)?;
+    if skill_owner(&window, &case_id)? != owner {
+        return Err(error("sync_account_changed"));
+    }
+    Ok(result)
+}
+
+#[tauri::command(async)]
+pub fn export_model_activity(
+    window: WebviewWindow,
+    case_id: String,
+    session: String,
+    digest: String,
+) -> DriverResult<bool> {
+    use crate::platforms::NativeDrivers;
+    use hm_runtime::Capability;
+    let owner = skill_owner(&window, &case_id)?;
+    let view = window.state::<ModelChat>().history()?.activity(
+        &owner,
+        &case_id,
+        &session,
+        history::activity::Command::Inspect,
+    )?;
+    let bytes = view.exported(&digest)?;
+    if skill_owner(&window, &case_id)? != owner {
+        return Err(error("sync_account_changed"));
+    }
+    let platform = window.state::<NativeDrivers>();
+    platform.manifest().require(Capability::FileExport)?;
+    platform
+        .documents
+        .export(
+            "保存脱敏运行记录",
+            "会话运行记录.json",
+            &mut bytes.as_slice(),
+        )
+        .map(|v| v.is_some())
+}
+#[tauri::command(async)]
 pub fn model_session_action(
     window: WebviewWindow,
     case_id: String,

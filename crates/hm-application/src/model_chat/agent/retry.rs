@@ -47,7 +47,21 @@ impl TurnRunner<'_> {
                 record: &checkpoint,
                 ..request
             };
-            let failure = match driver.run(exchange, cancel.clone(), &stream).await {
+            let started = Instant::now();
+            let result = driver.run(exchange, cancel.clone(), &stream).await;
+            let status = match &result {
+                Ok(out) => out.state.into(),
+                Err(_) if *cancel.borrow() => crate::model_chat::history::activity::Status::Stopped,
+                Err(_) => crate::model_chat::history::activity::Status::Failed,
+            };
+            self.trace.model(
+                driver.id(),
+                started,
+                status,
+                retries as u8,
+                result.as_ref().ok().and_then(|out| out.usage.clone()),
+            );
+            let failure = match result {
                 Ok(done) => break done,
                 Err(e) => e,
             };

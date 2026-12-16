@@ -490,7 +490,50 @@ export type NoteRequest =
   | ({ action: 'save'; text: string; version: string | null } & TurnAddress)
   | { action: 'share'; version: string; enabled: boolean }
   | { action: 'forget'; version: string };
+export type Measurement = {
+  turn: number | null;
+  kind: 'runtime' | 'tool' | 'model';
+  label: string;
+  status:
+    | 'complete'
+    | 'length'
+    | 'waiting'
+    | 'stopped'
+    | 'failed'
+    | 'blocked'
+    | 'denied'
+    | 'prepared'
+    | 'review';
+  elapsedMs: number;
+  authorization:
+    | 'once'
+    | 'denied'
+    | 'selected'
+    | 'remembered'
+    | 'local'
+    | 'timed'
+    | 'scope'
+    | 'review'
+    | null;
+  retries: number | null;
+  usage: ModelUsage | null;
+};
+export type ActivityReport = {
+  enabled: boolean;
+  digest: string;
+  version: number;
+  limit: number;
+  entries: Measurement[];
+};
+export type ActivityCommand =
+  | { action: 'inspect' }
+  | { action: 'clear'; version: number }
+  | { action: 'set'; version: number; enabled: boolean };
 export const modelHistory = {
+  activity: (caseId: string, session: string, command: ActivityCommand) =>
+    nativeInvoke<ActivityReport>('model_activity', { caseId, session, command }),
+  exportActivity: (caseId: string, session: string, digest: string) =>
+    nativeInvoke<boolean>('export_model_activity', { caseId, session, digest }),
   organize: (caseId: string, session: string, command: SessionAction) =>
     nativeInvoke<SessionInfo>('model_session_action', { caseId, session, command }),
   caseNotes: (caseId: string, service: Pick<Connection, 'id' | 'profile'>, request: NoteRequest) =>

@@ -1,4 +1,5 @@
 use super::*;
+mod activity;
 mod case_work;
 mod clarification;
 mod compaction_flow;

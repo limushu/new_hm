@@ -1167,6 +1167,8 @@ export default function CaseChat({
           )}
           {nav.outline && (
             <ConversationOutline
+              caseId={caseId}
+              session={chat.handle}
               nav={nav}
               turns={turns}
               feedback={feedback.items}

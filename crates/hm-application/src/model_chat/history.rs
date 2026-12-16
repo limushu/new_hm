@@ -72,6 +72,7 @@ pub struct HistoryStore {
 pub(super) fn storage<E>(_: E) -> hm_runtime::platform::DriverError {
     err("model_history_unavailable")
 }
+pub mod activity;
 pub mod organize;
 impl HistoryStore {
     pub fn new(path: PathBuf) -> Self {
@@ -107,6 +108,7 @@ impl HistoryStore {
         CREATE TABLE IF NOT EXISTS archived_outputs(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,material_id TEXT NOT NULL,PRIMARY KEY(seq,name));").map_err(storage)?;
         super::controls::initialize(&db).map_err(storage)?;
         organize::initialize(&db).map_err(storage)?;
+        activity::initialize(&db).map_err(storage)?;
         super::grants::initialize(&db).map_err(storage)?;
         super::skills::initialize(&db).map_err(storage)?;
         super::memory::initialize(&db).map_err(storage)?;

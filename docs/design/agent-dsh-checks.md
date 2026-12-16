@@ -67,10 +67,10 @@
 | 53 | 上下文建议、行动卡片、用户选择后填入或执行 | 通过 | 桌面待办、日程和材料，UI 建议追问 | `action-cards` `client-ui-action-cards` `creation-recommendations` `client-ui-creation-recommendations` `entry-customization` |
 | 54 | 逐条反馈、纠正和回查反馈记录 | 通过 | tests/organize 和 Windows verifyLocalHistory 按原请求标识核对，分类、回查、修改、撤回，浏览器核对保留草稿、明确填入更正，保存本身无模型调用 | `message-feedback` `ui-message-feedback` `command-feedback` |
 | 55 | 设置、能力与运行预算有统一入口并可回退 | 部分 | 连接与工作模式可配置，运行预算缺统一入口 | `config-editor` `settings` `settings-controller` `ui-settings` `ui-settings-agent-loop` `ui-settings-general` |
-| 56 | 查看并导出可脱敏的工具、模型、权限与用量记录 | 部分 | 有办理记录、用量和会话文档，缺脱敏运行日志 | `session-log-deepseek` `session-log-download` `ui-settings-session-log` |
+| 56 | 查看并导出可脱敏的工具、模型、权限与用量记录 | 通过 | tests/activity、agent-activity 和 Windows verifyMeasurements 核对模型用量、按权限显示工具结果，取消与保存原生 JSON，比较实际字节摘要，旧版本不得导出。未登记名称归为其他 | `session-log-deepseek` `session-log-download` `ui-settings-session-log` |
 | 57 | 导入外部聊天记录，来源保留且不继承权限 | 未做 | 只能读取本机历史 | `deepseek-chat-import` |
 | 58 | 历史、待处理状态、回执与资料持久化，重启后可重建 | 通过 | 引擎 task_runtime、resources，桌面任务和技能恢复 | `session-projection` `session-projection-cache` `storage` `storage-domain` `storage-json` |
-| 59 | 运行时、工具耗时与失败率分项统计，数据可控 | 部分 | 已有部分用量和接收耗时，缺完整统计 | `otel` `session-telemetry-otel` `product-analytics` `desktop-product-telemetry` |
+| 59 | 运行时、工具耗时与失败率分项统计，数据可控 | 通过 | 每个会话本机可暂停、恢复、清空最近 1000 条。模型尝试、工具、会话执行分项计时，失败与拒绝区分，已测清空期间在途请求与恢复。未捕获的旧记录不推算 | `otel` `session-telemetry-otel` `product-analytics` `desktop-product-telemetry` |
 | 60 | 扩展运行时、动态界面插槽、隔离执行与热更新 | 未做 | 页面和平台依赖已有分层，无任意扩展运行时 | `hmr` `client-hmr` `harness-dev-context` `cordis-host-runner` `cordis-client-runner` `tool-cordis` `ui-cordis` `modules` `script-realm` `script-realm-iframe` `ui-slots` `shared-texture` |
 
 ## 验证路径

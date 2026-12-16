@@ -1,5 +1,6 @@
 // Windows packaged application + actual WebView IPC + loopback SSE. No external account or browser.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createServer as listenSocket } from 'node:net';
 import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync } from 'node:fs';
@@ -337,10 +338,89 @@ const bind = async (server) => {
   return server.address().port;
 };
 const port = await bind(loopback);
+async function verifyMeasurements(view, item, turns) {
+  const file = join(root, 'measure-test.json');
+  const route = { caseId: item.caseId, session: item.id };
+  const before = await invoke('model_activity', { ...route, command: { action: 'inspect' } });
+  const current = before.entries.filter((e) => e.kind === 'model' && e.turn === turns.length);
+  assert.equal(current.length, 1);
+  assert.equal(current[0].usage.totalTokens, 270);
+  assert.equal(current[0].label, 'compatible');
+  await view.getByRole('button', { name: '会话目录', exact: true }).click();
+  const outline = view.getByRole('region', { name: '会话目录与办理记录' });
+  await outline.getByRole('button', { name: '运行', exact: true }).click();
+  await expect(outline).toContainText('模型尝试');
+  for (const cancel of [true, false]) {
+    const picker = spawn(
+      'pwsh',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-STA',
+        '-File',
+        resolve('tests/native/pick-skill.ps1'),
+        '-TaskPid',
+        String(pid),
+        '-ExpectedExecutable',
+        exe,
+        '-Title',
+        '保存脱敏运行记录',
+        '-File',
+        file,
+        ...(cancel ? ['-Cancel'] : []),
+      ],
+      { windowsHide: true, timeout: 23000 },
+    );
+    let errors = '';
+    picker.stderr.on('data', (data) => (errors = (errors + data).slice(-600)));
+    const finished = new Promise((done, fail) => {
+      picker.on('error', fail);
+      picker.on('close', done);
+    });
+    await outline.getByRole('button', { name: '导出脱敏记录' }).click();
+    assert.equal(
+      await finished,
+      0,
+      (cancel ? 'cancel' : 'save') +
+        ' ' +
+        errors +
+        ' ' +
+        (await outline.getByRole('alert').allTextContents()).join(' '),
+    );
+    await expect(outline).toContainText(cancel ? '已取消导出' : '已导出脱敏记录');
+    if (cancel) assert.throws(() => readFileSync(file));
+  }
+  const data = readFileSync(file, 'utf8');
+  assert.deepEqual(JSON.parse(data), before.entries);
+  assert.equal(createHash('sha256').update(data).digest('hex'), before.digest);
+  for (const privateValue of [
+    item.id,
+    item.caseId,
+    turns.at(-1).requestId,
+    root,
+    '原有草稿不发出',
+    '开票日',
+    'fixture-law',
+    '127.0.0.1',
+  ])
+    assert(!data.includes(privateValue));
+  await outline.getByRole('button', { name: '暂停记录' }).click();
+  await expect(outline).toContainText('恢复记录');
+  await outline.getByRole('button', { name: '清空记录' }).click();
+  await outline.getByRole('button', { name: '确认清空' }).click();
+  await expect(outline).toContainText('暂无运行记录');
+  const after = await invoke('model_activity', { ...route, command: { action: 'inspect' } });
+  assert(!after.enabled && !after.entries.length);
+  await outline.getByRole('button', { name: '关闭会话目录' }).click();
+  console.log(
+    'PASS: native metrics match provider usage; canceled and saved via Windows picker, compared JSON bytes, cleared without deleting any conversation.',
+  );
+}
 async function verifyLocalHistory(view) {
   const before = prompts.length;
   const item = (await invoke('model_history_list'))[0];
   const rows = await invoke('model_history_open', { id: item.id });
+  await verifyMeasurements(view, item, rows);
   const last = view.locator('.ca-turn').last();
   await last.getByRole('button', { name: '评价或纠正回答' }).click();
   const form = last.getByRole('form', { name: '本条回答反馈' });

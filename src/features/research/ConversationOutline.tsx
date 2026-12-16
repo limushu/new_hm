@@ -10,20 +10,24 @@ import {
   SquarePen,
   X,
 } from 'lucide-react';
-import type { AssistantTurn } from './caseAssistant';
+import { storedTurn, type AssistantTurn } from './caseAssistant';
 import type { TurnNavigation } from './turnNavigation';
 import type { TurnFeedback } from '../../services/modelChat';
 import { topics } from './AnswerFeedback';
 import './conversation-outline.css';
+import ActivityInspector from './ActivityInspector';
 
 type Props = {
+  caseId: string;
+  session: string | null;
   nav: TurnNavigation;
   turns: AssistantTurn[];
   feedback?: Map<string, TurnFeedback>;
   review: (request: string) => void;
 };
 const filters = { all: '全部', steps: '办理', feedback: '反馈' };
-export function ConversationOutline({ nav, turns, feedback, review }: Props) {
+export function ConversationOutline({ nav, turns, feedback, review, caseId, session }: Props) {
+  const [activity, setActivity] = useState(false);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<keyof typeof filters>('all');
   const [shortcuts, setShortcuts] = useState(false);
@@ -79,35 +83,52 @@ export function ConversationOutline({ nav, turns, feedback, review }: Props) {
           <X size={16} />
         </button>
       </div>
-      <div className="ca-outline-filter">
-        <Search size={15} />
-        <input
-          ref={input}
-          type="search"
-          maxLength={160}
-          aria-label="搜索问答、办理和反馈"
-          placeholder="搜索问答、办理和反馈"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              if (rows[0]) nav.reveal(rows[0].index);
-            }
-          }}
-        />
-      </div>
+      {!activity && (
+        <div className="ca-outline-filter">
+          <Search size={15} />
+          <input
+            ref={input}
+            type="search"
+            maxLength={160}
+            aria-label="搜索问答、办理和反馈"
+            placeholder="搜索问答、办理和反馈"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                if (rows[0]) nav.reveal(rows[0].index);
+              }
+            }}
+          />
+        </div>
+      )}
       <div className="ca-outline-tabs">
         {(Object.keys(filters) as (keyof typeof filters)[]).map((name) => (
           <button
             key={name}
             type="button"
-            aria-pressed={filter === name}
-            onClick={() => setFilter(name)}
+            aria-pressed={!activity && filter === name}
+            onClick={() => {
+              setActivity(false);
+              setFilter(name);
+            }}
           >
             {filters[name]}
           </button>
         ))}
+        {session && (
+          <button
+            type="button"
+            aria-pressed={activity}
+            onClick={() => {
+              setActivity(!activity);
+              setShortcuts(false);
+            }}
+          >
+            运行
+          </button>
+        )}
         <button type="button" aria-expanded={shortcuts} onClick={() => setShortcuts(!shortcuts)}>
           快捷键
         </button>
@@ -128,66 +149,83 @@ export function ConversationOutline({ nav, turns, feedback, review }: Props) {
           <kbd>Esc</kbd>
         </div>
       )}
-      <div className="ca-outline-results">
-        {!rows.length && (
-          <p>
-            {needle ? '未找到匹配内容。' : filter === 'steps' ? '还没有办理记录。' : '还没有反馈。'}
-          </p>
-        )}
-        {rows.map(({ t, index, response, kind, teaser }) => (
-          <div key={index}>
-            <button
-              className="ca-outline-jump"
-              type="button"
-              onClick={() => nav.reveal(index)}
-              title={t.question}
-            >
-              <small>
-                第 {index + 1} 轮{t.steps?.length ? ' · ' + t.steps.length + ' 步' : ''}
-                {t.refs.length ? ' · ' + t.refs.length + ' 份引用' : ''}
-                {t.state === 'complete' ? '' : ' · 未收全'}
-              </small>
-              <strong>{t.question}</strong>
-              <span>{teaser}</span>
-            </button>
-            {response && t.requestId && (
+      {activity && session ? (
+        <ActivityInspector
+          caseId={caseId}
+          session={session}
+          count={turns.length}
+          go={(n) => {
+            let ordinal = 0;
+            const index = turns.findIndex((t) => storedTurn(t) && ++ordinal === n);
+            if (index >= 0) nav.reveal(index);
+          }}
+        />
+      ) : (
+        <div className="ca-outline-results">
+          {!rows.length && (
+            <p>
+              {needle
+                ? '未找到匹配内容。'
+                : filter === 'steps'
+                  ? '还没有办理记录。'
+                  : '还没有反馈。'}
+            </p>
+          )}
+          {rows.map(({ t, index, response, kind, teaser }) => (
+            <div key={index}>
               <button
+                className="ca-outline-jump"
                 type="button"
-                className="ca-trace-item"
-                onClick={() => {
-                  review(t.requestId!);
-                  nav.reveal(index);
-                }}
+                onClick={() => nav.reveal(index)}
+                title={t.question}
               >
-                <MessageSquarePlus size={13} />
-                <span>
-                  {kind}
-                  {response.detail ? ' · ' + response.detail : ''}
-                </span>
+                <small>
+                  第 {index + 1} 轮{t.steps?.length ? ' · ' + t.steps.length + ' 步' : ''}
+                  {t.refs.length ? ' · ' + t.refs.length + ' 份引用' : ''}
+                  {t.state === 'complete' ? '' : ' · 未收全'}
+                </small>
+                <strong>{t.question}</strong>
+                <span>{teaser}</span>
               </button>
-            )}
-            {!!t.steps?.length && (
-              <details open={filter === 'steps' || !!needle}>
-                <summary>办理记录 · {t.steps.length} 步</summary>
-                {t.steps.map((s, k) => (
-                  <button
-                    key={k}
-                    type="button"
-                    className="ca-trace-item"
-                    title={s.detail}
-                    onClick={() => nav.reveal(index, k)}
-                  >
-                    <span>
-                      {k + 1}. {s.label} · {s.detail}
-                    </span>
-                    <CornerDownLeft size={12} />
-                  </button>
-                ))}
-              </details>
-            )}
-          </div>
-        ))}
-      </div>
+              {response && t.requestId && (
+                <button
+                  type="button"
+                  className="ca-trace-item"
+                  onClick={() => {
+                    review(t.requestId!);
+                    nav.reveal(index);
+                  }}
+                >
+                  <MessageSquarePlus size={13} />
+                  <span>
+                    {kind}
+                    {response.detail ? ' · ' + response.detail : ''}
+                  </span>
+                </button>
+              )}
+              {!!t.steps?.length && (
+                <details open={filter === 'steps' || !!needle}>
+                  <summary>办理记录 · {t.steps.length} 步</summary>
+                  {t.steps.map((s, k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      className="ca-trace-item"
+                      title={s.detail}
+                      onClick={() => nav.reveal(index, k)}
+                    >
+                      <span>
+                        {k + 1}. {s.label} · {s.detail}
+                      </span>
+                      <CornerDownLeft size={12} />
+                    </button>
+                  ))}
+                </details>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
       <button
         type="button"
         className="ca-outline-last"

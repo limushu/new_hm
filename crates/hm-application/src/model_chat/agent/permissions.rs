@@ -542,6 +542,47 @@ impl Job {
         runner: &super::TurnRunner<'_>,
         cancel: tokio::sync::watch::Receiver<bool>,
     ) -> DriverResult<Option<Step>> {
+        use crate::model_chat::history::activity::{Authorization as Access, Status};
+        let start = std::time::Instant::now();
+        let tool = self
+            .request()
+            .map(|r| r.view.capability.clone())
+            .unwrap_or_default();
+        let mut access = match &authorization {
+            Authorization::Selected => Access::Selected,
+            Authorization::LocalPreview => Access::Local,
+            Authorization::Remembered(_) => Access::Remembered,
+            Authorization::Decision(d)
+                if d.selected == [2] && self.request().is_some_and(|r| r.inspection.is_none()) =>
+            {
+                Access::Timed
+            }
+            _ => Access::Once,
+        };
+        let result = self
+            .perform_authorized(authorization, runner, cancel.clone())
+            .await;
+        let status = match &result {
+            _ if *cancel.borrow() => Status::Stopped,
+            Ok(Some(step)) => step
+                .receipt
+                .as_ref()
+                .map_or(Status::Complete, |r| r.state.into()),
+            Ok(None) => Status::Waiting,
+            Err(_) => Status::Failed,
+        };
+        if status == Status::Denied {
+            access = Access::Denied;
+        }
+        runner.trace.tool(&tool, start, status, access);
+        result
+    }
+    async fn perform_authorized(
+        &mut self,
+        authorization: Authorization<'_>,
+        runner: &super::TurnRunner<'_>,
+        cancel: tokio::sync::watch::Receiver<bool>,
+    ) -> DriverResult<Option<Step>> {
         let model = runner.model;
         let reader = runner.reader;
         let chat = runner.chat;

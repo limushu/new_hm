@@ -83,6 +83,41 @@ Object.assign(window, {
         };
       if (name === 'dictation_state') return { capture: 'recording', speech: null };
       if (name === 'discard_dictation') return;
+      if (name === 'model_activity')
+        return {
+          digest: 'temporary',
+          version: 0,
+          limit: 1000,
+          enabled: true,
+          entries: [
+            {
+              kind: 'model',
+              label: 'compatible',
+              elapsedMs: 1000,
+              retries: 0,
+              usage: { inputTokens: 100, outputTokens: 32, totalTokens: 132 },
+              turn: 1,
+              status: 'complete',
+            },
+            {
+              kind: 'model',
+              label: 'compatible',
+              elapsedMs: 390,
+              retries: 0,
+              turn: null,
+              status: 'failed',
+            },
+            {
+              kind: 'tool',
+              label: 'case.read',
+              elapsedMs: 1,
+              authorization: 'denied',
+              turn: 1,
+              status: 'denied',
+            },
+            { kind: 'runtime', label: 'turn', elapsedMs: 1220, turn: 1, status: 'complete' },
+          ],
+        };
       if (name === 'model_session_action') {
         const command = args.command as SessionAction;
         if (command.action === 'feedback') {

@@ -201,6 +201,7 @@ impl WordOperation {
 }
 /// One lease, cancellation signal and durable user turn span every model/tool step.
 pub(super) struct TurnRunner<'a> {
+    pub trace: &'a super::history::activity::Recorder,
     pub chat: &'a super::ModelChat,
     pub driver: &'a dyn super::ModelDriver,
     pub model: &'a str,
@@ -217,7 +218,10 @@ impl TurnRunner<'_> {
         cancel: tokio::sync::watch::Receiver<bool>,
         mut instructions: Option<super::context::Instructions>,
     ) -> DriverResult<super::Outcome> {
-        use super::{Event, Exchange, Finish, HistoryMode};
+        use super::{
+            history::activity::{Authorization as Access, Status as Measured},
+            Event, Exchange, Finish, HistoryMode,
+        };
         if job.checkpoint == super::jobs::LIVE_STREAM {
             return Err(err("model_turn_ended"));
         }
@@ -805,6 +809,7 @@ impl TurnRunner<'_> {
                 out.state = Finish::Complete;
                 return Ok(out);
             }
+            let tool_start = std::time::Instant::now();
             if let Action::Call(tool) = &next {
                 match run.propose(
                     tool,
@@ -818,6 +823,16 @@ impl TurnRunner<'_> {
                     permissions::Plan::Progress(plan) => {
                         let observation = run.progress(plan);
                         let updated = observation.step.plan.is_some();
+                        self.trace.tool(
+                            "plan.update",
+                            tool_start,
+                            if updated {
+                                Measured::Complete
+                            } else {
+                                Measured::Blocked
+                            },
+                            Access::Scope,
+                        );
                         let call = serde_json::to_string(tool)
                             .map_err(|_| err("research_protocol_invalid"))?;
                         let step =
@@ -910,6 +925,12 @@ impl TurnRunner<'_> {
                         if let (Some(context), Some(receipt)) =
                             (job.contexts.last_mut(), &step.receipt)
                         {
+                            self.trace.tool(
+                                &receipt.tool,
+                                tool_start,
+                                Measured::Review,
+                                Access::Review,
+                            );
                             context.action = Some(format!("{}@1:review", receipt.tool));
                         }
                         out.answer = step.detail.clone();
@@ -954,13 +975,23 @@ impl TurnRunner<'_> {
             {
                 return Err(err("research_protocol_invalid"));
             }
-            let step = run.advance(
+            let advanced = run.advance(
                 self.reader.ok_or_else(|| err("agent_case_required"))?,
                 &job.scope.case_id,
                 next,
                 out.cursor,
                 &job.view.text,
-            )?;
+            );
+            if let Some(operation) = policy {
+                let status = advanced.as_ref().map_or(Measured::Failed, |s| {
+                    s.receipt
+                        .as_ref()
+                        .map_or(Measured::Blocked, |r| r.state.into())
+                });
+                self.trace
+                    .tool(operation.name, tool_start, status, Access::Scope);
+            }
+            let step = advanced?;
             record(&mut job.contexts);
             job.checkpoint.clear();
             job.view.interaction = None;
