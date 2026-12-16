@@ -1,5 +1,5 @@
 import { useBackNavigation } from '../../components/useBackNavigation';
-import { lazy, useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import type { Material, SaveAction } from '../../domain/types';
@@ -7,12 +7,13 @@ import { isAudioMaterial } from '../../platform/speech';
 import type { PdfLocation } from '../../services/pdfDocument';
 import MaterialContent from './MaterialContent';
 import './materials.css';
-const WordWorkspace = lazy(() => import('./WordWorkspace'));
+import WordWorkspace from './WordWorkspace';
 export default function Preview(props: Parameters<typeof MaterialPreview>[0]) {
   const { item, onClose, save } = props;
   if (/\.docx$/i.test(item.name))
     return (
       <WordWorkspace
+        key={item.id}
         modal
         file={{
           name: item.name,

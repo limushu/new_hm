@@ -67,6 +67,11 @@ const loopback = createServer(async (req, res) => {
         : { action: 'complete', reference: row.reference };
       answer = JSON.stringify({ tool: 'extension', name: 'case.task.change.draft', input });
     }
+    if (last.endsWith('验收检索签收异议')) {
+      assert.ok(last.includes('页码核验.pdf') && last.includes('"tool":"find"'));
+      assert.ok(!last.includes('last-page-proof') && !last.includes('private-cover-code'));
+      answer = JSON.stringify({ tool: 'find', material: 'M1', query: 'accept', offset: 0 });
+    }
     if (last.endsWith('验收查阅附件第三页')) {
       assert.ok(last.includes('页码核验.pdf') && last.includes('"tool":"page"'));
       assert.ok(!last.includes('last-page-proof') && !last.includes('private-cover-code'));
@@ -74,7 +79,9 @@ const loopback = createServer(async (req, res) => {
     }
     if (last.includes('last-page-proof')) {
       assert.ok(!last.includes('private-cover-code') && last.includes('第 2 页未提取'));
-      answer = '已核对第 3 页，第二页请查看原件。';
+      answer = last.includes('验收检索签收异议')
+        ? '已查到买方的异议。'
+        : '已核对第 3 页，第二页请查看原件。';
     }
     if (last.endsWith('验收查对话中的范围')) {
       assert.ok(last.includes('case.history.search'));
@@ -255,7 +262,7 @@ function proofPdf() {
     '<< /Type /Catalog /Pages 2 0 R /Metadata 10 0 R >>',
     '<< /Type /Pages /Kids [3 0 R 5 0 R 7 0 R] /Count 3 >>',
   ];
-  for (const text of ['private-cover-code', '', 'last-page-proof']) {
+  for (const text of ['private-cover-code', '', 'buyer did not accept last-page-proof']) {
     const stream = 'BT /F1 16 Tf 48 660 Td (' + text + ') Tj ET\n';
     items.push(
       '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 9 0 R >> >> /Contents ' +
@@ -1408,6 +1415,51 @@ try {
   console.log(
     'PASS: oversized PDF selected, page disclosure authorized once, page 3 cited and rendered from verified bytes.',
   );
+  if ((await filesToggle.getAttribute('aria-expanded')) === 'false') await filesToggle.click();
+  await activeChat.locator('.inspector-tabs').getByRole('button', { name: /材料/ }).click();
+  await activeChat.getByRole('button', { name: '引用页码核验.pdf', exact: true }).click();
+  await expect(activeChat.getByText('本机查阅 · 3 页 · 1 页无文字')).toBeVisible({
+    timeout: 20000,
+  });
+  await composer.fill('验收检索签收异议');
+  await activeChat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await activeChat.getByRole('button', { name: '仅允许这一次' }).click({ timeout: 20000 });
+  await expect(activeChat.locator('.ca-answer').last()).toHaveText('已查到买方的异议。', {
+    timeout: 20000,
+  });
+  const evidence = activeChat.locator('.ca-agent-steps').last();
+  await evidence.locator('summary').click();
+  const objection = 'buyer did not accept last-page-proof';
+  await expect(evidence.locator('blockquote')).toHaveText(objection);
+  await evidence.getByRole('button', { name: /页码核验.pdf · 第 3 页.*命中第 15 字/ }).click();
+  await expect(evidence.locator('mark')).toHaveText(objection, { timeout: 20000 });
+  // Validate the native lookup and the exact outbound text without touching the user's clipboard.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text) => Reflect.set(window, 'verifiedCitation', text),
+      },
+    });
+  });
+  await evidence.getByRole('button', { name: '复制引文' }).click();
+  await expect(evidence.getByRole('button', { name: '已复制引文' })).toBeVisible({
+    timeout: 20000,
+  });
+  const copiedCitation = await page.evaluate(() => {
+    Reflect.deleteProperty(navigator, 'clipboard');
+    return Reflect.get(window, 'verifiedCitation');
+  });
+  assert.equal(
+    copiedCitation,
+    objection +
+      '\n《页码核验.pdf》 · PDF 第 3 页 · 文字层第 1 行 · 原件 SHA-256 前 12 位 ' +
+      pdfPlan.file.digest.slice(0, 12),
+  );
+  assert.equal(prompts.length, beforePage + 4);
+  console.log(
+    'PASS: matching accept retained the negative qualifier in the PDF receipt and the verified passage.',
+  );
   await page.getByRole('tab', { name: '脉络', exact: true }).click();
   await expect(page.locator('.chronicle-timeline')).toBeVisible();
   const entry = page.locator('.chronicle-entry-title').filter({ hasText: originalName }).first();
@@ -1480,6 +1532,9 @@ try {
         s.skillUse.via === 'selected',
     ),
   );
+  const receipt = byQuestion('验收检索签收异议').steps.find((s) => s.source?.id === pdfFile.id);
+  assert.equal(receipt.source.quote, objection);
+  assert.equal(receipt.source.page, 3);
   const recall = byQuestion('验收查对话中的范围').steps.flatMap((s) => s.history ?? []);
   assert.equal(recall.length, 1);
   assert.equal(recall[0].quote, '已明确核对范围');

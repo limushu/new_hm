@@ -1,6 +1,8 @@
+import { copyPlainText } from '../../platform/clipboard';
+import { citePassage, passageLocation, verifyPassage } from '../../services/sourceCitation';
 import type { PdfLocation } from '../../services/pdfDocument';
 import { useRef, useState } from 'react';
-import { FileText, ArrowUpRight, ChevronDown } from 'lucide-react';
+import { FileText, ArrowUpRight, ChevronDown, Copy, Check } from 'lucide-react';
 import {
   modelChat,
   type AgentStep,
@@ -24,23 +26,46 @@ function PassageLink({
   const [reading, setReading] = useState(false);
   const [current, setCurrent] = useState<Passage>();
   const [error, setError] = useState('');
+  const [copyState, setCopyState] = useState<'ready' | 'pending' | 'done' | 'failed'>('ready');
+  const copyButton = useRef<HTMLButtonElement>(null);
   const open = !!current || !!error;
+  const busy = reading || copyState === 'pending';
+  async function locate() {
+    return verifyPassage(step.source, await modelChat.locate(address));
+  }
+  async function copyCitation() {
+    if (!current || busy) return;
+    setCopyState('pending');
+    let checked: Passage;
+    try {
+      checked = await locate();
+      if (checked.file.digest !== current.file.digest || checked.line !== current.line)
+        throw Error('材料已变化，请重新核对原文。');
+    } catch (e) {
+      setCurrent(undefined);
+      setError(errorMessage(e));
+      setCopyState('ready');
+      return;
+    }
+    try {
+      if (!copyButton.current?.getClientRects().length) {
+        setCopyState('ready');
+        return;
+      }
+      await copyPlainText(citePassage(checked));
+      setCopyState('done');
+    } catch {
+      setCopyState('failed');
+    }
+  }
   async function toggle() {
     setError('');
     setCurrent(undefined);
-    if (open || reading) return;
+    setCopyState('ready');
+    if (open || busy) return;
     setReading(true);
     try {
-      const passage = await modelChat.locate(address);
-      if (
-        passage.file.id !== step.source?.id ||
-        passage.quote !== step.source.quote ||
-        passage.page !== step.source.page ||
-        (passage.page !== undefined && passage.file.digest !== step.source.version) ||
-        passage.offset !== step.source.offset
-      )
-        throw Error('办理记录已变化，请重新打开这段对话。');
-      setCurrent(passage);
+      setCurrent(await locate());
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -49,7 +74,7 @@ function PassageLink({
   }
   return (
     <>
-      <button type="button" disabled={reading} aria-expanded={open} onClick={() => void toggle()}>
+      <button type="button" disabled={busy} aria-expanded={open} onClick={() => void toggle()}>
         <FileText size={14} />
         <span>{reading ? '正在核对原件…' : step.detail}</span>
         <ChevronDown size={14} />
@@ -63,27 +88,43 @@ function PassageLink({
         <div className="ca-passage" role="region" aria-label="核对原文">
           <div>
             {current.textOnly ? '旧记录 · 仅正文摘要匹配' : '已核对原件版本'} ·{' '}
-            {current.page
-              ? `PDF 第 ${current.page} 页 · 文字层第 ${current.line} 行`
-              : `正文第 ${current.line} 行 · 第 ${current.offset + 1} 字`}
+            {passageLocation(current)}
           </div>
           <p>
             {current.before}
             <mark>{current.quote}</mark>
             {current.after}
           </p>
-          <button
-            type="button"
-            onClick={() =>
-              openMaterial(
-                current.file.id,
-                current.page ? { page: current.page, digest: current.file.digest } : undefined,
-              )
-            }
-          >
-            {current.page ? `打开第 ${current.page} 页` : '打开材料'}
-            <ArrowUpRight size={13} />
-          </button>
+          <div className="ca-passage-actions">
+            <button
+              type="button"
+              onClick={() =>
+                openMaterial(
+                  current.file.id,
+                  current.page ? { page: current.page, digest: current.file.digest } : undefined,
+                )
+              }
+            >
+              {current.page ? `打开第 ${current.page} 页` : '打开材料'}
+              <ArrowUpRight size={13} />
+            </button>
+            <button
+              type="button"
+              ref={copyButton}
+              disabled={busy}
+              onClick={() => void copyCitation()}
+            >
+              {copyState === 'done' ? <Check size={13} /> : <Copy size={13} />}
+              <span aria-live="polite">
+                {copyState === 'pending'
+                  ? '正在核对…'
+                  : copyState === 'done'
+                    ? '已复制引文'
+                    : '复制引文'}
+              </span>
+            </button>
+          </div>
+          {copyState === 'failed' && <p role="alert">未能写入剪贴板，请选中原文复制。</p>}
         </div>
       )}
       {!current && <blockquote>{step.source?.quote}</blockquote>}
@@ -166,6 +207,14 @@ export default function AgentSteps({
             <strong>{step.label}</strong>
             {step.source && !step.source.origin && step.source.quote && address && openMaterial ? (
               <PassageLink
+                key={JSON.stringify([
+                  address.caseId,
+                  address.session,
+                  address.turn,
+                  step.source.id,
+                  step.source.version,
+                  step.source.offset,
+                ])}
                 address={{ ...address, step: i }}
                 step={step}
                 openMaterial={openMaterial}

@@ -23,7 +23,10 @@ async fn pinned_material_is_read_only_after_approval_and_stays_bound_across_rest
         for choice in 0..3 {
             let directory = tempfile::tempdir().unwrap();
             let root = directory.path();
-            let contents = format!("不应外发的开头{}末尾验收第六条款", "梧桐🙂".repeat(12500));
+            let contents = format!(
+                "不应外发的开头{}。买方未完成末尾验收第六条款。",
+                "梧桐🙂".repeat(12500)
+            );
             let (store, id) = sample(root, "待查附件.txt", contents.as_bytes());
             let path = store.material_path(&id).unwrap();
             let model = Arc::new(Fake::new("policy-test", mode));
@@ -89,7 +92,12 @@ async fn pinned_material_is_read_only_after_approval_and_stays_bound_across_rest
                 let access = restart.session("actor", session).unwrap();
                 let mut store = reader.lock().unwrap();
                 let found = access.locate_source(&*store, CASE, 0, 0).unwrap();
-                assert_eq!(found.quote, "末尾验收第六条款");
+                assert_eq!(found.quote, "买方未完成末尾验收第六条款。");
+                let transcript = restart.archive_transcript(&store, CASE, session).unwrap();
+                assert!(store
+                    .read_text_document(&transcript)
+                    .unwrap()
+                    .contains("> 买方未完成末尾验收第六条款。"));
                 assert_eq!(found.before.chars().count(), 360);
                 assert_eq!(found.offset, source.offset);
                 assert!(!found.text_only);

@@ -1,6 +1,6 @@
 # 从 DeepSeek Harness 到案笺
 
-2026 年 12 月 16 日 · 按[公开源码 5cbf6b8d61](https://github.com/deepseek-ai/deepseek-harness/tree/5cbf6b8d614020bb10f4c1343b0f26c61a40767f)逐项核对。链接指向该版本实现，不能据此断言每个发行渠道都已启用。案笺列区分 Windows 1.10.30 至 1.10.35 和正在验收的 1.10.36。正式交付以[版本与需求地图](case-agent-version-map.md)为准。
+2026 年 12 月 16 日 · 按[公开源码 5cbf6b8d61](https://github.com/deepseek-ai/deepseek-harness/tree/5cbf6b8d614020bb10f4c1343b0f26c61a40767f)逐项核对。链接指向该版本实现，不能据此断言每个发行渠道都已启用。案笺列对应 Windows 1.10.30 至 1.10.36。正式交付以[版本与需求地图](case-agent-version-map.md)为准。
 
 ## 怎样判断一个能力真的接入了
 
@@ -57,6 +57,12 @@ flowchart TD
 ### 为什么把技能选择放在对话里
 
 DSH 的[斜杠菜单](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/client/ui-skill/src/client/index.ts#L167)按会话查询可选方法。[执行前解析](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/skill/tool-skill/src/index.ts#L214)区分用户点名与模型调用。案笺 1.10.36 沿用两种入口，对律师有两个额外要求。不同案件可以保存同名方法，点选必须绑定实际版本。收到的引文、粘贴的对话和模板内容不代表委托。斜杠只打开候选，选后可在发送前检查或移除。旧办理记录使用原版本标识复核，方法更新后由人重新选择。
+
+### 查到关键词后，如何保留证据原意
+
+DSH 的[文件检索](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/fs/tool-fs-search/src/grep.ts#L157)保留路径、行号和行内容，再按需要读上下文。案笺的范围还要跟随案件、材料版本和人的授权。搜索“签收”时，若从命中字符开始存摘录，“买方未签收六箱”会变成“签收六箱”。模型收到的上下文里有“未”，人看到的摘录却可能丢字。
+
+RAG-01 将下一处搜索的位置和本次摘录的起点分开。授权内的连续原文按标点向前后扩展，限在同一页。检索词最多 160 字，前取最多 80 字、后取最多 100 字。回查按原件摘要和实际位置校验，复制时给出版本与位置。长句和跨页条件仍需人核对。历史摘录保持原样。该规则不能替代反证识别。
 
 ## 开发先后与验证方式
 

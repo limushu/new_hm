@@ -166,3 +166,32 @@ test('操作菜单编辑信息复用详情，回收需要明确确认', async ({
   await expect(entry(page, audioName)).toHaveCount(0);
   await expect(entry(page, documentName)).toHaveCount(1);
 });
+
+test('从材料返回脉络可继续翻页打开首屏以外的同案材料', async ({ page }) => {
+  await page.goto('/?preview=1');
+  await page.getByRole('button', { name: '案件', exact: true }).tap();
+  await page.locator('.case-card').first().tap();
+  await page.getByRole('tab', { name: '材料', exact: true }).tap();
+  const samples = Array.from({ length: 12 }, (_, i) => ({
+    name: '凭据-' + String(i).padStart(2, '0') + '.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('原件标识 ' + (9000 + i) + ' · 内容末段'),
+  }));
+  await page.getByLabel('选择材料文件').setInputFiles(samples);
+  await expect(page.locator('.material-row')).toHaveCount(samples.length);
+  const timeline = page.getByRole('tab', { name: '脉络', exact: true });
+  await timeline.tap();
+  const first = page.locator('.chronicle-timeline .chronicle-entry-title');
+  await expect(first).toHaveCount(8);
+  const names = await first.allTextContents();
+  const missing = samples.findIndex((item) => !names.some((title) => title.includes(item.name)));
+  expect(missing).toBeGreaterThanOrEqual(0);
+  const target = entry(page, samples[missing].name);
+  await expect(target).toHaveCount(0);
+  await page.getByRole('button', { name: /^查看更早记录/ }).tap();
+  await target.locator('.chronicle-entry-title').tap();
+  const details = page.getByRole('dialog', { name: '对象详情', exact: true });
+  await expect(details.locator('.text-document-preview')).toContainText(
+    '原件标识 ' + (9000 + missing) + ' · 内容末段',
+  );
+});

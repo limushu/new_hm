@@ -364,6 +364,31 @@ fn find(
     passage(document, start, 1200, file, Some((hit, next)))
 }
 
+/// Quote a contiguous part of the already authorized passage. Starting at
+/// the hit alone can reverse meaning ("未签收" -> "签收"). Keep the cursor
+/// for the next search independent of the expanded quote's starting point.
+fn evidence_quote(excerpt: &str, start: usize, hit: Option<(usize, usize)>) -> (usize, String) {
+    let Some((pos, next)) = hit else {
+        return (start, excerpt.chars().take(100).collect());
+    };
+    let chars: Vec<_> = excerpt.chars().collect();
+    let from = pos - start;
+    let to = next - start;
+    let stop = |ch: &char| matches!(ch, '。' | '？' | '！' | '；' | '?' | '!' | ';');
+    let mut left = from.saturating_sub(80);
+    if let Some(i) = chars[left..from].iter().rposition(stop) {
+        left += i + 1;
+    }
+    while left < from && chars[left].is_whitespace() {
+        left += 1;
+    }
+    let mut right = (to + 100).min(chars.len());
+    if let Some(i) = chars[to - 1..right].iter().position(stop) {
+        right = to + i;
+    }
+    (start + left, chars[left..right].iter().collect())
+}
+
 fn passage(
     document: &attachments::DocumentText,
     start: usize,
@@ -380,11 +405,12 @@ fn passage(
         return Observation::notice("当前位置没有正文", &file.name);
     }
     let end = start + excerpt.chars().count();
-    let (label, quote_at) = if let Some((pos, _)) = hit {
-        ("检索材料正文", pos)
+    let label = if hit.is_some() {
+        "检索材料正文"
     } else {
-        ("阅读材料", start)
+        "阅读材料"
     };
+    let (quote_at, quote) = evidence_quote(&excerpt, start, hit);
     let mut result = Observation::notice(
         label,
         &format!("{} · 第 {}–{} 字", file.name, start + 1, end),
@@ -399,7 +425,14 @@ fn passage(
         );
     }
     let next = match (hit, page) {
-        (Some((_, next)), _) => format!("可从 next_offset={next} 继续查找下一处。"),
+        (Some((pos, next)), _) => {
+            let base = page.map_or(0, |p| p.chars.start);
+            result
+                .step
+                .detail
+                .push_str(&format!(" · 命中第 {} 字", pos - base + 1));
+            format!("可从 next_offset={next} 继续查找下一处。")
+        }
         (None, Some(p)) if end < p.chars.end => format!(
             "本页还有正文，read 全文 offset={end}，page 页内 offset={}",
             end - p.chars.start
@@ -423,7 +456,7 @@ fn passage(
         id: file.id.clone(),
         name: file.name.clone(),
         offset: quote_at,
-        quote: excerpt.chars().skip(quote_at - start).take(100).collect(),
+        quote,
     });
     result
 }

@@ -5,6 +5,7 @@ mod history_recall;
 mod memory_scope;
 mod permissions;
 mod progress;
+mod retrieval;
 mod selected_files;
 mod skills;
 mod source_access;
