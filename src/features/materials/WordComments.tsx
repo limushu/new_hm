@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { DocxEditorRef } from '@docx-editor.dev/react';
 import type { WordCommentAnchor } from '../../domain/types';
 import { MessageSquareText, PanelRightClose } from 'lucide-react';
@@ -29,7 +29,8 @@ export default function WordComments({
   const [notice, setNotice] = useState('');
   const marks = useRef<Mark[]>([]);
   const list = useRef<HTMLElement>(null);
-  useEffect(() => {
+  // The list can render before the editor. Install anchors before enabling clicks.
+  useLayoutEffect(() => {
     if (!editor) return;
     const all: Mark[] = [];
     for (const n of notes) {
@@ -108,6 +109,8 @@ export default function WordComments({
           <li key={n.id}>
             <button
               type="button"
+              disabled={!editor}
+              title={editor ? undefined : '正文就绪后可定位批注'}
               aria-label={`查看第 ${i + 1} 条批注`}
               aria-current={active === n.id}
               onClick={() => {
