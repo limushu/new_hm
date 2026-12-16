@@ -783,6 +783,18 @@ Object.assign(window, {
             ],
           };
         }
+        if (Reflect.get(window, 'retryScenario')) {
+          channel.onmessage({ type: 'submitted', text: 'fixture-api' });
+          channel.onmessage({ type: 'running', text: 'fixture-api' });
+          channel.onmessage({ type: 'retrying', text: 1 });
+          await new Promise<void>((yes) => {
+            stops.set(id, yes);
+            Reflect.set(window, 'failConnection', yes);
+          });
+          stops.delete(id);
+          if (Reflect.get(window, 'retryScenario') === 'break') throw Error('连接未建立');
+          return { state: 'stopped', answer: '' };
+        }
         channel.onmessage({ type: 'delta', text: '第一段。' });
         const mode = Reflect.get(window, 'researchStreamMode');
         if (mode === 'fail') throw Error('模拟连接中断');

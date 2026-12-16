@@ -326,7 +326,7 @@ pub async fn stream(
                 body["stream_options"] = json!({"include_usage":true});
             }
             let mut res=request.json(&body)
-                .send().await.map_err(|_|error("research_interrupted"))?;
+                .send().await.map_err(|e| if e.is_connect(){error("model_connect_failed")}else{error("research_interrupted")})?;
             if !res.status().is_success(){return Err(error(match res.status().as_u16(){401|403=>"research_unauthorized",402|429=>"research_limited",400|404|415=>"research_model_invalid",_=>"research_remote_error"}));}
             if !res.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v|v.to_str().ok()).is_some_and(|v| v.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("text/event-stream")) {return Err(error("research_protocol_invalid"));}
             let mut size=0;
@@ -459,6 +459,48 @@ mod tests {
         assert_eq!(e.answer, seen);
     }
     #[tokio::test]
+    async fn only_an_unestablished_connection_is_retryable() {
+        for accepted in [true, false] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/v1", listener.local_addr().unwrap());
+            let server = if accepted {
+                Some(std::thread::spawn(move || {
+                    let (mut sock, _) = listener.accept().unwrap();
+                    sock.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+                    let mut head = [0u8; 4];
+                    sock.read_exact(&mut head).unwrap();
+                    assert_eq!(&head, b"POST");
+                }))
+            } else {
+                drop(listener);
+                None
+            };
+            let req = Request {
+                provider: ModelProvider::Compatible,
+                config: ModelConfig {
+                    token: String::new(),
+                    endpoint: Some(url),
+                    window_tokens: None,
+                    model: "fixture".into(),
+                },
+                messages: vec![],
+            };
+            let (_tx, rx) = watch::channel(false);
+            let outcome = stream(req, rx, |_| panic!("unexpected response")).await;
+            if let Some(server) = server {
+                server.join().unwrap();
+            }
+            assert_eq!(
+                outcome.err().unwrap().code,
+                if accepted {
+                    "research_interrupted"
+                } else {
+                    "model_connect_failed"
+                }
+            );
+        }
+    }
+    #[tokio::test]
     async fn stopping_or_losing_a_stream_keeps_partial_text_without_reposting() {
         for stop in [false, true] {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -514,7 +556,7 @@ mod tests {
                 assert_eq!(end.state, "stopped");
                 assert_eq!(end.answer, "received");
             } else {
-                assert!(outcome.is_err());
+                assert_eq!(outcome.err().unwrap().code, "research_interrupted");
             }
             server.join().unwrap();
         }

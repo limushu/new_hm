@@ -14,6 +14,7 @@ mod permissions;
 pub mod progress;
 pub(super) mod pruning;
 mod registry;
+mod retry;
 pub use registry::{catalog_for, tool_catalog, ToolInfo};
 pub(super) use registry::{PROMPT_PREFIX, REFERENCE_GUIDE, REGISTER_GUIDE, WECHAT_GUIDE};
 mod review_sections;
@@ -466,7 +467,10 @@ impl TurnRunner<'_> {
                 self.chat.record_job(self.thread, &live, true)?;
                 (self.events)(Event::Running(job.view.conversation_id.clone()))?;
             }
-            let mut out = driver.run(exchange, cancel.clone(), sink).await?;
+            let attempt = self
+                .execute_exchange(driver, job, exchange, cancel.clone(), sink)
+                .await?;
+            let mut out = attempt.out;
             if delegated.is_some()
                 && mode == HistoryMode::ProviderSession
                 && matches!(out.state, Finish::Complete | Finish::Waiting)
@@ -498,6 +502,8 @@ impl TurnRunner<'_> {
                         receipt.add_reference(&source.name, &source.version);
                     }
                 }
+                receipt.retries = attempt.retries;
+                receipt.elapsed_ms = Some(attempt.elapsed_ms);
                 if let Some((_, reduction)) = &projection {
                     if reduction.saved_bytes > 0 {
                         receipt.reduction = Some(reduction.clone());

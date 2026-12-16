@@ -1599,9 +1599,11 @@ export default function CaseChat({
                           ((pending && !streamingAnswer) || (!pending && chat.awaitingReply)) && (
                             <span className="ca-thinking" role="status">
                               <LoaderCircle size={15} />
-                              {chat.steps.at(-1)?.detail.endsWith('…')
-                                ? chat.steps.at(-1)?.detail
-                                : '思考中'}
+                              {chat.retrying
+                                ? '连接未建立，正在重试 ' + chat.retrying + '/2…'
+                                : chat.steps.at(-1)?.detail.endsWith('…')
+                                  ? chat.steps.at(-1)?.detail
+                                  : '思考中'}
                             </span>
                           )}
                         {!pending && !chat.interaction && chat.paused && (
@@ -1696,6 +1698,19 @@ export default function CaseChat({
                   : undefined
               }
             />
+            {chat.otherDraft && !pending && !uncertain && !reasking && (
+              <div className="ca-reask" role="group" aria-label="保留的草稿">
+                <span title={chat.otherDraft.text}>
+                  {chat.otherDraft.original ? '上次问题' : '另一份草稿'} · {chat.otherDraft.text}
+                </span>
+                <button type="button" onClick={chat.swapDraft} disabled={editing}>
+                  {chat.otherDraft.original ? '取回问题' : '切回草稿'}
+                </button>
+                <button type="button" onClick={chat.discardOtherDraft} aria-label="移除保留的草稿">
+                  移除
+                </button>
+              </div>
+            )}
             {reasking && !pending && !uncertain && (
               <div className="ca-reask">
                 <span>

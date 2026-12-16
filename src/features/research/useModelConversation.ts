@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, useLayoutEffect } from 'react';
 import {
   modelChat,
   modelHistory,
@@ -76,6 +76,12 @@ export function useModelConversation({
   const [steps, setSteps] = useState<AgentStep[]>([]);
   const [running, setRunning] = useState<string>();
   const [stopping, setStopping] = useState(false);
+  const [retrying, setRetrying] = useState(0);
+  const [otherDraft, setOtherDraft] = useState<{
+    text: string;
+    parts: ContextPart[];
+    original: boolean;
+  }>();
   const [connectionError, setConnectionError] = useState('');
   const active = useRef<{ id: string; ready: boolean; stopped: boolean } | null>(null);
   const [activeModel, setActiveModel] = useState<string>();
@@ -83,6 +89,13 @@ export function useModelConversation({
   const [status, setStatus] = useState<ModelStatus>('closed'),
     [question, setQuestion] = useState(initialQuestion),
     [handle, setHandle] = useState<string | null>(() => initialChat?.handle ?? null);
+  const editorText = useRef(question);
+  useLayoutEffect(() => {
+    editorText.current = question;
+  }, [question]);
+  useEffect(() => {
+    setOtherDraft(undefined);
+  }, [scope, sessionId]);
   const [turns, setTurns] = useState<AssistantTurn[]>(() => initialChat?.turns ?? []),
     [pending, setPending] = useState(''),
     [uncertain, setUncertain] = useState(() => !!initialChat?.pending);
@@ -226,6 +239,7 @@ export function useModelConversation({
   }
   function clear() {
     attempts.current = 0;
+    setOtherDraft(undefined);
     setPaused(false);
     setTurnIssue(undefined);
     forgetChat(scope);
@@ -337,7 +351,21 @@ export function useModelConversation({
     setTurnIssue(undefined);
     setPaused(false);
     if (!original && !queued) beforeSend();
-    if (!original && !queued) setQuestion('');
+    if (!original && !queued) {
+      editorText.current = '';
+      setQuestion('');
+    }
+    // Text entered while a request is running belongs to the next draft.
+    // Never silently attach the previous turn's references to that new text.
+    function restoreQuestion() {
+      const previous = original ? [] : refs;
+      if (editorText.current.length) {
+        setOtherDraft({ text, parts: previous, original: true });
+      } else {
+        setQuestion(text);
+        restore(previous);
+      }
+    }
     setPending(text);
     setPartial('');
     if (!original) setSteps([]);
@@ -354,6 +382,22 @@ export function useModelConversation({
     onBusy?.(true);
     let receipt: PendingReply = original ?? { requestId: rref.id, text, labels };
     let accepted = !!original;
+    let liveStream = '';
+    async function closeUnresumable() {
+      if (!liveStream || accepted) return;
+      setToCollect(undefined);
+      if (!turns.length && !queued && !pinGoal) {
+        const panel = await modelChat
+          .control(caseId, liveStream, { action: 'list' })
+          .catch(() => null);
+        if (!panel?.goal && !panel?.messages.length) {
+          setHandle(null);
+          forgetChat(scope);
+          return;
+        }
+      }
+      rememberChat(scope, liveStream, turns);
+    }
     function keepReceipt() {
       setToCollect(receipt);
       rememberChat(scope, receipt.conversationId ?? handle, turns, receipt);
@@ -397,7 +441,13 @@ export function useModelConversation({
           if (event.type === 'ready') {
             rref.ready = true;
             if (rref.stopped) void modelChat.stop(rref.id).catch(() => {});
+          } else if (event.type === 'retrying') {
+            setRetrying(event.text);
           } else if (event.type === 'running') {
+            liveStream = event.text;
+            accepted = false;
+            receipt = { ...receipt, conversationId: event.text, interaction: undefined };
+            setToCollect(undefined);
             setRunning(receipt.requestId);
             setHandle(event.text);
           } else if (event.type === 'submitted') {
@@ -419,15 +469,13 @@ export function useModelConversation({
         },
       );
       if (r.state === 'stopped') {
+        await closeUnresumable();
         if ((r.answer || received).trim()) {
           if (accepted) setPartial(r.answer || received);
           else replace([...turns, turn(r.answer || received, 'stopped')]);
         }
         if (accepted) keepReceipt();
-        if (!accepted && !original && !queued) {
-          setQuestion(text);
-          restore(refs);
-        }
+        if (!accepted && (!original || liveStream) && !queued) restoreQuestion();
         setUncertain(accepted);
         setPaused(true);
         return;
@@ -496,15 +544,13 @@ export function useModelConversation({
         ['model_conversation_changed', 'model_turn_pending'].includes(e.code)
       )
         setReconcile(true);
-      const definitelyUnsent =
-        !accepted || (isOperationError(e) && e.code === 'model_delivery_absent');
+      await closeUnresumable();
+      const noReceipt = !accepted || (isOperationError(e) && e.code === 'model_delivery_absent');
       if (
         !queued &&
-        ((!original && (definitelyUnsent || missing)) || (dailyLimit && !question.trim()))
-      ) {
-        setQuestion(text);
-        restore(refs);
-      }
+        (((!original || liveStream) && (noReceipt || missing)) || (dailyLimit && !question.trim()))
+      )
+        restoreQuestion();
       const hasPartialTurn = !!received.trim() && (!accepted || missing);
       if (hasPartialTurn) replace([...turns, turn(received, 'interrupted')]);
       if (isOperationError(e) && e.code === 'model_login_required') setStatus('login');
@@ -550,6 +596,7 @@ export function useModelConversation({
     } finally {
       setPending('');
       active.current = null;
+      setRetrying(0);
       setRunning(undefined);
       setStopping(false);
       onBusy?.(false);
@@ -615,6 +662,19 @@ export function useModelConversation({
     turns,
     pending,
     partial,
+    retrying,
+    otherDraft,
+    discardOtherDraft: () => setOtherDraft(undefined),
+    swapDraft: () => {
+      if (active.current || !otherDraft || uncertain) return;
+      setOtherDraft(
+        question || refs.length
+          ? { text: question, parts: refs, original: !otherDraft.original }
+          : undefined,
+      );
+      setQuestion(otherDraft.text);
+      restore(otherDraft.parts);
+    },
     stopping,
     awaitingReply,
     paused,

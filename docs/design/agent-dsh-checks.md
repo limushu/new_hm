@@ -15,7 +15,7 @@
 | 01 | 模型连续选择不同工具，结果回送下一步，保留主问题 | 通过 | 引擎 goal、library_drafting，桌面起草 | `agent` `agent-loop` `system-prompt` `tools` |
 | 02 | 按可用性投放工具名、参数和权限，拒绝未知版本和伪造引用 | 通过 | 引擎 permissions、skills，桌面工具目录 | `tool-registry-native` `typert` `typert-loader` |
 | 03 | 切换服务和模型，按能力选择消息历史或服务端会话 | 通过 | 引擎 switching，桌面模型切换 | `llm` `llm-pi-ai` `llm-deepseek` `deepseek-llm-api-extensions` |
-| 04 | 区分发送前失败和结果未知，按预算退避、取消和续收 | 部分 | 已核对网页续收，自动重试策略不完整 | `llm-retry` `timeout-policy` |
+| 04 | 区分发送前失败和结果未知，按预算退避、取消和续收 | 通过 | tests/retry 与真实 TCP 断连测试，Windows model-chat.mjs 在重试时恢复本机服务只收件一次。网页已提交的请求按原标识续收，已有部分答复不会重发 | `llm-retry` `timeout-policy` |
 | 05 | 重启只沿用原请求，已完成任务不重复调用 | 通过 | 桌面网页中止、定时任务恢复，消息驱动另测 | `session-checkpoint-policy` `session-data-persisted` `session-persistence-jsonl` |
 | 06 | 检测重复和无进展，裁剪冗余工具历史并说明遗漏 | 通过 | 引擎 goal 连读 18 组长材料，source_access 重复请求，核对旧工具结果的首尾、压缩标记、最近正文和按步字节数 | `repeat-tool-reminder` `tool-result-pruner` |
 | 07 | 按服务和轮次展示上下文用量，区分本机估计和服务回报 | 通过 | 引擎 context，UI 用量环 | `token-meter` `session-stats` |

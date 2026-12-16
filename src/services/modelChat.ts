@@ -81,6 +81,8 @@ export type ContextBudget = {
     omittedTurns: number;
     summary?: SummaryCoverage;
     toolTurns: number;
+    elapsedMs?: number;
+    retries?: number;
     reduction?: { steps: number[]; savedBytes: number };
     files: { name: string; version: string }[];
     usage: ModelUsage | null;
@@ -337,6 +339,7 @@ export type Reply = {
 export type Event =
   | { type: 'ready' }
   | { type: 'running'; text: string }
+  | { type: 'retrying'; text: number }
   | { type: 'submitted'; text: string }
   | { type: 'step'; text: AgentStep }
   | { type: 'delta'; text: string };

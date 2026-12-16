@@ -2325,7 +2325,15 @@
   font-size: var(--text-xs);
   padding: 0 5px 4px;
 }
+.ca-reask > span {
+  min-width: 0;
+  flex: 1;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
 .ca-reask button {
+  flex: none;
   white-space: nowrap;
 }
 .ca-messages .ca-suggestions {

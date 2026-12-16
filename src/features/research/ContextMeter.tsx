@@ -96,6 +96,12 @@ function StepReceipts({ steps, onNote }: { steps: ContextBudget['lastSteps'] } &
             本机文字 {number.format(step.inputBytes + step.historyBytes)} 字节
             {step.toolTurns > 0 && `，含 ${step.toolTurns} 轮工具交互`}
           </p>
+          {step.elapsedMs != null && (
+            <p>
+              模型耗时 {number.format(step.elapsedMs)} 毫秒
+              {step.retries ? ' · 连接重试 ' + step.retries + ' 次' : ''}
+            </p>
+          )}
           {step.summary && (
             <p>
               {step.summary.manual ? '已按设定压缩' : '已自动压缩'} · 第{' '}

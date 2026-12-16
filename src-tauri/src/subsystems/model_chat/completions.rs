@@ -19,6 +19,9 @@ impl Completions {
     }
 }
 impl ModelDriver for Completions {
+    fn retry_before_delivery(&self, failure: &hm_runtime::platform::DriverError) -> bool {
+        failure.code == "model_connect_failed"
+    }
     fn id(&self) -> &'static str {
         self.id
     }

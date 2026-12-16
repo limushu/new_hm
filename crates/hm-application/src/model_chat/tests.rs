@@ -10,6 +10,7 @@ mod memory_scope;
 mod permissions;
 mod progress;
 mod retrieval;
+mod retry;
 mod selected_files;
 mod skills;
 mod source_access;
@@ -103,6 +104,7 @@ struct Fake {
     seen: Mutex<Vec<(Option<String>, usize)>>,
     questions: Mutex<Vec<String>>,
     prior: Mutex<Vec<Vec<Past>>>,
+    request_ids: Mutex<Vec<String>>,
     replies: Mutex<std::collections::VecDeque<String>>,
 }
 impl Fake {
@@ -115,11 +117,15 @@ impl Fake {
             seen: Default::default(),
             questions: Default::default(),
             prior: Default::default(),
+            request_ids: Default::default(),
             replies: Default::default(),
         }
     }
 }
 impl ModelDriver for Fake {
+    fn retry_before_delivery(&self, failure: &hm_runtime::platform::DriverError) -> bool {
+        self.id == "retry" && failure.code == "model_connect_failed"
+    }
     fn id(&self) -> &'static str {
         self.id
     }
@@ -216,6 +222,22 @@ impl ModelDriver for Fake {
             self.prior.lock().unwrap().push(t.past.to_vec());
             if self.checkpoints.load(Ordering::SeqCst) {
                 (t.record)(t.request_id, CheckpointAction::Progress)?;
+            }
+            self.request_ids
+                .lock()
+                .unwrap()
+                .push(t.request_id.to_owned());
+            if self.id == "retry" {
+                let count = self.seen.lock().unwrap().len();
+                if t.input.question.ends_with("已有内容") {
+                    emit(Event::Delta("已读".into()))?;
+                }
+                if t.input.question.ends_with("结果未知") {
+                    return Err(err("research_interrupted"));
+                }
+                if count == 1 || !t.input.question.ends_with("恢复成功") {
+                    return Err(err("model_connect_failed"));
+                }
             }
             if self.id == "headless" {
                 assert!(t.input.question.contains("仅限查阅本案。"));

@@ -301,6 +301,7 @@ const loopback = createServer(async (req, res) => {
       answer = '排队问题已处理，请提供对应的付款凭证。';
     }
     answer = directoryReply(last) ?? answer;
+    if (last.endsWith('检查重新连接')) answer = '重连后只收件一次';
     if (prompts.length === 1) await firstAnswer;
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     res.end(
@@ -320,6 +321,33 @@ const bind = async (server) => {
   return server.address().port;
 };
 const port = await bind(loopback);
+async function verifyReconnect(view) {
+  const count = prompts.length;
+  const shutdown = new Promise((done) => loopback.close(done));
+  loopback.closeAllConnections();
+  await shutdown;
+  await view.getByLabel('继续追问').fill('检查重新连接');
+  await view.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await expect(view.getByRole('status').filter({ hasText: '正在重试' })).toBeVisible({
+    timeout: 14500,
+  });
+  await new Promise((ok, fail) => {
+    loopback.once('error', fail);
+    loopback.listen(port, '127.0.0.1', ok);
+  });
+  await expect(view.locator('.ca-answer').last()).toHaveText('重连后只收件一次', {
+    timeout: 15500,
+  });
+  assert.equal(prompts.length, count + 1);
+  await view.getByRole('button', { name: /模型上下文，270 tokens/ }).click();
+  const breakdown = view.getByRole('region', { name: '上下文用量明细' });
+  await breakdown.getByText('上轮实际请求 · 1 步').click();
+  await expect(breakdown).toContainText(/连接重试 [12] 次/);
+  await view.page().keyboard.press('Escape');
+  console.log(
+    'PASS: Windows connection refusal, visible retry, single accepted POST and request receipt.',
+  );
+}
 const blocker = listenSocket((socket) => socket.destroy());
 const blockPort = await bind(blocker);
 const browserArguments =
@@ -1465,8 +1493,9 @@ try {
   console.log(
     'PASS: a manual method was absent from discovery and selected by slash in the existing session. Selection did not send or expose private identifiers.',
   );
-  await activeChat.locator('.ca-agent-steps summary').last().click();
-  await activeChat.getByRole('button', { name: '再次选用' }).click();
+  const usedMethod = activeChat.locator('.ca-agent-steps').filter({ hasText: '手动选用' }).last();
+  await usedMethod.locator(':scope > summary').click();
+  await usedMethod.getByRole('button', { name: '再次选用' }).click();
   await activeChat.getByRole('button', { name: /移除单次验证方法/ }).click();
   assert.equal(prompts.length, beforeMethod + 1);
   const beforePage = prompts.length;
@@ -1814,6 +1843,7 @@ try {
   await reopenedCase.getByLabel('继续追问').fill('');
   await reopenedCase.getByRole('button', { name: '开始新话题' }).click();
   await verifyDirectory(reopenedCase, freshPrompt, root, exe, pid, prompts);
+  await verifyReconnect(reopenedCase);
 } finally {
   releaseControl();
   finishFirstAnswer();

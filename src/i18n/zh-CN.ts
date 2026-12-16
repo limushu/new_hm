@@ -123,6 +123,7 @@ export const operationMessages: Record<string, string> = {
   research_no_tools: '此令牌没有可调用的工具，请检查绑定的数字员工',
   research_protocol_invalid: '服务返回了不支持的协议或过大的结果',
   research_remote_error: '研究服务返回错误，请在服务方查看任务状态',
+  model_connect_failed: '未能连接模型服务，本次请求尚未发送。请检查连接后重试。',
   research_interrupted: '连接中断或超时。任务可能已受理，请先检查服务方任务，避免重复计费',
   research_endpoint_expired: '服务地址或会话已失效，请重新打开案件研究或检查连接',
   research_model_invalid: '此模型不支持当前调用或无权访问，请重新选择可用于对话的模型',

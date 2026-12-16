@@ -206,6 +206,10 @@ impl Instructions {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StepContext {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elapsed_ms: Option<u64>,
+    #[serde(default)]
+    pub retries: u8,
     #[serde(default)]
     pub guide: Selection,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -278,6 +282,8 @@ impl ContextBudget {
     ) -> StepContext {
         let web = self.mode == HistoryMode::ProviderSession;
         let mut receipt = StepContext {
+            elapsed_ms: None,
+            retries: 0,
             guide: self.guide,
             action: None,
             notes: self.notes.clone(),

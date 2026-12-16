@@ -298,6 +298,7 @@ pub struct Reply {
 pub enum Event {
     Ready,
     Running(String),
+    Retrying(u8),
     Submitted(String),
     Delta(String),
     Step(Box<super::agent::Step>),
@@ -311,6 +312,11 @@ pub struct ModelChoice {
     pub connection: String,
 }
 pub trait ModelDriver: Send + Sync {
+    /// May only be true when no model request could have been transmitted.
+    /// A disconnected stream, an HTTP response or an unknown outcome is not safe.
+    fn retry_before_delivery(&self, _failure: &hm_runtime::platform::DriverError) -> bool {
+        false
+    }
     fn id(&self) -> &'static str;
     fn capabilities(&self) -> Capabilities;
     fn access(&self) -> Async<'_, Access>;
