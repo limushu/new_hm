@@ -332,6 +332,12 @@ impl ModelChat {
                 i + 1,
                 t.question
             ));
+            if let Some(source) = &t.imported {
+                body.push_str(&format!(
+                    "\n来源为本机导入的历史问答，导出包摘要 {}。\n",
+                    source.digest
+                ));
+            }
             if !t.refs.is_empty() {
                 body.push_str(&format!("\n引用材料：{}\n", t.refs.join("、")));
             }

@@ -7,6 +7,7 @@ mod controls;
 mod goal;
 mod goal_rounds;
 mod history_recall;
+mod import;
 mod library_drafting;
 mod memory_scope;
 mod organize;

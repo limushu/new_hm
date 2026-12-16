@@ -72,7 +72,8 @@ impl HistoryStore {
                 LEFT JOIN case_notes n ON ?4 AND n.seq=t.seq AND n.owner=?1
                 WHERE s.case_id=?2 AND t.state='complete'
                   AND (?4 OR coalesce(p.archived,0)=0)
-                  AND NOT EXISTS(SELECT 1 FROM assistant_session_owners WHERE session_id=s.id AND owner IS NOT ?1)
+                  AND (?4 OR NOT EXISTS(SELECT 1 FROM imported_turns i WHERE i.seq=t.seq))
+                  AND NOT EXISTS(SELECT 1 FROM conversation_owners WHERE session_id=s.id AND owner IS NOT ?1)
             )
             SELECT session,(SELECT count(*) FROM turns prev WHERE prev.session_id=hits.session AND prev.seq<hits.seq),
                    title,body,version,

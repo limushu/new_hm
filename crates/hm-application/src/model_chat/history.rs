@@ -25,6 +25,7 @@ pub(super) struct CompletedTurn<'a> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Session {
+    pub imported: bool,
     pub archived: bool,
     pub pinned: bool,
     pub revision: Option<String>,
@@ -39,6 +40,8 @@ pub struct Session {
 }
 #[derive(Serialize)]
 pub struct SavedTurn {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub imported: Option<import::Mark>,
     #[serde(rename = "requestId")]
     pub request_id: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -73,6 +76,7 @@ pub(super) fn storage<E>(_: E) -> hm_runtime::platform::DriverError {
     err("model_history_unavailable")
 }
 pub mod activity;
+pub mod import;
 pub mod organize;
 impl HistoryStore {
     pub fn new(path: PathBuf) -> Self {
@@ -107,6 +111,7 @@ impl HistoryStore {
         CREATE TABLE IF NOT EXISTS output_times(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,timing TEXT NOT NULL,PRIMARY KEY(seq,name));
         CREATE TABLE IF NOT EXISTS archived_outputs(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,material_id TEXT NOT NULL,PRIMARY KEY(seq,name));").map_err(storage)?;
         super::controls::initialize(&db).map_err(storage)?;
+        import::initialize(&db).map_err(storage)?;
         organize::initialize(&db).map_err(storage)?;
         activity::initialize(&db).map_err(storage)?;
         super::grants::initialize(&db).map_err(storage)?;
@@ -258,7 +263,7 @@ impl HistoryStore {
     ) -> DriverResult<()> {
         let denied: bool = db
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM assistant_session_owners WHERE session_id=? AND owner IS NOT ?)",
+                "SELECT EXISTS(SELECT 1 FROM conversation_owners WHERE session_id=? AND owner IS NOT ?)",
                 params![id, owner],
                 |r| r.get(0),
             )
@@ -276,9 +281,10 @@ impl HistoryStore {
     pub fn list_for_owner(&self, owner: &str) -> DriverResult<Vec<Session>> {
         let db = self.open()?;
         let mut query=db.prepare("SELECT s.id,s.case_id,s.provider,s.connection,coalesce(p.title,s.title),s.updated,
-            p.revision,coalesce(p.pinned,0),coalesce(p.archived,0),p.title IS NOT NULL FROM sessions s
+            p.revision,coalesce(p.pinned,0),coalesce(p.archived,0),p.title IS NOT NULL,
+            EXISTS(SELECT 1 FROM imported_conversations i WHERE i.session=s.id) FROM sessions s
             LEFT JOIN assistant_folders p ON p.session=s.id AND p.owner=?1
-            WHERE NOT EXISTS(SELECT 1 FROM assistant_session_owners a WHERE a.session_id=s.id AND a.owner IS NOT ?1)
+            WHERE NOT EXISTS(SELECT 1 FROM conversation_owners a WHERE a.session_id=s.id AND a.owner IS NOT ?1)
             ORDER BY s.updated DESC,s.rowid DESC").map_err(storage)?;
         let rows = query
             .query_map([owner], |r| {
@@ -293,6 +299,7 @@ impl HistoryStore {
                     pinned: r.get(7)?,
                     archived: r.get(8)?,
                     custom_title: r.get(9)?,
+                    imported: r.get(10)?,
                 })
             })
             .map_err(storage)?;
@@ -342,7 +349,8 @@ impl HistoryStore {
             (SELECT items FROM turn_suggestions WHERE seq=turns.seq),
             (SELECT steps FROM turn_agent_steps WHERE seq=turns.seq),
             (SELECT json_group_object(e.name,e.code) FROM output_errors e WHERE e.seq=turns.seq),
-            (SELECT json_group_object(t.name,json(t.timing)) FROM output_times t WHERE t.seq=turns.seq), request_id
+            (SELECT json_group_object(t.name,json(t.timing)) FROM output_times t WHERE t.seq=turns.seq), request_id,
+            (SELECT origin FROM imported_turns i WHERE i.seq=turns.seq)
             FROM turns JOIN sessions s ON s.id=turns.session_id LEFT JOIN turn_outputs USING(seq)
             WHERE session_id=? ORDER BY seq").map_err(storage)?;
         let rows = query
@@ -361,6 +369,7 @@ impl HistoryStore {
                     r.get::<_, String>(10)?,
                     r.get::<_, String>(11)?,
                     r.get::<_, String>(12)?,
+                    r.get::<_, Option<String>>(13)?,
                 ))
             })
             .map_err(storage)?;
@@ -379,14 +388,21 @@ impl HistoryStore {
                 file_errors,
                 times,
                 request_id,
+                imported,
             ) = row.map_err(storage)?;
             let verified_outputs = documents.is_some();
             let documents = match documents {
                 Some(json) => serde_json::from_str(&json).map_err(storage)?,
-                None if provider == "zhihe-main" => super::documents::legacy_names(&answer),
+                None if imported.is_none() && provider == "zhihe-main" => {
+                    super::documents::legacy_names(&answer)
+                }
                 None => vec![],
             };
             Ok(SavedTurn {
+                imported: imported
+                    .map(|json| serde_json::from_str(&json))
+                    .transpose()
+                    .map_err(storage)?,
                 request_id,
                 steps: steps
                     .map(|s| serde_json::from_str(&s))
@@ -469,7 +485,7 @@ impl HistoryStore {
         name: &str,
     ) -> DriverResult<(super::Thread, super::documents::Source)> {
         let db = self.open()?;
-        let row = db.query_row("SELECT s.checkpoint,coalesce(o.submitted,t.question),t.answer,o.documents,p.cursor,g.provider,g.connection
+        let row = db.query_row("SELECT s.checkpoint,coalesce(o.submitted,t.question),t.answer,CASE WHEN EXISTS(SELECT 1 FROM imported_turns i WHERE i.seq=t.seq) THEN '[]' ELSE o.documents END,p.cursor,g.provider,g.connection
             FROM turns t JOIN sessions s ON s.id=t.session_id LEFT JOIN turn_outputs o ON o.seq=t.seq
             LEFT JOIN output_positions p ON p.seq=t.seq LEFT JOIN output_origins g ON g.seq=t.seq
             WHERE s.id=? AND s.case_id=? ORDER BY t.seq LIMIT 1 OFFSET ?",params![id,case,i64::try_from(ordinal).map_err(storage)?], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,Option<String>>(3)?,r.get::<_,Option<String>>(4)?,r.get::<_,Option<String>>(5)?,r.get::<_,Option<String>>(6)?))).optional().map_err(storage)?.ok_or_else(||err("model_thread_changed"))?;

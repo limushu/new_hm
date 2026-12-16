@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import SessionRow from './SessionRow';
 import { Archive, ChevronLeft, MessageSquare, Pin, Search } from 'lucide-react';
-import type { SessionSummary } from '../../services/modelChat';
+import ImportHistory from './ImportHistory';
+import type { ImportRoute, SessionSummary } from '../../services/modelChat';
 import { useChatSessions } from './useChatSessions';
 import { errorMessage } from '../../services/errors';
 import { generalChatId, type AssistantNavigation } from './caseAssistant';
@@ -9,6 +10,7 @@ export default function ChatHistory({
   cases,
   openSession,
   caseId,
+  importRoute,
   caseOnly = false,
   searchContent,
   close,
@@ -18,6 +20,7 @@ export default function ChatHistory({
   cases: Pick<AssistantNavigation['cases'][number], 'id' | 'title'>[];
   openSession: (row: SessionSummary) => void;
   caseId: string;
+  importRoute?: ImportRoute;
   caseOnly?: boolean;
   searchContent?: (query: string) => void;
   close?: () => void;
@@ -25,6 +28,8 @@ export default function ChatHistory({
   currentId?: string | null;
 }) {
   const { rows, loading, error: loadError } = useChatSessions();
+  const [importing, setImporting] = useState(false);
+  const [notice, setNotice] = useState('');
   const [archived, setArchived] = useState(false);
   const [error, setError] = useState('');
   const [query, setQuery] = useState(''),
@@ -40,6 +45,24 @@ export default function ChatHistory({
         s.toLocaleLowerCase().includes(needle),
       ),
   );
+  if (importing && importRoute)
+    return (
+      <ImportHistory
+        key={JSON.stringify([caseId, importRoute.provider, importRoute.connection])}
+        caseId={caseId}
+        target={names.get(caseId) ?? '独立对话'}
+        route={importRoute}
+        done={(status) => {
+          setImporting(false);
+          if (status) {
+            setQuery('');
+            setArchived(false);
+            setNotice(status);
+            window.dispatchEvent(new Event('anjian:chat-history-changed'));
+          }
+        }}
+      />
+    );
   return (
     <section
       className={close ? 'ca-history' : 'ca-history ca-case-history'}
@@ -61,7 +84,24 @@ export default function ChatHistory({
           <Archive size={15} />
           {archived ? '返回列表' : '已归档'}
         </button>
+        {importRoute && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setNotice('');
+              setImporting(true);
+            }}
+          >
+            导入会话
+          </button>
+        )}
       </header>
+      {notice && (
+        <p className="ca-imported-turn" role="status">
+          {notice}
+        </p>
+      )}
       <div className="ca-history-filters">
         <label>
           <Search size={15} />
@@ -120,6 +160,7 @@ export default function ChatHistory({
               <span>
                 <strong>{row.title}</strong>
                 <small>
+                  {row.imported && '本机导入 · '}
                   {close && !caseOnly
                     ? (names.get(row.caseId) ?? '独立对话')
                     : ({

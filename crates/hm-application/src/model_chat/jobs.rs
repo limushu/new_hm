@@ -193,7 +193,7 @@ impl ModelChat {
             let json: Option<String> = db.query_row(
                 "SELECT j.data FROM assistant_jobs j JOIN sessions s ON s.id=j.session_id
                  WHERE s.case_id=?1 AND s.provider=?2 AND s.connection=?3 AND (?4 IS NULL OR s.id=?4)
-                 AND (?5 IS NULL OR NOT EXISTS(SELECT 1 FROM assistant_session_owners a WHERE a.session_id=s.id AND a.owner IS NOT ?5))
+                 AND (?5 IS NULL OR NOT EXISTS(SELECT 1 FROM conversation_owners a WHERE a.session_id=s.id AND a.owner IS NOT ?5))
                  ORDER BY s.updated DESC, s.rowid DESC LIMIT 1",
                 params![scope.case_id, scope.provider, scope.connection, session, discover_for], |r| r.get(0),
             ).optional().map_err(|_| err("model_history_unavailable"))?;
@@ -337,7 +337,7 @@ impl ModelChat {
                 )
                 .map_err(fail)?;
             if removed == 1 {
-                tx.execute("DELETE FROM sessions WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM turns WHERE session_id=?1) AND NOT EXISTS(SELECT 1 FROM assistant_jobs WHERE session_id=?1) AND NOT EXISTS(SELECT 1 FROM assistant_session_owners WHERE session_id=?1)",[id]).map_err(fail)?;
+                tx.execute("DELETE FROM sessions WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM turns WHERE session_id=?1) AND NOT EXISTS(SELECT 1 FROM assistant_jobs WHERE session_id=?1) AND NOT EXISTS(SELECT 1 FROM conversation_owners WHERE session_id=?1)",[id]).map_err(fail)?;
             }
             tx.commit().map_err(fail)?;
         }

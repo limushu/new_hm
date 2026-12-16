@@ -1114,6 +1114,7 @@ export default function CaseChat({
       {historyOpen && navigation && (
         <ChatHistory
           cases={navigation.cases}
+          importRoute={{ provider: service.id, connection: service.profile }}
           openSession={(row) => {
             if (row.id !== chat.handle) navigation.openSession(row);
           }}
@@ -1211,6 +1212,13 @@ export default function CaseChat({
                     onContextMenu={(e) => nav.context(e, i)}
                     aria-label={'第 ' + (i + 1) + ' 轮'}
                   >
+                    {t.imported && (
+                      <small className="ca-imported-turn">
+                        本机导入 · {t.imported.kind === 'deepseek' ? 'DeepSeek' : '消息 JSON'}
+                        {t.imported.at ? ' · ' + t.imported.at : ''} · 摘要 {t.imported.digest} ·
+                        需主动引用才会带入提问
+                      </small>
+                    )}
                     <div className="ca-question-line">
                       <div className="ca-question-tools">
                         <button
@@ -1249,7 +1257,11 @@ export default function CaseChat({
                     <div className="ca-reply">
                       <ReplyByline />
                       <div className="ca-answer-bubble">
-                        <AssistantAnswer text={t.answer} />
+                        {t.imported ? (
+                          <div className="ca-answer ca-imported-answer">{t.answer}</div>
+                        ) : (
+                          <AssistantAnswer text={t.answer} />
+                        )}
                       </div>
                       <WorkPlan
                         plan={t.steps?.filter((step) => step.plan).at(-1)?.plan}

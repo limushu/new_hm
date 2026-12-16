@@ -68,7 +68,7 @@
 | 54 | 逐条反馈、纠正和回查反馈记录 | 通过 | tests/organize 和 Windows verifyLocalHistory 按原请求标识核对，分类、回查、修改、撤回，浏览器核对保留草稿、明确填入更正，保存本身无模型调用 | `message-feedback` `ui-message-feedback` `command-feedback` |
 | 55 | 设置、能力与运行预算有统一入口并可回退 | 部分 | 连接与工作模式可配置，运行预算缺统一入口 | `config-editor` `settings` `settings-controller` `ui-settings` `ui-settings-agent-loop` `ui-settings-general` |
 | 56 | 查看并导出可脱敏的工具、模型、权限与用量记录 | 通过 | tests/activity、agent-activity 和 Windows verifyMeasurements 核对模型用量、按权限显示工具结果，取消与保存原生 JSON，比较实际字节摘要，旧版本不得导出。未登记名称归为其他 | `session-log-deepseek` `session-log-download` `ui-settings-session-log` |
-| 57 | 导入外部聊天记录，来源保留且不继承权限 | 未做 | 只能读取本机历史 | `deepseek-chat-import` |
+| 57 | 导入外部聊天记录，来源保留且不继承权限 | 通过 | Windows 实测选择 DeepSeek 第 3 版 ZIP、当前分支、原件字节、重复检测、原话和来源重开。通用消息 JSON、跨账号拒绝、取消及更换原件、续问不带入旧内容见 tests/import.rs。个人账号的导出包未测试 | `deepseek-chat-import` |
 | 58 | 历史、待处理状态、回执与资料持久化，重启后可重建 | 通过 | 引擎 task_runtime、resources，桌面任务和技能恢复 | `session-projection` `session-projection-cache` `storage` `storage-domain` `storage-json` |
 | 59 | 运行时、工具耗时与失败率分项统计，数据可控 | 通过 | 每个会话本机可暂停、恢复、清空最近 1000 条。模型尝试、工具、会话执行分项计时，失败与拒绝区分，已测清空期间在途请求与恢复。未捕获的旧记录不推算 | `otel` `session-telemetry-otel` `product-analytics` `desktop-product-telemetry` |
 | 60 | 扩展运行时、动态界面插槽、隔离执行与热更新 | 未做 | 页面和平台依赖已有分层，无任意扩展运行时 | `hmr` `client-hmr` `harness-dev-context` `cordis-host-runner` `cordis-client-runner` `tool-cordis` `ui-cordis` `modules` `script-realm` `script-realm-iframe` `ui-slots` `shared-texture` |
@@ -90,6 +90,7 @@
 | 跨会话用底本起草 | 入库后替换外部文件，重启并另开会话。核实所选摘录、本案依据和成稿差异，确认后核对 Word 末段、原件字节和回执。另测原样副本 | 公共层 `resources/reading.rs`、`resources/drafting.rs` 与核心 Word 修改器。界面 `CompositionReview.tsx` |
 | 长任务和会话压缩 | 连读 18 组原文使累计长度高于请求预算，旧结果显示省略标记并保留原始运行数据。检查历史用量、撤销、缺失旧字段、跨账号拒绝、变更后原确认失效 | 公共层 `agent/pruning.rs`、`compaction.rs` 和 `context.rs`，桌面 `model_compact`，会话 `CompactConversation.tsx` 和 `ContextMeter.tsx` |
 | 目录查阅与资料披露 | 文件名检索和指定正文定位分开审批。勾选本轮按需阅读时，仅已选可读取文件可继续。翻页、筛选与办理记录中的选取路径均留在本机 | 公共层 `sources/mod.rs`、`passage.rs`、`agent/permissions.rs`。Windows 目录枚举和原件版本校验在 `platforms/windows/sources.rs`，选择器在桌面驱动。界面 `DisclosureList.tsx` |
+| 从个人导出包恢复问答 | 只导入已选会话的完整文本对。预览校验后重新读取原件，按账号和案件去重。导入内容默认不进入模型上下文、模型切换摘录或自动查找，手选引用另行处理 | 公共层 `history/import.rs` 和 `history/import/format.rs`，选择器由 DocumentDriver 提供。界面 `ImportHistory.tsx` |
 | 两处资料互相矛盾 | 两个来源的片段分别授权，未取得的内容不能推定。核对金额更正和相反证据的出处 | 目前验证了分来源批准和文件引用，完整跨来源对照待验收 |
 
 ## 已知限制

@@ -1,0 +1,84 @@
+.ca-history header {
+  flex-wrap: wrap;
+}
+.ca-import,
+.ca-imported-turn {
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+  font-size: 14px;
+}
+.ca-import p,
+.ca-imported-turn,
+.ca-import-item small {
+  color: var(--muted);
+}
+.ca-import p strong {
+  color: var(--text);
+}
+.ca-imported-turn {
+  display: block;
+  font-size: 12px;
+  margin-block: 8px;
+}
+.ca-imported-answer {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ca-history .ca-import-pick,
+.ca-import-options,
+.ca-import .ca-import-item {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.ca-history .ca-import-pick {
+  color: var(--accent-text);
+  background: var(--accent-faint);
+  padding-inline: 12px;
+}
+.ca-import-options {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  padding-block: 8px;
+  flex-wrap: wrap;
+}
+.ca-import-options button:first-child {
+  margin-right: auto;
+}
+.case-assistant .ca-history .ca-import-confirm {
+  background: var(--accent-fill);
+  color: var(--on-accent, #fff);
+  min-height: 36px;
+  padding-inline: 10px;
+}
+.ca-import .ca-import-item {
+  padding: 12px 8px;
+  cursor: pointer;
+  align-items: start;
+  flex-direction: row;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  color: var(--text);
+}
+.ca-import-item:hover {
+  background: var(--hover);
+}
+.ca-import-item > span {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+.ca-import .ca-import-item input {
+  flex: none;
+  inline-size: 17px;
+  height: 17px;
+  accent-color: var(--accent);
+  margin: 3px 0;
+}
+@media (pointer: coarse) {
+  .case-assistant .ca-import button {
+    min-height: 42px;
+  }
+}

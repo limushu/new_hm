@@ -88,6 +88,7 @@ struct State {
 }
 #[derive(Default)]
 pub struct ModelChat {
+    archive: Mutex<Option<history::import::Staged>>,
     device_features: String,
     extensions: agent::extensions::Registry,
     resources: Option<Arc<resources::Library>>,

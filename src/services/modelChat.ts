@@ -423,7 +423,27 @@ export type SessionAction =
   | { action: 'rename'; title: string | null; revision?: string | null }
   | { action: 'pin' | 'archive'; enabled: boolean; revision?: string | null }
   | { action: 'feedback'; request: string; revision?: string; response: TurnResponse | null };
+export type ImportRoute = { provider: string; connection: string };
+type HistorySource = 'deepseek' | 'messages';
+export type HistoryPreview = {
+  ticket: string;
+  file: string;
+  digest: string;
+  bytes: number;
+  expanded: number;
+  skipped: number;
+  sessions: {
+    kind: HistorySource;
+    title: string;
+    question: string;
+    ending: string;
+    turns: number;
+    omitted: number;
+    date: string | null;
+  }[];
+};
 export type SessionSummary = {
+  imported?: boolean;
   archived?: boolean;
   pinned?: boolean;
   revision?: string | null;
@@ -436,6 +456,7 @@ export type SessionSummary = {
   updated: number;
 };
 export type SessionTurn = {
+  imported?: { kind: HistorySource; at: string | null; digest: string };
   requestId?: string;
   steps?: AgentStep[];
   suggestions?: string[];
@@ -530,6 +551,15 @@ export type ActivityCommand =
   | { action: 'clear'; version: number }
   | { action: 'set'; version: number; enabled: boolean };
 export const modelHistory = {
+  previewImport: (caseId: string, route: ImportRoute) =>
+    nativeInvoke<HistoryPreview | null>('preview_chat_import', { caseId, ...route }),
+  cancelImport: (caseId: string, ticket: string) =>
+    nativeInvoke<void>('cancel_chat_import', { caseId, ticket }),
+  confirmImport: (caseId: string, route: ImportRoute, ticket: string, selected: number[]) =>
+    nativeInvoke<{ added: number; duplicates: number }>('confirm_chat_import', {
+      caseId,
+      request: { ...route, ticket, selected },
+    }),
   activity: (caseId: string, session: string, command: ActivityCommand) =>
     nativeInvoke<ActivityReport>('model_activity', { caseId, session, command }),
   exportActivity: (caseId: string, session: string, digest: string) =>

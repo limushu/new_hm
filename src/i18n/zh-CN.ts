@@ -185,6 +185,12 @@ export const operationMessages: Record<string, string> = {
   model_research_incomplete: '研究步骤尚未取得完整结果，请核对连接后继续。',
   model_context_too_long: '这条消息超过了当前模型连接可接收的长度，请缩短正文后重试。',
   model_request_repeated: '这条消息已提交过。请先查看答复，以免重复发送。',
+  chat_import_invalid:
+    '未找到完整问答。请选择 DeepSeek 第 3 版导出 ZIP，或含 messages、role 和 content 的 JSON 文件。',
+  chat_import_version: '此导出包版本暂不支持，请选择 DeepSeek 第 3 版导出包。',
+  chat_import_size: '导出文件超过 32 MiB，请拆分后再导入。',
+  chat_import_body: '导出包的正文、索引或消息数量超出读取上限，请拆分会话后重试。',
+  chat_import_changed: '原文件、导入范围或预览已改变，请重新选择并核对。',
   model_history_unavailable: '本机对话历史暂时无法读写，请检查磁盘空间和权限。',
   model_reply_unavailable: '已结束检查。当前会话没有待接收的答复，可以继续提问。',
   model_delivery_absent: '此轮提问未在原会话中出现，可以重新发送。',

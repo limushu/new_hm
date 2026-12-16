@@ -416,6 +416,106 @@ async function verifyMeasurements(view, item, turns) {
     'PASS: native metrics match provider usage; canceled and saved via Windows picker, compared JSON bytes, cleared without deleting any conversation.',
   );
 }
+async function verifyHistoryImport(view) {
+  const file = join(root, 'proof-archive.zip');
+  const history = view.getByRole('region', { name: /本案历史对话|本机历史对话/ }).first();
+  const preview = view.getByRole('region', { name: '导入历史对话' });
+  const encode = (value) => strToU8(JSON.stringify(value));
+  const data = zipSync({
+    'manifest.json': encode({ export_format_version: 3 }),
+    'chat_session_index.json': encode([{ id: 'local-1' }, { id: 'hidden' }]),
+    'chat_sessions/local-1.json': encode({
+      id: 'local-1',
+      current_message_id: 3,
+      title: '测试迁移历史会话',
+      messages: [
+        {
+          id: 1,
+          parent_id: null,
+          role: 'USER',
+          status: 'FINISHED',
+          fragments: [{ type: 'REQUEST', content: '旧会话中的保密标记894' }],
+        },
+        {
+          id: 2,
+          parent_id: 1,
+          role: 'ASSISTANT',
+          status: 'FINISHED',
+          fragments: [{ type: 'RESPONSE', content: '旁支内容' }],
+        },
+        {
+          id: 3,
+          parent_id: 1,
+          role: 'ASSISTANT',
+          status: 'FINISHED',
+          fragments: [
+            { type: 'THINK', content: '不保留' },
+            { type: 'RESPONSE', content: '结果仅作线索。历史原文末段✓' },
+          ],
+        },
+      ],
+    }),
+  });
+  writeFileSync(file, data);
+  const before = prompts.length;
+  await view.getByRole('button', { name: '历史对话', exact: true }).click();
+  for (const again of [false, true]) {
+    await history.getByRole('button', { name: '导入会话' }).click();
+    const picker = spawn(
+      'pwsh',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-STA',
+        '-File',
+        resolve('tests/native/pick-skill.ps1'),
+        '-TaskPid',
+        String(pid),
+        '-ExpectedExecutable',
+        exe,
+        '-Title',
+        '选择会话导出包',
+        '-File',
+        file,
+      ],
+      { windowsHide: true, timeout: 23000 },
+    );
+    let errors = '';
+    picker.stderr.on('data', (d) => (errors += d));
+    const finished = new Promise((done, fail) => {
+      picker.on('error', fail);
+      picker.on('close', done);
+    });
+    await preview.getByRole('button', { name: '选择导出文件' }).click();
+    assert.equal(await finished, 0, errors);
+    await expect(preview).toContainText('历史原文末段✓');
+    await expect(preview).toContainText('跳过 1 个');
+    await expect(preview.getByRole('button', { name: /导入所选/ })).toBeDisabled();
+    await preview.getByLabel(/测试迁移历史会话/).check();
+    await preview.getByRole('button', { name: /导入所选/ }).click();
+    await expect(history).toContainText(again ? '跳过 1 个重复会话' : '已导入 1 个会话');
+    await expect(history).toContainText('本机导入');
+  }
+  const stored = (await invoke('model_history_list')).filter((item) => item.imported);
+  assert.equal(stored.length, 1);
+  const rows = await invoke('model_history_open', { id: stored[0].id });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].answer, '结果仅作线索。历史原文末段✓');
+  assert.equal(
+    rows[0].imported.digest,
+    createHash('sha256').update(data).digest('hex').slice(0, 12),
+  );
+  assert.deepEqual(readFileSync(file), Buffer.from(data));
+  assert.equal(prompts.length, before);
+  await history
+    .getByRole('button', { name: /测试迁移历史会话/ })
+    .first()
+    .click();
+  await expect(view.locator('.ca-imported-turn').first()).toContainText('需主动引用');
+  console.log(
+    'PASS: Windows import reads only the selected DeepSeek branch, checks bytes and origin, skips duplicates, and never calls the provider.',
+  );
+}
 async function verifyLocalHistory(view) {
   const before = prompts.length;
   const item = (await invoke('model_history_list'))[0];
@@ -2007,6 +2107,7 @@ try {
   await verifyReconnect(reopenedCase);
   await verifyRounds(reopenedCase);
   await verifyLocalHistory(reopenedCase);
+  await verifyHistoryImport(reopenedCase);
 } finally {
   releaseControl();
   finishFirstAnswer();

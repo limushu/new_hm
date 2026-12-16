@@ -3,7 +3,7 @@ param([int]$TaskPid, [string]$ExpectedExecutable, [string]$Title, [string]$File,
 $ErrorActionPreference = 'Stop'
 if ((Get-Process -Id $TaskPid).Path -ne $ExpectedExecutable -or
     [IO.Path]::GetDirectoryName($ExpectedExecutable) -ne [IO.Path]::GetDirectoryName($File) -or
-    [IO.Path]::GetFileName($File) -notin @('proof.md', 'proof-files', 'measure-test.json')) { throw 'Unexpected task or file' }
+    [IO.Path]::GetFileName($File) -notin @('proof.md', 'proof-files', 'measure-test.json', 'proof-archive.zip')) { throw 'Unexpected task or file' }
 Add-Type -TypeDefinition @'
 using System;
 using System.Text;
@@ -62,11 +62,12 @@ public static class SkillDialog {
         System.IO.Path.GetFileName(file)=="proof-files" && System.IO.Directory.Exists(file);
       bool saveReport=title=="保存脱敏运行记录" && System.IO.Path.GetFileName(file)=="measure-test.json" &&
         !System.IO.File.Exists(file) && !System.IO.Directory.Exists(file);
-      if (title == "导出当前版本的技能说明" || ((folder||saveReport) && cancelFolder)) {
+      bool archive=title=="选择会话导出包" && System.IO.Path.GetFileName(file)=="proof-archive.zip" && System.IO.File.Exists(file);
+      if (title == "导出当前版本的技能说明" || ((folder||saveReport||archive) && cancelFolder)) {
         var cancel = GetDlgItem(window,2);
         return cancel!=IntPtr.Zero && PostMessageW(window, 0x0111, 2, cancel);
       }
-      if (!folder && !saveReport && (title != "选择一份 SKILL.md" || !System.IO.File.Exists(file))) return false;
+      if (!folder && !saveReport && !archive && (title != "选择一份 SKILL.md" || !System.IO.File.Exists(file))) return false;
 
       IntPtr edit = IntPtr.Zero;
       if (saveReport) {

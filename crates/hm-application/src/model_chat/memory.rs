@@ -174,7 +174,7 @@ impl HistoryStore {
                         let seq: i64 = tx.query_row(
                             "SELECT t.seq FROM turns t JOIN sessions s ON s.id=t.session_id
                              WHERE s.id=?1 AND s.case_id=?2 AND t.state='complete'
-                             AND NOT EXISTS(SELECT 1 FROM session_actors WHERE session_id=s.id AND owner IS NOT ?3)
+                             AND NOT EXISTS(SELECT 1 FROM conversation_owners WHERE session_id=s.id AND owner IS NOT ?3)
                              AND (SELECT count(*) FROM turns prev WHERE prev.session_id=s.id AND prev.seq<t.seq)=?4",
                             params![session, case, owner, ordinal], |r| r.get(0),
                         ).optional().map_err(storage)?.ok_or_else(changed)?;
@@ -214,7 +214,7 @@ impl HistoryStore {
                             .query_row(
                                 "SELECT EXISTS(SELECT 1 FROM case_notes n JOIN turns t USING(seq)
                              JOIN sessions s ON s.id=t.session_id
-                             WHERE n.owner=? AND n.version=? AND s.case_id=? AND NOT EXISTS(SELECT 1 FROM session_actors WHERE session_id=s.id AND owner IS NOT ?1))",
+                             WHERE n.owner=? AND n.version=? AND s.case_id=? AND NOT EXISTS(SELECT 1 FROM conversation_owners WHERE session_id=s.id AND owner IS NOT ?1))",
                                 params![owner, version, case],
                                 |r| r.get(0),
                             )
@@ -251,7 +251,7 @@ impl HistoryStore {
             EXISTS(SELECT 1 FROM case_note_access WHERE version=n.version AND provider=?3 AND connection=?4),
             CASE WHEN ?5 IS NOT NULL OR ?7 IS NOT NULL THEN (SELECT steps FROM turn_agent_steps WHERE seq=t.seq) END
             FROM turns t JOIN sessions s ON t.session_id=s.id LEFT JOIN case_notes n ON n.seq=t.seq AND n.owner=?1
-            WHERE s.case_id=?2 AND t.state='complete' AND NOT EXISTS(SELECT 1 FROM session_actors WHERE session_id=s.id AND owner IS NOT ?1)
+            WHERE s.case_id=?2 AND t.state='complete' AND NOT EXISTS(SELECT 1 FROM conversation_owners WHERE session_id=s.id AND owner IS NOT ?1)
               AND CASE WHEN ?5 IS NOT NULL THEN s.id=?5 AND ordinal=?6
                        WHEN ?7 IS NOT NULL THEN n.version=?7
                        ELSE n.version IS NOT NULL END
@@ -316,7 +316,7 @@ impl HistoryStore {
                 "SELECT n.version,n.body FROM case_notes n JOIN turns t USING(seq)
              JOIN sessions s ON s.id=t.session_id JOIN case_note_access a ON a.version=n.version
              WHERE n.owner=? AND s.case_id=? AND a.provider=? AND a.connection=?
-             AND NOT EXISTS(SELECT 1 FROM session_actors WHERE session_id=s.id AND owner IS NOT ?1)
+             AND NOT EXISTS(SELECT 1 FROM conversation_owners WHERE session_id=s.id AND owner IS NOT ?1)
              ORDER BY n.edited DESC,t.seq DESC",
             )
             .map_err(storage)?;

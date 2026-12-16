@@ -253,6 +253,55 @@ fn skill_owner(window: &WebviewWindow, case_id: &str) -> DriverResult<String> {
     Ok(owner)
 }
 
+fn verify_owner(window: &WebviewWindow, case: &str, owner: &str) -> DriverResult<()> {
+    if skill_owner(window, case)? != owner {
+        return Err(error("sync_account_changed"));
+    }
+    Ok(())
+}
+#[tauri::command(async)]
+pub fn preview_chat_import(
+    window: WebviewWindow,
+    case_id: String,
+    provider: String,
+    connection: String,
+) -> DriverResult<Option<history::import::Preview>> {
+    let owner = skill_owner(&window, &case_id)?;
+    let platform = window.state::<crate::platforms::NativeDrivers>();
+    window.state::<ModelChat>().preview_archive(
+        &owner,
+        &case_id,
+        &provider,
+        &connection,
+        platform.documents.as_ref(),
+        || verify_owner(&window, &case_id, &owner),
+    )
+}
+#[tauri::command(async)]
+pub fn confirm_chat_import(
+    window: WebviewWindow,
+    case_id: String,
+    request: history::import::Confirm,
+) -> DriverResult<history::import::Imported> {
+    let owner = skill_owner(&window, &case_id)?;
+    window
+        .state::<ModelChat>()
+        .import_archive(&owner, &case_id, request, || {
+            verify_owner(&window, &case_id, &owner)
+        })
+}
+#[tauri::command(async)]
+pub fn cancel_chat_import(
+    window: WebviewWindow,
+    case_id: String,
+    ticket: String,
+) -> DriverResult<()> {
+    let owner = skill_owner(&window, &case_id)?;
+    window
+        .state::<ModelChat>()
+        .release_archive(&owner, &case_id, &ticket)
+}
+
 #[tauri::command(async)]
 pub fn pick_skill_file(
     window: WebviewWindow,
