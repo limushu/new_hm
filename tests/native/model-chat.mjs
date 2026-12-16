@@ -379,16 +379,26 @@ try {
   const tabs = casePage.getByRole('tablist', { name: '案件功能' });
   await expect(tabs.getByRole('tab').last()).toHaveText('案件助手');
   await expect(tabs.getByRole('tab').last().locator('.assistant-mark')).toBeVisible();
+  await expect(general).toHaveCount(0);
+  // The chat opens compact. Verify its saved draft survives disclosure
+  // and compare the expanded header with the other tabs at the same size.
+  const compactTitle = casePage.getByRole('button', { name: /展开案件信息.*借款合同纠纷/ });
+  await expect(compactTitle).toBeVisible();
+  await expect(casePage.locator('.case-properties')).toBeHidden();
+  const compactTabs = await tabs.boundingBox();
+  await expect(dlg.getByLabel('普通对话问题')).toHaveValue('检查 ');
+  await dlg.getByRole('option', { name: /本机摘录.md/ }).click();
+  await expect(dlg.getByRole('button', { name: '移除本机摘录.md' })).toBeVisible();
+  await compactTitle.click();
+  await expect(casePage.getByLabel('案件名称', { exact: true })).toBeVisible();
+  const expandedTabs = await tabs.boundingBox();
+  assert(compactTabs && expandedTabs && expandedTabs.y > compactTabs.y);
   const headingBox = await casePage.locator('.case-toolbar').boundingBox();
   const titleBox = await casePage.locator('.case-title-row').boundingBox();
   const propertiesBox = await casePage.locator('.case-properties').boundingBox();
   assert(headingBox && titleBox && propertiesBox);
   assert(titleBox.y - headingBox.y >= 36, 'case title should have room below window controls');
   assert(propertiesBox.y >= titleBox.y + titleBox.height, 'case attributes belong below the title');
-  await expect(general).toHaveCount(0);
-  await expect(dlg.getByLabel('普通对话问题')).toHaveValue('检查 ');
-  await dlg.getByRole('option', { name: /本机摘录.md/ }).click();
-  await expect(dlg.getByRole('button', { name: '移除本机摘录.md' })).toBeVisible();
   const chatHeader = await caseHeaderBounds(casePage);
   await casePage.getByRole('tab', { name: '材料', exact: true }).click();
   await expect(dlg).not.toBeVisible();
@@ -409,6 +419,7 @@ try {
     .getByRole('button', { name: '案件助手', exact: true })
     .click();
   await expect(dlg.getByLabel('普通对话问题')).toHaveValue('检查 ');
+  await expect(compactTitle).toBeVisible();
   await dlg.getByRole('button', { name: '移除本机摘录.md' }).click();
   await expect(dlg.locator('.ca-workspaces')).toHaveCount(0);
   await expect(dlg.getByRole('complementary', { name: '本案资料栏' })).toContainText('本机摘录.md');
@@ -635,6 +646,7 @@ try {
       mobile: false,
     });
     try {
+      await caseDetails.getByRole('button', { name: /展开案件信息/ }).click();
       const mobileHeader = await caseHeaderBounds(caseDetails);
       await caseDetails.getByRole('tab', { name: '材料', exact: true }).click();
       assertSameCaseHeader(mobileHeader, await caseHeaderBounds(caseDetails));
