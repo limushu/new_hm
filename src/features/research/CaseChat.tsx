@@ -95,6 +95,7 @@ import ChatHistory from './ChatHistory';
 import CaseWorkspaceNav from './CaseWorkspaceNav';
 import AgentSteps from './AgentSteps';
 import WorkspaceFiles from './WorkspaceFiles';
+import Extensions from './Extensions';
 import WorkBoard, { type BoardTarget } from './WorkBoard';
 import type { Review as FileReview } from '../../services/workspaceFiles';
 import WorkPlan from './WorkPlan';
@@ -189,6 +190,7 @@ export default function CaseChat({
     setWorkspaceRead(false);
     setMode(next);
   }
+  const [connector, setConnector] = useState<import('../../services/connectors').Proposed>();
   const [boardPanel, setBoard] = useState<BoardTarget>();
   const [filePanel, setFiles] = useState<true | FileReview>();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -447,6 +449,7 @@ export default function CaseChat({
     setSettingsOpen(false);
     setFiles(undefined);
     setBoard(undefined);
+    setConnector(undefined);
   }, [caseId, service.id, service.profile, chat.handle, chat.activeModel]);
   useEffect(() => {
     setMode('ask');
@@ -1049,6 +1052,21 @@ export default function CaseChat({
           }
         />
       )}
+      {connector && (
+        <Extensions
+          caseId={caseId}
+          request={connector}
+          close={() => setConnector(undefined)}
+          insert={(value) => {
+            fillComposer(
+              [question.trimEnd(), '以下为外部工具结果，作为资料核对：\n' + value]
+                .filter(Boolean)
+                .join('\n\n'),
+            );
+            setConnector(undefined);
+          }}
+        />
+      )}
       {skillPanel && (
         <SkillLibrary
           resource={
@@ -1370,6 +1388,22 @@ export default function CaseChat({
                                 }
                                 disabled={a.busy || editing || !!pending || t.state !== 'complete'}
                               />
+                            ),
+                        )}
+                      {storedTurn(t) &&
+                        t.state === 'complete' &&
+                        t.steps?.map(
+                          (s, k) =>
+                            s.connector && (
+                              <button
+                                type="button"
+                                key={k}
+                                className="ca-file-review"
+                                disabled={skillLocked}
+                                onClick={() => setConnector(s.connector)}
+                              >
+                                核对扩展调用
+                              </button>
                             ),
                         )}
                       {boardVisible &&

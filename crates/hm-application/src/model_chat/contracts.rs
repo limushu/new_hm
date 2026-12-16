@@ -157,6 +157,7 @@ pub struct Interaction {
 #[serde(rename_all = "camelCase")]
 pub enum Disclosure {
     Names,
+    Catalog,
     Excerpts,
 }
 

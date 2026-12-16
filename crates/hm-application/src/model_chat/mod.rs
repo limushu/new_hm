@@ -5,6 +5,7 @@ pub mod attachments;
 pub mod board;
 pub mod case_tools;
 pub mod compaction;
+pub mod connectors;
 pub mod context;
 mod contracts;
 pub mod controls;
@@ -95,6 +96,7 @@ struct State {
 #[derive(Default)]
 pub struct ModelChat {
     board: Mutex<board::Live>,
+    connectors: Option<Arc<dyn connectors::Driver>>,
     bundle: Mutex<Option<resources::bundle::Pending>>,
     workspaces: Option<Arc<workspace::Workspaces>>,
     archive: Mutex<Option<history::import::Staged>>,

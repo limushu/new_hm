@@ -11,6 +11,7 @@ use crate::model_chat::{
 };
 use hm_runtime::platform::DriverError;
 pub(super) use html::plain_html;
+pub(in crate::model_chat) use https::resolve as resolve_public;
 pub use https::Https;
 use std::sync::LazyLock;
 use url::{Host, Url};
@@ -25,7 +26,7 @@ impl Target {
     pub fn url(&self) -> &str {
         self.0.as_str()
     }
-    fn parse(raw: &str) -> DriverResult<Self> {
+    pub(in crate::model_chat) fn parse(raw: &str) -> DriverResult<Self> {
         if raw.len() > 720
             || !raw.starts_with("https://")
             || !safe_text(raw)

@@ -251,7 +251,7 @@ export type Interaction = {
     preview?: string[];
     selectedReads?: boolean;
     nameSelection?: { scope?: string; maxItems: number; maxBytes: number; readable: number[] };
-    disclosure?: 'names' | 'excerpts';
+    disclosure?: 'names' | 'excerpts' | 'catalog';
     summary?: string;
     model?: string;
     rememberMinutes?: number;
@@ -312,6 +312,7 @@ export type AgentStep = {
   output?: RetainedResult;
   comparison?: EvidenceComparison;
   workflow?: import('./workBoard').Plan;
+  connector?: import('./connectors').Proposed;
   selection?: { target: string; names: string[]; body: boolean };
   direction?: string;
   goal?: SessionGoal;

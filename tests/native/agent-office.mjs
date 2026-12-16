@@ -74,9 +74,10 @@ export async function verifyOffice({ chat, root, pid, exe, id, invoke, prompts }
   await btn(dlg('技能库'), '关闭').click();
   for (const sample of examples) {
     const before = prompts.length;
-    if (sample !== examples[0]) {
+    if (await chat.locator('.ca-answer').count()) {
       const reset = btn(chat, '开始新话题');
       await ((await reset.count()) ? reset : btn(chat, '新会话')).click();
+      await expect(chat.locator('.ca-answer')).toHaveCount(0);
     }
     await chat.locator('textarea[aria-autocomplete="list"]').fill(question(sample));
     await btn(chat, '发送给自定义模型服务').click();

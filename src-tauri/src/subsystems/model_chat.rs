@@ -64,7 +64,8 @@ pub(crate) fn setup(app: &AppHandle) {
         ))
         .with_source(sources::wikisource::Wikisource)
         .with_source(sources::crossref::Crossref)
-        .with_web_reader(sources::web::Https);
+        .with_web_reader(sources::web::Https)
+        .with_connectors(connectors::StreamableHttp);
     app.manage(chat);
 }
 #[tauri::command(async)]
@@ -481,6 +482,24 @@ pub fn export_model_activity(
             &mut bytes.as_slice(),
         )
         .map(|v| v.is_some())
+}
+#[tauri::command]
+pub async fn model_connectors(
+    window: WebviewWindow,
+    case_id: String,
+    action: connectors::Action,
+) -> DriverResult<connectors::Panel> {
+    local(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let owner = skill_owner(&window, &case_id)?;
+        window
+            .state::<ModelChat>()
+            .connectors(&owner, &case_id, action, &|| {
+                verify_owner(&window, &case_id, &owner)
+            })
+    })
+    .await
+    .map_err(|_| error("agent_connector_unavailable"))?
 }
 #[tauri::command]
 pub async fn model_board(

@@ -55,8 +55,8 @@
 | 41 | 可复用工作流、依赖和运行历史，每步复用同一权限检查 | 通过 | Windows 手工编排及 work.plan 拟稿、核对范围、依赖、复用安排。每步重走引擎。原请求追问跨重启，未同意不会启动 | `workflow-ptc` `tool-workflow` `ptc-runtime` `tool-registry-ptc` `ui-workflow-run` |
 | 42 | 列出、检查、停止和续办后台作业，准确区分等待与完成 | 通过 | 会话目录的任务记录展示本会话作业，查看分支、停止单步、暂停后续、继续调度。work.results 单独勾选。等待、完成、截断、停止分开核对 | `jobs` `tool-jobs` `job-controller` `ui-jobs` |
 | 43 | 定时触发、查看运行记录、恢复同一会话并防止重复 | 通过 | 桌面 Windows 时钟与重启恢复 | `timer` `schedule` `time-context` `tool-schedule` `ui-schedule` |
-| 44 | MCP 服务注册、连接、资源发现、调用与撤权 | 未做 | 未接 MCP | `mcp-resources` `mcp-manager` `mcp-account` |
-| 45 | 发现扩展、安装审核、更新、停用和卸载 | 未做 | 只有内建注册 | `plugin-manager` `tool-plugin-manager` `ui-plugin-manager` `plugin-inventory` `plugin-package-inventory-deepseek` `plugin-recommendations` `client-ui-plugin-recommendations` |
+| 44 | MCP 服务注册、连接、资源发现、调用与撤权 | 通过 | Windows 回环 HTTP 验证服务注册、会话、事件流、翻页和资源读取，人工核对参数、调用一次、检查重放和撤销。仅无登录 HTTP 驱动，未测生产服务 | `mcp-resources` `mcp-manager` `mcp-account` |
+| 45 | 发现扩展、安装审核、更新、停用和卸载 | 通过 | 扩展清单可搜索、审核安装、更新、停用、卸载。核对版本变化撤销旧许可，320 与 1366 两种宽度实测。仅声明式 MCP 扩展，无代码包分发 | `plugin-manager` `tool-plugin-manager` `ui-plugin-manager` `plugin-inventory` `plugin-package-inventory-deepseek` `plugin-recommendations` `client-ui-plugin-recommendations` |
 | 46 | 从第二客户端使用独立协议管理任务和接收事件 | 未做 | 独立引擎只暴露本机应用接口 | `typert-gateway` `sdk-app-startup` `sdk-jsonrpc-server` `api-remotes` `webserver` `web-runtime` `web-startup` |
 | 47 | 经过认证的远程设备接入、状态和撤销 | 未做 | 业务同步不计作远程运行能力 | `remote-access` `authentication-token` `remote-connection` `device-hub` `ui-device-info` |
 | 48 | 服务登录、状态、过期和退出，账号间隔离 | 通过 | 桌面受控网页登录、退出和权限清除，未用个人账号 | `ui-connector-account` `cli-account` `llm-deepseek-account` `deepseek-account` `deepseek-auth` `ui-account-notifications` `ui-settings-account` |
@@ -98,9 +98,12 @@
 | 技能随附资料 | 根目录或单层外目录内的 `SKILL.md` 与 `assets/`、`templates/`、`examples/`、`references/`。可读取 `metadata.anjian-dependencies`，不安装依赖。含 `anjian.json` 的包比对版本、依赖和逐件 SHA-256，未提供清单的包另行提示。与资料库共用同一保存事务和查阅授权 | 公共用例 `resources/bundle.rs`、`resources/collections.rs`，复用 `DocumentDriver`。Windows `tests/native/agent-bundle.mjs` 经系统选择器导入导出、复核清单、启用后跨会话按相对路径访问同名文件。`SkillBundle.tsx` 显示确认范围 |
 | 台账改标题、演示稿改两种字体间的文字 | 按工作簿及演示关系定位，不用 ZIP 顺序。隐藏行列和隐藏页不发给模型。公式缓存、保护内容和重复引用的共享文本不能改。另存前要求原件匹配并重读变更结果 | `hm-core/office`、`package`、`word_comments` 和 `resources/{inspect,drafting}`。Windows 运行 `tests/native/model-chat.mjs --office`，Python 使用 xlsxwriter、openpyxl、python-pptx 生成并独立重读，逐项比较解压后字节 |
 | 分支、团队、工作流与作业管理 | 选定检查点后只能取已确认的同路由问答，按任务编号核实完成回执。成员、依赖、留言、暂缓和版本按账号和本案隔离。模型可拟分工，实际调度须经人确认 | 公共层 `model_chat/board`、`task_runtime`、`tests/work_runs`。Tauri 的 `model_board` 负责核对工作区、装配驱动和调度。`WorkBoard`、`WorkPlanner`、`WorkRun` 共用 `workBoard.ts`。浏览器 `agent-board.spec.ts` 与 Windows `agent-board.mjs` |
+| 连接扩展并控制实际外发 | 安装版本化 JSON 清单，显式连接，按账号和案件授权到资源与工具。只披露选中项，返回的文本和说明视作外部数据。读取按段核对正文。调用预览绑定服务、参数、版本、授权和一次性编号。提交前重查目录，重放或撤权时不发出工具调用 | 公共用例 `model_chat/connectors`，`inventory.rs` 维护安装版本、授权和回执，`tools.rs` 提供会话提案。Windows 装配 `StreamableHttp`，Tauri `model_connectors` 校验窗口及用户。`ExtensionCatalog`、`ExtensionDetail`、`Extensions`。`agent-connectors.spec.ts` 和 `tests/native/agent-connectors.mjs` |
 | 两处资料互相矛盾 | 两个来源的片段分别授权，未取得的内容不能推定。核对金额更正和相反证据的出处 | Windows 用案卷清单和获准读取的外部说明函验证原文编号、版本和待补事项。用户更正 18 万元中的 3 万元属另案，本机按整数分试算本案暂计 15 万元。`agent/evidence.rs`、`EvidenceComparisonCard.tsx` 和 `tests/native/agent-sources.mjs`。关系和理由需要人工判断 |
 
 ## 已知限制
+
+- 扩展支持本机导入声明式 MCP 清单和手填服务地址。版本为正整数，清单摘要不能证明来源。无市场分发、脚本插件、stdio、OAuth 或长期推送。按 [MCP 生命周期](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) 与 [传输](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) 实现按需连接、JSON 和事件流响应，支持 [文本资源](https://modelcontextprotocol.io/specification/2025-11-25/server/resources) 和 [工具](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) 的列表、读取或调用。仅接受无登录的公网 HTTPS 与明确的本机回环地址。目录每类最多 8 页，128 份资源、64 个工具。客户端校验顶层必填、基本类型等常见约束，复杂 JSON Schema 仍由服务端检查。Windows 验证使用受控本机 HTTP 服务，未用第三方生产服务或账号。未知回执需自行核实，不能保证服务端只执行一次。
 
 - 分支需要支持后台执行的消息连接，成员共享一个指定模型，分开保存会话。最多 8 名成员、12 步，每次运行并行两步。分支检查点预览最多 6 轮、48 KiB，界面提示未纳入轮数。后续步骤只使用指定的完整前序答复。重启不自动重发，分支等待确认时在分支处理，回主会话继续调度。停止已外发请求只能保证本机停止后续办理。没有验证供应商取消计费或系统休眠唤醒。
 

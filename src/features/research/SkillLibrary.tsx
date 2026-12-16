@@ -10,6 +10,7 @@ import {
   Plus,
   Search,
   Sparkles,
+  Plug,
 } from 'lucide-react';
 import Dialog from '../../components/Dialog';
 import Button from '../../components/Button';
@@ -49,6 +50,7 @@ type Edit = {
 };
 
 import { SkillFields, parseDependencies } from './SkillFields';
+import Extensions from './Extensions';
 import LibraryManager from './LibraryManager';
 import SkillBundle from './SkillBundle';
 import type { BundlePreview, SkillBase } from '../../services/modelChat';
@@ -82,6 +84,7 @@ export default function SkillLibrary({
     };
   }
   const [edit, setEdit] = useState<Edit | undefined>(() => (initial ? form(initial) : undefined));
+  const [extensions, setExtensions] = useState(false);
   const [manager, setManager] = useState<SkillEntry | true>();
   const [entries, setEntries] = useState<SkillEntry[]>();
   const [query, setQuery] = useState('');
@@ -250,6 +253,7 @@ export default function SkillLibrary({
     else if (edit) show();
     else close();
   }
+  if (extensions) return <Extensions caseId={caseId} close={() => setExtensions(false)} />;
   if (bundle)
     return (
       <SkillBundle
@@ -614,6 +618,9 @@ export default function SkillLibrary({
                   技能包
                 </Button>
               )}
+              <Button icon={Plug} disabled={busy} onClick={() => setExtensions(true)}>
+                扩展
+              </Button>
               <Button disabled={busy} icon={Plus} onClick={() => show(form())}>
                 新建
               </Button>

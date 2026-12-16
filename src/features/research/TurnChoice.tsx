@@ -75,7 +75,14 @@ export default function TurnChoice({
         .replace(/ · 从第 \d+ 字起，提供匹配处及前后文，最多 \d+ 字$/, ' · 核对原文');
       return [header, ...body].join('\n');
     };
-    const subject = names ? '名称' : choice.permission.disclosure === 'excerpts' ? '摘录' : '资料';
+    const catalog = choice.permission.disclosure === 'catalog';
+    const subject = catalog
+      ? '目录项'
+      : names
+        ? '名称'
+        : choice.permission.disclosure === 'excerpts'
+          ? '摘录'
+          : '资料';
     return (
       <section className="ca-turn-choice" aria-labelledby={groupId} aria-busy={submitting}>
         <header className="ca-choice-heading ca-choice-content ca-permission">
@@ -108,7 +115,10 @@ export default function TurnChoice({
                     '只将所选文件名发送给 '
                   )
                 ) : (
-                  <>仅将勾选的{names ? '名称和引用编号' : subject}发送给 </>
+                  <>
+                    仅将勾选的{catalog ? '目录项及其参数说明' : names ? '名称和引用编号' : subject}
+                    发送给{' '}
+                  </>
                 )}{' '}
                 {provider}
                 {model ? ' · ' + model : ''}。

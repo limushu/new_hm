@@ -57,7 +57,7 @@ pub(super) fn endpoints(addresses: Vec<SocketAddr>) -> DriverResult<Vec<SocketAd
     }
     Ok(addresses)
 }
-fn resolve(host: &str) -> DriverResult<Vec<SocketAddr>> {
+pub(in crate::model_chat) fn resolve(host: &str) -> DriverResult<Vec<SocketAddr>> {
     // Use an absolute DNS name, never a workstation search suffix.
     let dns = format!("{host}.");
     let (tx, rx) = std::sync::mpsc::sync_channel(1);

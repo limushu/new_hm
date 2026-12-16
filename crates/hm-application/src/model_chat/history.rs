@@ -114,6 +114,7 @@ impl HistoryStore {
         super::controls::initialize(&db).map_err(storage)?;
         import::initialize(&db).map_err(storage)?;
         super::board::initialize(&db).map_err(storage)?;
+        super::connectors::initialize(&db).map_err(storage)?;
         super::workspace::initialize(&db).map_err(storage)?;
         super::agent::retained::initialize(&db).map_err(storage)?;
         super::profile::initialize(&db).map_err(storage)?;
