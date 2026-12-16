@@ -36,11 +36,54 @@ impl Store {
         proceeding_id: Option<String>,
         stage_id: Option<String>,
     ) -> Result<()> {
+        self.write_event(input, proceeding_id, stage_id, false)
+    }
+    /// Create a case-level event without overwriting an edited or deleted item.
+    pub fn create_event_once(&self, input: CalendarEvent) -> Result<()> {
+        self.write_event(input, None, None, true)
+    }
+    fn write_event(
+        &self,
+        input: CalendarEvent,
+        proceeding_id: Option<String>,
+        stage_id: Option<String>,
+        create_only: bool,
+    ) -> Result<()> {
         let tx = self.connection.unchecked_transaction()?;
         if let Some(c) = &input.case_id {
             self.validate_work_scope(c, proceeding_id.as_deref(), stage_id.as_deref())?;
         } else if proceeding_id.is_some() || stage_id.is_some() {
             return Err(Error::Validation("请先关联案件".into()));
+        }
+        if create_only {
+            let matches = tx
+                .query_row(
+                    "SELECT case_id IS ?2 AND title=?3 AND start_date=?4 AND end_date=?5
+                 AND start_time IS ?6 AND end_time IS ?7 AND location=?8 AND notes=?9
+                 AND reminder_minutes IS ?10 AND deleted_at IS NULL
+                 FROM calendar_events WHERE id=?1",
+                    params![
+                        input.id,
+                        input.case_id,
+                        input.title.trim(),
+                        input.start_date,
+                        input.end_date,
+                        input.start_time,
+                        input.end_time,
+                        input.location.trim(),
+                        input.notes.trim(),
+                        input.reminder_minutes
+                    ],
+                    |row| row.get::<_, bool>(0),
+                )
+                .optional()?;
+            if let Some(same) = matches {
+                return if same {
+                    Ok(())
+                } else {
+                    Err(Error::Validation("此日程已变更，无法重复创建".into()))
+                };
+            }
         }
         let id = input.id.clone();
         let owner = input.case_id.clone();
@@ -57,6 +100,19 @@ impl Store {
         tx.commit()?;
         Ok(())
     }
+    /// Includes recycled objects. A missing local receipt does not prove that
+    /// a previous insert into the synchronized workspace did not commit.
+    pub fn contains_work_id(&self, id: &str) -> Result<bool> {
+        valid_id(id)?;
+        Ok(self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1
+              UNION ALL SELECT 1 FROM work_records WHERE id=?1
+              UNION ALL SELECT 1 FROM calendar_events WHERE id=?1)",
+            [id],
+            |row| row.get(0),
+        )?)
+    }
+
     pub fn save_work_record(
         &self,
         input: RecordInput,

@@ -230,6 +230,8 @@ export type SessionTurn = {
     Record<
       | 'task'
       | 'record'
+      | 'event'
+      | 'event_receipt'
       | 'record_receipt'
       | 'task_receipt'
       | 'word_edit'

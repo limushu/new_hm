@@ -392,6 +392,8 @@ impl ModelDriver for Fake {
                 action
             } else if self.id == "policy-test" && t.input.question.ends_with("追加待办") {
                 r#"{"tool":"extension","name":"case.task.draft","input":{"body":"复核银行流水","due":"2026-12-18"}}"#
+            } else if self.id == "policy-test" && t.input.question.ends_with("拟定核对日程") {
+                r#"{"tool":"extension","name":"case.event.draft","input":{"body":"签章核对","schedule":{"startDate":"2026-12-19","endDate":"2026-12-19","startTime":"10:00","endTime":"11:00","location":"现场"}}}"#
             } else if self.id == "policy-test" && t.input.question.ends_with("写入工作记录") {
                 r#"{"tool":"extension","name":"case.record.draft","input":{"body":"已收对账单"}}"#
             } else if self.id == "policy-test" && t.input.question.ends_with("查文末原句") {

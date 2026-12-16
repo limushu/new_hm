@@ -1,13 +1,22 @@
-import { ArrowUpRight, ClipboardList, NotebookPen, CheckCheck, Ban } from 'lucide-react';
+import {
+  ArrowUpRight,
+  CalendarDays,
+  ClipboardList,
+  NotebookPen,
+  CheckCheck,
+  Ban,
+} from 'lucide-react';
 import type { WorkProposal, WorkReceipt } from '../../domain/types';
 import type { SessionTurn } from '../../services/modelChat';
 import Button from '../../components/Button';
 
+export const workLabels = { task: '待办', record: '工作记录', event: '日程' } as const;
+const workIcons = { task: ClipboardList, record: NotebookPen, event: CalendarDays };
 export function readWorkReceipt(
   turn: SessionTurn,
   kind: WorkProposal['kind'],
 ): WorkReceipt | undefined {
-  const raw = turn.receipts?.[kind === 'task' ? 'task_receipt' : 'record_receipt'];
+  const raw = turn.receipts?.[`${kind}_receipt`];
   if (!raw) return;
   try {
     const value = JSON.parse(raw);
@@ -36,7 +45,7 @@ export function WorkLink({
   if (!objectId) return null;
   return (
     <Button variant="ghost" onClick={() => inspect({ kind, id: objectId })}>
-      {kind === 'task' ? '查看待办' : '查看工作记录'} <ArrowUpRight size={14} />
+      查看{workLabels[kind]} <ArrowUpRight size={14} />
     </Button>
   );
 }
@@ -59,13 +68,14 @@ export default function WorkProposalCard({
   reject,
   inspect,
 }: Props) {
-  const task = proposal.kind === 'task';
+  const label = workLabels[proposal.kind];
   const receipt = readWorkReceipt(turn, proposal.kind);
   const done = turn.receipts?.[proposal.kind];
   const rejected = receipt?.id === null;
-  const Icon = done ? (rejected ? Ban : CheckCheck) : task ? ClipboardList : NotebookPen;
+  const Icon = done ? (rejected ? Ban : CheckCheck) : workIcons[proposal.kind];
   const due = receipt ? receipt.due : proposal.due;
-  const heading = done || (task ? '待办草稿' : '工作记录草稿');
+  const schedule = receipt ? receipt.schedule : proposal.schedule;
+  const heading = done || label + '草稿';
   return (
     <section aria-label={heading} className="ca-work-proposal">
       <header>
@@ -74,6 +84,14 @@ export default function WorkProposalCard({
         <span title={title}>{title}</span>
       </header>
       {!rejected && <p>{receipt?.body ?? proposal.body}</p>}
+      {schedule && !rejected && (
+        <small>
+          {schedule.startDate} {schedule.startTime ?? '全天'}
+          {(schedule.endTime || schedule.endDate !== schedule.startDate) && ' – '}
+          {schedule.endDate !== schedule.startDate && schedule.endDate} {schedule.endTime}
+          {schedule.location && ' · ' + schedule.location}
+        </small>
+      )}
       {due && <small>内部计划日期 · {due}</small>}
       {done && receipt?.id && (
         <footer>
@@ -86,7 +104,7 @@ export default function WorkProposalCard({
             拒绝
           </Button>
           <Button disabled={busy} variant="primary" onClick={open}>
-            {task ? '核对待办' : '核对工作记录'}
+            核对{label}
           </Button>
         </footer>
       )}

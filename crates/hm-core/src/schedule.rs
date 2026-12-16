@@ -14,6 +14,49 @@ fn valid_time(value: &str) -> bool {
             .is_ok_and(|time| time.format("%H:%M").to_string() == value)
 }
 
+impl CalendarEvent {
+    /// The same domain rules apply to a proposed and a saved calendar entry.
+    /// Identity, case ownership and scope are checked separately on save.
+    pub fn validate_details(&self) -> Result<()> {
+        let title = self.title.trim();
+        if title.is_empty() || title.chars().count() > 200 {
+            return Err(Error::Validation(
+                "日程名称不能为空，且不能超过200个字符".into(),
+            ));
+        }
+        if !valid_date(&self.start_date)
+            || !valid_date(&self.end_date)
+            || self.end_date < self.start_date
+        {
+            return Err(Error::Validation(
+                "日期无效，结束日期不能早于开始日期".into(),
+            ));
+        }
+        match (&self.start_time, &self.end_time) {
+            (None, None) => {}
+            (Some(start), Some(end))
+                if valid_time(start)
+                    && valid_time(end)
+                    && (self.end_date > self.start_date || end > start) => {}
+            _ => {
+                return Err(Error::Validation(
+                    "时间无效，结束时间必须晚于开始时间".into(),
+                ))
+            }
+        }
+        if self
+            .reminder_minutes
+            .is_some_and(|m| ![0, 5, 10, 15, 30, 60, 1440, 10080].contains(&m))
+        {
+            return Err(Error::Validation("提醒时间无效".into()));
+        }
+        if self.location.chars().count() > 500 || self.notes.chars().count() > 20000 {
+            return Err(Error::Validation("日程地点或备注长度超出限制".into()));
+        }
+        Ok(())
+    }
+}
+
 impl Store {
     pub(crate) fn calendar_events(&self) -> Result<Vec<CalendarEvent>> {
         Ok(self
@@ -41,41 +84,8 @@ impl Store {
 
     pub fn save_calendar_event(&self, input: CalendarEvent) -> Result<()> {
         Uuid::parse_str(&input.id).map_err(|_| Error::Validation("日程标识无效".into()))?;
+        input.validate_details()?;
         let title = input.title.trim();
-        if title.is_empty() || title.chars().count() > 200 {
-            return Err(Error::Validation(
-                "日程名称不能为空，且不能超过200个字符".into(),
-            ));
-        }
-        if !valid_date(&input.start_date)
-            || !valid_date(&input.end_date)
-            || input.end_date < input.start_date
-        {
-            return Err(Error::Validation(
-                "日期无效，结束日期不能早于开始日期".into(),
-            ));
-        }
-        match (&input.start_time, &input.end_time) {
-            (None, None) => {}
-            (Some(start), Some(end))
-                if valid_time(start)
-                    && valid_time(end)
-                    && (input.end_date > input.start_date || end > start) => {}
-            _ => {
-                return Err(Error::Validation(
-                    "时间无效，结束时间必须晚于开始时间".into(),
-                ))
-            }
-        }
-        if input
-            .reminder_minutes
-            .is_some_and(|m| ![0, 5, 10, 15, 30, 60, 1440, 10080].contains(&m))
-        {
-            return Err(Error::Validation("提醒时间无效".into()));
-        }
-        if input.location.chars().count() > 500 || input.notes.chars().count() > 20000 {
-            return Err(Error::Validation("日程地点或备注长度超出限制".into()));
-        }
         if let Some(id) = &input.case_id {
             self.active_case(id)?;
         }

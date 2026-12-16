@@ -45,6 +45,7 @@ async fn draft_is_inert_until_review_and_bound_to_this_exact_turn_across_restart
             kind: Kind::Task,
             decision: Decision::Confirm,
             proposal_id: Some(draft.proposal_id),
+            schedule: None,
             body: "请先复核两份银行流水".into(),
             due: Some("2026-12-19".into()),
         };
@@ -132,6 +133,24 @@ async fn draft_is_inert_until_review_and_bound_to_this_exact_turn_across_restart
                 [&request_id],
             )
             .unwrap();
+        app.history()
+            .unwrap()
+            .open()
+            .unwrap()
+            .execute(
+                "DELETE FROM action_decisions WHERE action_id=?",
+                [&request_id],
+            )
+            .unwrap();
+        assert!(save(
+            CASE,
+            0,
+            Review {
+                decision: Decision::Reject,
+                ..review()
+            }
+        )
+        .is_err());
         let before = changes.load(Ordering::SeqCst);
         assert_eq!(result, save(CASE, 0, review()).unwrap());
         assert_eq!(changes.load(Ordering::SeqCst), before);
@@ -228,6 +247,7 @@ async fn refused_or_recycled_records_are_not_written_by_replay() {
             kind: Kind::Record,
             decision,
             proposal_id,
+            schedule: None,
             body: "已收两份对账单".into(),
             due: None,
         };
@@ -267,5 +287,85 @@ async fn refused_or_recycled_records_are_not_written_by_replay() {
             );
             assert!(store.deleted_records().unwrap().iter().any(|r| r.id == *id));
         }
+    }
+}
+
+#[tokio::test]
+async fn event_uses_calendar_validation_and_stays_bound_to_approved_times() {
+    use super::super::agent::extensions::{Capability, Offer};
+    let offer = Offer::default();
+    let all_day = serde_json::json!({"body":"到场","schedule":{"startDate":"2026-12-19","endDate":"2026-12-19"}});
+    assert!(Kind::Event.propose(&all_day, &offer).is_ok());
+    assert!(Kind::Record.propose(&all_day, &offer).is_err());
+    for invalid in [
+        serde_json::json!({"body":"没有日期"}),
+        serde_json::json!({"body":"到场","schedule":{"startDate":"2026-12-19","endDate":"2026-12-18"}}),
+        serde_json::json!({"body":"到场","schedule":{"startDate":"2026-12-19","endDate":"2026-12-19","startTime":"10:00"}}),
+        serde_json::json!({"body":"到场","schedule":{"startDate":"2026-12-19","endDate":"2026-12-19","reminderMinutes":5}}),
+    ] {
+        assert!(Kind::Event.propose(&invalid, &offer).is_err());
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = hm_core::Store::open(&dir.path().join("work.db")).unwrap();
+    store.seed_example(CASE).unwrap();
+    let workspace = WorkspaceCell::new(store, || {});
+    let model = Arc::new(Fake::new("policy-test", HistoryMode::Messages));
+    let app = ModelChat::new([model.clone() as Arc<dyn ModelDriver>])
+        .with_history(dir.path().join("chat.db"));
+    let input = ask(&app, CASE, "拟定核对日程");
+    let request_id = input.request_id.clone();
+    let reply = app
+        .send_with_reader(input, &sink, Some(&workspace))
+        .await
+        .unwrap();
+    let sid = reply.conversation_id.unwrap();
+    let d = reply.steps.into_iter().find_map(|s| s.work).unwrap();
+    let mut schedule = d.schedule.unwrap();
+    schedule.location = "修改后地点".into();
+    let review = || Review {
+        kind: Kind::Event,
+        request_id: request_id.clone(),
+        decision: Decision::Confirm,
+        body: d.body.clone(),
+        proposal_id: Some(d.proposal_id),
+        due: None,
+        schedule: Some(schedule.clone()),
+    };
+    let session = app.session("actor", &sid).unwrap();
+    {
+        let store = workspace.lock().unwrap();
+        let n = store.workspace().unwrap().calendar_events.len();
+        let save = |r| session.review_work(&store, CASE, 0, r);
+        let mut invalid = review();
+        invalid.schedule.as_mut().unwrap().end_time = Some("09:15".into());
+        assert!(save(invalid).is_err());
+        assert_eq!(store.workspace().unwrap().calendar_events.len(), n);
+        let receipt = save(review()).unwrap();
+        assert_eq!(receipt, save(review()).unwrap());
+        let mut changed = review();
+        changed.schedule.as_mut().unwrap().end_time = Some("11:15".into());
+        assert!(save(changed).is_err());
+        let events = store.workspace().unwrap().calendar_events;
+        assert_eq!(events.len(), n + 1);
+        let event = events
+            .iter()
+            .find(|e| Some(&e.id) == receipt.id.as_ref())
+            .unwrap();
+        assert_eq!(event.location, "修改后地点");
+        assert_eq!(event.case_id.as_deref(), Some(CASE));
+        assert_eq!(event.reminder_minutes, None);
+        assert_eq!(event.end_time.as_deref(), Some("11:00"));
+        store.delete_calendar_event(&event.id).unwrap();
+        app.history()
+            .unwrap()
+            .open()
+            .unwrap()
+            .execute(
+                "UPDATE turns SET receipts='{}' WHERE request_id=?",
+                [&request_id],
+            )
+            .unwrap();
+        assert!(save(review()).is_err());
+        assert_eq!(store.workspace().unwrap().calendar_events.len(), n);
     }
 }

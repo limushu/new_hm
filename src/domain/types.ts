@@ -117,9 +117,20 @@ export interface CalendarEvent {
   notes: string;
   reminderMinutes?: number | null;
 }
-export type WorkKind = 'record' | 'task';
-export type WorkProposal = { kind: WorkKind; body: string; due: string | null; proposalId: string };
+export type WorkKind = 'record' | 'task' | 'event';
+export type WorkSchedule = Pick<
+  CalendarEvent,
+  'startDate' | 'endDate' | 'startTime' | 'endTime' | 'location'
+>;
+export type WorkProposal = {
+  kind: WorkKind;
+  body: string;
+  due: string | null;
+  schedule?: WorkSchedule | null;
+  proposalId: string;
+};
 export type WorkReceipt = {
+  schedule?: WorkSchedule | null;
   label: string;
   id: string | null;
   body: string | null;

@@ -27,7 +27,7 @@ impl super::history::HistoryStore {
         let db = self.open()?;
         Self::check_owner_on(&db, session, Some(owner))?;
         let mut statement=db.prepare(
-            "SELECT json_extract(t.receipts,'$.task'), json_extract(t.receipts,'$.record'),
+            "SELECT json_extract(t.receipts,'$.task'), json_extract(t.receipts,'$.record'), json_extract(t.receipts,'$.event'),
             json_type(t.receipts,'$.word_edit') IS NOT NULL, json_type(t.receipts,'$.word_rejected') IS NOT NULL
             FROM turns t JOIN sessions s ON s.id=t.session_id
             LEFT JOIN turn_routes r ON r.seq=t.seq
@@ -41,15 +41,16 @@ impl super::history::HistoryStore {
                     Ok((
                         r.get::<_, Option<String>>(0)?,
                         r.get::<_, Option<String>>(1)?,
-                        r.get::<_, bool>(2)?,
+                        r.get::<_, Option<String>>(2)?,
                         r.get::<_, bool>(3)?,
+                        r.get::<_, bool>(4)?,
                     ))
                 },
             )
             .map_err(storage)?;
         let mut lines = Vec::new();
         for (idx, row) in rows.enumerate() {
-            let (task, record, written, rejected) = row.map_err(storage)?;
+            let (task, record, event, written, rejected) = row.map_err(storage)?;
             let mut statuses = Vec::new();
             match task.as_deref() {
                 Some("已拒绝，未保存") => statuses.push("已拒绝待办"),
@@ -59,6 +60,11 @@ impl super::history::HistoryStore {
             match record.as_deref() {
                 Some("已拒绝，未保存") => statuses.push("已拒绝记录"),
                 Some("已存为工作记录") => statuses.push("已保存工作记录"),
+                _ => {}
+            }
+            match event.as_deref() {
+                Some("已拒绝，未保存") => statuses.push("已拒绝日程"),
+                Some("已添加到本案日程") => statuses.push("已保存日程"),
                 _ => {}
             }
             if written {

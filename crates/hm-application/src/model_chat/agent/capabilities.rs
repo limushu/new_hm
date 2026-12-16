@@ -80,6 +80,7 @@ static INDEX: LazyLock<String> = LazyLock::new(|| {
                 | "help"
                 | "history"
                 | "cases"
+                | "reminders"
         ) {
             text.push('|');
             text.push_str(note);

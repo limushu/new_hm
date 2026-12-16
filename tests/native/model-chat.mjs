@@ -61,6 +61,24 @@ const loopback = createServer(async (req, res) => {
         input: { body: '核对签章底稿', due: '2026-12-18' },
       });
     }
+    if (last.endsWith('验收安排核对日程')) {
+      assert.ok(last.includes('case.event.draft'));
+      assert.ok(last.includes('前1轮　已拒绝记录'));
+      answer = JSON.stringify({
+        tool: 'extension',
+        name: 'case.event.draft',
+        input: {
+          body: '汇总签收凭据',
+          schedule: {
+            startDate: '2026-12-20',
+            endDate: '2026-12-20',
+            startTime: '13:00',
+            endTime: '14:00',
+            location: '待核对地点',
+          },
+        },
+      });
+    }
     if (last.endsWith('验收新增本案工作记录')) {
       assert.ok(last.includes('case.record.draft'));
       assert.ok(last.includes('前1轮　已保存待办'));
@@ -982,6 +1000,7 @@ try {
     'case.find',
     'case.task.draft',
     'case.record.draft',
+    'case.event.draft',
     'case.overview',
     'case.timeline',
     'case.parties',
@@ -1072,6 +1091,29 @@ try {
     .click();
   await expect(activeChat.getByRole('region', { name: '已拒绝，未保存' })).toBeVisible();
   assert(!(await invoke('load_workspace')).workRecords.some((r) => r.body.includes('受控草案')));
+  await activeChat.getByLabel('继续追问').fill('验收安排核对日程');
+  await activeChat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await activeChat
+    .getByRole('region', { name: '日程草稿' })
+    .getByRole('button', { name: '核对日程' })
+    .click();
+  await activeChat.getByLabel('地点（可选）').fill('核对现场');
+  assert(!(await invoke('load_workspace')).calendarEvents.some((e) => e.title === '汇总签收凭据'));
+  await activeChat.getByRole('button', { name: '确认保存' }).click();
+  await activeChat.getByRole('button', { name: '查看日程', exact: true }).click();
+  const eventDetails = page.getByRole('dialog', { name: '对象详情', exact: true });
+  await expect(eventDetails).toContainText('汇总签收凭据');
+  await page.keyboard.press('Escape');
+  const event = (await invoke('load_workspace')).calendarEvents.filter(
+    (e) => e.title === '汇总签收凭据',
+  );
+  assert.equal(event.length, 1);
+  assert.equal(event[0].caseId, id);
+  assert.equal(event[0].location, '核对现场');
+  assert.equal(event[0].reminderMinutes, null);
+  console.log(
+    'PASS: reviewed a proposed event in the originating case, opened its live details and verified the calendar.',
+  );
   console.log(
     'PASS: registered actions proposed on the active case, edited and confirmed task, withheld reviewed content, rejected record.',
   );
@@ -1120,8 +1162,9 @@ try {
   assert.equal(runs[0].session, automation.session);
   assert.equal(prompts.length, previousCount);
   const decisions = await invoke('model_history_open', { id: thread.id });
-  assert.equal(decisions.at(-2).receipts.task, '已添加到本案待办');
-  assert.equal(decisions.at(-1).receipts.record, '已拒绝，未保存');
+  assert.equal(decisions.at(-3).receipts.task, '已添加到本案待办');
+  assert.equal(decisions.at(-2).receipts.record, '已拒绝，未保存');
+  assert.equal(decisions.at(-1).receipts.event, '已添加到本案日程');
   const restored = (await invoke('model_history_list')).find((s) => s.id === thread.id);
   assert.equal(
     (

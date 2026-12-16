@@ -649,6 +649,16 @@ test('待办草稿支持修改后确认，工作记录可拒绝，失败时保�
         kind,
         body: '核对签收单',
         due: kind === 'task' ? '2026-12-18' : null,
+        schedule:
+          kind === 'event'
+            ? {
+                startDate: '2026-12-17',
+                endDate: '2026-12-17',
+                startTime: '13:00',
+                endTime: '15:00',
+                location: '见证室',
+              }
+            : null,
         proposalId: kind + '-proposal',
       });
       Reflect.set(window, 'mainFixtureAnswer', '请核对。');
@@ -656,7 +666,7 @@ test('待办草稿支持修改后确认，工作记录可拒绝，失败时保�
     await chat
       .locator('textarea')
       .last()
-      .fill(kind === 'task' ? '新建待办' : '记入工作记录');
+      .fill(kind === 'task' ? '新建待办' : kind === 'event' ? '安排日程' : '记入工作记录');
     await chat.getByRole('button', { name: '发送给智合' }).click();
   };
   const actions = () =>
@@ -715,4 +725,26 @@ test('待办草稿支持修改后确认，工作记录可拒绝，失败时保�
       due: null,
     },
   });
+
+  await send('event');
+  const event = chat.getByRole('region', { name: '日程草稿' });
+  await expect(event).toContainText('13:00');
+  await event.getByRole('button', { name: '核对日程' }).click();
+  const confirm = chat.getByRole('button', { name: '确认保存' });
+  await chat.getByLabel('结束时间').fill('12:00');
+  await expect(confirm).toBeDisabled();
+  await chat.getByLabel('结束时间').fill('16:00');
+  await chat.getByLabel('开始日期').fill('2026-12-18');
+  await expect(chat.getByLabel('结束日期')).toHaveValue('2026-12-18');
+  await chat.getByLabel('地点（可选）').fill('核对室');
+  await confirm.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('review-event.png') });
+  await confirm.click();
+  const savedEvent = chat.getByRole('region', { name: '已添加到本案日程' });
+  await expect(savedEvent).toContainText('16:00');
+  await expect(savedEvent).toContainText('核对室');
+  await savedEvent.getByRole('button', { name: '查看日程' }).click();
+  await expect(details).toContainText('核对签收单');
+  await page.keyboard.press('Escape');
+  await expect(details).toBeHidden();
 });

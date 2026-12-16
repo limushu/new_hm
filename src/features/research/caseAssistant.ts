@@ -1,4 +1,4 @@
-import type { CaseFile, SaveAction, Workspace } from '../../domain/types';
+import type { CaseFile, SaveAction, Workspace, WorkKind, WorkSchedule } from '../../domain/types';
 
 import type {
   SkillBase,
@@ -156,11 +156,16 @@ export type WorkDraft = {
   proposalId?: string;
   id: string;
   caseId: string;
-  kind: 'record' | 'task';
+  kind: WorkKind;
+  schedule?: WorkSchedule | null;
   body: string;
   due: string;
 };
-export function proposeWork(caseId: string, kind: WorkDraft['kind'], answer: string): WorkDraft {
+export function proposeWork(
+  caseId: string,
+  kind: Exclude<WorkKind, 'event'>,
+  answer: string,
+): WorkDraft {
   const lines = answer
     .split(/\r?\n/)
     .map((s) => s.trim())
@@ -199,6 +204,7 @@ export async function confirmWork(
       kind: draft.kind,
       proposalId: draft.proposalId ?? null,
       decision,
+      ...(draft.kind === 'event' && decision === 'confirm' ? { schedule: draft.schedule } : {}),
       body: decision === 'reject' ? '' : body,
       due: decision === 'reject' ? null : draft.due || null,
     },

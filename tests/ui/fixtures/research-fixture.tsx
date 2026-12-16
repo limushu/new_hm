@@ -675,6 +675,7 @@ if (new URLSearchParams(location.search).has('embedded')) {
   });
 }
 function Fixture() {
+  const [calendarEvents, setCalendarEvents] = useState(emptyWorkspace.calendarEvents);
   const [tasks, setTasks] = useState(emptyWorkspace.tasks);
   const [workRecords, setRecords] = useState(emptyWorkspace.workRecords);
   const [materials, setMaterials] = useState(samples);
@@ -702,6 +703,7 @@ function Fixture() {
           materials,
           tasks,
           workRecords,
+          calendarEvents,
         }}
         save={async (name, args) => {
           calls.push({ name, args });
@@ -718,13 +720,24 @@ function Fixture() {
             const result = reject
               ? { label: '已拒绝，未保存', id: null, body: null, due: null }
               : {
-                  label: review.kind === 'task' ? '已添加到本案待办' : '已存为工作记录',
+                  label: {
+                    task: '已添加到本案待办',
+                    record: '已存为工作记录',
+                    event: '已添加到本案日程',
+                  }[review.kind],
+                  schedule: review.schedule,
                   id: review.kind + '-created-' + turn,
                   body: review.body,
                   due: review.due,
                 };
             if (result.id) {
               const ref = { id: result.id, caseId: fixtureCase.id };
+              const schedule = review.schedule;
+              if (review.kind === 'event' && schedule)
+                setCalendarEvents((rows) => [
+                  ...rows,
+                  { ...ref, ...schedule, title: review.body, notes: '' },
+                ]);
               if (review.kind === 'task')
                 setTasks((rows) => [
                   ...rows,

@@ -10,7 +10,7 @@ use super::{
     history::{storage, HistoryStore},
 };
 use crate::errors::core_error;
-use hm_core::{RecordInput, Store, Task};
+use hm_core::{CalendarEvent, RecordInput, Store, Task};
 use hm_runtime::platform::DriverResult;
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -23,6 +23,35 @@ use uuid::Uuid;
 pub enum Kind {
     Task,
     Record,
+    Event,
+}
+
+/// A proposal cannot select an account, a calendar, a reminder or a case.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Schedule {
+    pub start_date: String,
+    pub end_date: String,
+    pub start_time: Option<String>,
+    pub end_time: Option<String>,
+    #[serde(default)]
+    pub location: String,
+}
+impl Schedule {
+    fn event(&self, title: &str) -> CalendarEvent {
+        CalendarEvent {
+            id: String::new(),
+            case_id: None,
+            title: title.trim().into(),
+            start_date: self.start_date.clone(),
+            end_date: self.end_date.clone(),
+            start_time: self.start_time.clone(),
+            end_time: self.end_time.clone(),
+            location: self.location.trim().into(),
+            notes: String::new(),
+            reminder_minutes: None,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -30,6 +59,7 @@ pub enum Kind {
 struct Content {
     body: String,
     due: Option<String>,
+    schedule: Option<Schedule>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -38,6 +68,8 @@ pub struct Draft {
     pub kind: Kind,
     pub body: String,
     pub due: Option<String>,
+    #[serde(default)]
+    pub schedule: Option<Schedule>,
     /// Native proposal identity. Content may change in the review editor.
     pub proposal_id: Uuid,
 }
@@ -45,16 +77,23 @@ pub struct Draft {
 pub(super) fn register(registry: &mut Registry) {
     registry.install(Kind::Task);
     registry.install(Kind::Record);
+    registry.install(Kind::Event);
 }
 impl Kind {
     fn key(self) -> &'static str {
         match self {
             Self::Task => "task",
             Self::Record => "record",
+            Self::Event => "event",
         }
     }
-    fn validate(self, body: &str, due: Option<&str>) -> DriverResult<()> {
-        let max = if self == Self::Task { 200 } else { 20_000 };
+    fn validate(
+        self,
+        body: &str,
+        due: Option<&str>,
+        schedule: Option<&Schedule>,
+    ) -> DriverResult<()> {
+        let max = if self == Self::Record { 20_000 } else { 200 };
         if body.trim().is_empty() || body.contains('\0') || body.trim().chars().count() > max {
             return Err(err("agent_work_invalid"));
         }
@@ -67,7 +106,14 @@ impl Kind {
                 return Err(err("agent_work_date"));
             }
         }
-        Ok(())
+        match (self, schedule) {
+            (Self::Event, Some(s)) if !s.location.contains('\0') => s
+                .event(body)
+                .validate_details()
+                .map_err(|_| err("agent_work_schedule")),
+            (Self::Task | Self::Record, None) => Ok(()),
+            _ => Err(err("agent_work_schedule")),
+        }
     }
     fn commit(
         self,
@@ -76,8 +122,17 @@ impl Kind {
         id: String,
         body: &str,
         due: Option<String>,
+        schedule: Option<&Schedule>,
     ) -> DriverResult<()> {
         match self {
+            Self::Event => {
+                let mut event = schedule
+                    .ok_or_else(|| err("agent_work_schedule"))?
+                    .event(body);
+                event.id = id;
+                event.case_id = Some(case.to_owned());
+                store.create_event_once(event)
+            }
             Self::Task => store.create_task_once(Task {
                 id,
                 case_id: case.to_owned(),
@@ -100,6 +155,7 @@ impl Capability for Kind {
             match self {
                 Self::Task => "case.task.draft",
                 Self::Record => "case.record.draft",
+                Self::Event => "case.event.draft",
             },
             Effect::Propose,
         )
@@ -108,6 +164,7 @@ impl Capability for Kind {
         match self {
             Self::Task => "拟建本案待办",
             Self::Record => "拟写工作记录",
+            Self::Event => "拟建本案日程",
         }
     }
     fn offer(&self, ctx: &Context<'_>) -> DriverResult<Option<Offer>> {
@@ -115,6 +172,9 @@ impl Capability for Kind {
             return Ok(None);
         }
         let guidance = match self {
+            Self::Event => {
+                r#"用户要求新建本案日程且日期明确时，只输出 {"tool":"extension","name":"case.event.draft","input":{"body":"日程名称","schedule":{"startDate":"YYYY-MM-DD","endDate":"YYYY-MM-DD","startTime":"HH:MM","endTime":"HH:MM","location":"地点"}}}。时间须成对，全天省略时间，地点可省略。不推算期限，缺日期或起止时刻不明先澄清。须用户确认保存。"#
+            }
             Self::Task => {
                 r#"用户要求新建本案待办时，只输出 {"tool":"extension","name":"case.task.draft","input":{"body":"待办内容"}}。仅用户明确日期可加 due（YYYY-MM-DD）。不推定法定期限。须用户确认保存。"#
             }
@@ -130,10 +190,15 @@ impl Capability for Kind {
     fn propose(&self, input: &Value, _: &Offer) -> DriverResult<Proposal> {
         let content: Content =
             serde_json::from_value(input.clone()).map_err(|_| err("agent_work_invalid"))?;
-        self.validate(&content.body, content.due.as_deref())?;
+        self.validate(
+            &content.body,
+            content.due.as_deref(),
+            content.schedule.as_ref(),
+        )?;
         Ok(Proposal::Draft(Box::new(Step {
             label: self.title().into(),
             detail: match self {
+                Self::Event => "已拟好一项日程，请核对日期、时间和地点。",
                 Self::Task => "已拟好一项待办，请核对内容和日期。",
                 Self::Record => "已拟好一条工作记录，请核对事实。",
             }
@@ -142,6 +207,7 @@ impl Capability for Kind {
                 kind: *self,
                 body: content.body.trim().into(),
                 due: content.due,
+                schedule: content.schedule,
                 proposal_id: Uuid::new_v4(),
             }),
             source: None,
@@ -167,6 +233,8 @@ pub struct Review {
     pub proposal_id: Option<Uuid>,
     pub body: String,
     pub due: Option<String>,
+    #[serde(default)]
+    pub schedule: Option<Schedule>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -176,6 +244,8 @@ pub struct Receipt {
     pub id: Option<String>,
     pub body: Option<String>,
     pub due: Option<String>,
+    #[serde(default)]
+    pub schedule: Option<Schedule>,
 }
 
 impl HistoryStore {
@@ -217,16 +287,18 @@ impl HistoryStore {
             .find(|d| d.kind == kind);
         let rejected = review.decision == Decision::Reject;
         if draft.as_ref().map(|d| d.proposal_id) != review.proposal_id
-            || (rejected && draft.is_none())
+            || ((rejected || kind == Kind::Event) && draft.is_none())
         {
             return Err(changed());
         }
         let body = if rejected { "" } else { review.body.trim() };
         let due = if rejected { None } else { review.due };
+        let schedule = if rejected { None } else { review.schedule };
         if !rejected {
-            kind.validate(body, due.as_deref())?;
+            kind.validate(body, due.as_deref(), schedule.as_ref())?;
         }
         let name = match kind {
+            Kind::Event => "case.event.create",
             Kind::Task => "case.task.create",
             Kind::Record => "case.record.create",
         };
@@ -234,18 +306,24 @@ impl HistoryStore {
             .proposal_id
             .map(|p| p.to_string())
             .unwrap_or_default();
+        let mut scope = vec![
+            owner,
+            case,
+            session,
+            &proposal,
+            body,
+            due.as_deref().unwrap_or_default(),
+        ];
+        let serialized;
+        if let Some(event) = schedule.as_ref() {
+            serialized = serde_json::to_string(event).map_err(storage)?;
+            scope.push(&serialized);
+        }
         decide(
             &tx,
             Policy::v1(name, Effect::Write),
             &request,
-            &[
-                owner,
-                case,
-                session,
-                &proposal,
-                body,
-                due.as_deref().unwrap_or_default(),
-            ],
+            &scope,
             if rejected {
                 Consent::Reject
             } else {
@@ -267,9 +345,13 @@ impl HistoryStore {
         let mut bytes = [0u8; 16];
         bytes.copy_from_slice(&digest[..16]);
         let id = Uuid::from_bytes(bytes).to_string();
+        if rejected && store.contains_work_id(&id).map_err(core_error)? {
+            return Err(changed());
+        }
         let receipt = Receipt {
             label: match (kind, rejected) {
                 (_, true) => "已拒绝，未保存",
+                (Kind::Event, false) => "已添加到本案日程",
                 (Kind::Task, false) => "已添加到本案待办",
                 (Kind::Record, false) => "已存为工作记录",
             }
@@ -277,6 +359,7 @@ impl HistoryStore {
             id: (!rejected).then(|| id.clone()),
             body: (!rejected).then(|| body.into()),
             due: due.clone(),
+            schedule: schedule.clone(),
         };
         map.insert(kind.key().into(), receipt.label.clone());
         map.insert(detail, serde_json::to_string(&receipt).map_err(storage)?);
@@ -286,7 +369,7 @@ impl HistoryStore {
         )
         .map_err(storage)?;
         if !rejected {
-            kind.commit(store, case, id, body, due)?;
+            kind.commit(store, case, id, body, due, schedule.as_ref())?;
         }
         tx.commit().map_err(storage)?;
         Ok(receipt)
