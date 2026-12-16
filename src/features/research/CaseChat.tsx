@@ -1,4 +1,13 @@
-import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  lazy,
+  Suspense,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   BookOpen,
   Bookmark,
@@ -72,12 +81,14 @@ import type { OpenWord } from '../materials/WordWorkspace';
 import DocumentSplit from '../materials/DocumentSplit';
 import AssistantGuide from './AssistantGuide';
 import { productHint } from './caseCapabilities';
+const ObjectInspector = lazy(() => import('../cases/ObjectInspector'));
 const WordWorkspace = lazy(() => import('../materials/WordWorkspace'));
 import AssistantAnswer from './AssistantAnswer';
 import TurnChoice from './TurnChoice';
 import { canCiteMaterial } from './materialReference';
 import { useChatMaterials } from './useChatMaterials';
-import WorkProposalCard from './WorkProposalCard';
+import WorkProposalCard, { readWorkReceipt, WorkLink } from './WorkProposalCard';
+import type { ResourceRef } from '../../case-system/contracts';
 import WorkDraftEditor from './WorkDraftEditor';
 import './case-assistant.css';
 import './case-workspace.css';
@@ -156,6 +167,7 @@ export default function CaseChat({
   const [workspaceExpanded, setWorkspaceMenu] = useState(
     () => window.matchMedia('(min-width: 1180px)').matches,
   );
+  const [inspected, setInspected] = useState<ResourceRef>();
   const [word, setWord] = useState<OpenWord | null>(null);
   const [guide, setGuide] = useState<string>();
   const documentState = useChatDocuments();
@@ -630,6 +642,17 @@ export default function CaseChat({
       }
       aria-label={service.label + '普通对话'}
     >
+      {work && inspected && (
+        <Suspense fallback={null}>
+          <ObjectInspector
+            caseId={caseId}
+            resource={inspected}
+            data={work.data}
+            save={work.save}
+            onClose={() => setInspected(undefined)}
+          />
+        </Suspense>
+      )}
       <header className="ca-header">
         <div className="ca-identity">
           {navigation && !embedded && (
@@ -1016,6 +1039,7 @@ export default function CaseChat({
                           return (
                             <WorkProposalCard
                               key={proposal.proposalId}
+                              inspect={setInspected}
                               proposal={proposal}
                               title={work.item.title}
                               turn={t}
@@ -1270,29 +1294,40 @@ export default function CaseChat({
                                     ? NotebookPen
                                     : ClipboardList;
                                 return (
-                                  <button
-                                    type="button"
-                                    key={kind}
-                                    title={
-                                      done || (kind === 'record' ? '存为工作记录' : '提取待办')
-                                    }
-                                    disabled={
-                                      !!done ||
-                                      a.busy ||
-                                      editing ||
-                                      chat.opening ||
-                                      !!pending ||
-                                      !!draft
-                                    }
-                                    onClick={() =>
-                                      setDraft({ ...proposeWork(caseId, kind, t.answer), index: i })
-                                    }
-                                  >
-                                    <Icon size={15} />
-                                    <span className="ca-sr">
-                                      {done || (kind === 'record' ? '存为工作记录' : '提取待办')}
-                                    </span>
-                                  </button>
+                                  <Fragment key={kind}>
+                                    <button
+                                      type="button"
+                                      title={
+                                        done || (kind === 'record' ? '存为工作记录' : '提取待办')
+                                      }
+                                      disabled={
+                                        !!done ||
+                                        a.busy ||
+                                        editing ||
+                                        chat.opening ||
+                                        !!pending ||
+                                        !!draft
+                                      }
+                                      onClick={() =>
+                                        setDraft({
+                                          ...proposeWork(caseId, kind, t.answer),
+                                          index: i,
+                                        })
+                                      }
+                                    >
+                                      <Icon size={15} />
+                                      <span className="ca-sr">
+                                        {done || (kind === 'record' ? '存为工作记录' : '提取待办')}
+                                      </span>
+                                    </button>
+                                    {done && (
+                                      <WorkLink
+                                        kind={kind}
+                                        objectId={readWorkReceipt(t, kind)?.id}
+                                        inspect={setInspected}
+                                      />
+                                    )}
+                                  </Fragment>
                                 );
                               })}
                             </>

@@ -1059,6 +1059,11 @@ try {
     ).length,
     1,
   );
+  await activeChat.getByRole('button', { name: '查看待办', exact: true }).click();
+  const taskDetails = page.getByRole('dialog', { name: '对象详情', exact: true });
+  await expect(taskDetails).toContainText('核对调整后的签章底稿');
+  await page.keyboard.press('Escape');
+  await expect(taskDetails).toBeHidden();
   await activeChat.getByLabel('继续追问').fill('验收新增本案工作记录');
   await activeChat.getByRole('button', { name: '发送给自定义模型服务' }).click();
   await activeChat

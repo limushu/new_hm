@@ -684,6 +684,11 @@ test('待办草稿支持修改后确认，工作记录可拒绝，失败时保�
   const saved = chat.getByRole('region', { name: '已添加到本案待办' });
   await expect(saved).toContainText('核对电子签章');
   await expect(saved).toContainText('2026-12-19');
+  await saved.getByRole('button', { name: '查看待办' }).click();
+  const details = page.getByRole('dialog', { name: '对象详情' });
+  await expect(details).toContainText('核对电子签章');
+  await page.keyboard.press('Escape');
+  await expect(details).toBeHidden();
   await send('record');
   await chat
     .getByRole('region', { name: '工作记录草稿' })

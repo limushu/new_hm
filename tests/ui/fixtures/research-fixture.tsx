@@ -675,6 +675,8 @@ if (new URLSearchParams(location.search).has('embedded')) {
   });
 }
 function Fixture() {
+  const [tasks, setTasks] = useState(emptyWorkspace.tasks);
+  const [workRecords, setRecords] = useState(emptyWorkspace.workRecords);
   const [materials, setMaterials] = useState(samples);
   return (
     <SubsystemProvider>
@@ -698,6 +700,8 @@ function Fixture() {
             } as (typeof emptyWorkspace.proceedings)[number],
           ],
           materials,
+          tasks,
+          workRecords,
         }}
         save={async (name, args) => {
           calls.push({ name, args });
@@ -715,10 +719,23 @@ function Fixture() {
               ? { label: '已拒绝，未保存', id: null, body: null, due: null }
               : {
                   label: review.kind === 'task' ? '已添加到本案待办' : '已存为工作记录',
-                  id: 'created',
+                  id: review.kind + '-created-' + turn,
                   body: review.body,
                   due: review.due,
                 };
+            if (result.id) {
+              const ref = { id: result.id, caseId: fixtureCase.id };
+              if (review.kind === 'task')
+                setTasks((rows) => [
+                  ...rows,
+                  { ...ref, title: review.body, dueDate: review.due, completed: false },
+                ]);
+              if (review.kind === 'record')
+                setRecords((rows) => [
+                  ...rows,
+                  { ...ref, body: review.body, createdAt: '2026-12-16' },
+                ]);
+            }
             savedTurns[turn] = {
               ...original,
               receipts: {

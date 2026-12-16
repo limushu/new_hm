@@ -1,4 +1,4 @@
-import { ClipboardList, NotebookPen, CheckCheck, Ban } from 'lucide-react';
+import { ArrowUpRight, ClipboardList, NotebookPen, CheckCheck, Ban } from 'lucide-react';
 import type { WorkProposal, WorkReceipt } from '../../domain/types';
 import type { SessionTurn } from '../../services/modelChat';
 import Button from '../../components/Button';
@@ -24,7 +24,25 @@ export function readWorkReceipt(
   }
 }
 
+export function WorkLink({
+  kind,
+  objectId,
+  inspect,
+}: {
+  kind: WorkProposal['kind'];
+  objectId?: string | null;
+  inspect: (target: { kind: WorkProposal['kind']; id: string }) => void;
+}) {
+  if (!objectId) return null;
+  return (
+    <Button variant="ghost" onClick={() => inspect({ kind, id: objectId })}>
+      {kind === 'task' ? '查看待办' : '查看工作记录'} <ArrowUpRight size={14} />
+    </Button>
+  );
+}
+
 type Props = {
+  inspect: (target: { kind: WorkProposal['kind']; id: string }) => void;
   proposal: WorkProposal;
   title: string;
   turn: SessionTurn;
@@ -32,7 +50,15 @@ type Props = {
   open: () => void;
   reject: () => void;
 };
-export default function WorkProposalCard({ proposal, title, turn, busy, open, reject }: Props) {
+export default function WorkProposalCard({
+  proposal,
+  title,
+  turn,
+  busy,
+  open,
+  reject,
+  inspect,
+}: Props) {
   const task = proposal.kind === 'task';
   const receipt = readWorkReceipt(turn, proposal.kind);
   const done = turn.receipts?.[proposal.kind];
@@ -49,6 +75,11 @@ export default function WorkProposalCard({ proposal, title, turn, busy, open, re
       </header>
       {!rejected && <p>{receipt?.body ?? proposal.body}</p>}
       {due && <small>内部计划日期 · {due}</small>}
+      {done && receipt?.id && (
+        <footer>
+          <WorkLink kind={proposal.kind} objectId={receipt.id} inspect={inspect} />
+        </footer>
+      )}
       {!done && (
         <footer>
           <Button disabled={busy} variant="ghost" onClick={reject}>

@@ -1,10 +1,12 @@
 # 案件助手产品开发计划
 
+[对照 DeepSeek Harness 的实现与案笺取舍](agent-harness-comparison.md) · [当前迭代及可验证的版本范围](case-agent-version-map.md)
+
 每个 Windows 稳定版的范围、实际交付和后续排期见[版本与需求地图](case-agent-version-map.md)。
 
 系统分层、设计取舍、状态归属、上下文管理和架构验收见[案笺 Agent 总体架构](agent-architecture.md)。[查卷与证据示例](case-agent-flow.md)说明一次实际请求经过哪些环节。
 
-**规划更新于 2026 年 12 月 15 日。** 第一阶段服务独立经办律师，以 Windows 桌面端和本地案卷为试点。以[需求地图的下一周期](case-agent-version-map.md#下一周期)为排期依据。下文日期为原始估排，质量数字是验收目标。实际通过的项目随版本记录。
+**规划更新于 2026 年 12 月 16 日。** 第一阶段服务独立经办律师，以 Windows 桌面端和本地案卷为试点。以[需求地图的下一周期](case-agent-version-map.md#下一周期)为排期依据。下文日期为原始估排，质量数字是验收目标。实际通过的项目随版本记录。
 
 ## 交付给谁，解决什么
 
