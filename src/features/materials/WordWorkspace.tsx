@@ -1,12 +1,6 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import {
-  DocxEditor,
-  LocaleProvider,
-  useChromeTranslate,
-  type DocxEditorRef,
-} from '@docx-editor.dev/react';
-import zhCN from '@docx-editor.dev/i18n/zh-CN';
+import type { WordInstance } from './WordEngine';
 import {
   Download,
   FileText,
@@ -23,7 +17,6 @@ import {
 import { useBackNavigation } from '../../components/useBackNavigation';
 import Dialog from '../../components/Dialog';
 import { CaseEditorLeave } from '../cases/caseLeave';
-import { useTheme } from '../../components/ThemeProvider';
 import type { SaveAction, WordSource, WordCommentAnchor } from '../../domain/types';
 import WordComments from './WordComments';
 import FileActions from './FileActions';
@@ -31,17 +24,9 @@ import { useSubsystems } from '../../platform/SubsystemProvider';
 import { supports } from '../../platform/subsystems';
 import { errorMessage } from '../../services/errors';
 import { command } from '../../services/repository';
-import '@docx-editor.dev/react/styles.css';
 import './word-workspace.css';
 
 export type OpenWord = { name: string; source: WordSource };
-const browserFonts = [] as const;
-const fitWidth = { type: 'fit', fit: 'pageWidth', maxZoom: 1.4 } as const;
-function EditingToolbar({ save }: { save: () => void }) {
-  const t = useChromeTranslate();
-  return <DocxEditor.Toolbar t={t} onSave={save} />;
-}
-
 function encode(buffer: ArrayBuffer) {
   const bytes = new Uint8Array(buffer);
   const chunks: string[] = [];
@@ -62,7 +47,22 @@ export default function WordWorkspace({
   modal?: boolean;
 }) {
   const host = useRef<HTMLDialogElement>(null);
-  const { theme } = useTheme();
+  const [Engine, setEngine] = useState<typeof import('./WordEngine').default>();
+  const [engineFailed, setEngineFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void import('./WordEngine').then(
+      ({ default: editor }) => {
+        if (active) setEngine(() => editor);
+      },
+      () => {
+        if (active) setEngineFailed(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
   const writing = useRef(false);
   const revision = useRef(0);
   const [snapshot, setSnapshot] = useState<{
@@ -75,7 +75,7 @@ export default function WordWorkspace({
   const [filesOpen, setFilesOpen] = useState(false);
   const fileMenu = useRef<HTMLDivElement>(null);
   const [canvas, setCanvas] = useState<HTMLDivElement | null>(null);
-  const [instance, setInstance] = useState<ReturnType<DocxEditorRef['getEditor']>>(null);
+  const [instance, setInstance] = useState<WordInstance | null>(null);
   const [zoom, setZoom] = useState('fit');
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
@@ -104,7 +104,7 @@ export default function WordWorkspace({
   const { manifest } = useSubsystems();
   const canOpenFile = file.source.kind === 'caseMaterial' && supports(manifest, 'external-open');
   const [editing, setEditing] = useState(false);
-  const [ready, setReady] = useState(false);
+  const ready = !!instance;
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [leave, setLeave] = useState<(() => void) | null>(null);
@@ -378,35 +378,27 @@ export default function WordWorkspace({
       {snapshot ? (
         <div className={'word-desk' + (commentsOpen ? ' has-comments' : '')}>
           <div className="word-canvas" ref={setCanvas}>
-            <LocaleProvider i18n={zhCN}>
-              <DocxEditor.Root
-                document={snapshot.bytes}
-                mode={editing ? 'edit' : 'view'}
-                fonts={browserFonts}
-                localFonts="detect"
-                locale="zh-CN"
-                colorMode={theme}
-                zoomMode={zoom === 'fit' ? fitWidth : { type: 'fixed' }}
-                zoom={zoom === 'fit' ? undefined : Number(zoom)}
-                onReady={(engine) => {
-                  setReady(true);
-                  setInstance(engine);
+            {Engine ? (
+              <Engine
+                bytes={snapshot.bytes}
+                editing={editing}
+                zoom={zoom}
+                onReady={setInstance}
+                onEdit={() => {
+                  revision.current++;
+                  setDirty(true);
                 }}
-                onChange={(change) => {
-                  if (editing && !change.source) {
-                    revision.current++;
-                    setDirty(true);
-                  }
-                }}
-              >
-                {editing && <EditingToolbar save={() => void persist()} />}
-                <DocxEditor.Viewport className="word-viewport">
-                  <DocxEditor.Content />
-                </DocxEditor.Viewport>
-                <DocxEditor.OpenFailure />
-                {editing && <DocxEditor.RefusalNotice />}
-              </DocxEditor.Root>
-            </LocaleProvider>
+                save={() => void persist()}
+              />
+            ) : engineFailed ? (
+              <p className="word-message" role="alert">
+                Word 编辑器加载失败。请关闭后重新打开文档。
+              </p>
+            ) : (
+              <p className="word-message" role="status">
+                正在加载 Word 编辑器…
+              </p>
+            )}
           </div>
           {snapshot.comments && (
             <WordComments
@@ -425,7 +417,7 @@ export default function WordWorkspace({
           </p>
         )
       )}
-      {snapshot && (
+      {snapshot && ready && (
         <footer className="word-status">
           <div className="word-pages" aria-label="文档翻页">
             <button

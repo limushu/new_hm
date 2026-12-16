@@ -82,7 +82,16 @@ export function usePopover(open: boolean, close: () => void, minWidth = 180) {
     window.visualViewport?.addEventListener('resize', position);
     window.visualViewport?.addEventListener('scroll', position);
     document.addEventListener('scroll', position, true);
-    const resize = new ResizeObserver(position);
+    // Flipping above the anchor can also change max-height. Wait for the
+    // next frame before resizing the element that just reported a change.
+    let frame = 0;
+    const resize = new ResizeObserver(() => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        position();
+      });
+    });
     resize.observe(panel);
     return () => {
       panel.hidePopover();
@@ -94,6 +103,7 @@ export function usePopover(open: boolean, close: () => void, minWidth = 180) {
       window.visualViewport?.removeEventListener('scroll', position);
       document.removeEventListener('scroll', position, true);
       resize.disconnect();
+      cancelAnimationFrame(frame);
     };
   }, [open, close, minWidth]);
   return { anchor, popup };

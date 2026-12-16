@@ -82,13 +82,12 @@ import WorkPlan from './WorkPlan';
 import ReviewProposal from './ReviewProposal';
 import { archiveChatDocument, describeTransfer, useChatDocuments } from './chatDocuments';
 import { errorMessage } from '../../services/errors';
-import type { OpenWord } from '../materials/WordWorkspace';
+import WordWorkspace, { type OpenWord } from '../materials/WordWorkspace';
 import DocumentSplit from '../materials/DocumentSplit';
 import AssistantGuide from './AssistantGuide';
 import { productHint } from './caseCapabilities';
 const MaterialPreview = lazy(() => import('../materials/Preview'));
 const ObjectInspector = lazy(() => import('../cases/ObjectInspector'));
-const WordWorkspace = lazy(() => import('../materials/WordWorkspace'));
 import AssistantAnswer from './AssistantAnswer';
 import TurnChoice from './TurnChoice';
 import { canCiteMaterial } from './materialReference';
@@ -1693,14 +1692,12 @@ export default function CaseChat({
         </div>
         {word && <DocumentSplit />}
         {word && (
-          <Suspense fallback={<p role="status">正在打开 Word…</p>}>
-            <WordWorkspace
-              key={JSON.stringify(word.source)}
-              file={word}
-              save={work?.save}
-              onClose={() => setWord(null)}
-            />
-          </Suspense>
+          <WordWorkspace
+            key={JSON.stringify(word.source)}
+            file={word}
+            save={work?.save}
+            onClose={() => setWord(null)}
+          />
         )}
         {inspector && work && (
           <>

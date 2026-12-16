@@ -534,6 +534,14 @@ test('文件没有落盘时显示失败，归档与重试期间均可追问', as
 test('在案件助手打开真实 DOCX，在同一文件保存修改并重新打开', async ({ page }) => {
   test.setTimeout(120000);
   const sample = readFileSync('tests/native/fixtures/sample-report.docx').toString('base64');
+  let resume!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  await page.route(/\/WordEngine\.tsx(?:\?.*)?$/, async (route) => {
+    await hold;
+    await route.continue();
+  });
   await page.goto('/tests/ui/fixtures/research.html');
   await page.evaluate((content) => {
     Reflect.set(window, 'fixtureDelivery', true);
@@ -547,8 +555,19 @@ test('在案件助手打开真实 DOCX，在同一文件保存修改并重新打
   await expect(chat.getByText('正在取回 · 可继续对话')).toBeVisible();
   await page.evaluate(() => Reflect.get(window, 'finishDelivery')(true));
   const card = chat.getByRole('button', { name: /验收条件.docx.*已存入本案材料/ });
-  await card.click();
   const document = page.getByRole('dialog', { name: 'Word 文档 · 验收条件.docx' });
+  try {
+    await card.click();
+    await expect(document.getByRole('status')).toHaveText('正在加载 Word 编辑器…');
+    await expect(document.getByRole('button', { name: '编辑', exact: true })).toBeDisabled();
+    await document.getByRole('button', { name: '关闭 Word 文档' }).click();
+    await expect(document).toHaveCount(0);
+    expect(await page.evaluate(() => Reflect.get(window, 'wordSnapshot').digest)).toBe('original');
+    await card.click();
+    await expect(document).toBeVisible();
+  } finally {
+    resume();
+  }
   await page.setViewportSize({ width: 2200, height: 1000 });
   const desk = chat.locator('.ca-work-area');
   const split = chat.getByRole('separator', { name: '调整对话与文档宽度' });
@@ -561,7 +580,9 @@ test('在案件助手打开真实 DOCX，在同一文件保存修改并重新打
   await expect
     .poll(async () => (await document.boundingBox())!.width)
     .toBeGreaterThan(initial + 20);
-  await document.getByRole('combobox', { name: '文档缩放' }).selectOption('1.25');
+  await document
+    .getByRole('combobox', { name: '文档缩放' })
+    .selectOption('1.25', { timeout: 60000 });
   await expect(document.getByRole('combobox', { name: '文档缩放' })).toHaveValue('1.25');
   await document.getByRole('combobox', { name: '文档缩放' }).selectOption('fit');
   await document.getByRole('button', { name: '编辑', exact: true }).click();
@@ -610,11 +631,17 @@ test('本案要点可追溯原话，切换授权、更正与撤回不覆盖追�
     .getByRole('dialog', { name: '工具权限' })
     .getByRole('button', { name: '仅允许下一次提问' })
     .click();
+  const layoutErrors: string[] = [];
+  page.on('pageerror', (error) => {
+    if (error.message.includes('ResizeObserver')) layoutErrors.push(error.message);
+  });
   await chat.getByRole('button', { name: /模型上下文/ }).click();
   const meter = page.getByRole('region', { name: '上下文用量明细' });
   await meter.getByText('未带入 1 条').click();
   await expect(meter.getByText('已选满 6 条')).toBeVisible();
   await meter.screenshot({ path: testInfo.outputPath('context-note-trace.png') });
+  expect(layoutErrors).toEqual([]);
+  await expect(meter).toBeInViewport({ ratio: 1 });
   await meter.getByRole('button', { name: '查看要点出处 12345678' }).click();
   await expect(meter).toBeHidden();
   await expect(panel.getByText('本案要点 · 12345678')).toBeVisible();
