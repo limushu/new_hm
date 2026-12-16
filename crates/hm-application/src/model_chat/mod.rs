@@ -117,6 +117,7 @@ impl ModelChat {
         skills::register(&mut s.extensions);
         case_work::register(&mut s.extensions);
         s.extensions.install(agent::evidence::Compare);
+        s.extensions.install(agent::retained::ReadResult);
         s.extensions.install(agent::clarification::AskUser);
         s.extensions.install(agent::progress::UpdatePlan);
         s.extensions.install(history_search::FindHistory);
@@ -893,7 +894,11 @@ impl ModelChat {
                 run.append_answers(&mut incoming.input.question);
             }
         }
-        let mut steps = job.agent.take().map(|r| r.steps).unwrap_or_default();
+        let (mut steps, retained) = job
+            .agent
+            .take()
+            .map(|r| (r.steps, r.retained))
+            .unwrap_or_default();
         steps.extend(job.view.choices.iter().map(|choice| agent::Step {
             label: "已选研究方向".into(),
             detail: format!("{} · {}", choice.prompt, choice.selected.join("、")),
@@ -941,6 +946,7 @@ impl ModelChat {
                         &id,
                         &thread,
                         history::CompletedTurn {
+                            retained: &retained,
                             round_commit,
                             request,
                             display,

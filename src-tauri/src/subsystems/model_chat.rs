@@ -71,6 +71,22 @@ pub fn case_assistant_tool(
     case_tools::run(&store, &case_id, tool)
 }
 #[tauri::command(async)]
+pub fn model_result_page(
+    window: WebviewWindow,
+    case_id: String,
+    address: agent::retained::Address,
+) -> DriverResult<agent::retained::Page> {
+    let owner = skill_owner(&window, &case_id)?;
+    let page = window.state::<ModelChat>().history()?.result_page(
+        &owner,
+        &case_id,
+        address,
+        &window.state::<crate::AppState>().0,
+    )?;
+    verify_owner(&window, &case_id, &owner)?;
+    Ok(page)
+}
+#[tauri::command(async)]
 pub fn model_mask_credentials(window: WebviewWindow, text: String) -> DriverResult<Option<String>> {
     local(&window)?;
     if text.len() > 512 * 1024 {

@@ -185,6 +185,9 @@ export const operationMessages: Record<string, string> = {
   model_research_incomplete: '研究步骤尚未取得完整结果，请核对连接后继续。',
   model_context_too_long: '这条消息超过了当前模型连接可接收的长度，请缩短正文后重试。',
   model_request_repeated: '这条消息已提交过。请先查看答复，以免重复发送。',
+  agent_image_too_large: '本机图片预览上限为 16 MiB，请在案卷中查看原件。',
+  agent_result_missing: '无法核对这份结果的版本和位置，请重新查阅原件。',
+  agent_result_no_match: '从指定位置起没有找到匹配原文。',
   agent_secret_input:
     '检测到疑似密钥、密码或令牌。请先移除或遮挡敏感值，检查引用和工作规则后再试。',
   agent_secret_output: '模型返回的操作含疑似凭据，已阻止执行。请检查来源后再试。',

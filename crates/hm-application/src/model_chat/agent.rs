@@ -15,6 +15,7 @@ mod permissions;
 pub mod progress;
 pub(super) mod pruning;
 mod registry;
+pub mod retained;
 mod retry;
 pub use registry::{catalog_for, tool_catalog, ToolInfo};
 pub(super) use registry::{PROMPT_PREFIX, REFERENCE_GUIDE, REGISTER_GUIDE, WECHAT_GUIDE};
@@ -104,6 +105,8 @@ pub struct SelectionRecord {
 }
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 pub struct Step {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<retained::Record>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comparison: Option<evidence::Comparison>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -896,19 +899,38 @@ impl TurnRunner<'_> {
                         (self.events)(Event::Submitted(job.view.conversation_id.clone()))?;
                         continue;
                     }
-                    permissions::Plan::Compare(request) => {
-                        let (observation, status) = match run.reconcile(request, &job.view.text) {
+                    permissions::Plan::Compute(calc) => {
+                        let (name, result, access) = match calc {
+                            permissions::Compute::Compare(req) => (
+                                evidence::NAME,
+                                run.reconcile(req, &job.view.text),
+                                Access::Review,
+                            ),
+                            permissions::Compute::Page(req) => {
+                                (retained::NAME, run.retrieve(req), Access::Review)
+                            }
+                        };
+                        let (observation, status) = match result {
                             Ok(observation) => (observation, Measured::Complete),
-                            Err(_) => {
-                                let mut rejected=Observation::notice("证据对照未通过","只使用本轮至少两份不同正文的 E 编号和完整金额。另案归属必须有明确原话，有歧义请去掉 allocation 并向用户核实。不可把另案归属视作还款。");
-                                rejected
-                                    .step
-                                    .record(evidence::NAME, goal::State::Blocked, None);
+                            Err(e) => {
+                                let mut rejected = if name == evidence::NAME {
+                                    Observation::notice("证据对照未通过","只使用本轮至少两份不同正文的 E 编号和完整金额。另案归属必须有明确原话，有歧义请去掉 allocation 并向用户核实。不可把另案归属视作还款。")
+                                } else if e.code == "agent_result_no_match" {
+                                    Observation::notice(
+                                        "没有匹配原文",
+                                        "从指定位置起未找到原文，不可补写。",
+                                    )
+                                } else {
+                                    Observation::notice(
+                                        "结果不可用",
+                                        "只能续读本轮已获准的长结果，请核对 ticket 和起始位置。",
+                                    )
+                                };
+                                rejected.step.record(name, goal::State::Blocked, None);
                                 (rejected, Measured::Blocked)
                             }
                         };
-                        self.trace
-                            .tool(evidence::NAME, tool_start, status, Access::Review);
+                        self.trace.tool(name, tool_start, status, access);
                         run.calls.push(tool.clone());
                         let step = run.accept_observation(
                             serde_json::to_string(tool)
@@ -920,8 +942,12 @@ impl TurnRunner<'_> {
                         if let Some(context) = job.contexts.last_mut() {
                             context.action = Some(format!(
                                 "{}@1:{}",
-                                evidence::NAME,
-                                if step.comparison.is_some() {
+                                name,
+                                if step
+                                    .receipt
+                                    .as_ref()
+                                    .is_some_and(|r| r.state == goal::State::Observed)
+                                {
                                     "observed"
                                 } else {
                                     "blocked"
@@ -1099,6 +1125,8 @@ pub struct Observation {
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Run {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) retained: Vec<retained::Body>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) settings: Option<super::profile::Active>,
     #[serde(default)]
@@ -1243,6 +1271,7 @@ impl Run {
             PROMPT_PREFIX.as_str()
         };
         Self {
+            retained: vec![],
             settings: None,
             goal: None,
             recovery_rounds: 0,
@@ -1349,7 +1378,7 @@ impl Run {
     fn accept_observation(
         &mut self,
         call: String,
-        observation: Observation,
+        mut observation: Observation,
         cursor: Option<String>,
         original: &str,
     ) -> DriverResult<Step> {
@@ -1386,6 +1415,7 @@ impl Run {
                 ));
             }
         }
+        self.retain_output(&mut observation.step, &mut data);
         self.steps.push(observation.step.clone());
         self.past.push(Past {
             input: self.input.clone(),

@@ -20,7 +20,7 @@
 | 06 | 检测重复和无进展，裁剪冗余工具历史并说明遗漏 | 通过 | 引擎 goal 连读 18 组长材料，source_access 重复请求，核对旧工具结果的首尾、压缩标记、最近正文和按步字节数 | `repeat-tool-reminder` `tool-result-pruner` |
 | 07 | 按服务和轮次展示上下文用量，区分本机估计和服务回报 | 通过 | 引擎 context，UI 用量环 | `token-meter` `session-stats` |
 | 08 | 主动或自动压缩长会话，保留约定、出处及未办事项 | 通过 | compaction_flow、controls、agent-compact、Windows 原生预览和请求。消息驱动支持 /compact、自动选择和撤回，网站连接明确显示由服务端维护 | `compaction-basic` `command-compact` |
-| 09 | 大结果分段留存，支持从原偏移继续取回文本和图像 | 部分 | 已测五段长 Word 和 PDF 指定页，通用图像留存待做 | `spill-local` `spill-policy` `image-offload` |
+| 09 | 大结果分段留存，支持从原偏移继续取回文本和图像 | 通过 | 长文分段拼合、请求隔离和大图分段取回经公共测试，Windows 验证原图解码及指定字符回查 | `spill-local` `spill-policy` `image-offload` |
 | 10 | 按工作区加载规则、角色及模型配置，核对规则来源与优先级 | 通过 | Windows 受控请求核对个人与本案规则顺序、证据核查角色、停用工具和重置。tests/profile.rs 另验账号、模型、案件隔离及旧授权。只加载用户保存的规则，不执行目录中自带指令 | `agent-instructions` `agent-preset-registry` `ui-agent-preset` |
 | 11 | 显式目标可在后续轮次保留、更新、暂停、结束，重启可恢复 | 通过 | 引擎 controls，桌面 /goal 和目标栏 | `goal` `command-goal` `ui-goal` |
 | 12 | 无用户输入时按目标继续办理，阻塞时交给用户，旧版本不得继续 | 通过 | tests/goal_rounds 覆盖双驱动、重启、暂停前后、等待授权、重复进展和用户插话。Windows verifyRounds 选定两轮后自动沿用进展，保留草稿。仅当前打开的会话可自动发送，重开需明确继续 | `goal-round-driver` `tool-goal` |
@@ -92,6 +92,7 @@
 | 目录查阅与资料披露 | 文件名检索和指定正文定位分开审批。勾选本轮按需阅读时，仅已选可读取文件可继续。翻页、筛选与办理记录中的选取路径均留在本机 | 公共层 `sources/mod.rs`、`passage.rs`、`agent/permissions.rs`。Windows 目录枚举和原件版本校验在 `platforms/windows/sources.rs`，选择器在桌面驱动。界面 `DisclosureList.tsx` |
 | 工作区规则与办案角色 | 规则保存在本机，只适用于保存时的账号、连接和模型。个人、本案、当轮指示按顺序提高优先级，停用工具取两页并集。每次执行校验连接与授权。定时任务和单独委托不自动继承规则 | 公共层 `profile.rs`、`agent.rs`、`context.rs`，能力取自驱动契约，桌面 `agent_settings`，界面 `AgentSettings.tsx` |
 | 从个人导出包恢复问答 | 只导入已选会话的完整文本对。预览校验后重新读取原件，按账号和案件去重。导入内容默认不进入模型上下文、模型切换摘录或自动查找，手选引用另行处理 | 公共层 `history/import.rs` 和 `history/import/format.rs`，选择器由 DocumentDriver 提供。界面 `ImportHistory.tsx` |
+| 从长结果中找回原句与原图 | 获准的文字超过 6 KiB 时在本机随会话保存，每轮合计最多 1 MiB。超过 12 KiB 的单次结果可用本轮凭据从任意字符续读。案卷 PNG、JPEG 保留版本引用，原件需仍可用，最多 16 MiB。按字节读取，图片不随续读发给模型 | `agent/retained.rs`、`ResultViewer.tsx`。`tests/retained.rs` 复核重启、拆段、篡改和隔离。Windows `verifyRetained` 复核末段和 PNG 实际解码 |
 | 两处资料互相矛盾 | 两个来源的片段分别授权，未取得的内容不能推定。核对金额更正和相反证据的出处 | Windows 用案卷清单和获准读取的外部说明函验证原文编号、版本和待补事项。用户更正 18 万元中的 3 万元属另案，本机按整数分试算本案暂计 15 万元。`agent/evidence.rs`、`EvidenceComparisonCard.tsx` 和 `tests/native/agent-sources.mjs`。关系和理由需要人工判断 |
 
 ## 已知限制

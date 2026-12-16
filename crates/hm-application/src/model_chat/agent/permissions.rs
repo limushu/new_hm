@@ -168,13 +168,17 @@ impl Request {
     }
 }
 
+pub(super) enum Compute {
+    Compare(super::evidence::Request),
+    Page(super::retained::Request),
+}
 pub(super) enum Plan {
     Existing,
     Unavailable,
     Skipped(&'static str),
     Request,
     Draft(Box<Step>),
-    Compare(super::evidence::Request),
+    Compute(Compute),
     Ask,
     RepeatedQuestion,
     Progress(super::progress::WorkPlan),
@@ -276,7 +280,8 @@ impl Run {
                         "同一次查阅已经完成。请直接使用上一步的结果继续，不要再次发起相同请求。",
                     ))
                 }
-                Proposal::Compare(request) => return Ok(Plan::Compare(request)),
+                Proposal::Compare(request) => return Ok(Plan::Compute(Compute::Compare(request))),
+                Proposal::Page(request) => return Ok(Plan::Compute(Compute::Page(request))),
                 Proposal::Ask(question) => {
                     self.clarification =
                         Some(super::clarification::Pending::new(tool.clone(), question));
@@ -695,6 +700,7 @@ impl Job {
                 Proposal::Draft(_)
                 | Proposal::Ask(_)
                 | Proposal::Compare(_)
+                | Proposal::Page(_)
                 | Proposal::Progress(_) => false,
             };
             if title != req.view.operation || !matches {

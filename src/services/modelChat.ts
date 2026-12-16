@@ -285,7 +285,15 @@ export type EvidenceComparison = {
     reported: boolean;
   } | null;
 };
+export type RetainedResult =
+  | { kind: 'text'; ticket: string; characters: number; bytes: number; digest: string }
+  | { kind: 'image'; file: FileRef };
+export type ResultSlice = { offset: number; end: number } & (
+  | { kind: 'text'; text: string }
+  | { kind: 'image'; content: string }
+);
 export type AgentStep = {
+  output?: RetainedResult;
   comparison?: EvidenceComparison;
   selection?: { target: string; names: string[]; body: boolean };
   direction?: string;
@@ -678,6 +686,11 @@ export const modelChat = {
     nativeInvoke<string | null>('model_mask_credentials', { text }),
   control: (caseId: string, session: string, command: ControlCommand) =>
     nativeInvoke<SessionControls>('model_control', { caseId, session, command }),
+  resultPage: ({ caseId, ...address }: PassageAddress, offset: number, digest: string) =>
+    nativeInvoke<ResultSlice>('model_result_page', {
+      caseId,
+      address: { ...address, offset, digest },
+    }),
   locate: ({ session, ...address }: PassageAddress) =>
     nativeInvoke<Passage>('model_locate_source', { id: session, ...address }),
   permissions: (request: ReadPermissions) =>

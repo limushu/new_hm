@@ -10,6 +10,7 @@ pub struct DisplayQuestion {
     pub refs: Vec<String>,
 }
 pub(super) struct CompletedTurn<'a> {
+    pub retained: &'a [super::agent::retained::Body],
     pub round_commit: Option<super::controls::RoundCommit>,
     pub request: &'a str,
     pub display: &'a DisplayQuestion,
@@ -112,6 +113,7 @@ impl HistoryStore {
         CREATE TABLE IF NOT EXISTS archived_outputs(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,material_id TEXT NOT NULL,PRIMARY KEY(seq,name));").map_err(storage)?;
         super::controls::initialize(&db).map_err(storage)?;
         import::initialize(&db).map_err(storage)?;
+        super::agent::retained::initialize(&db).map_err(storage)?;
         super::profile::initialize(&db).map_err(storage)?;
         organize::initialize(&db).map_err(storage)?;
         activity::initialize(&db).map_err(storage)?;
@@ -176,6 +178,7 @@ impl HistoryStore {
         turn: CompletedTurn<'_>,
     ) -> DriverResult<()> {
         let CompletedTurn {
+            retained,
             round_commit,
             request,
             display,
@@ -203,6 +206,9 @@ impl HistoryStore {
           params![id,thread.scope.case_id,thread.scope.provider,thread.scope.connection,title,when,serde_json::to_string(thread).map_err(storage)?]).map_err(storage)?;
         tx.execute("INSERT INTO turns(session_id,request_id,question,answer,refs,state) VALUES(?,?,?,?,?,?)",params![id,request,display.question,answer,serde_json::to_string(&display.refs).map_err(storage)?,if state==Finish::Length{"length"}else{"complete"}]).map_err(storage)?;
         let seq = tx.last_insert_rowid();
+        for item in retained {
+            item.persist(&tx, seq)?;
+        }
         if let Some(round) = round_commit {
             round.save(&tx, id)?;
         }

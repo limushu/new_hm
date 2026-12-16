@@ -1,0 +1,63 @@
+.ca-result {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  margin: 5px 0;
+  grid-column: 1/-1;
+  max-width: 100%;
+}
+.ca-result small {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.ca-result img {
+  max-height: min(48vh, 400px);
+  max-width: 100%;
+  object-fit: contain;
+  border-radius: 6px;
+}
+.ca-result pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 230px;
+  overflow: auto;
+  margin: 0;
+  background: var(--wash);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.7;
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+.ca-result-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.ca-result-actions input {
+  width: 6em;
+  min-width: 0;
+  padding-inline: 5px;
+  height: 32px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  border-radius: 6px;
+}
+.ca-agent-steps li .ca-result button {
+  width: fit-content;
+  min-height: 32px;
+  padding: 3px 7px;
+  margin: 0;
+}
+.ca-agent-steps li .ca-result button:hover {
+  background: var(--hover);
+}
+@media (pointer: coarse) {
+  .ca-agent-steps li .ca-result button {
+    min-height: 42px;
+  }
+}

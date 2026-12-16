@@ -237,6 +237,14 @@ fn read_material(
                     "请先查找本案文件，再用本轮目录返回的编号阅读。",
                 ));
             };
+            if matches!(tool, Tool::Read { offset: 0, .. })
+                && matches!(
+                    crate::model_chat::originals::mime(&file.name),
+                    Ok("image/jpeg" | "image/png")
+                )
+            {
+                return super::retained::image(store, case, file);
+            }
             if !attachments::readable(&file.name) {
                 return Ok(Observation::notice(
                     "正文暂无法读取",

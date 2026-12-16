@@ -13,6 +13,7 @@ import {
   type PassageAddress,
 } from '../../services/modelChat';
 import { errorMessage } from '../../services/errors';
+import ResultViewer from './ResultViewer';
 
 export function PassageLink({
   address,
@@ -247,6 +248,13 @@ export default function AgentSteps({
                 <span>{step.detail}</span>
                 {step.source?.quote && <blockquote>{step.source.quote}</blockquote>}
               </>
+            )}
+            {step.output && address && (
+              <ResultViewer
+                key={address.session + '-' + address.turn + '-' + i}
+                item={step.output}
+                address={{ ...address, step: i }}
+              />
             )}
             {step.selection && (
               <details className="ca-selection-record">

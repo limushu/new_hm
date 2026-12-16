@@ -348,6 +348,17 @@ const loopback = createServer(async (req, res) => {
       assert(last.includes('〔凭据已隐藏〕'));
       answer = '示例凭据 Bearer synthetic_response_98765 到此结束。';
     }
+    if (last.endsWith('定位图片并核对长结果的末段'))
+      answer = JSON.stringify({ tool: 'materials', query: '长结果核验' });
+    else if (last.includes('定位图片并核对长结果的末段')) {
+      if (last.includes('未提供图像内容')) answer = '仅在本机定位图片，长结果已读到末段。';
+      else if (last.includes('M2  长图证据.png'))
+        answer = JSON.stringify({ tool: 'read', material: 'M2' });
+      else if (last.includes('长材料完整末句'))
+        answer = JSON.stringify({ tool: 'materials', query: '长图证据' });
+      else if (last.includes('M1  长结果核验.md'))
+        answer = JSON.stringify({ tool: 'read', material: 'M1' });
+    }
     if (prompts.length === 1) await firstAnswer;
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     res.end(
@@ -443,6 +454,54 @@ async function verifyMeasurements(view, item, turns) {
   await outline.getByRole('button', { name: '关闭会话目录' }).click();
   console.log(
     'PASS: native metrics match provider usage; canceled and saved via Windows picker, compared JSON bytes, cleared without deleting any conversation.',
+  );
+}
+async function verifyRetained(view, id) {
+  const text = '正文确认开始。' + '本轮对照资料。'.repeat(315) + '长材料完整末句✓';
+  await invoke('create_text_document', {
+    target: { caseId: id },
+    name: '长结果核验.md',
+    body: text,
+  });
+  const image = join(root, '长图证据.png');
+  copyFileSync(resolve('src-tauri/icons/128x128.png'), image);
+  assert.equal(
+    (await invoke('import_material_paths', { target: { caseId: id }, paths: [image] })).imported,
+    1,
+  );
+  const now = prompts.length;
+  await view.getByRole('button', { name: '允许智能体查阅本案材料' }).click();
+  await view.page().getByRole('button', { name: '仅允许下一次提问' }).click();
+  await view.locator('textarea[aria-autocomplete="list"]').fill('定位图片并核对长结果的末段');
+  await view.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await expect(view.locator('.ca-answer').last()).toContainText('仅在本机定位图片', {
+    timeout: 12000,
+  });
+  const step = view.locator('.ca-agent-steps').last();
+  await step.locator(':scope > summary').click();
+  await step.getByRole('button', { name: /展开完整结果/ }).click();
+  await expect(step.locator('.ca-result pre')).toContainText('正文确认开始。');
+  await step.getByRole('button', { name: '末段', exact: true }).click();
+  await expect(step.locator('.ca-result pre')).toContainText('长材料完整末句✓');
+  const point = step.getByLabel('起始字');
+  await point.fill('413');
+  await point.press('Enter');
+  await expect(step).toContainText('第 413–1612 字');
+  await step.getByRole('button', { name: '查看本机图片' }).click();
+  await expect
+    .poll(async () =>
+      step.getByRole('img', { name: '长图证据.png' }).evaluate((img) => img.naturalWidth),
+    )
+    .toBe(128);
+  const digest = createHash('sha256').update(readFileSync(image)).digest('hex');
+  await expect(step).toContainText(digest.slice(0, 12));
+  assert.equal(prompts.length, now + 5);
+  const sent = JSON.stringify(prompts.slice(now));
+  assert(
+    !sent.includes(readFileSync(image).toString('base64').slice(0, 60)) && !sent.includes(root),
+  );
+  console.log(
+    'PASS: Windows long observation reopened at arbitrary character and tail; PNG version and actual decoded image checked locally without forwarding bytes.',
   );
 }
 async function verifyMaskedChat(view) {
@@ -2224,6 +2283,7 @@ try {
   await verifySettings(reopenedCase);
   await verifyMaskedChat(reopenedCase);
   await verifyEvidence({ chat: reopenedCase, id, root, exe, pid, prompts, invoke });
+  await verifyRetained(reopenedCase, id);
 } finally {
   releaseControl();
   finishFirstAnswer();

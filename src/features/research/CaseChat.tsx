@@ -1325,7 +1325,7 @@ export default function CaseChat({
                         openHistory={work ? (excerpt) => setNotePanel({ excerpt }) : undefined}
                         openMaterial={work ? openMaterial : undefined}
                         address={
-                          work && chat.handle && storedTurn(t)
+                          chat.handle && storedTurn(t)
                             ? { caseId, session: chat.handle, turn: turnNumber(i) }
                             : undefined
                         }

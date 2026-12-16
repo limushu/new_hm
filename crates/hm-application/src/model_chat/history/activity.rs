@@ -96,6 +96,7 @@ fn label(kind: Kind, name: &str) -> String {
             | "plan.update"
             | "skill.draft"
             | "skill.load"
+            | "result.read"
             | "resource.read"
             | "resource.inventory"
             | "resource.collect"

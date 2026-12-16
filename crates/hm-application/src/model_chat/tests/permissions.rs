@@ -33,6 +33,7 @@ impl agent::CaseReader for Reader {
         self.0.fetch_add(1, Ordering::SeqCst);
         Ok(agent::Observation {
             text: match tool {
+                agent::Tool::Parties { offset: 120 } => super::retained::large_text(),
                 agent::Tool::Parties {
                     offset: n @ 100..=120,
                 } => format!(

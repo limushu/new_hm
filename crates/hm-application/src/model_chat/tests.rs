@@ -15,6 +15,7 @@ mod permissions;
 mod privacy_text;
 mod profile;
 mod progress;
+mod retained;
 mod retrieval;
 mod retry;
 mod selected_files;
