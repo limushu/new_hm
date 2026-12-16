@@ -360,14 +360,36 @@ test('先预览引用和动作，案件待办及记录只在确认后写入', as
   await expect(chat.getByRole('button', { name: '已存为工作记录' })).toBeDisabled();
   calls = await logs();
   expect(calls[2]).toMatchObject({
-    name: 'save_work_task',
+    name: 'save_chat_work',
     args: {
-      input: { task: { title: '核对签收单并联系经办人', caseId: 'case-fixture', dueDate: null } },
+      caseId: 'case-fixture',
+      id: 'fixture-main',
+      turn: 0,
+      review: {
+        kind: 'task',
+        requestId: calls[1].args.requestId,
+        decision: 'confirm',
+        proposalId: null,
+        body: '核对签收单并联系经办人',
+        due: null,
+      },
     },
   });
   expect(calls[3]).toMatchObject({
-    name: 'save_work_record',
-    args: { input: { caseId: 'case-fixture', body: '经办人核对后的记录' } },
+    name: 'save_chat_work',
+    args: {
+      caseId: 'case-fixture',
+      id: 'fixture-main',
+      turn: 0,
+      review: {
+        kind: 'record',
+        requestId: calls[1].args.requestId,
+        decision: 'confirm',
+        proposalId: null,
+        body: '经办人核对后的记录',
+        due: null,
+      },
+    },
   });
   await page.getByRole('button', { name: '关闭', exact: true }).click();
   await page.getByRole('button', { name: '案件助手', exact: true }).click();
@@ -613,4 +635,79 @@ test('本案要点可追溯原话，切换授权、更正与撤回不覆盖追�
   await expect(panel.getByText('还没有保存要点')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(chat.getByLabel('继续追问')).toHaveValue('保留此草稿');
+});
+
+test('待办草稿支持修改后确认，工作记录可拒绝，失败时保留用户输入', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1110, height: 680 });
+  await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const chat = page.getByRole('region', { name: '智合普通对话' });
+  await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
+  const send = async (kind: string) => {
+    await page.evaluate((kind) => {
+      Reflect.set(window, 'workProposal', {
+        kind,
+        body: '核对签收单',
+        due: kind === 'task' ? '2026-12-18' : null,
+        proposalId: kind + '-proposal',
+      });
+      Reflect.set(window, 'mainFixtureAnswer', '请核对。');
+    }, kind);
+    await chat
+      .locator('textarea')
+      .last()
+      .fill(kind === 'task' ? '新建待办' : '记入工作记录');
+    await chat.getByRole('button', { name: '发送给智合' }).click();
+  };
+  const actions = () =>
+    page.evaluate(() =>
+      (Reflect.get(window, 'researchCalls') as { name: string; args: any }[]).filter(
+        (x) => x.name === 'save_chat_work',
+      ),
+    );
+  await send('task');
+  const card = chat.getByRole('region', { name: '待办草稿' });
+  await expect(card).toContainText('内部计划日期 · 2026-12-18');
+  await expect(chat.getByRole('button', { name: '提取待办' })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('work-confirm.png') });
+  await card.getByRole('button', { name: '核对待办' }).click();
+  await expect(chat.getByLabel('待办事项')).toHaveValue('核对签收单');
+  await chat.getByLabel('内部计划日期').fill('2026-12-19');
+  await chat.getByLabel('待办事项').fill('核对电子签章');
+  expect(await actions()).toHaveLength(0);
+  await page.evaluate(() => Reflect.set(window, 'failWork', true));
+  await chat.getByRole('button', { name: '确认保存' }).click();
+  await expect(chat.getByText(/本次操作已有决定/)).toBeVisible();
+  await expect(chat.getByLabel('待办事项')).toHaveValue('核对电子签章');
+  await page.evaluate(() => Reflect.set(window, 'failWork', false));
+  await chat.getByRole('button', { name: '确认保存' }).click();
+  const saved = chat.getByRole('region', { name: '已添加到本案待办' });
+  await expect(saved).toContainText('核对电子签章');
+  await expect(saved).toContainText('2026-12-19');
+  await send('record');
+  await chat
+    .getByRole('region', { name: '工作记录草稿' })
+    .getByRole('button', { name: '拒绝' })
+    .click();
+  await expect(chat.getByRole('region', { name: '已拒绝，未保存' })).toBeVisible();
+  const calls = await actions();
+  expect(calls).toHaveLength(3);
+  expect(calls[0].args).toEqual(calls[1].args);
+  expect(calls[1].args.review).toMatchObject({
+    proposalId: 'task-proposal',
+    kind: 'task',
+    decision: 'confirm',
+    body: '核对电子签章',
+    due: '2026-12-19',
+  });
+  expect(calls[2].args).toMatchObject({
+    turn: 1,
+    review: {
+      proposalId: 'record-proposal',
+      kind: 'record',
+      decision: 'reject',
+      body: '',
+      due: null,
+    },
+  });
 });

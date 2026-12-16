@@ -88,6 +88,7 @@ pub(super) struct Instructions {
     core: String,
     help: String,
     transfer: String,
+    status: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,6 +105,10 @@ pub struct Selection {
     pub mode: Option<GuideMode>,
     pub transfer_omitted: bool,
     pub transfer_bytes: usize,
+    #[serde(default)]
+    pub status_bytes: usize,
+    #[serde(default)]
+    pub status_omitted: bool,
 }
 
 #[derive(Default)]
@@ -119,7 +124,13 @@ impl Instructions {
             core,
             help,
             transfer: String::new(),
+            status: String::new(),
         }
+    }
+
+    pub(super) fn with_status(mut self, status: String) -> Self {
+        self.status = status;
+        self
     }
 
     pub(super) fn with_transfer(
@@ -147,6 +158,8 @@ impl Instructions {
         };
         let core = reserve(self.core.len());
         let include_notes = reserve(notes);
+        let status = reserve(self.status.len());
+        selection.status_omitted = !status;
         let transfer = reserve(self.transfer.len());
         let help = core && !self.help.is_empty() && reserve(self.help.len());
         selection.transfer_omitted = !transfer;
@@ -163,6 +176,10 @@ impl Instructions {
         if transfer {
             text.push_str(&self.transfer);
             selection.transfer_bytes = text.len();
+        }
+        if status {
+            text.push_str(&self.status);
+            selection.status_bytes = self.status.len();
         }
         if help {
             text.push_str(&self.help);
@@ -424,6 +441,14 @@ impl ModelChat {
                 .history()?
                 .notes_snapshot(owner, &scope, &draft.note_query)?;
         }
+        let status = match (
+            draft.specialized,
+            draft.note_owner.as_deref(),
+            draft.conversation_id.as_deref(),
+        ) {
+            (false, Some(owner), Some(id)) => self.history()?.action_status(owner, &scope, id)?,
+            _ => String::new(),
+        };
         let instructions = (!draft.specialized).then(|| {
             agent::capabilities::Scope::new(draft.case_agent, draft.workspace_read, draft.wechat)
                 .directory(
@@ -434,6 +459,7 @@ impl ModelChat {
                         .as_ref()
                         .map(|_| scope.case_id != uuid::Uuid::nil().to_string()),
                 )
+                .with_status(status)
         });
         let preview = |thread: Option<&super::Thread>| {
             let mut size = size;
@@ -576,6 +602,7 @@ mod instructions_tests {
             core: "权限".into(),
             transfer: "历史".into(),
             help: "说明".into(),
+            status: String::new(),
         };
         let compact = plan.assemble(12, 6);
         assert_eq!(compact.text, "权限");

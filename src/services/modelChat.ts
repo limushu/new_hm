@@ -35,6 +35,8 @@ type GuideSelection = {
   mode?: 'full' | 'tools' | 'omitted' | null;
   transferOmitted: boolean;
   transferBytes: number;
+  statusBytes?: number;
+  statusOmitted?: boolean;
 };
 export type ContextBudget = {
   guide?: GuideSelection;
@@ -134,6 +136,7 @@ export type Interaction = {
 };
 export type Decision = { id: string; selected: number[] };
 export type AgentStep = {
+  work?: import('../domain/types').WorkProposal;
   skill?: SkillDraft;
   message?: { id: string; text: string };
   edit?: { material: string; digest: string; mixed?: number[] } & (
@@ -211,6 +214,7 @@ export type SessionSummary = {
   updated: number;
 };
 export type SessionTurn = {
+  requestId?: string;
   steps?: AgentStep[];
   suggestions?: string[];
   documents?: string[];
@@ -224,7 +228,14 @@ export type SessionTurn = {
   state?: 'complete' | 'length' | 'stopped' | 'interrupted';
   receipts?: Partial<
     Record<
-      'task' | 'record' | 'word_edit' | 'word_rejected' | 'word_selection' | 'word_author',
+      | 'task'
+      | 'record'
+      | 'record_receipt'
+      | 'task_receipt'
+      | 'word_edit'
+      | 'word_rejected'
+      | 'word_selection'
+      | 'word_author',
       string
     >
   >;
@@ -265,8 +276,6 @@ export const modelHistory = {
     nativeInvoke<void>('reject_chat_word_edit', { caseId, id, turn }),
   list: () => nativeInvoke<SessionSummary[]>('model_history_list'),
   open: (id: string) => nativeInvoke<SessionTurn[]>('model_history_open', { id }),
-  receipt: (id: string, turn: number, kind: 'task' | 'record') =>
-    nativeInvoke<void>('model_history_receipt', { id, turn, kind }),
 };
 export type Capabilities = {
   researchExpert: string | null;

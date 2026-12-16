@@ -83,6 +83,8 @@ pub struct Source {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Step {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work: Option<super::case_work::Draft>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skill: Option<super::skills::Draft>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<MessageDraft>,
@@ -514,6 +516,7 @@ impl TurnRunner<'_> {
                                 .push_str(" 已审阅全部分段，本次列出前 32 项建议。");
                         }
                         run.steps.push(Step {
+                            work: None,
                             skill: None,
                             message: None,
                             label: label.into(),
@@ -611,6 +614,7 @@ impl TurnRunner<'_> {
                     return Ok(out);
                 };
                 let step = Step {
+                    work: None,
                     skill: None,
                     message: None,
                     edit: None,
@@ -1012,6 +1016,7 @@ impl Observation {
     fn notice(label: &str, detail: &str) -> Self {
         Self {
             step: Step {
+                work: None,
                 skill: None,
                 message: None,
                 edit: None,

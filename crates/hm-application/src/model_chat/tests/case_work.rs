@@ -1,0 +1,271 @@
+use super::super::case_work::{Decision, Kind, Review};
+use super::{permissions::ask, *};
+use crate::workspace::WorkspaceCell;
+use std::sync::atomic::AtomicUsize;
+
+#[tokio::test]
+async fn draft_is_inert_until_review_and_bound_to_this_exact_turn_across_restarts() {
+    for mode in [HistoryMode::Messages, HistoryMode::ProviderSession] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = hm_core::Store::open(&dir.path().join("work.db")).unwrap();
+        store.seed_example(CASE).unwrap();
+        let changes = Arc::new(AtomicUsize::new(0));
+        let count = changes.clone();
+        let workspace = WorkspaceCell::new(store, move || {
+            count.fetch_add(1, Ordering::SeqCst);
+        });
+        let model = Arc::new(Fake::new("policy-test", mode));
+        let make = || {
+            ModelChat::new([model.clone() as Arc<dyn ModelDriver>])
+                .with_history(dir.path().join("chat.db"))
+        };
+        let app = make();
+        let name = "case.task.draft";
+        assert!(app
+            .extensions
+            .discover(app.history().unwrap(), "actor", CASE)
+            .unwrap()
+            .offered(name));
+        assert!(!app
+            .extensions
+            .discover(app.history().unwrap(), "actor", &Uuid::nil().to_string())
+            .unwrap()
+            .offered(name));
+        let input = ask(&app, CASE, "追加待办");
+        let request_id = input.request_id.clone();
+        let reply = app
+            .send_with_reader(input, &sink, Some(&workspace))
+            .await
+            .unwrap();
+        let sid = reply.conversation_id.unwrap();
+        let draft = reply.steps.into_iter().find_map(|s| s.work).unwrap();
+        assert_eq!(draft.body, "复核银行流水");
+        let review = || Review {
+            request_id: request_id.clone(),
+            kind: Kind::Task,
+            decision: Decision::Confirm,
+            proposal_id: Some(draft.proposal_id),
+            body: "请先复核两份银行流水".into(),
+            due: Some("2026-12-19".into()),
+        };
+        drop(app);
+        let app = make();
+        assert!(app.session("wrong", &sid).is_err());
+        let session = app.session("actor", &sid).unwrap();
+        let save =
+            |c: &str, idx, action| session.review_work(&workspace.lock().unwrap(), c, idx, action);
+        assert!(save(&Uuid::new_v4().to_string(), 0, review()).is_err());
+        assert!(save(CASE, 1, review()).is_err());
+        assert!(save(
+            CASE,
+            0,
+            Review {
+                proposal_id: None,
+                ..review()
+            }
+        )
+        .is_err());
+        assert!(save(
+            CASE,
+            0,
+            Review {
+                request_id: "other".into(),
+                ..review()
+            }
+        )
+        .is_err());
+        assert!(save(
+            CASE,
+            0,
+            Review {
+                due: Some("2027-02-29".into()),
+                ..review()
+            }
+        )
+        .is_err());
+        assert_eq!(changes.load(Ordering::SeqCst), 0);
+        workspace.lock().unwrap().trash_case(CASE).unwrap();
+        assert!(save(CASE, 0, review()).is_err());
+        assert!(session.turns().unwrap()[0].receipts.is_empty());
+        workspace.lock().unwrap().restore_case(CASE).unwrap();
+        changes.store(0, Ordering::SeqCst);
+        let result = save(CASE, 0, review()).unwrap();
+        assert_eq!(changes.load(Ordering::SeqCst), 1);
+        assert_eq!(result, save(CASE, 0, review()).unwrap());
+        assert!(save(
+            CASE,
+            0,
+            Review {
+                body: "篡改".into(),
+                ..review()
+            }
+        )
+        .is_err());
+        assert!(save(
+            CASE,
+            0,
+            Review {
+                decision: Decision::Reject,
+                ..review()
+            }
+        )
+        .is_err());
+        assert_eq!(changes.load(Ordering::SeqCst), 1);
+        let saved = workspace.lock().unwrap().workspace().unwrap();
+        let mut hits = saved.tasks.into_iter().filter(|t| t.title == review().body);
+        let task = hits.next().unwrap();
+        assert!(hits.next().is_none());
+        assert_eq!(task.due_date, review().due);
+        assert_eq!(result.id.as_ref(), Some(&task.id));
+        workspace
+            .lock()
+            .unwrap()
+            .toggle_task(&task.id, true)
+            .unwrap();
+        // Simulate loss of the history commit after the workspace write.
+        app.history()
+            .unwrap()
+            .open()
+            .unwrap()
+            .execute(
+                "UPDATE turns SET receipts='{}' WHERE request_id=?",
+                [&request_id],
+            )
+            .unwrap();
+        let before = changes.load(Ordering::SeqCst);
+        assert_eq!(result, save(CASE, 0, review()).unwrap());
+        assert_eq!(changes.load(Ordering::SeqCst), before);
+        assert!(workspace
+            .lock()
+            .unwrap()
+            .workspace()
+            .unwrap()
+            .tasks
+            .iter()
+            .any(|t| t.id == task.id && t.completed));
+        let data = session.turns().unwrap().remove(0);
+        assert_eq!(data.receipts["task"], "已添加到本案待办");
+        assert!(data.receipts["task_receipt"].contains("两份银行流水"));
+        assert_eq!(data.request_id, request_id);
+        let mut next = ask(&app, CASE, "刚才存了没有");
+        next.conversation_id = Some(sid.clone());
+        let preview = app
+            .context_budget(
+                context::ContextDraft {
+                    note_owner: Some("actor".into()),
+                    note_query: String::new(),
+                    local_files: vec![],
+                    skill: None,
+                    specialized: false,
+                    case_id: CASE.into(),
+                    provider: "policy-test".into(),
+                    connection: "p".into(),
+                    conversation_id: Some(sid.clone()),
+                    case_agent: false,
+                    workspace_read: false,
+                    wechat: WechatIntent::None,
+                    text_bytes: next.input.question.len(),
+                    files: vec![],
+                },
+                Some(&workspace),
+            )
+            .unwrap();
+        assert!(preview.guide.status_bytes > 0);
+        app.send_with_reader(next, &sink, Some(&workspace))
+            .await
+            .unwrap();
+        let questions = model.questions.lock().unwrap();
+        let sent = questions.last().unwrap();
+        assert!(sent.contains("前1轮　已保存待办"));
+        assert!(!sent.contains("两份银行流水"));
+        assert!(!sent.contains("2026-12-19"));
+        assert_eq!(preview.directory_bytes + "刚才存了没有".len(), sent.len());
+    }
+}
+
+#[tokio::test]
+async fn refused_or_recycled_records_are_not_written_by_replay() {
+    use super::super::agent::extensions::{Capability, Offer};
+    for bad in [
+        serde_json::json!({"body":"ok","caseId":CASE}),
+        serde_json::json!({"body":"ok","confirmed":true}),
+        serde_json::json!({"body":"ok","due":"2026-02-31"}),
+        serde_json::json!({"body":" "}),
+    ] {
+        assert!(Kind::Task.propose(&bad, &Offer::default()).is_err());
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = hm_core::Store::open(&dir.path().join("work.db")).unwrap();
+    store.seed_example(CASE).unwrap();
+    let make = || {
+        ModelChat::new([
+            Arc::new(Fake::new("policy-test", HistoryMode::Messages)) as Arc<dyn ModelDriver>
+        ])
+        .with_history(dir.path().join("chat.db"))
+    };
+    let app = make();
+    let workspace = WorkspaceCell::new(store, || {});
+    for (question, reject) in [
+        ("写入工作记录", true),
+        ("写入工作记录", false),
+        ("普通答复", false),
+    ] {
+        let input = ask(&app, CASE, question);
+        let request_id = input.request_id.clone();
+        let reply = app
+            .send_with_reader(input, &sink, Some(&workspace))
+            .await
+            .unwrap();
+        let sid = reply.conversation_id.unwrap();
+        let proposal_id = reply
+            .steps
+            .into_iter()
+            .find_map(|s| s.work)
+            .map(|d| d.proposal_id);
+        assert_eq!(proposal_id.is_some(), question == "写入工作记录");
+        let review = |decision| Review {
+            request_id: request_id.clone(),
+            kind: Kind::Record,
+            decision,
+            proposal_id,
+            body: "已收两份对账单".into(),
+            due: None,
+        };
+        let mut store = workspace.lock().unwrap();
+        let before = store.workspace().unwrap().work_records.len();
+        let result = app
+            .session("actor", &sid)
+            .unwrap()
+            .review_work(
+                &store,
+                CASE,
+                0,
+                review(if reject {
+                    Decision::Reject
+                } else {
+                    Decision::Confirm
+                }),
+            )
+            .unwrap();
+        let after = store.workspace().unwrap();
+        assert_eq!(after.work_records.len(), before + usize::from(!reject));
+        let app2 = make();
+        let session = app2.session("actor", &sid).unwrap();
+        if reject {
+            assert!(result.id.is_none());
+            assert!(session
+                .review_work(&store, CASE, 0, review(Decision::Confirm))
+                .is_err());
+        } else {
+            let id = result.id.as_ref().unwrap();
+            store.trash_item("record", id).unwrap();
+            assert_eq!(
+                result,
+                session
+                    .review_work(&store, CASE, 0, review(Decision::Confirm))
+                    .unwrap()
+            );
+            assert!(store.deleted_records().unwrap().iter().any(|r| r.id == *id));
+        }
+    }
+}

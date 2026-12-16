@@ -8,6 +8,7 @@ use hm_runtime::platform::DriverResult;
 
 pub struct SessionAccess<'a> {
     chat: &'a ModelChat,
+    owner: String,
     id: &'a str,
 }
 impl ModelChat {
@@ -16,7 +17,11 @@ impl ModelChat {
             return Err(super::err("sync_account_changed"));
         }
         self.history()?.check_session_owner(id, Some(owner))?;
-        Ok(SessionAccess { chat: self, id })
+        Ok(SessionAccess {
+            chat: self,
+            id,
+            owner: owner.to_owned(),
+        })
     }
 }
 
@@ -41,8 +46,16 @@ impl SessionAccess<'_> {
         super::attachments::locate(store, case, &source)
     }
 
-    pub fn receipt(&self, turn: usize, kind: &str) -> DriverResult<()> {
-        self.chat.history()?.receipt(self.id, turn, kind)
+    pub fn review_work(
+        &self,
+        store: &Store,
+        case: &str,
+        turn: usize,
+        review: super::case_work::Review,
+    ) -> DriverResult<super::case_work::Receipt> {
+        self.chat
+            .history()?
+            .review_work(store, &self.owner, case, self.id, turn, review)
     }
 
     pub fn message_draft(&self, draft: &str) -> DriverResult<MessageDraft> {

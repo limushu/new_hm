@@ -8,10 +8,11 @@ import '../../../src/components/workspace.css';
 import '../../../src/components/buttons.css';
 import '../../../src/features/cases/case-workspace.css';
 import { emptyWorkspace, type CaseFile, type Material } from '../../../src/domain/types';
-import type { SkillEntry, SkillRequest } from '../../../src/services/modelChat';
+import type { Commands } from '../../../src/domain/types';
+import type { SkillEntry, SkillRequest, SessionTurn } from '../../../src/services/modelChat';
 let skills: SkillEntry[] = [];
 const calls: unknown[] = [];
-const savedTurns: { question: string; answer: string; refs: string[] }[] = [];
+const savedTurns: SessionTurn[] = [];
 let note: { text: string; enabled: boolean } | undefined;
 let mainStatus = 'closed';
 const plan = {
@@ -73,7 +74,7 @@ Object.assign(window, {
           },
         };
       if (name === 'dictation_state') return { capture: 'recording', speech: null };
-      if (name === 'discard_dictation' || name === 'model_history_receipt') return;
+      if (name === 'discard_dictation') return;
       if (name === 'model_history_list')
         return savedTurns.length
           ? [
@@ -347,12 +348,26 @@ Object.assign(window, {
             (request.conversationId === 'fixture-main' ? '青竹' : '收到'),
         );
         const display = request.display as { question: string; refs: string[] };
-        savedTurns.push({ ...display, answer });
+        const work = Reflect.get(window, 'workProposal');
+        const steps = work ? [{ label: '拟建', detail: '请核对', source: null, work }] : undefined;
+        savedTurns.push({
+          ...display,
+          answer,
+          state: 'complete',
+          requestId: String(request.requestId),
+          steps,
+        });
         const docs =
           Reflect.get(window, 'fixtureDelivery') && savedTurns.length === 1
             ? ['验收条件.docx']
             : [];
-        return { state: 'complete', conversationId: 'fixture-main', answer, documents: docs };
+        return {
+          state: 'complete',
+          conversationId: 'fixture-main',
+          answer,
+          documents: docs,
+          steps,
+        };
       }
       if (name === 'research_status') return { installed: true, configured: true };
       if (name === 'research_models') return ['synthetic-chat', 'fixture-review'];
@@ -686,6 +701,34 @@ function Fixture() {
         }}
         save={async (name, args) => {
           calls.push({ name, args });
+          if (name === 'save_chat_work') {
+            const { review, turn } = args as Commands['save_chat_work']['args'];
+            const original = savedTurns[turn];
+            if (
+              Reflect.get(window, 'failWork') ||
+              !original ||
+              original.requestId !== review.requestId
+            )
+              throw { code: 'agent_action_changed' };
+            const reject = review.decision === 'reject';
+            const result = reject
+              ? { label: '已拒绝，未保存', id: null, body: null, due: null }
+              : {
+                  label: review.kind === 'task' ? '已添加到本案待办' : '已存为工作记录',
+                  id: 'created',
+                  body: review.body,
+                  due: review.due,
+                };
+            savedTurns[turn] = {
+              ...original,
+              receipts: {
+                ...original.receipts,
+                [review.kind]: result.label,
+                [review.kind + '_receipt']: JSON.stringify(result),
+              },
+            };
+            return result as never;
+          }
           if (name === 'save_word_document') {
             const data = args as { expected: string; content: string };
             if (data.expected !== Reflect.get(window, 'wordSnapshot').digest)

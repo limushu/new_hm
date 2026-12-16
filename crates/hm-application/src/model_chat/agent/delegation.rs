@@ -119,6 +119,7 @@ impl Run {
             };
             self.research = Some(report);
             Step {
+                work: None,
                 skill: None,
                 message: None,
                 label: "研究已返回，由主模型复核".into(),
@@ -150,6 +151,7 @@ impl Run {
                 files: vec![],
             });
             Step {
+                work: None,
                 skill: None,
                 message: None,
                 label: "委托远端研究".into(),

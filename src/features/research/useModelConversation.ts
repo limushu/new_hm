@@ -399,6 +399,7 @@ export function useModelConversation({
       if (!r.conversationId || !r.answer.trim()) throw Error('未取得完整答复，请检查模型连接。');
       const completed = {
         ...turn(r.answer, r.state),
+        requestId: receipt.requestId,
         saved: r.historySaved !== false,
         steps: r.steps,
         documents: r.documents ?? [],

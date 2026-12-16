@@ -1,4 +1,5 @@
 use super::*;
+mod case_work;
 mod memory_scope;
 mod permissions;
 mod selected_files;
@@ -389,6 +390,10 @@ impl ModelDriver for Fake {
             let staged = source_access::script(self.id, &t.input.question);
             let answer = if let Some(action) = staged.as_deref() {
                 action
+            } else if self.id == "policy-test" && t.input.question.ends_with("追加待办") {
+                r#"{"tool":"extension","name":"case.task.draft","input":{"body":"复核银行流水","due":"2026-12-18"}}"#
+            } else if self.id == "policy-test" && t.input.question.ends_with("写入工作记录") {
+                r#"{"tool":"extension","name":"case.record.draft","input":{"body":"已收对账单"}}"#
             } else if self.id == "policy-test" && t.input.question.ends_with("查文末原句") {
                 r#"{"tool":"find","query":"末尾验收","material":"M1","offset":0}"#
             } else if self.id == "policy-test" && t.input.question.ends_with("总结对照方法") {

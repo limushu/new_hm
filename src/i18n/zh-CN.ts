@@ -7,6 +7,8 @@ export const operationMessages: Record<string, string> = {
   personal_wechat_unavailable: '这台设备暂不支持个人微信直连。',
   personal_wechat_busy: '微信连接正在处理，请稍后再试。',
   personal_binding_changed: '当前账号的微信绑定已变化，请重新连接。',
+  agent_work_invalid: '请核对草稿。待办限 200 字，工作记录限 2 万字。',
+  agent_work_date: '待办日期无效，请选择日期或留空。',
   agent_action_changed: '本次操作已有决定或目标已变化，请重开对话查看结果。',
   agent_note_changed: '要点已更改，请重新打开本案要点核对。',
   agent_note_size: '请输入 1 至 400 字的要点，搜索词不超过 120 字。',

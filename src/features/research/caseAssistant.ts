@@ -1,5 +1,5 @@
 import type { CaseFile, SaveAction, Workspace } from '../../domain/types';
-import { caseScope } from '../../domain/workspace';
+
 import type {
   SkillBase,
   FileRef,
@@ -153,6 +153,7 @@ export function messageForAssistant(question: string, parts: readonly ContextPar
   return composeAssistantText(question, parts);
 }
 export type WorkDraft = {
+  proposalId?: string;
   id: string;
   caseId: string;
   kind: 'record' | 'task';
@@ -181,30 +182,25 @@ export function proposeWork(caseId: string, kind: WorkDraft['kind'], answer: str
 export async function confirmWork(
   { item, save }: Pick<CaseWork, 'item' | 'save'>,
   draft: WorkDraft,
+  id: string,
+  turn: number,
+  requestId: string,
+  decision: 'confirm' | 'reject',
 ) {
   const body = draft.body.trim();
-  if (item.deletedAt || item.id !== draft.caseId || !body)
+  if (item.deletedAt || item.id !== draft.caseId || !requestId || (decision === 'confirm' && !body))
     throw Error('请核对案件和待保存的内容。');
-  if (draft.kind === 'record') {
-    await save('save_work_record', {
-      ...caseScope,
-      input: { id: draft.id, caseId: item.id, body },
-    });
-  } else {
-    if (body.length > 200) throw Error('待办名称请控制在 200 字以内。');
-    await save('save_work_task', {
-      input: {
-        ...caseScope,
-        task: {
-          id: draft.id,
-          caseId: item.id,
-          title: body,
-          dueDate: draft.due || null,
-          completed: false,
-        },
-        waitingFor: '',
-        outcome: '',
-      },
-    });
-  }
+  return save('save_chat_work', {
+    caseId: item.id,
+    id,
+    turn,
+    review: {
+      requestId,
+      kind: draft.kind,
+      proposalId: draft.proposalId ?? null,
+      decision,
+      body: decision === 'reject' ? '' : body,
+      due: decision === 'reject' ? null : draft.due || null,
+    },
+  });
 }

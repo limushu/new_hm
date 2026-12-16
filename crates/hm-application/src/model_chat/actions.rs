@@ -13,6 +13,70 @@ pub(crate) enum Effect {
     Deliver,
 }
 
+/// Bounded projection, not a second business log. Never forward edited
+/// text, dates, signatures, paths, rejected bodies or driver identifiers.
+/// Only the same conversation and connection receive these status flags.
+impl super::history::HistoryStore {
+    pub(super) fn action_status(
+        &self,
+        owner: &str,
+        scope: &super::Scope,
+        session: &str,
+    ) -> hm_runtime::platform::DriverResult<String> {
+        use super::history::storage;
+        let db = self.open()?;
+        Self::check_owner_on(&db, session, Some(owner))?;
+        let mut statement=db.prepare(
+            "SELECT json_extract(t.receipts,'$.task'), json_extract(t.receipts,'$.record'),
+            json_type(t.receipts,'$.word_edit') IS NOT NULL, json_type(t.receipts,'$.word_rejected') IS NOT NULL
+            FROM turns t JOIN sessions s ON s.id=t.session_id
+            LEFT JOIN turn_routes r ON r.seq=t.seq
+            WHERE s.id=? AND s.case_id=? AND s.provider=? AND s.connection=? AND r.seq IS NULL
+            ORDER BY t.seq DESC LIMIT 6"
+        ).map_err(storage)?;
+        let rows = statement
+            .query_map(
+                params![session, scope.case_id, scope.provider, scope.connection],
+                |r| {
+                    Ok((
+                        r.get::<_, Option<String>>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                        r.get::<_, bool>(2)?,
+                        r.get::<_, bool>(3)?,
+                    ))
+                },
+            )
+            .map_err(storage)?;
+        let mut lines = Vec::new();
+        for (idx, row) in rows.enumerate() {
+            let (task, record, written, rejected) = row.map_err(storage)?;
+            let mut statuses = Vec::new();
+            match task.as_deref() {
+                Some("已拒绝，未保存") => statuses.push("已拒绝待办"),
+                Some("已添加到本案待办") => statuses.push("已保存待办"),
+                _ => {}
+            }
+            match record.as_deref() {
+                Some("已拒绝，未保存") => statuses.push("已拒绝记录"),
+                Some("已存为工作记录") => statuses.push("已保存工作记录"),
+                _ => {}
+            }
+            if written {
+                statuses.push("已写入所选原件修改或批注")
+            } else if rejected {
+                statuses.push("已拒绝原件修改或批注")
+            }
+            if !statuses.is_empty() {
+                lines.push(format!("前{}轮　{}", idx + 1, statuses.join("、")))
+            }
+        }
+        if lines.is_empty() {
+            return Ok(String::new());
+        }
+        Ok(format!("案笺在本会话记录的操作结果（按当时状态，已编辑正文未提供，不代表当前状态或未来授权）。如需核对现况请申请读取，勿自动重做。\n{}\n",lines.join("\n")))
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Policy {
     pub name: &'static str,

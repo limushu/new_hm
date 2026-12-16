@@ -64,6 +64,13 @@ function GuideReceipt({ guide }: Pick<ContextBudget, 'guide'>) {
       {guide.mode === 'omitted' && (
         <p className="ca-meter-over">空间不足，未带入工具目录。需要申请新操作时，请减少引用。</p>
       )}
+      {guide.statusOmitted && <p>空间不足，未带入近期操作状态。</p>}
+      {!!guide.statusBytes && (
+        <p>
+          本会话近期操作状态 {number.format(guide.statusBytes)}{' '}
+          字节，仅含操作结果，未带入审核框正文。
+        </p>
+      )}
       {guide.transferOmitted && <p>空间不足，未带入切换模型前的问答摘录。</p>}
       {guide.transferBytes > 0 && (
         <p>切换模型前的问答摘录 {number.format(guide.transferBytes)} 字节</p>
@@ -338,7 +345,11 @@ export default function ContextMeter({
                 <p>
                   {budget.directoryBytes > 0
                     ? (budget.guide?.mode === 'tools' ? '其中工具说明 ' : '其中功能索引 ') +
-                      number.format(budget.directoryBytes - (budget.guide?.transferBytes ?? 0)) +
+                      number.format(
+                        budget.directoryBytes -
+                          (budget.guide?.transferBytes ?? 0) -
+                          (budget.guide?.statusBytes ?? 0),
+                      ) +
                       ' 字节'
                     : '已优先保留问题和引用，省略功能索引。'}
                 </p>

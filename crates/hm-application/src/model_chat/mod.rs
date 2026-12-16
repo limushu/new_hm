@@ -16,6 +16,7 @@ mod relevance;
 mod scheduled;
 mod session;
 pub use session::SessionAccess;
+pub mod case_work;
 pub mod skills;
 pub mod sources;
 mod switching;
@@ -103,6 +104,7 @@ impl ModelChat {
     pub fn new(drivers: impl IntoIterator<Item = Arc<dyn ModelDriver>>) -> Self {
         let mut s = Self::default();
         skills::register(&mut s.extensions);
+        case_work::register(&mut s.extensions);
         for driver in drivers {
             assert!(
                 s.drivers.insert(driver.id(), driver).is_none(),
@@ -581,22 +583,34 @@ impl ModelChat {
             .as_deref()
             .or(thread.model.as_deref())
             .unwrap_or_default();
-        let instructions =
-            (existing_job.is_none() && review.is_none() && requested_expert.is_none()).then(|| {
-                agent::capabilities::Scope::new(
-                    incoming.case_agent,
-                    incoming.workspace_read,
-                    incoming.wechat,
-                )
-                .directory(
-                    &self.device_features,
-                    &discovery,
-                    incoming
-                        .interactive
-                        .then(|| thread.scope.case_id != Uuid::nil().to_string()),
-                )
-                .with_transfer(Some(&thread), cap.history)
-            });
+        let ordinary = existing_job.is_none() && review.is_none() && requested_expert.is_none();
+        let status = match (
+            ordinary && incoming.interactive,
+            incoming.tool_owner.as_deref(),
+            incoming.conversation_id.as_deref(),
+        ) {
+            (true, Some(owner), Some(session)) => {
+                self.history()?
+                    .action_status(owner, &thread.scope, session)?
+            }
+            _ => String::new(),
+        };
+        let instructions = ordinary.then(|| {
+            agent::capabilities::Scope::new(
+                incoming.case_agent,
+                incoming.workspace_read,
+                incoming.wechat,
+            )
+            .directory(
+                &self.device_features,
+                &discovery,
+                incoming
+                    .interactive
+                    .then(|| thread.scope.case_id != Uuid::nil().to_string()),
+            )
+            .with_status(status)
+            .with_transfer(Some(&thread), cap.history)
+        });
         let mut job = existing_job.unwrap_or_else(|| jobs::Job {
             contexts: vec![],
             notes,
@@ -745,6 +759,7 @@ impl ModelChat {
         });
         let mut steps = job.agent.map(|r| r.steps).unwrap_or_default();
         steps.extend(job.view.choices.iter().map(|choice| agent::Step {
+            work: None,
             skill: None,
             message: None,
             label: "已选研究方向".into(),

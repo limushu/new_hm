@@ -53,6 +53,24 @@ const loopback = createServer(async (req, res) => {
     const last = payload.messages.at(-1).content;
     let answer = prompts.length === 1 ? '收到青竹' : '青竹';
     answer = longReview.reply(last) ?? answer;
+    if (last.endsWith('验收拟建本案待办')) {
+      assert.ok(last.includes('case.task.draft'));
+      answer = JSON.stringify({
+        tool: 'extension',
+        name: 'case.task.draft',
+        input: { body: '核对签章底稿', due: '2026-12-18' },
+      });
+    }
+    if (last.endsWith('验收新增本案工作记录')) {
+      assert.ok(last.includes('case.record.draft'));
+      assert.ok(last.includes('前1轮　已保存待办'));
+      assert(!last.includes('调整后的签章底稿'));
+      answer = JSON.stringify({
+        tool: 'extension',
+        name: 'case.record.draft',
+        input: { body: '受控草案，不应落库' },
+      });
+    }
     if (last.includes('自动化验收：核对凭证') && payload.model === 'fixture-task') {
       if (last.includes('本案未完成待办按计划日期排列') && last.includes('核对示例借条与转账材料'))
         answer = '核对完成，已查阅本案未完成待办。';
@@ -516,7 +534,7 @@ try {
     const device = prompts[1]
       .at(-1)
       .content.split('\n')
-      .find((line) => line.startsWith('本机报告的设备能力'));
+      .find((line) => line.startsWith('本机能力（需授权并连接）'));
     assert.ok(device?.includes('打开方式') && device.includes('本人微信'));
   }
   assert(!JSON.stringify(prompts).includes('借款合同'));
@@ -623,7 +641,7 @@ try {
   await expect(meter).toContainText('case.materials@1');
   await expect(meter).toContainText('case.read@1');
   await expect(meter.locator('.ca-meter-steps section').last()).toContainText(
-    latest.steps[2].source.version,
+    latest.steps[2].source.version.slice(0, 12),
   );
   await page.keyboard.press('Escape');
   assert.equal(latest.question, '查阅本机摘录并核对末尾代号');
@@ -962,6 +980,8 @@ try {
     'case.materials',
     'case.read',
     'case.find',
+    'case.task.draft',
+    'case.record.draft',
     'case.overview',
     'case.timeline',
     'case.parties',
@@ -976,7 +996,11 @@ try {
   for (const tool of expectedTools) {
     const entry = registry.filter({ has: page.getByText(tool, { exact: true }) });
     await expect(entry).toHaveCount(1);
-    if (tool.startsWith('case.') || tool.startsWith('source.') || tool === 'register.active') {
+    if (
+      (tool.startsWith('case.') && !tool.endsWith('.draft')) ||
+      tool.startsWith('source.') ||
+      tool === 'register.active'
+    ) {
       await expect(entry).toContainText('使用前询问');
     }
     if (tool.endsWith('.draft')) await expect(entry).toContainText('仅拟稿');
@@ -1017,6 +1041,34 @@ try {
   assert.equal((await invoke('model_status', { provider: 'compatible' })).model, 'fixture-law');
   console.log(
     'PASS: tool directory, same conversation after model change, retained draft and role history, isolated global default.',
+  );
+  await activeChat.getByLabel('继续追问').fill('验收拟建本案待办');
+  await activeChat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  const taskProposal = activeChat.getByRole('region', { name: '待办草稿' });
+  await expect(taskProposal).toContainText('核对签章底稿');
+  assert(!(await invoke('load_workspace')).tasks.some((t) => t.title.includes('签章底稿')));
+  await taskProposal.getByRole('button', { name: '核对待办' }).click();
+  await activeChat.getByLabel('待办事项').fill('核对调整后的签章底稿');
+  await activeChat.getByRole('button', { name: '确认保存' }).click();
+  await expect(activeChat.getByRole('region', { name: '已添加到本案待办' })).toContainText(
+    '核对调整后的签章底稿',
+  );
+  assert.equal(
+    (await invoke('load_workspace')).tasks.filter(
+      (t) => t.caseId === id && t.title === '核对调整后的签章底稿',
+    ).length,
+    1,
+  );
+  await activeChat.getByLabel('继续追问').fill('验收新增本案工作记录');
+  await activeChat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await activeChat
+    .getByRole('region', { name: '工作记录草稿' })
+    .getByRole('button', { name: '拒绝' })
+    .click();
+  await expect(activeChat.getByRole('region', { name: '已拒绝，未保存' })).toBeVisible();
+  assert(!(await invoke('load_workspace')).workRecords.some((r) => r.body.includes('受控草案')));
+  console.log(
+    'PASS: registered actions proposed on the active case, edited and confirmed task, withheld reviewed content, rejected record.',
   );
   await page.getByRole('tab', { name: '脉络', exact: true }).click();
   await page
@@ -1062,6 +1114,9 @@ try {
   assert.equal(runs[0].id, automation.run);
   assert.equal(runs[0].session, automation.session);
   assert.equal(prompts.length, previousCount);
+  const decisions = await invoke('model_history_open', { id: thread.id });
+  assert.equal(decisions.at(-2).receipts.task, '已添加到本案待办');
+  assert.equal(decisions.at(-1).receipts.record, '已拒绝，未保存');
   const restored = (await invoke('model_history_list')).find((s) => s.id === thread.id);
   assert.equal(
     (
