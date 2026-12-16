@@ -997,6 +997,7 @@ test('需求地图分别展示本轮办案验收、已发布版本和候选需�
     expect(active.has(id)).toBe(true);
   expect(backlog.has('SKILL-02')).toBe(true);
   expect([...active].filter((id) => backlog.has(id))).toEqual([]);
+  await expect(guide.getByRole('heading', { name: 'Windows 1.10.31' })).toBeVisible();
   await expect(guide.getByRole('heading', { name: 'Windows 1.10.30' })).toBeVisible();
   await expect(guide.getByRole('heading', { name: 'Windows 1.10.29' })).toBeVisible();
 });
