@@ -164,6 +164,7 @@ impl HistoryStore {
                     return Err(changed());
                 }
                 if let Some(reply) = response.as_mut() {
+                    crate::model_chat::privacy::check(&reply.detail)?;
                     reply.detail = reply.detail.trim().to_string();
                     if reply.detail.chars().count() > 2000 || reply.detail.contains('\0') {
                         return Err(invalid());
@@ -181,6 +182,9 @@ impl HistoryStore {
             action => {
                 let expected = match action {
                     Command::Rename { revision, title } => {
+                        if let Some(value) = &title {
+                            crate::model_chat::privacy::check(value)?;
+                        }
                         current.title = title.map(|s| s.trim().to_owned());
                         if current.title.as_ref().is_some_and(|s| {
                             s.is_empty()

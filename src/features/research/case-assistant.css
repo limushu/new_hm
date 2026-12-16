@@ -1541,6 +1541,23 @@
 .ca-chat-column {
   position: relative;
 }
+.ca-credential-warning {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--text);
+}
+.ca-credential-warning button {
+  background: var(--accent-faint);
+  border: none;
+  border-radius: 7px;
+  color: var(--accent-text);
+  min-height: 36px;
+  padding: 6px 10px;
+}
 .ca-history {
   flex: 1;
   min-height: 0;

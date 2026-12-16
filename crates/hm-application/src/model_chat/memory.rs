@@ -166,6 +166,7 @@ impl HistoryStore {
                         version,
                         text,
                     } => {
+                        super::privacy::check(&text)?;
                         let body = text.trim();
                         if body.is_empty() || body.chars().count() > 400 || body.contains('\0') {
                             return Err(err("agent_note_size"));

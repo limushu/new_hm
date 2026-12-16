@@ -540,6 +540,7 @@ export function useModelConversation({
             'model_turn_ended',
             'model_action_required',
             'agent_lease_changed',
+            'agent_settings_changed',
             'agent_round_changed',
           ].includes(e.code));
       if (
@@ -555,6 +556,10 @@ export function useModelConversation({
         (((!original || liveStream) && (noReceipt || missing)) || (dailyLimit && !question.trim()))
       )
         restoreQuestion();
+      if (!accepted && isOperationError(e) && e.code === 'agent_secret_input') {
+        setError(errorMessage(e));
+        return;
+      }
       const hasPartialTurn = !!received.trim() && (!accepted || missing);
       if (hasPartialTurn) replace([...turns, turn(received, 'interrupted')]);
       if (isOperationError(e) && e.code === 'model_login_required') setStatus('login');

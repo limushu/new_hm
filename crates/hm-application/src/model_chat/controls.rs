@@ -209,6 +209,12 @@ impl HistoryStore {
             .optional()
             .map_err(storage)?
             .ok_or_else(stale)?;
+        if let Command::Add { text, .. }
+        | Command::Edit { text, .. }
+        | Command::SetGoal { text, .. } = &command
+        {
+            super::privacy::check(text)?;
+        }
         let mut state = panel(&tx, session, owner)?;
         let mut update = None;
         match command{

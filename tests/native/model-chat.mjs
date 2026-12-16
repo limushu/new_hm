@@ -339,6 +339,10 @@ const loopback = createServer(async (req, res) => {
       );
       answer = '已按默认规则办理。';
     }
+    if (last.endsWith('末尾仍需保留。')) {
+      assert(last.includes('〔凭据已隐藏〕'));
+      answer = '示例凭据 Bearer synthetic_response_98765 到此结束。';
+    }
     if (prompts.length === 1) await firstAnswer;
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     res.end(
@@ -434,6 +438,42 @@ async function verifyMeasurements(view, item, turns) {
   await outline.getByRole('button', { name: '关闭会话目录' }).click();
   console.log(
     'PASS: native metrics match provider usage; canceled and saved via Windows picker, compared JSON bytes, cleared without deleting any conversation.',
+  );
+}
+async function verifyMaskedChat(view) {
+  const input = view.locator('textarea[aria-autocomplete="list"]');
+  const raw = 'sk-proj-synthetic_native_demo_123456789';
+  const before = prompts.length;
+  await input.fill('不要误发 ' + raw + ' 末尾仍需保留。');
+  const mask = view.getByRole('button', { name: '遮挡后核对' });
+  await expect(mask).toBeVisible();
+  const submit = view.getByRole('button', { name: '发送给自定义模型服务' });
+  await expect(submit).toBeDisabled();
+  await input.press('Enter');
+  assert.equal(prompts.length, before);
+  await mask.click();
+  await expect(input).toHaveValue('不要误发 〔凭据已隐藏〕 末尾仍需保留。');
+  await submit.click();
+  await expect(view.locator('.ca-answer').last()).toContainText(
+    '示例凭据 〔凭据已隐藏〕 到此结束。',
+  );
+  const { id, caseId } = (await invoke('model_history_list'))[0];
+  const saved = await invoke('model_history_open', { id });
+  const summary = await invoke('model_activity', {
+    caseId,
+    session: id,
+    command: { action: 'inspect' },
+  });
+  const archived = await invoke('archive_chat_transcript', { caseId, id });
+  const text = await invoke('read_text_document', { id: archived });
+  const result = JSON.stringify({ prompts: prompts.slice(before), saved, summary, text });
+  for (const secret of [raw, 'synthetic_response_98765']) assert(!result.includes(secret));
+  assert(
+    text.includes('末尾仍需保留。') && text.includes('到此结束。') && text.includes('凭据已隐藏'),
+  );
+  assert.equal(prompts.length, before + 1);
+  console.log(
+    'PASS: recognized credentials are blocked before submission and absent in actual request, model answer, history, telemetry and archived transcript.',
   );
 }
 async function verifySettings(view) {
@@ -2177,6 +2217,7 @@ try {
   await verifyLocalHistory(reopenedCase);
   await verifyHistoryImport(reopenedCase);
   await verifySettings(reopenedCase);
+  await verifyMaskedChat(reopenedCase);
 } finally {
   releaseControl();
   finishFirstAnswer();

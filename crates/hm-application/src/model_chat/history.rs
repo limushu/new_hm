@@ -294,7 +294,7 @@ impl HistoryStore {
                     case_id: r.get(1)?,
                     provider: r.get(2)?,
                     connection: r.get(3)?,
-                    title: r.get(4)?,
+                    title: super::privacy::display(r.get(4)?),
                     updated: r.get(5)?,
                     revision: r.get(6)?,
                     pinned: r.get(7)?,
@@ -410,8 +410,8 @@ impl HistoryStore {
                     .transpose()
                     .map_err(storage)?
                     .unwrap_or_default(),
-                question,
-                answer,
+                question: super::privacy::display(question),
+                answer: super::privacy::display(answer),
                 refs: serde_json::from_str(&refs).map_err(storage)?,
                 state,
                 receipts: serde_json::from_str(&receipts).map_err(storage)?,

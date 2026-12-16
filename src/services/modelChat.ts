@@ -659,6 +659,8 @@ export type Passage = {
   after: string;
 };
 export const modelChat = {
+  maskCredentials: (text: string) =>
+    nativeInvoke<string | null>('model_mask_credentials', { text }),
   control: (caseId: string, session: string, command: ControlCommand) =>
     nativeInvoke<SessionControls>('model_control', { caseId, session, command }),
   locate: ({ session, ...address }: PassageAddress) =>

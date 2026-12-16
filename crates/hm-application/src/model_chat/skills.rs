@@ -170,6 +170,15 @@ pub struct Draft {
 }
 impl Draft {
     pub(super) fn validate(&self) -> DriverResult<()> {
+        for value in [
+            &self.name,
+            &self.description,
+            &self.inputs,
+            &self.instructions,
+            &self.outcome,
+        ] {
+            super::privacy::check(value)?;
+        }
         let clean = |s: &str, max| s.chars().count() <= max && !s.contains('\0');
         if self.name.trim().is_empty()
             || self.description.trim().is_empty()

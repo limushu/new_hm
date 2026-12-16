@@ -442,6 +442,13 @@ impl TurnRunner<'_> {
                 local_past = kept.iter().chain(tools).cloned().collect::<Vec<_>>();
                 &local_past
             };
+            // Check the complete, actual exchange after every tool or context
+            // assembly. The transport owns auth and never needs it in text.
+            super::privacy::check_question(input)?;
+            for item in past {
+                super::privacy::check_question(&item.input)?;
+                super::privacy::check(&item.answer)?;
+            }
             let exchange = Exchange {
                 model: self.thread.model.as_deref().filter(|_| delegated.is_none()),
                 request_id: agent.map_or(job.view.request_id.as_str(), |r| r.request.as_str()),
@@ -481,11 +488,34 @@ impl TurnRunner<'_> {
                 self.chat.record_job(self.thread, &live, true)?;
                 (self.events)(Event::Running(job.view.conversation_id.clone()))?;
             }
+            let protected = super::privacy::Stream::default();
+            let visible = |event| protected.emit(event, sink);
             let attempt = self
-                .execute_exchange(driver, job, exchange, cancel.clone(), sink)
+                .execute_exchange(driver, job, exchange, cancel.clone(), &visible)
                 .await?;
             job.check_round(self.chat)?;
             let mut out = attempt.out;
+            if let Some(redacted) = super::privacy::masked(&out.answer) {
+                // Never reshape a control packet and then act on the result.
+                if out.answer.trim_start().starts_with(['{', '\x60']) {
+                    return Err(err("agent_secret_output"));
+                }
+                out.answer = redacted;
+            }
+            out.suggestions = out
+                .suggestions
+                .into_iter()
+                .map(super::privacy::display)
+                .collect();
+            for name in &out.documents {
+                super::privacy::check(name)?
+            }
+            if let Some(question) = &out.interaction {
+                super::privacy::check(
+                    &serde_json::to_string(question)
+                        .map_err(|_| err("research_protocol_invalid"))?,
+                )?;
+            }
             if delegated.is_some()
                 && mode == HistoryMode::ProviderSession
                 && matches!(out.state, Finish::Complete | Finish::Waiting)
@@ -1284,6 +1314,7 @@ impl Run {
         if let Some(access) = &mut self.interactive {
             access.remember(observation.handles)?;
         }
+        super::privacy::check(&observation.text)?;
         let mut data = observation.text;
         for material in observation.materials {
             let n = match self.materials.iter().position(|m| m.id == material.id) {

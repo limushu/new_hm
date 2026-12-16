@@ -12,6 +12,7 @@ mod library_drafting;
 mod memory_scope;
 mod organize;
 mod permissions;
+mod privacy_text;
 mod profile;
 mod progress;
 mod retrieval;

@@ -33,7 +33,7 @@
 | 19 | 另一会话查原话，选择片段，保留位置并能回到原文 | 通过 | 引擎 history_recall，桌面选择摘录和回查 | `session-query-sqlite` `session-reference` `message-quotes` `ui-reference` |
 | 20 | 会话级操作、按轮次定位及轨迹导航 | 通过 | agent-navigation 目录按问题、答复、来源和办理步骤检索，定位原步骤或反馈。用户回读时不抢动滚动条，支持回到最新及按轮跳转 | `tool-session-control` `session-turn-outline` `ui-trajectory` |
 | 21 | 一次性、限时授权、拒绝和撤回，批准与澄清分离 | 通过 | 引擎 permissions，桌面本案授权 | `permission` `approval` `ui-approval` `ui-permission` |
-| 22 | 凭据保留本机，在界面、日志、导出和上下文中保护敏感值 | 部分 | 有本机凭据驱动，通用脱敏评测待补 | `authorization` `ui-secret-mask` `credentials` |
+| 22 | 凭据保留本机，在界面、日志、导出和上下文中保护敏感值 | 通过 | Windows 以模拟凭据实测草稿拦截、手动遮挡、回环请求、答复、历史、统计和归档字节。privacy.rs 测分片与常见令牌。服务授权经凭据驱动单独装配。不能识别所有凭据，二进制原件和历史库不做清洗 | `authorization` `ui-secret-mask` `credentials` |
 | 23 | 限定工作区、真实路径与读写，拦截链接逃逸和越权 | 部分 | 现有文件源已做校验，缺泛化执行沙箱 | `sandbox` `sandbox-policy` `fs-sandbox` `fs-observation-policy` |
 | 24 | 切换工作区、展示当前范围并隔离案件、账号和授权 | 通过 | 引擎 source_access、memory_scope，桌面跨案隔离 | `working-directory` `working-directory-context` `workspace` `workspace-controller` `ui-workspace` |
 | 25 | 选择本机位置，拒绝后继续，会话能复查实际范围 | 通过 | Windows WebView2 和系统目录选择器取消后重新选择，筛选 62 项，核对办理记录和实际模型请求，见 tests/native/agent-sources.mjs | `directory-picker` `ui-directory-picker-browse` `ui-directory-picker-native` |
@@ -95,6 +95,8 @@
 | 两处资料互相矛盾 | 两个来源的片段分别授权，未取得的内容不能推定。核对金额更正和相反证据的出处 | 目前验证了分来源批准和文件引用，完整跨来源对照待验收 |
 
 ## 已知限制
+
+- 会话文本检查由 `model_chat/privacy.rs` 统一执行，主要覆盖常见密钥前缀、授权头、具名的密码和令牌、带凭据的网址以及私钥标记。未命名密码、变形编码和二进制原件仍需用户自行核对。导入历史按识别结果遮挡。旧记录的显示保护不会删除旧库和既有归档中的原文。输入框在点击遮挡前仍保留可编辑的草稿。
 
 - 消息型连接使用本机摘录，保留早期问答的首尾、用户更正、原文位置及未完成计划。摘录不超过 12 KiB，优先级和缺失轮数可查。未覆盖的中段仍应查原话。不会另发一次请求生成摘要，也无法改写服务端维护的上下文。
 - 通用 Windows 目录查找按名称递归匹配，最多检查 25,000 个条目、24 层子目录或 10 秒。本机预览上限为 2,048 项、1 MiB 名称文本。每次确认最多 32 项、10,000 字节。未覆盖与跳过条目另行提示。DOCX、TXT、MD、CSV 可在已选文件中定位正文。照片只列名称。整理资料库走独立的原件校验与分类预算。

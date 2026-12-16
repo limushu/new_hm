@@ -241,6 +241,7 @@ fn conversation(raw: &Value, tree: bool) -> DriverResult<Import> {
             pending = None;
             continue;
         }
+        let text = crate::model_chat::privacy::display(text);
         if user {
             if pending.replace(text).is_some() {
                 omitted += 1;
@@ -261,17 +262,19 @@ fn conversation(raw: &Value, tree: bool) -> DriverResult<Import> {
     if pairs.is_empty() {
         return Err(bad());
     }
-    let title = raw["title"]
-        .as_str()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or(&pairs[0].question)
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(100)
-        .filter(|c| !c.is_control())
-        .collect::<String>();
+    let title = crate::model_chat::privacy::display(
+        raw["title"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&pairs[0].question)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(100)
+            .filter(|c| !c.is_control())
+            .collect::<String>(),
+    );
     Ok(Import {
         title,
         origin: if tree {

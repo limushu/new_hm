@@ -827,6 +827,9 @@ impl Job {
                         .await
                     {
                         Ok(preview) if !preview.rows.is_empty() => {
+                            for item in &preview.rows {
+                                crate::model_chat::privacy::check(&item.text)?;
+                            }
                             if matches!(authorization, Authorization::Selected) {
                                 if preview.rows.len() != 1
                                     || preview.disclosure

@@ -71,6 +71,15 @@ pub fn case_assistant_tool(
     case_tools::run(&store, &case_id, tool)
 }
 #[tauri::command(async)]
+pub fn model_mask_credentials(window: WebviewWindow, text: String) -> DriverResult<Option<String>> {
+    local(&window)?;
+    if text.len() > 512 * 1024 {
+        return Err(error("agent_secret_input"));
+    }
+    Ok(privacy::masked(&text))
+}
+
+#[tauri::command(async)]
 pub fn model_context_budget(
     window: WebviewWindow,
     mut draft: context::ContextDraft,

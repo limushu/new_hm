@@ -53,6 +53,7 @@ pub struct Settings {
 impl Settings {
     fn validate(&mut self, known: &[&str]) -> DriverResult<()> {
         self.rule = self.rule.trim().to_owned();
+        super::privacy::check(&self.rule)?;
         if self.rule.chars().count() > 1200
             || self
                 .rule

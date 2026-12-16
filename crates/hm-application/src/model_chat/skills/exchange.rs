@@ -208,6 +208,7 @@ fn encode(entry: &Entry) -> DriverResult<String> {
     text.push_str("---\n");
     text.push_str(&body.instructions);
     text.push('\n');
+    crate::model_chat::privacy::check(&text)?;
     if decode(text.as_bytes())?.draft != *body {
         return Err(invalid());
     }

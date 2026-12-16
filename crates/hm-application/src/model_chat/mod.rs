@@ -14,6 +14,7 @@ pub mod grants;
 pub mod history;
 mod jobs;
 pub mod memory;
+pub mod privacy;
 pub mod profile;
 mod relevance;
 mod scheduled;
@@ -265,6 +266,7 @@ impl ModelChat {
         let driver = self.driver(&incoming.provider)?;
         let cap = driver.capabilities();
         validate(&incoming, cap)?;
+        privacy::incoming(&incoming)?;
         let scope = Scope {
             case_id: incoming.case_id.clone(),
             provider: incoming.provider.clone(),

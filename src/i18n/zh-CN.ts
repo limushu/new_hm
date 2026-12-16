@@ -185,6 +185,9 @@ export const operationMessages: Record<string, string> = {
   model_research_incomplete: '研究步骤尚未取得完整结果，请核对连接后继续。',
   model_context_too_long: '这条消息超过了当前模型连接可接收的长度，请缩短正文后重试。',
   model_request_repeated: '这条消息已提交过。请先查看答复，以免重复发送。',
+  agent_secret_input:
+    '检测到疑似密钥、密码或令牌。请先移除或遮挡敏感值，检查引用和工作规则后再试。',
+  agent_secret_output: '模型返回的操作含疑似凭据，已阻止执行。请检查来源后再试。',
   agent_settings_invalid: '请检查规则、工具选择和步数。分步上限须大于或等于普通上限，最高 24 步。',
   agent_settings_changed: '工作设置或接收模型已变更，请重新核对。已暂停的操作不会按旧设置继续。',
   chat_import_invalid:

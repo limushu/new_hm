@@ -18,7 +18,12 @@ import type { Material } from '../../domain/types';
 import { canCiteMaterial, materialReference, sendsOriginal } from './materialReference';
 import { VoiceInput } from '../../components/VoiceTextArea';
 import { errorMessage } from '../../services/errors';
-import { runCaseTool, type CaseTool, type ContextBudget } from '../../services/modelChat';
+import {
+  modelChat,
+  runCaseTool,
+  type CaseTool,
+  type ContextBudget,
+} from '../../services/modelChat';
 import {
   compactCommand,
   matchCommand,
@@ -104,6 +109,29 @@ export default function ChatComposer(p: Props) {
     return () => p.onVoiceActivity(false);
   }, [voiceActive, p.onVoiceActivity]);
   const planOnly = p.mode === 'plan' || planning(p.question);
+  const [credentialHint, setCredentialHint] = useState<{ input: string; masked: string }>();
+  const masked = credentialHint?.input === p.question ? credentialHint.masked : undefined;
+  useEffect(() => {
+    let active = true;
+    setCredentialHint(undefined);
+    const input = p.question;
+    if (!input.trim()) return;
+    const timer = window.setTimeout(() => {
+      void modelChat
+        .maskCredentials(input)
+        .then((value) => {
+          if (active && typeof value === 'string' && value !== input)
+            setCredentialHint({ input, masked: value });
+        })
+        .catch(() => {
+          /* The application layer also checks every send. */
+        });
+    }, 150);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [p.question]);
   const general = !p.caseTitle && !!p.onEnterCase;
   const initialMenu =
     p.browseMaterials && p.caseTitle ? { kind: 'all' as const, filter: '' } : null;
@@ -635,6 +663,7 @@ export default function ChatComposer(p: Props) {
           }
           if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
+            if (masked !== undefined) return;
             if (compactCommand.test(p.question)) {
               close();
               if (p.pending) setIssue('当前任务结束后可以压缩会话。');
@@ -652,29 +681,46 @@ export default function ChatComposer(p: Props) {
           }
         }}
       />
-      {p.pending && compactCommand.test(p.question) && (
-        <small role="status">当前任务结束后可以压缩会话。</small>
-      )}
-      {p.pending && !compactCommand.test(p.question) && !!p.question.trim() && (
-        <div className="ca-buffer-actions">
+      {masked !== undefined && (
+        <div className="ca-credential-warning" role="alert">
+          <span>检测到疑似凭据，已暂停发送。</span>
           <button
-            disabled={!p.enqueue || p.buffering}
             type="button"
-            title="在下一步前加入当前任务 · Ctrl+Enter"
-            onClick={() => void p.enqueue?.('steer', p.question)}
+            onClick={() => {
+              update(masked, masked.length);
+              area.current?.focus();
+            }}
           >
-            补充当前任务
-          </button>
-          <button
-            disabled={!p.enqueue || p.buffering}
-            type="button"
-            title="当前任务完成后发送 · Enter"
-            onClick={() => void p.enqueue?.('queue', p.question)}
-          >
-            排到下一轮
+            遮挡后核对
           </button>
         </div>
       )}
+      {p.pending && compactCommand.test(p.question) && (
+        <small role="status">当前任务结束后可以压缩会话。</small>
+      )}
+      {masked === undefined &&
+        p.pending &&
+        !compactCommand.test(p.question) &&
+        !!p.question.trim() && (
+          <div className="ca-buffer-actions">
+            <button
+              disabled={!p.enqueue || p.buffering}
+              type="button"
+              title="在下一步前加入当前任务 · Ctrl+Enter"
+              onClick={() => void p.enqueue?.('steer', p.question)}
+            >
+              补充当前任务
+            </button>
+            <button
+              disabled={!p.enqueue || p.buffering}
+              type="button"
+              title="当前任务完成后发送 · Enter"
+              onClick={() => void p.enqueue?.('queue', p.question)}
+            >
+              排到下一轮
+            </button>
+          </div>
+        )}
       <div className="ca-composer-bar">
         <div className="ca-source-tools">
           {!planOnly && (p.caseTitle || general) && (
@@ -769,7 +815,11 @@ export default function ChatComposer(p: Props) {
             type="button"
             aria-label={p.pending ? '停止接收' : '发送给' + p.service}
             title={p.pending ? '停止接收' : '发送'}
-            disabled={p.pending ? p.stopping : !p.canSend || reading || voiceActive || !!menu}
+            disabled={
+              p.pending
+                ? p.stopping
+                : masked !== undefined || !p.canSend || reading || voiceActive || !!menu
+            }
             onClick={p.pending ? p.stop : p.send}
           >
             {p.pending ? (
