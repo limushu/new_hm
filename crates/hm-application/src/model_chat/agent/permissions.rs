@@ -224,7 +224,10 @@ impl Run {
                 return Ok(Plan::Existing);
             }
             let target = match tool {
-                Tool::Read { material, offset } => {
+                Tool::Read { material, offset }
+                | Tool::Find {
+                    material, offset, ..
+                } => {
                     let Some(item) = material
                         .strip_prefix('M')
                         .and_then(|n| n.parse::<usize>().ok())
@@ -233,11 +236,18 @@ impl Run {
                     else {
                         return Ok(Plan::Existing);
                     };
-                    format!(
-                        "本案《{}》从第 {} 个字符起，最多 2400 字",
-                        item.name,
-                        offset.saturating_add(1)
-                    )
+                    if let Tool::Find { query, .. } = tool {
+                        if !super::tools::valid_query(query) {
+                            return Ok(Plan::Existing);
+                        }
+                        format!("本案《{}》 · 查找「{query}」 · 从第 {} 字起，提供匹配处及前后文，最多 1200 字", item.name,offset.saturating_add(1))
+                    } else {
+                        format!(
+                            "本案《{}》从第 {} 个字符起，最多 2400 字",
+                            item.name,
+                            offset.saturating_add(1)
+                        )
+                    }
                 }
                 Tool::Materials { query, offset } if query.chars().count() <= 160 => {
                     let search = if query.is_empty() {

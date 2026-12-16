@@ -1,4 +1,13 @@
-import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  lazy,
+  Suspense,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   BookOpen,
   Bookmark,
@@ -72,11 +81,14 @@ import type { OpenWord } from '../materials/WordWorkspace';
 import DocumentSplit from '../materials/DocumentSplit';
 import AssistantGuide from './AssistantGuide';
 import { productHint } from './caseCapabilities';
+const ObjectInspector = lazy(() => import('../cases/ObjectInspector'));
 const WordWorkspace = lazy(() => import('../materials/WordWorkspace'));
 import AssistantAnswer from './AssistantAnswer';
 import TurnChoice from './TurnChoice';
 import { canCiteMaterial } from './materialReference';
 import { useChatMaterials } from './useChatMaterials';
+import WorkProposalCard, { readWorkReceipt, WorkLink } from './WorkProposalCard';
+import type { ResourceRef } from '../../case-system/contracts';
 import WorkDraftEditor from './WorkDraftEditor';
 import './case-assistant.css';
 import './case-workspace.css';
@@ -146,7 +158,7 @@ export default function CaseChat({
   const [permissionPanel, setPermissionPanel] = useState(false);
   const [skillPanel, setSkillPanel] = useState<SkillDraft | true>();
   const [notePanel, setNotePanel] = useState<NoteStart | true>();
-  const [noteRevision, refreshNotes] = useState(0);
+  const [contextRevision, refreshContext] = useState(0);
   const [rejecting, setRejecting] = useState<number>();
   const [workspaceRead, setWorkspaceRead] = useState(false);
   const [confirmRegister, setConfirmRegister] = useState(false);
@@ -155,6 +167,7 @@ export default function CaseChat({
   const [workspaceExpanded, setWorkspaceMenu] = useState(
     () => window.matchMedia('(min-width: 1180px)').matches,
   );
+  const [inspected, setInspected] = useState<ResourceRef>();
   const [word, setWord] = useState<OpenWord | null>(null);
   const [guide, setGuide] = useState<string>();
   const documentState = useChatDocuments();
@@ -324,6 +337,7 @@ export default function CaseChat({
   const archive = useChatMaterials(
     work,
     capabilities?.originalExtensions ?? [],
+    service.id,
     addReference,
     a.busy || voiceActive || historyOpen,
   );
@@ -456,7 +470,7 @@ export default function CaseChat({
     canMessage ? wechatIntent(question) : undefined,
     !!researchProvider ||
       refs.some((r) => r.key === 'file:' + reviewId || r.key === 'file:' + editId),
-    noteRevision,
+    contextRevision,
   );
   useEffect(() => {
     if (visible && stream.current && (turns.length || pending))
@@ -515,24 +529,33 @@ export default function CaseChat({
     if (!railWide) closeWorkspace();
     navigation?.newSession();
   }
-  async function saveDraft() {
-    if (!draft || !work) return;
-    await confirmWork(work, draft);
-    const next = turns.map((turn, index) =>
-      index !== draft.index
-        ? turn
+  async function saveDraft(value: WorkDraft & { index: number }, decision: 'confirm' | 'reject') {
+    const turn = turns[value.index];
+    if (!work || !chat.handle || !turn?.requestId || !storedTurn(turn))
+      throw Error('对话记录已变化，请重新打开后核对。');
+    const result = await confirmWork(
+      work,
+      value,
+      chat.handle,
+      turnNumber(value.index),
+      turn.requestId,
+      decision,
+    );
+    const next = turns.map((item, index) =>
+      index !== value.index
+        ? item
         : {
-            ...turn,
+            ...item,
             receipts: {
-              ...turn.receipts,
-              [draft.kind]: draft.kind === 'record' ? '已存为工作记录' : '已添加到本案待办',
+              ...item.receipts,
+              [value.kind]: result.label,
+              [value.kind + '_receipt']: JSON.stringify(result),
             },
           },
     );
     chat.replace(next);
+    refreshContext((x) => x + 1);
     setDraft(null);
-    if (chat.handle && storedTurn(turns[draft.index]))
-      await modelHistory.receipt(chat.handle, turnNumber(draft.index), draft.kind);
   }
   async function continueWith(edit: SwitchModel) {
     if (!navigation?.continueSession || edit.session !== chat.handle || pending || uncertain)
@@ -619,6 +642,17 @@ export default function CaseChat({
       }
       aria-label={service.label + '普通对话'}
     >
+      {work && inspected && (
+        <Suspense fallback={null}>
+          <ObjectInspector
+            caseId={caseId}
+            resource={inspected}
+            data={work.data}
+            save={work.save}
+            onClose={() => setInspected(undefined)}
+          />
+        </Suspense>
+      )}
       <header className="ca-header">
         <div className="ca-identity">
           {navigation && !embedded && (
@@ -765,7 +799,7 @@ export default function CaseChat({
           initial={skillPanel === true ? undefined : skillPanel}
           close={() => setSkillPanel(undefined)}
           changed={(rows) => {
-            refreshNotes((n) => n + 1);
+            refreshContext((n) => n + 1);
             setRefs((prev) =>
               prev.filter(
                 (r) =>
@@ -812,7 +846,7 @@ export default function CaseChat({
           model={chat.activeModel}
           reading={caseAgent}
           start={notePanel === true ? undefined : notePanel}
-          changed={() => refreshNotes((x) => x + 1)}
+          changed={() => refreshContext((x) => x + 1)}
           close={() => setNotePanel(undefined)}
         />
       )}
@@ -847,6 +881,7 @@ export default function CaseChat({
           onSubmit={async () => {
             try {
               await modelHistory.rejectWord(caseId, chat.handle!, turnNumber(rejecting));
+              refreshContext((x) => x + 1);
               chat.replace(
                 turns.map((t, i) =>
                   i === rejecting
@@ -977,7 +1012,43 @@ export default function CaseChat({
                       <div className="ca-answer-bubble">
                         <AssistantAnswer text={t.answer} />
                       </div>
-                      <AgentSteps steps={t.steps} openMaterial={work ? openMaterial : undefined} />
+                      <AgentSteps
+                        steps={t.steps}
+                        openMaterial={work ? openMaterial : undefined}
+                        address={
+                          work && chat.handle && storedTurn(t)
+                            ? { caseId, session: chat.handle, turn: turnNumber(i) }
+                            : undefined
+                        }
+                      />
+                      {work &&
+                        chat.handle &&
+                        storedTurn(t) &&
+                        t.requestId &&
+                        t.state === 'complete' &&
+                        t.steps?.map(({ work: proposal }) => {
+                          if (!proposal || (draft?.index === i && draft.kind === proposal.kind))
+                            return null;
+                          const value = {
+                            id: proposal.proposalId,
+                            caseId,
+                            index: i,
+                            ...proposal,
+                            due: proposal.due ?? '',
+                          };
+                          return (
+                            <WorkProposalCard
+                              key={proposal.proposalId}
+                              inspect={setInspected}
+                              proposal={proposal}
+                              title={work.item.title}
+                              turn={t}
+                              busy={a.busy || editing || chat.opening || !!pending || !!draft}
+                              open={() => setDraft(value)}
+                              reject={() => void a.run(() => saveDraft(value, 'reject'))}
+                            />
+                          );
+                        })}
                       {t.steps?.map(
                         (step, idx) =>
                           step.skill && (
@@ -1032,6 +1103,7 @@ export default function CaseChat({
                                     author,
                                     confirmedMixed,
                                   });
+                                  refreshContext((x) => x + 1);
                                   chat.replace(
                                     turns.map((x, j) =>
                                       j === i
@@ -1207,34 +1279,59 @@ export default function CaseChat({
                             <span className="ca-sr">记为本案要点</span>
                           </button>
                         )}
-                        {work && t.state !== 'stopped' && t.state !== 'interrupted' && (
-                          <>
-                            {(['record', 'task'] as const).map((kind) => {
-                              const done = t.receipts?.[kind];
-                              const Icon = done
-                                ? CheckCheck
-                                : kind === 'record'
-                                  ? NotebookPen
-                                  : ClipboardList;
-                              return (
-                                <button
-                                  type="button"
-                                  key={kind}
-                                  title={done || (kind === 'record' ? '存为工作记录' : '提取待办')}
-                                  disabled={!!done || a.busy}
-                                  onClick={() =>
-                                    setDraft({ ...proposeWork(caseId, kind, t.answer), index: i })
-                                  }
-                                >
-                                  <Icon size={15} />
-                                  <span className="ca-sr">
-                                    {done || (kind === 'record' ? '存为工作记录' : '提取待办')}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                          </>
-                        )}
+                        {work &&
+                          chat.handle &&
+                          storedTurn(t) &&
+                          t.requestId &&
+                          t.state === 'complete' && (
+                            <>
+                              {(['record', 'task'] as const).map((kind) => {
+                                if (t.steps?.some((s) => s.work?.kind === kind)) return null;
+                                const done = t.receipts?.[kind];
+                                const Icon = done
+                                  ? CheckCheck
+                                  : kind === 'record'
+                                    ? NotebookPen
+                                    : ClipboardList;
+                                return (
+                                  <Fragment key={kind}>
+                                    <button
+                                      type="button"
+                                      title={
+                                        done || (kind === 'record' ? '存为工作记录' : '提取待办')
+                                      }
+                                      disabled={
+                                        !!done ||
+                                        a.busy ||
+                                        editing ||
+                                        chat.opening ||
+                                        !!pending ||
+                                        !!draft
+                                      }
+                                      onClick={() =>
+                                        setDraft({
+                                          ...proposeWork(caseId, kind, t.answer),
+                                          index: i,
+                                        })
+                                      }
+                                    >
+                                      <Icon size={15} />
+                                      <span className="ca-sr">
+                                        {done || (kind === 'record' ? '存为工作记录' : '提取待办')}
+                                      </span>
+                                    </button>
+                                    {done && (
+                                      <WorkLink
+                                        kind={kind}
+                                        objectId={readWorkReceipt(t, kind)?.id}
+                                        inspect={setInspected}
+                                      />
+                                    )}
+                                  </Fragment>
+                                );
+                              })}
+                            </>
+                          )}
                       </div>
                       {draft?.index === i && (
                         <WorkDraftEditor
@@ -1242,7 +1339,7 @@ export default function CaseChat({
                           setDraft={setDraft}
                           title={work?.item.title ?? ''}
                           busy={a.busy}
-                          save={() => void a.run(saveDraft)}
+                          save={() => void a.run(() => saveDraft(draft, 'confirm'))}
                           close={() => setDraft(null)}
                         />
                       )}
@@ -1473,6 +1570,7 @@ export default function CaseChat({
                 materials={files}
                 add={addReference}
                 options={options}
+                provider={service.id}
                 originals={capabilities?.originalExtensions ?? []}
                 service={service.label}
                 caseAgent={caseAgent}
@@ -1563,6 +1661,7 @@ export default function CaseChat({
               />
             )}
             <CaseInspector
+              provider={service.id}
               openWord={openMaterial}
               onFileChanged={(id, name) => {
                 const original = files.find((file) => file.id === id)?.name;
@@ -1575,7 +1674,12 @@ export default function CaseChat({
                 ) {
                   const update = (r: ContextPart) =>
                     r.key === 'file:' + id
-                      ? { ...r, label: name, file: r.file ? { ...r.file, name } : undefined }
+                      ? {
+                          ...r,
+                          label: name,
+                          local: r.local ? { ...r.local, name } : undefined,
+                          file: r.file ? { ...r.file, name } : undefined,
+                        }
                       : r;
                   setRefs((current) => current.map(update));
                   return;

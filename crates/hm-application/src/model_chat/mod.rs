@@ -1,6 +1,7 @@
 //! Case- and connection-bound conversation lifecycle. Drivers own provider protocols and secrets.
 pub(crate) mod actions;
 pub mod agent;
+pub mod attachments;
 pub mod case_tools;
 pub mod context;
 mod contracts;
@@ -15,6 +16,7 @@ mod relevance;
 mod scheduled;
 mod session;
 pub use session::SessionAccess;
+pub mod case_work;
 pub mod skills;
 pub mod sources;
 mod switching;
@@ -102,6 +104,7 @@ impl ModelChat {
     pub fn new(drivers: impl IntoIterator<Item = Arc<dyn ModelDriver>>) -> Self {
         let mut s = Self::default();
         skills::register(&mut s.extensions);
+        case_work::register(&mut s.extensions);
         for driver in drivers {
             assert!(
                 s.drivers.insert(driver.id(), driver).is_none(),
@@ -556,34 +559,65 @@ impl ModelChat {
             Some(_) => return Err(err("agent_skill_unavailable")),
             None => None,
         };
+        let local_guide = attachments::guide(&incoming.local_files, incoming.case_agent)?;
+        if !incoming.local_files.is_empty() {
+            if !incoming.interactive
+                || existing_job.is_some()
+                || requested_expert.is_some()
+                || review.is_some()
+                || incoming.case_id == Uuid::nil().to_string()
+                || incoming.local_files.len() + incoming.input.files.len() > 8
+            {
+                return Err(err("research_attachment_invalid"));
+            }
+            let source = reader.ok_or_else(|| err("agent_case_required"))?;
+            for file in &incoming.local_files {
+                if incoming.input.files.iter().any(|f| f.id == file.id) {
+                    return Err(err("research_attachment_invalid"));
+                }
+                source.verify_reference(&incoming.case_id, file)?;
+            }
+        }
         let destination = access
             .model
             .as_deref()
             .or(thread.model.as_deref())
             .unwrap_or_default();
+        let ordinary = existing_job.is_none() && review.is_none() && requested_expert.is_none();
+        let status = match (
+            ordinary && incoming.interactive,
+            incoming.tool_owner.as_deref(),
+            incoming.conversation_id.as_deref(),
+        ) {
+            (true, Some(owner), Some(session)) => {
+                self.history()?
+                    .action_status(owner, &thread.scope, session)?
+            }
+            _ => String::new(),
+        };
+        let instructions = ordinary.then(|| {
+            agent::capabilities::Scope::new(
+                incoming.case_agent,
+                incoming.workspace_read,
+                incoming.wechat,
+            )
+            .directory(
+                &self.device_features,
+                &discovery,
+                incoming
+                    .interactive
+                    .then(|| thread.scope.case_id != Uuid::nil().to_string()),
+            )
+            .with_status(status)
+            .with_transfer(Some(&thread), cap.history)
+        });
         let mut job = existing_job.unwrap_or_else(|| jobs::Job {
             contexts: vec![],
             notes,
             continuation_guidance: false,
-            guidance: if review.is_none() && requested_expert.is_none() {
-                thread.guidance(
-                    cap.history,
-                    agent::capabilities::Scope::new(
-                        incoming.case_agent,
-                        incoming.workspace_read,
-                        incoming.wechat,
-                    )
-                    .directory(
-                        &self.device_features,
-                        &discovery,
-                        incoming
-                            .interactive
-                            .then(|| thread.scope.case_id != Uuid::nil().to_string()),
-                    ),
-                )
-            } else {
-                String::new()
-            },
+            guidance: String::new(),
+            guide: Default::default(),
+            include_notes: None,
             tool_owner: incoming.tool_owner.clone(),
             agent: agent_enabled.then(|| {
                 let instruction = incoming
@@ -608,6 +642,7 @@ impl ModelChat {
                     run.delegate(route, &incoming.input);
                 }
                 run.enable_tools(incoming.workspace_read, incoming.wechat, &incoming.input);
+                run.select_references(&incoming.local_files, &local_guide);
                 if let Some((prefix, receipt)) = selected_skill {
                     run.mark_skill_selected();
                     run.input.question.insert_str(0, &prefix);
@@ -644,7 +679,9 @@ impl ModelChat {
             events,
             reader,
         };
-        let result = runner.drive(&mut job, incoming.decision.as_ref(), rx).await;
+        let result = runner
+            .drive(&mut job, incoming.decision.as_ref(), rx, instructions)
+            .await;
         let out = match result {
             Ok(o) => o,
             Err(e) => {
@@ -722,6 +759,7 @@ impl ModelChat {
         });
         let mut steps = job.agent.map(|r| r.steps).unwrap_or_default();
         steps.extend(job.view.choices.iter().map(|choice| agent::Step {
+            work: None,
             skill: None,
             message: None,
             label: "已选研究方向".into(),

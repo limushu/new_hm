@@ -9,6 +9,7 @@ import type { CaseWork, ContextPart } from './caseAssistant';
 export function useChatMaterials(
   work: CaseWork | undefined,
   originals: readonly string[],
+  provider: string,
   add: (part: ContextPart) => void,
   disabled: boolean,
 ) {
@@ -49,7 +50,7 @@ export function useChatMaterials(
           continue;
         }
         try {
-          const part = await materialReference(target.caseId, file, originals);
+          const part = await materialReference(target.caseId, file, provider);
           if (!live.current) return;
           add(part);
           added++;

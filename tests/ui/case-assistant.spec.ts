@@ -22,6 +22,7 @@ test('用量环区分本轮文字与模型回执，中文草稿和窄屏可核�
   await chat.getByRole('button', { name: /模型上下文，本机 / }).click();
 
   await expect(panel).toContainText('超出 232 字节');
+  await expect(panel.getByText(/空间不足，未带入工具目录/)).toBeVisible();
   await input.fill('a');
   await expect(chat.getByRole('button', { name: /模型上下文，本机 / })).toBeVisible();
 });
@@ -359,14 +360,36 @@ test('先预览引用和动作，案件待办及记录只在确认后写入', as
   await expect(chat.getByRole('button', { name: '已存为工作记录' })).toBeDisabled();
   calls = await logs();
   expect(calls[2]).toMatchObject({
-    name: 'save_work_task',
+    name: 'save_chat_work',
     args: {
-      input: { task: { title: '核对签收单并联系经办人', caseId: 'case-fixture', dueDate: null } },
+      caseId: 'case-fixture',
+      id: 'fixture-main',
+      turn: 0,
+      review: {
+        kind: 'task',
+        requestId: calls[1].args.requestId,
+        decision: 'confirm',
+        proposalId: null,
+        body: '核对签收单并联系经办人',
+        due: null,
+      },
     },
   });
   expect(calls[3]).toMatchObject({
-    name: 'save_work_record',
-    args: { input: { caseId: 'case-fixture', body: '经办人核对后的记录' } },
+    name: 'save_chat_work',
+    args: {
+      caseId: 'case-fixture',
+      id: 'fixture-main',
+      turn: 0,
+      review: {
+        kind: 'record',
+        requestId: calls[1].args.requestId,
+        decision: 'confirm',
+        proposalId: null,
+        body: '经办人核对后的记录',
+        due: null,
+      },
+    },
   });
   await page.getByRole('button', { name: '关闭', exact: true }).click();
   await page.getByRole('button', { name: '案件助手', exact: true }).click();
@@ -437,7 +460,13 @@ test('独立对话通过案号进入案件，保留问题并接着引用文件',
   await chat.getByRole('option', { name: /验收条件.docx/ }).click();
   await expect(chat.getByRole('button', { name: '预览验收条件.docx' })).toBeVisible();
   await expect(chat.getByRole('button', { name: '返回独立对话' })).toBeVisible();
-  expect(await page.evaluate(() => Reflect.get(window, 'researchCalls'))).toEqual([]);
+  // Selecting a reference prepares its route locally, without a send or an archive.
+  expect(await page.evaluate(() => Reflect.get(window, 'researchCalls'))).toEqual([
+    {
+      name: 'model_prepare_reference',
+      args: { caseId: 'case-fixture', id: 'file-a', provider: 'zhihe-main' },
+    },
+  ]);
 });
 test('案情栏可查看案号、预览和引用资料，窄屏可收起继续输入', async ({ page }) => {
   await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
@@ -612,4 +641,116 @@ test('本案要点可追溯原话，切换授权、更正与撤回不覆盖追�
   await expect(panel.getByText('还没有保存要点')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(chat.getByLabel('继续追问')).toHaveValue('保留此草稿');
+});
+
+test('待办草稿支持修改后确认，工作记录可拒绝，失败时保留用户输入', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1110, height: 680 });
+  await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const chat = page.getByRole('region', { name: '智合普通对话' });
+  await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
+  const send = async (kind: string) => {
+    await page.evaluate((kind) => {
+      Reflect.set(window, 'workProposal', {
+        kind,
+        body: '核对签收单',
+        due: kind === 'task' ? '2026-12-18' : null,
+        schedule:
+          kind === 'event'
+            ? {
+                startDate: '2026-12-17',
+                endDate: '2026-12-17',
+                startTime: '13:00',
+                endTime: '15:00',
+                location: '见证室',
+              }
+            : null,
+        proposalId: kind + '-proposal',
+      });
+      Reflect.set(window, 'mainFixtureAnswer', '请核对。');
+    }, kind);
+    await chat
+      .locator('textarea')
+      .last()
+      .fill(kind === 'task' ? '新建待办' : kind === 'event' ? '安排日程' : '记入工作记录');
+    await chat.getByRole('button', { name: '发送给智合' }).click();
+  };
+  const actions = () =>
+    page.evaluate(() =>
+      (Reflect.get(window, 'researchCalls') as { name: string; args: any }[]).filter(
+        (x) => x.name === 'save_chat_work',
+      ),
+    );
+  await send('task');
+  const card = chat.getByRole('region', { name: '待办草稿' });
+  await expect(card).toContainText('内部计划日期 · 2026-12-18');
+  await expect(chat.getByRole('button', { name: '提取待办' })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('work-confirm.png') });
+  await card.getByRole('button', { name: '核对待办' }).click();
+  await expect(chat.getByLabel('待办事项')).toHaveValue('核对签收单');
+  await chat.getByLabel('内部计划日期').fill('2026-12-19');
+  await chat.getByLabel('待办事项').fill('核对电子签章');
+  expect(await actions()).toHaveLength(0);
+  await page.evaluate(() => Reflect.set(window, 'failWork', true));
+  await chat.getByRole('button', { name: '确认保存' }).click();
+  await expect(chat.getByText(/本次操作已有决定/)).toBeVisible();
+  await expect(chat.getByLabel('待办事项')).toHaveValue('核对电子签章');
+  await page.evaluate(() => Reflect.set(window, 'failWork', false));
+  await chat.getByRole('button', { name: '确认保存' }).click();
+  const saved = chat.getByRole('region', { name: '已添加到本案待办' });
+  await expect(saved).toContainText('核对电子签章');
+  await expect(saved).toContainText('2026-12-19');
+  await saved.getByRole('button', { name: '查看待办' }).click();
+  const details = page.getByRole('dialog', { name: '对象详情' });
+  await expect(details).toContainText('核对电子签章');
+  await page.keyboard.press('Escape');
+  await expect(details).toBeHidden();
+  await send('record');
+  await chat
+    .getByRole('region', { name: '工作记录草稿' })
+    .getByRole('button', { name: '拒绝' })
+    .click();
+  await expect(chat.getByRole('region', { name: '已拒绝，未保存' })).toBeVisible();
+  const calls = await actions();
+  expect(calls).toHaveLength(3);
+  expect(calls[0].args).toEqual(calls[1].args);
+  expect(calls[1].args.review).toMatchObject({
+    proposalId: 'task-proposal',
+    kind: 'task',
+    decision: 'confirm',
+    body: '核对电子签章',
+    due: '2026-12-19',
+  });
+  expect(calls[2].args).toMatchObject({
+    turn: 1,
+    review: {
+      proposalId: 'record-proposal',
+      kind: 'record',
+      decision: 'reject',
+      body: '',
+      due: null,
+    },
+  });
+
+  await send('event');
+  const event = chat.getByRole('region', { name: '日程草稿' });
+  await expect(event).toContainText('13:00');
+  await event.getByRole('button', { name: '核对日程' }).click();
+  const confirm = chat.getByRole('button', { name: '确认保存' });
+  await chat.getByLabel('结束时间').fill('12:00');
+  await expect(confirm).toBeDisabled();
+  await chat.getByLabel('结束时间').fill('16:00');
+  await chat.getByLabel('开始日期').fill('2026-12-18');
+  await expect(chat.getByLabel('结束日期')).toHaveValue('2026-12-18');
+  await chat.getByLabel('地点（可选）').fill('核对室');
+  await confirm.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('review-event.png') });
+  await confirm.click();
+  const savedEvent = chat.getByRole('region', { name: '已添加到本案日程' });
+  await expect(savedEvent).toContainText('16:00');
+  await expect(savedEvent).toContainText('核对室');
+  await savedEvent.getByRole('button', { name: '查看日程' }).click();
+  await expect(details).toContainText('核对签收单');
+  await page.keyboard.press('Escape');
+  await expect(details).toBeHidden();
 });

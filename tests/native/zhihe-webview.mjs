@@ -202,7 +202,7 @@ export async function verifyWebReply(page, dialog, root) {
     );
     // Exercise explicit-reference mode and verify its original questions across a restart.
     const access = chat.getByRole('button', { name: '允许智能体查阅本案材料' });
-    if ((await access.getAttribute('aria-pressed')) === 'true') await access.click();
+    await expect(access).toHaveAttribute('aria-pressed', 'false');
     const uploadPath = join(root, uploadName);
     writeFileSync(uploadPath, upload);
     const position = await chat.locator('.ca-composer').evaluate((el) => {
@@ -506,7 +506,11 @@ export async function verifyWebsiteResume(dialog, root) {
       };
     });
     const permission = chat.getByRole('button', { name: '允许智能体查阅本案材料' });
-    if ((await permission.getAttribute('aria-pressed')) === 'false') await permission.click();
+    await expect(permission).toHaveAttribute('aria-pressed', 'false');
+    await permission.click();
+    const permissions = dialog.page().getByRole('dialog', { name: '工具权限' });
+    await permissions.getByRole('button', { name: '仅允许下一次提问' }).click();
+    await expect(permission).toHaveAttribute('aria-pressed', 'true');
     await chat.getByLabel('继续追问').fill('请在案卷中核对验收代号');
     await chat.getByRole('button', { name: '发送给智合' }).click();
     await expect(chat.locator('.ca-answer').last()).toHaveText('核对原文，代号为山茶七一。', {
@@ -519,6 +523,7 @@ export async function verifyWebsiteResume(dialog, root) {
         .last()
         .getByRole('button', { name: /本机摘录.md/ }),
     ).toBeVisible();
+    await expect(permission).toHaveAttribute('aria-pressed', 'false');
     assert.equal(await view.locator('.user-message__bubble').count(), 8);
     // A site-side expiry must immediately overrule the remembered profile.
     await accountView.evaluate(() => {

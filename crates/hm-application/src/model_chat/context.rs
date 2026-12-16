@@ -81,11 +81,127 @@ impl Size {
     }
 }
 
+/// The capability snapshot stays independent from optional product help and
+/// transferred conversations. Never split a schema, a note or a question.
+#[derive(Default, Clone)]
+pub(super) struct Instructions {
+    core: String,
+    help: String,
+    transfer: String,
+    status: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GuideMode {
+    Full,
+    Tools,
+    Omitted,
+}
+
+#[derive(Default, Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Selection {
+    pub mode: Option<GuideMode>,
+    pub transfer_omitted: bool,
+    pub transfer_bytes: usize,
+    #[serde(default)]
+    pub status_bytes: usize,
+    #[serde(default)]
+    pub status_omitted: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Assembly {
+    pub text: String,
+    pub selection: Selection,
+    pub include_notes: bool,
+}
+
+impl Instructions {
+    pub(super) fn new(core: String, help: String) -> Self {
+        Self {
+            core,
+            help,
+            transfer: String::new(),
+            status: String::new(),
+        }
+    }
+
+    pub(super) fn with_status(mut self, status: String) -> Self {
+        self.status = status;
+        self
+    }
+
+    pub(super) fn with_transfer(
+        mut self,
+        thread: Option<&super::Thread>,
+        mode: HistoryMode,
+    ) -> Self {
+        if let Some(thread) = thread {
+            self.transfer = thread.transfer(mode);
+        }
+        self
+    }
+
+    // The user input, explicit references and previous tool exchanges have
+    // already been reserved. Next protect tools and reviewed corrections, then
+    // include a route handoff and lastly optional navigation help.
+    pub(super) fn assemble(&self, mut remaining: usize, notes: usize) -> Assembly {
+        let mut selection = Selection::default();
+        let mut reserve = |bytes| {
+            if bytes > remaining {
+                return false;
+            }
+            remaining -= bytes;
+            true
+        };
+        let core = reserve(self.core.len());
+        let include_notes = reserve(notes);
+        let status = reserve(self.status.len());
+        selection.status_omitted = !status;
+        let transfer = reserve(self.transfer.len());
+        let help = core && !self.help.is_empty() && reserve(self.help.len());
+        selection.transfer_omitted = !transfer;
+        selection.mode = if self.core.is_empty() {
+            None
+        } else if help {
+            Some(GuideMode::Full)
+        } else if core {
+            Some(GuideMode::Tools)
+        } else {
+            Some(GuideMode::Omitted)
+        };
+        let mut text = String::new();
+        if transfer {
+            text.push_str(&self.transfer);
+            selection.transfer_bytes = text.len();
+        }
+        if status {
+            text.push_str(&self.status);
+            selection.status_bytes = self.status.len();
+        }
+        if help {
+            text.push_str(&self.help);
+        }
+        if core {
+            text.push_str(&self.core);
+        }
+        Assembly {
+            text,
+            selection,
+            include_notes,
+        }
+    }
+}
+
 /// A receipt describes what the application passed to a driver. No prompts,
 /// quotes, credentials or private provider checkpoints are copied here.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StepContext {
+    #[serde(default)]
+    pub guide: Selection,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<String>,
     #[serde(default)]
@@ -122,6 +238,7 @@ impl StepContext {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContextBudget {
+    pub guide: Selection,
     pub notes: super::memory::Manifest,
     pub mode: HistoryMode,
     pub limit_bytes: usize,
@@ -149,6 +266,7 @@ impl ContextBudget {
     ) -> StepContext {
         let web = self.mode == HistoryMode::ProviderSession;
         let mut receipt = StepContext {
+            guide: self.guide,
             action: None,
             notes: self.notes.clone(),
             delegated,
@@ -211,6 +329,7 @@ pub(super) fn plan(mode: HistoryMode, past: &[Past], tools: &[Past], draft: Size
         }
     }
     ContextBudget {
+        guide: Default::default(),
         notes: Default::default(),
         mode,
         limit_bytes: limit,
@@ -237,6 +356,8 @@ pub struct ContextDraft {
     pub note_query: String,
     #[serde(default)]
     pub skill: Option<super::skills::Base>,
+    #[serde(default)]
+    pub local_files: Vec<FileRef>,
     #[serde(default)]
     pub specialized: bool,
     pub case_id: String,
@@ -272,6 +393,11 @@ impl ModelChat {
         } else {
             0
         });
+        if !draft.specialized {
+            bytes = bytes.saturating_add(
+                super::attachments::guide(&draft.local_files, draft.case_agent)?.len(),
+            );
+        }
         if draft.workspace_read {
             let (_, context) = agent::register_context(
                 reader.ok_or_else(|| err("agent_case_required"))?,
@@ -300,10 +426,9 @@ impl ModelChat {
             )?;
             bytes = bytes.saturating_add(prefix.len());
         }
-        let mut size = Size::input(bytes, &draft.files, mode);
+        let size = Size::input(bytes, &draft.files, mode);
         let file_text_bytes = size.text.saturating_sub(bytes);
-        let mut directory_bytes = 0;
-        let mut notes = super::memory::Manifest::default();
+        let mut notes = super::memory::Snapshot::default();
         if let Some(owner) = draft
             .note_owner
             .as_deref()
@@ -312,50 +437,47 @@ impl ModelChat {
             reader
                 .ok_or_else(|| err("agent_case_required"))?
                 .check_case(&scope.case_id)?;
-            notes = size.with_notes(
-                mode,
-                &self
-                    .history()?
-                    .notes_snapshot(owner, &scope, &draft.note_query)?,
-            );
+            notes = self
+                .history()?
+                .notes_snapshot(owner, &scope, &draft.note_query)?;
         }
-        let mut directory = String::new();
-        if !draft.specialized {
-            directory = agent::capabilities::Scope::new(
-                draft.case_agent,
-                draft.workspace_read,
-                draft.wechat,
-            )
-            .directory(
-                &self.device_features,
-                &discovery,
-                draft
-                    .note_owner
-                    .as_ref()
-                    .map(|_| scope.case_id != uuid::Uuid::nil().to_string()),
-            );
-            if size.fit_directory(mode, &directory) {
-                directory_bytes = directory.len();
-                size.text += directory_bytes;
-            }
-        }
+        let status = match (
+            draft.specialized,
+            draft.note_owner.as_deref(),
+            draft.conversation_id.as_deref(),
+        ) {
+            (false, Some(owner), Some(id)) => self.history()?.action_status(owner, &scope, id)?,
+            _ => String::new(),
+        };
+        let instructions = (!draft.specialized).then(|| {
+            agent::capabilities::Scope::new(draft.case_agent, draft.workspace_read, draft.wechat)
+                .directory(
+                    &self.device_features,
+                    &discovery,
+                    draft
+                        .note_owner
+                        .as_ref()
+                        .map(|_| scope.case_id != uuid::Uuid::nil().to_string()),
+                )
+                .with_status(status)
+        });
         let preview = |thread: Option<&super::Thread>| {
             let mut size = size;
-            let mut directory_bytes = directory_bytes;
-            if let Some(thread) =
-                thread.filter(|_| !draft.specialized && mode == HistoryMode::ProviderSession)
-            {
-                let combined = thread.guidance(mode, directory.clone());
-                size.text -= directory_bytes;
-                directory_bytes = if size.fit_directory(mode, &combined) {
-                    combined.len()
-                } else {
-                    0
-                };
-                size.text += directory_bytes;
-            }
+            let assembly = instructions
+                .as_ref()
+                .map(|ins| {
+                    ins.clone().with_transfer(thread, mode).assemble(
+                        text_limit(mode).saturating_sub(size.text),
+                        notes.prefix.len(),
+                    )
+                })
+                .unwrap_or_default();
+            let directory_bytes = assembly.text.len();
+            size.text = size.text.saturating_add(directory_bytes);
+            let manifest = size.with_notes(mode, &notes);
             let mut budget = plan(mode, thread.map_or(&[], |t| t.past.as_slice()), &[], size);
-            budget.notes = notes.clone();
+            budget.notes = manifest;
+            budget.guide = assembly.selection;
             budget.specialized = draft.specialized;
             budget.directory_bytes = directory_bytes;
             budget.file_text_bytes = file_text_bytes;
@@ -468,5 +590,34 @@ mod tests {
         let budget = plan(api, &prior, &[], Size::input(3, &[image], api));
         assert_eq!((budget.input_bytes, budget.omitted_turns), (3, 1));
         assert!(budget.check().is_ok());
+    }
+}
+
+#[cfg(test)]
+mod instructions_tests {
+    use super::*;
+    #[test]
+    fn priority_is_stable_across_notes_history_and_tool_guidance() {
+        let plan = Instructions {
+            core: "权限".into(),
+            transfer: "历史".into(),
+            help: "说明".into(),
+            status: String::new(),
+        };
+        let compact = plan.assemble(12, 6);
+        assert_eq!(compact.text, "权限");
+        assert!(compact.include_notes);
+        assert!(compact.selection.transfer_omitted);
+        assert_eq!(compact.selection.mode, Some(GuideMode::Tools));
+        let short = plan.assemble(11, 6);
+        assert_eq!(short.text, "权限");
+        assert!(!short.include_notes);
+        let exact = plan.assemble(24, 6);
+        assert_eq!(exact.text, "历史说明权限");
+        assert_eq!(exact.selection.transfer_bytes, 6);
+        assert!(!exact.selection.transfer_omitted);
+        let no_room = plan.assemble(5, 0);
+        assert!(no_room.text.is_empty());
+        assert_eq!(no_room.selection.mode, Some(GuideMode::Omitted));
     }
 }

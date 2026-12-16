@@ -33,6 +33,10 @@ pub(super) struct Job {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub guidance: String,
     #[serde(default)]
+    pub guide: super::context::Selection,
+    #[serde(default)]
+    pub include_notes: Option<bool>,
+    #[serde(default)]
     pub continuation_guidance: bool,
     #[serde(default)]
     pub notes: super::memory::Snapshot,
@@ -133,6 +137,8 @@ impl ModelChat {
             contexts: vec![],
             notes: Default::default(),
             guidance: String::new(),
+            guide: Default::default(),
+            include_notes: None,
             continuation_guidance: false,
             tool_owner: Some(owner.to_owned()),
             agent: None,

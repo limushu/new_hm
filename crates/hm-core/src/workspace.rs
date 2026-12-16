@@ -36,11 +36,54 @@ impl Store {
         proceeding_id: Option<String>,
         stage_id: Option<String>,
     ) -> Result<()> {
+        self.write_event(input, proceeding_id, stage_id, false)
+    }
+    /// Create a case-level event without overwriting an edited or deleted item.
+    pub fn create_event_once(&self, input: CalendarEvent) -> Result<()> {
+        self.write_event(input, None, None, true)
+    }
+    fn write_event(
+        &self,
+        input: CalendarEvent,
+        proceeding_id: Option<String>,
+        stage_id: Option<String>,
+        create_only: bool,
+    ) -> Result<()> {
         let tx = self.connection.unchecked_transaction()?;
         if let Some(c) = &input.case_id {
             self.validate_work_scope(c, proceeding_id.as_deref(), stage_id.as_deref())?;
         } else if proceeding_id.is_some() || stage_id.is_some() {
             return Err(Error::Validation("请先关联案件".into()));
+        }
+        if create_only {
+            let matches = tx
+                .query_row(
+                    "SELECT case_id IS ?2 AND title=?3 AND start_date=?4 AND end_date=?5
+                 AND start_time IS ?6 AND end_time IS ?7 AND location=?8 AND notes=?9
+                 AND reminder_minutes IS ?10 AND deleted_at IS NULL
+                 FROM calendar_events WHERE id=?1",
+                    params![
+                        input.id,
+                        input.case_id,
+                        input.title.trim(),
+                        input.start_date,
+                        input.end_date,
+                        input.start_time,
+                        input.end_time,
+                        input.location.trim(),
+                        input.notes.trim(),
+                        input.reminder_minutes
+                    ],
+                    |row| row.get::<_, bool>(0),
+                )
+                .optional()?;
+            if let Some(same) = matches {
+                return if same {
+                    Ok(())
+                } else {
+                    Err(Error::Validation("此日程已变更，无法重复创建".into()))
+                };
+            }
         }
         let id = input.id.clone();
         let owner = input.case_id.clone();
@@ -57,13 +100,54 @@ impl Store {
         tx.commit()?;
         Ok(())
     }
+    /// Includes recycled objects. A missing local receipt does not prove that
+    /// a previous insert into the synchronized workspace did not commit.
+    pub fn contains_work_id(&self, id: &str) -> Result<bool> {
+        valid_id(id)?;
+        Ok(self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1
+              UNION ALL SELECT 1 FROM work_records WHERE id=?1
+              UNION ALL SELECT 1 FROM calendar_events WHERE id=?1)",
+            [id],
+            |row| row.get(0),
+        )?)
+    }
+
     pub fn save_work_record(
         &self,
         input: RecordInput,
         proceeding_id: Option<String>,
         stage_id: Option<String>,
     ) -> Result<()> {
+        self.write_record(input, proceeding_id, stage_id, false)
+    }
+    /// Retry a previously requested case-level insert without overwriting a
+    /// later edit, changing scope or restoring an item from the recycle bin.
+    pub fn create_record_once(&self, input: RecordInput) -> Result<()> {
+        self.write_record(input, None, None, true)
+    }
+    fn write_record(
+        &self,
+        input: RecordInput,
+        proceeding_id: Option<String>,
+        stage_id: Option<String>,
+        create_only: bool,
+    ) -> Result<()> {
         let tx = self.connection.unchecked_transaction()?;
+        if create_only {
+            self.active_case(&input.case_id)?;
+            let matches = tx.query_row(
+                "SELECT case_id=?2 AND body=?3 AND deleted_at IS NULL FROM work_records WHERE id=?1",
+                params![input.id, input.case_id, input.body.trim()], |row| row.get::<_,bool>(0)
+            ).optional()?;
+            if let Some(same) = matches {
+                return if same {
+                    Ok(())
+                } else {
+                    Err(Error::Validation("此记录已变更，无法重复创建".into()))
+                };
+            }
+        }
         self.validate_work_scope(
             &input.case_id,
             proceeding_id.as_deref(),
@@ -251,6 +335,23 @@ impl Store {
         Ok(())
     }
     pub fn save_work_task(&self, input: SaveWorkTask) -> Result<()> {
+        self.write_task(input, false)
+    }
+    /// Idempotent insert for case-level tasks. Never reset completion or links on retry.
+    pub fn create_task_once(&self, task: Task) -> Result<()> {
+        self.write_task(
+            SaveWorkTask {
+                task,
+                waiting_for: String::new(),
+                outcome: String::new(),
+                proceeding_id: None,
+                stage_id: None,
+            },
+            true,
+        )
+    }
+    fn write_task(&self, input: SaveWorkTask, create_only: bool) -> Result<()> {
+        let tx = self.connection.unchecked_transaction()?;
         let task = &input.task;
         valid_id(&task.id)?;
         self.validate_work_scope(
@@ -270,10 +371,21 @@ impl Store {
                 r.get(0)
             })
             .optional()?;
-        if owner.is_some_and(|c| c != task.case_id) {
+        if owner.as_ref().is_some_and(|c| c != &task.case_id) {
             return Err(Error::Validation("不能修改其他案件的任务".into()));
         }
-        let tx = self.connection.unchecked_transaction()?;
+        if create_only && owner.is_some() {
+            let same: bool = tx.query_row(
+                "SELECT title=?2 AND due_date IS ?3 FROM tasks WHERE id=?1",
+                params![task.id, title, task.due_date],
+                |row| row.get(0),
+            )?;
+            return if same {
+                Ok(())
+            } else {
+                Err(Error::Validation("此记录已变更，无法重复创建".into()))
+            };
+        }
         tx.execute("INSERT INTO tasks(id,case_id,title,due_date,completed) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(id) DO UPDATE SET title=excluded.title,due_date=excluded.due_date,completed=excluded.completed",params![task.id,task.case_id,title,task.due_date,task.completed])?;
         tx.execute("INSERT INTO task_work(task_id,waiting_for,outcome) VALUES(?1,?2,?3) ON CONFLICT(task_id) DO UPDATE SET waiting_for=excluded.waiting_for,outcome=excluded.outcome",params![task.id,waiting,outcome])?;
         tx.execute(

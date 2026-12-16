@@ -117,6 +117,25 @@ export interface CalendarEvent {
   notes: string;
   reminderMinutes?: number | null;
 }
+export type WorkKind = 'record' | 'task' | 'event';
+export type WorkSchedule = Pick<
+  CalendarEvent,
+  'startDate' | 'endDate' | 'startTime' | 'endTime' | 'location'
+>;
+export type WorkProposal = {
+  kind: WorkKind;
+  body: string;
+  due: string | null;
+  schedule?: WorkSchedule | null;
+  proposalId: string;
+};
+export type WorkReceipt = {
+  schedule?: WorkSchedule | null;
+  label: string;
+  id: string | null;
+  body: string | null;
+  due: string | null;
+};
 export type SaveAction = <K extends keyof Commands>(
   name: K,
   args: Commands[K]['args'],
@@ -285,6 +304,19 @@ export interface FeeAllocation {
 export interface Commands {
   save_work_link: { args: { input: WorkLink }; result: null };
   save_work_event: { args: WorkScope & { input: CalendarEvent }; result: null };
+  save_chat_work: {
+    args: {
+      caseId: string;
+      id: string;
+      turn: number;
+      review: Omit<WorkProposal, 'proposalId'> & {
+        proposalId: string | null;
+        requestId: string;
+        decision: 'confirm' | 'reject';
+      };
+    };
+    result: WorkReceipt;
+  };
   save_work_record: { args: WorkScope & { input: RecordInput }; result: null };
   save_work_ledger: {
     args: { input: LedgerEntry; stageId: string | null; sourcePath?: string; receiptId?: string };

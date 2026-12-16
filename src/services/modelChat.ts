@@ -12,6 +12,11 @@ export type Access = {
   windowTokens?: number | null;
 };
 export type FileRef = { id: string; name: string; mime: string; size: number; digest: string };
+type ReferencePlan =
+  | { kind: 'original'; file: FileRef }
+  | { kind: 'local'; file: FileRef; characters: number }
+  | { kind: 'excerpt'; text: string }
+  | { kind: 'pdf' };
 export type Input = { question: string; files: FileRef[] };
 export type History = Input & { answer: string };
 type ModelUsage = {
@@ -26,7 +31,15 @@ type NoteManifest = {
   omitted: number;
   exclusions?: { version: string; reason: 'size' | 'count' | 'changed' | 'request' }[];
 };
+type GuideSelection = {
+  mode?: 'full' | 'tools' | 'omitted' | null;
+  transferOmitted: boolean;
+  transferBytes: number;
+  statusBytes?: number;
+  statusOmitted?: boolean;
+};
 export type ContextBudget = {
+  guide?: GuideSelection;
   notes?: NoteManifest;
   mode: 'messages' | 'providerSession';
   limitBytes: number;
@@ -40,6 +53,7 @@ export type ContextBudget = {
   fileTextBytes: number;
   specialized: boolean;
   lastSteps: {
+    guide?: GuideSelection;
     action?: string;
     notes?: NoteManifest;
     delegated: boolean;
@@ -75,6 +89,7 @@ export type SkillRequest =
   | { action: 'versions' | 'delete'; base: SkillBase }
   | { action: 'activate'; base: SkillBase; enabled: boolean };
 export type ContextDraft = {
+  localFiles?: FileRef[];
   skill?: SkillBase;
   caseId: string;
   provider: string;
@@ -121,6 +136,7 @@ export type Interaction = {
 };
 export type Decision = { id: string; selected: number[] };
 export type AgentStep = {
+  work?: import('../domain/types').WorkProposal;
   skill?: SkillDraft;
   message?: { id: string; text: string };
   edit?: { material: string; digest: string; mixed?: number[] } & (
@@ -169,6 +185,7 @@ export type Event =
   | { type: 'step'; text: AgentStep }
   | { type: 'delta'; text: string };
 export type Request = {
+  localFiles?: FileRef[];
   skill?: SkillBase;
   researchProvider?: string;
   researchFirst?: boolean;
@@ -197,6 +214,7 @@ export type SessionSummary = {
   updated: number;
 };
 export type SessionTurn = {
+  requestId?: string;
   steps?: AgentStep[];
   suggestions?: string[];
   documents?: string[];
@@ -210,7 +228,16 @@ export type SessionTurn = {
   state?: 'complete' | 'length' | 'stopped' | 'interrupted';
   receipts?: Partial<
     Record<
-      'task' | 'record' | 'word_edit' | 'word_rejected' | 'word_selection' | 'word_author',
+      | 'task'
+      | 'record'
+      | 'event'
+      | 'event_receipt'
+      | 'record_receipt'
+      | 'task_receipt'
+      | 'word_edit'
+      | 'word_rejected'
+      | 'word_selection'
+      | 'word_author',
       string
     >
   >;
@@ -251,8 +278,6 @@ export const modelHistory = {
     nativeInvoke<void>('reject_chat_word_edit', { caseId, id, turn }),
   list: () => nativeInvoke<SessionSummary[]>('model_history_list'),
   open: (id: string) => nativeInvoke<SessionTurn[]>('model_history_open', { id }),
-  receipt: (id: string, turn: number, kind: 'task' | 'record') =>
-    nativeInvoke<void>('model_history_receipt', { id, turn, kind }),
 };
 export type Capabilities = {
   researchExpert: string | null;
@@ -289,7 +314,19 @@ export type ToolInfo = {
   available: boolean;
   requestable?: boolean;
 };
+export type PassageAddress = TurnAddress & { caseId: string; step: number };
+export type Passage = {
+  file: FileRef;
+  textOnly: boolean;
+  line: number;
+  offset: number;
+  before: string;
+  quote: string;
+  after: string;
+};
 export const modelChat = {
+  locate: ({ session, ...address }: PassageAddress) =>
+    nativeInvoke<Passage>('model_locate_source', { id: session, ...address }),
   permissions: (request: ReadPermissions) =>
     nativeInvoke<ReadLease[]>('assistant_read_permissions', { request }),
   skills: (caseId: string, request: SkillRequest) =>
@@ -312,6 +349,8 @@ export const modelChat = {
       connection,
       conversationId,
     }),
+  prepareReference: (caseId: string, id: string, provider: string) =>
+    nativeInvoke<ReferencePlan>('model_prepare_reference', { caseId, id, provider }),
   original: (caseId: string, id: string) =>
     nativeInvoke<FileRef>('model_original_file', { caseId, id }),
   catalog: () => nativeInvoke<[string, Capabilities][]>('model_catalog'),

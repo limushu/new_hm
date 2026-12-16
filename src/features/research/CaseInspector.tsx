@@ -92,6 +92,7 @@ type Props = {
   refs: ContextPart[];
   options: ContextPart[];
   files: Material[];
+  provider: string;
   originals: readonly string[];
   busy: boolean;
   overlay: boolean;
@@ -110,6 +111,7 @@ export default function CaseInspector({
   options,
   files,
   originals,
+  provider,
   busy,
   add,
   close,
@@ -198,7 +200,7 @@ export default function CaseInspector({
     setInFlight(file.id);
     setError('');
     try {
-      const part = await materialReference(work.item.id, file, originals);
+      const part = await materialReference(work.item.id, file, provider);
       if (ticket === sequence.current) add(part);
     } catch (e) {
       if (ticket === sequence.current) setError(errorMessage(e));

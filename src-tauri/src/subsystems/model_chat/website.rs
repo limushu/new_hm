@@ -26,6 +26,7 @@ impl ModelDriver for Website {
             background_tasks: cfg!(windows),
             text_files: true,
             originals: true,
+            original_limit_bytes: context::ATTACHMENT_BYTES,
             original_extensions: &[
                 "md", "markdown", "txt", "docx", "pdf", "xlsx", "csv", "png", "jpg", "jpeg",
             ],

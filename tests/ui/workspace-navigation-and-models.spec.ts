@@ -880,10 +880,77 @@ test('在输入框切换服务保留草稿，模型窗口与正在编辑的预�
   await expect(breakdown).toContainText('窗口容量 8,000 tokens');
   await expect(breakdown).toContainText('其中功能索引 320 字节');
   await breakdown.getByText('上轮实际请求 · 1 步').click();
+  await expect(breakdown.getByText('已保留工具说明，省略产品帮助。')).toBeVisible();
+  await expect(breakdown.getByText(/未带入切换模型前的问答摘录/)).toBeVisible();
   await expect(breakdown.getByText('带入历史 0 轮，省略 0 轮')).toBeVisible();
   await expect(breakdown).toContainText('带入最近 1 轮');
   await expect(breakdown.getByRole('progressbar', { name: '本机发送预算' })).toBeVisible();
 });
+test('大文件从侧栏和 @ 引用均留在本机按需查阅，发消息不夹带原件和开头摘录', async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 850 });
+  await page.addInitScript(() => {
+    Reflect.set(window, 'longMaterial', true);
+  });
+  await page.goto('/tests/ui/fixtures/research.html?embedded&newUser');
+  const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
+  const q = chat.getByLabel('普通对话问题');
+  const side = page.getByRole('complementary', { name: '本案资料栏' });
+  await expect(side).toBeVisible();
+  if (!(await side.getByRole('button', { name: '操作材料 验收条件.docx' }).count()))
+    await side.getByRole('button', { name: /^材料/ }).click();
+  await side.getByRole('button', { name: '引用验收条件.docx', exact: true }).click();
+  const label = chat.getByText(/本机查阅 · 321,456 字/);
+  await chat.getByRole('button', { name: '预览验收条件.docx' }).click();
+  await expect(label).toBeVisible();
+  await expect(label).toContainText('查找或读取正文前，会向你申请授权');
+  await chat.getByRole('button', { name: '收起引用预览' }).click();
+  await chat.getByRole('button', { name: '移除验收条件.docx' }).click();
+  await expect(label).toHaveCount(0);
+  await q.fill('@验收');
+  await chat.getByRole('option', { name: /验收条件.docx/ }).click();
+  await chat.getByRole('button', { name: '预览验收条件.docx' }).click();
+  await expect(label).toBeVisible();
+  await expect(label).toContainText('查找或读取正文前，会向你申请授权');
+  await chat.getByRole('button', { name: '收起引用预览' }).click();
+  await q.fill('查找文末交付条款');
+  await chat.getByRole('button', { name: '发送给DeepSeek' }).click();
+  await expect(chat.locator('.ca-answer-bubble')).toContainText('第二段');
+  const calls = await page.evaluate(
+    () =>
+      Reflect.get(window, 'researchCalls') as {
+        name: string;
+        args: { input: Record<string, unknown>; localFiles?: unknown[] };
+      }[],
+  );
+  expect(calls.filter((c) => c.name === 'model_prepare_reference')).toHaveLength(2);
+  expect(
+    calls.filter((c) => ['model_original_file', 'model_material_excerpt'].includes(c.name)),
+  ).toHaveLength(0);
+  const send = calls.find((c) => c.name === 'model_send')!.args;
+  expect(send.localFiles).toEqual([
+    expect.objectContaining({ id: 'file-a', size: 35123456, digest: 'a'.repeat(64) }),
+  ]);
+  expect(send.input.files).toEqual([]);
+  expect(JSON.stringify(send)).not.toContain('虚构材料摘录');
+  await chat.getByLabel('继续追问').fill('接下来补充什么？');
+  await chat.locator('.ca-agent-steps summary').click();
+  const source = chat.getByRole('button', { name: /验收条件.docx · 第/ });
+  await source.click();
+  const excerpt = chat.getByRole('region', { name: '核对原文' });
+  await expect(excerpt).toContainText('正文第 121 行 · 第 12561 字');
+  await expect(excerpt.locator('mark')).toHaveText('验收须签字。');
+  await expect(excerpt).toContainText('款项另行结算。');
+  await source.click();
+  await page.evaluate(() => {
+    Reflect.set(window, 'sourceChanged', true);
+  });
+  await source.click();
+  await expect(chat.getByRole('alert')).toContainText('案件材料已更改');
+  await expect(excerpt).toHaveCount(0);
+  await expect(chat.locator('blockquote')).toHaveText('验收须签字。');
+  await expect(chat.getByLabel('继续追问')).toHaveValue('接下来补充什么？');
+});
+
 test('侧栏可引用、改名、取消删除及确认回收，当前草稿保持一致', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 850 });
   await page.goto('/tests/ui/fixtures/research.html?embedded');
@@ -930,6 +997,7 @@ test('需求地图分别展示本轮办案验收、已发布版本和候选需�
     expect(active.has(id)).toBe(true);
   expect(backlog.has('SKILL-02')).toBe(true);
   expect([...active].filter((id) => backlog.has(id))).toEqual([]);
+  await expect(guide.getByRole('heading', { name: 'Windows 1.10.31' })).toBeVisible();
   await expect(guide.getByRole('heading', { name: 'Windows 1.10.30' })).toBeVisible();
   await expect(guide.getByRole('heading', { name: 'Windows 1.10.29' })).toBeVisible();
 });

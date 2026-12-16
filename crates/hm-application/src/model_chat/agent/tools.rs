@@ -1,9 +1,16 @@
 use super::{Material, Observation, Source, Tool};
-use crate::{errors::core_error, model_chat::case_tools, workspace::WorkspaceCell};
+use crate::{
+    errors::core_error,
+    model_chat::{attachments, case_tools, FileRef},
+    workspace::WorkspaceCell,
+};
 use hm_core::Store;
 use hm_runtime::platform::DriverResult;
 
 pub trait CaseReader: Send + Sync {
+    fn verify_reference(&self, _case: &str, _file: &FileRef) -> DriverResult<()> {
+        Err(super::err("research_attachment_invalid"))
+    }
     fn review_target(&self, case: &str, id: &str) -> DriverResult<(super::super::FileRef, String)>;
     fn preview_word(
         &self,
@@ -15,6 +22,10 @@ pub trait CaseReader: Send + Sync {
     fn observe(&self, case: &str, tool: &Tool, known: &[Material]) -> DriverResult<Observation>;
 }
 impl CaseReader for WorkspaceCell {
+    fn verify_reference(&self, case: &str, file: &FileRef) -> DriverResult<()> {
+        let store = self.lock()?;
+        attachments::verify(&store, case, file)
+    }
     fn review_target(&self, case: &str, id: &str) -> DriverResult<(super::super::FileRef, String)> {
         let store = self.lock()?;
         let (target, bytes) = super::super::originals::read(&store, case, id)?;
@@ -172,6 +183,7 @@ fn observe(
                 .skip(*offset)
                 .take(20)
                 .map(|m| Material {
+                    pin: None,
                     id: m.id,
                     name: m.name,
                 })
@@ -183,7 +195,10 @@ fn observe(
             );
             Ok(result)
         }
-        Tool::Read { material, offset } => {
+        Tool::Read { material, offset }
+        | Tool::Find {
+            material, offset, ..
+        } => {
             let file = material
                 .strip_prefix('M')
                 .and_then(|n| n.parse::<usize>().ok())
@@ -195,67 +210,116 @@ fn observe(
                     "请先查找本案文件，再用本轮目录返回的编号阅读。",
                 ));
             };
-            // Recheck identity, case membership and deletion just before accessing bytes.
-            let item = store.material(&file.id).map_err(core_error)?;
-            if item.case_id != case || item.kind != "file" {
-                return Err(super::err("model_thread_changed"));
-            }
-            let ext = std::path::Path::new(&item.name)
-                .extension()
-                .and_then(|s| s.to_str())
-                .unwrap_or("")
-                .to_lowercase();
-            if !matches!(ext.as_str(), "md" | "txt" | "docx") {
+            if !attachments::readable(&file.name) {
                 return Ok(Observation::notice(
                     "正文暂无法读取",
-                    &format!("{}：请用户通过 @ 引用原文件或提供文字摘录。", item.name),
+                    "请通过 @ 引用原件或文字摘录。",
                 ));
             }
-            let (_, _, body) = match store.read_case_attachment(case, &file.id) {
-                Ok(v) => v,
+            let (reference, body) = match attachments::read(store, case, file) {
+                Ok(result) => result,
+                Err(e) if e.code == "research_attachment_changed" => {
+                    return Ok(Observation::notice(
+                        "原件已变化",
+                        "已停止读取。请用户重新选择材料并核对新版本。",
+                    ))
+                }
+                Err(e) if file.pin.is_some() => return Err(e),
+                Err(e)
+                    if e.code == "research_attachment_invalid"
+                        || e.code == "resource_not_found" =>
+                {
+                    return Err(e)
+                }
                 Err(_) => {
                     return Ok(Observation::notice(
-                        "材料读取失败",
-                        &format!("{}：文件可能缺失、过大或损坏。", item.name),
+                        "读取失败",
+                        "无法核实正文，未提供内容。",
                     ))
                 }
             };
-            let body =
-                String::from_utf8(body).map_err(|_| super::err("research_attachment_invalid"))?;
-            let mut chars = body.chars().skip(*offset);
-            let excerpt: String = chars.by_ref().take(2400).collect();
-            let count = excerpt.chars().count();
-            if excerpt.trim().is_empty() {
-                return Ok(Observation::notice("当前位置没有正文", &item.name));
-            }
-            let end = offset.saturating_add(count);
-            let mut result = Observation::notice(
-                "阅读材料",
-                &format!("{} · 第 {}–{} 字", item.name, offset + 1, end),
-            );
-            result.text = format!(
-                "{}（{}）\n{}\n{}",
-                item.name,
-                result.step.detail,
-                excerpt,
-                if chars.next().is_some() {
-                    format!("还有正文，下一段 offset={end}")
-                } else {
-                    "已到文末".into()
+            match tool {
+                Tool::Find { query, .. } if valid_query(query) => {
+                    Ok(find(&body, *offset, query, &reference))
                 }
-            );
-            use sha2::{Digest, Sha256};
-            result.step.source = Some(Source {
-                origin: None,
-                version: format!("{:x}", Sha256::digest(body.as_bytes()))[..12].to_owned(),
-                id: file.id.clone(),
-                name: item.name,
-                offset: *offset,
-                quote: excerpt.chars().take(100).collect(),
-            });
-            Ok(result)
+                Tool::Read { .. } => Ok(passage(&body, *offset, 2400, &reference, None)),
+                _ => Ok(Observation::notice(
+                    "检索词无效",
+                    "请提供 1 至 160 字的关键词。",
+                )),
+            }
         }
     }
+}
+
+pub(super) fn valid_query(query: &str) -> bool {
+    !query.trim().is_empty()
+        && query.trim() == query
+        && query.chars().count() <= 160
+        && !query.contains(char::is_control)
+}
+
+fn find(body: &str, offset: usize, query: &str, file: &FileRef) -> Observation {
+    let at = body
+        .char_indices()
+        .nth(offset)
+        .map_or(body.len(), |(i, _)| i);
+    let Some(relative) = body[at..].find(query) else {
+        return Observation::notice(
+            "没有匹配原文",
+            &format!(
+                "《{}》从第 {} 字至文末没有找到该字串。不能据此排除其他表述。",
+                file.name,
+                offset.saturating_add(1)
+            ),
+        );
+    };
+    let hit = offset + body[at..at + relative].chars().count();
+    let start = hit.saturating_sub(360);
+    let next = hit + query.chars().count();
+    passage(body, start, 1200, file, Some((hit, next)))
+}
+
+fn passage(
+    body: &str,
+    start: usize,
+    limit: usize,
+    file: &FileRef,
+    hit: Option<(usize, usize)>,
+) -> Observation {
+    let mut chars = body.chars().skip(start);
+    let excerpt: String = chars.by_ref().take(limit).collect();
+    if excerpt.trim().is_empty() {
+        return Observation::notice("当前位置没有正文", &file.name);
+    }
+    let end = start + excerpt.chars().count();
+    let (label, quote_at) = if let Some((pos, _)) = hit {
+        ("检索材料正文", pos)
+    } else {
+        ("阅读材料", start)
+    };
+    let mut result = Observation::notice(
+        label,
+        &format!("{} · 第 {}–{} 字", file.name, start + 1, end),
+    );
+    let next = match hit {
+        Some((_, next)) => format!("可从 next_offset={next} 继续查找下一处。"),
+        None if chars.next().is_some() => format!("还有正文，下一段 offset={end}"),
+        _ => "已到文末".into(),
+    };
+    result.text = format!(
+        "{}（{}）\n{}\n{}",
+        file.name, result.step.detail, excerpt, next
+    );
+    result.step.source = Some(Source {
+        origin: None,
+        version: file.digest.clone(),
+        id: file.id.clone(),
+        name: file.name.clone(),
+        offset: quote_at,
+        quote: excerpt.chars().skip(quote_at - start).take(100).collect(),
+    });
+    result
 }
 
 #[cfg(test)]

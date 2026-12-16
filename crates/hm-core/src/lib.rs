@@ -8,6 +8,7 @@ pub mod case_system;
 mod example;
 mod ledger;
 mod materials;
+pub use materials::INLINE_BINARY_BYTES;
 pub mod models;
 mod people;
 mod records;

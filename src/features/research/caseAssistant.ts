@@ -1,5 +1,5 @@
-import type { CaseFile, SaveAction, Workspace } from '../../domain/types';
-import { caseScope } from '../../domain/workspace';
+import type { CaseFile, SaveAction, Workspace, WorkKind, WorkSchedule } from '../../domain/types';
+
 import type {
   SkillBase,
   FileRef,
@@ -45,6 +45,8 @@ export type ContextPart = {
   text: string;
   truncated?: boolean;
   file?: FileRef;
+  local?: FileRef;
+  characters?: number;
 };
 export type ComposerDraft = {
   question: string;
@@ -136,7 +138,7 @@ export function caseContext({ item, data }: Pick<CaseWork, 'item' | 'data'>): Co
   return parts.filter((p) => p.text.trim());
 }
 export function composeAssistantText(question: string, parts: readonly ContextPart[]) {
-  const excerpts = parts.filter((p) => !p.file && !p.skill);
+  const excerpts = parts.filter((p) => !p.file && !p.local && !p.skill);
   return [
     question.trim(),
     ...excerpts.map(
@@ -146,18 +148,24 @@ export function composeAssistantText(question: string, parts: readonly ContextPa
 }
 export function messageForAssistant(question: string, parts: readonly ContextPart[]) {
   if (!question.trim()) throw Error('请先写下想讨论的问题。');
-  if (parts.some((p) => !p.file && !p.skill && !p.text.trim()))
+  if (parts.some((p) => !p.file && !p.local && !p.skill && !p.text.trim()))
     throw Error('引用的摘录为空，请补充正文或移除。');
   return composeAssistantText(question, parts);
 }
 export type WorkDraft = {
+  proposalId?: string;
   id: string;
   caseId: string;
-  kind: 'record' | 'task';
+  kind: WorkKind;
+  schedule?: WorkSchedule | null;
   body: string;
   due: string;
 };
-export function proposeWork(caseId: string, kind: WorkDraft['kind'], answer: string): WorkDraft {
+export function proposeWork(
+  caseId: string,
+  kind: Exclude<WorkKind, 'event'>,
+  answer: string,
+): WorkDraft {
   const lines = answer
     .split(/\r?\n/)
     .map((s) => s.trim())
@@ -179,30 +187,26 @@ export function proposeWork(caseId: string, kind: WorkDraft['kind'], answer: str
 export async function confirmWork(
   { item, save }: Pick<CaseWork, 'item' | 'save'>,
   draft: WorkDraft,
+  id: string,
+  turn: number,
+  requestId: string,
+  decision: 'confirm' | 'reject',
 ) {
   const body = draft.body.trim();
-  if (item.deletedAt || item.id !== draft.caseId || !body)
+  if (item.deletedAt || item.id !== draft.caseId || !requestId || (decision === 'confirm' && !body))
     throw Error('请核对案件和待保存的内容。');
-  if (draft.kind === 'record') {
-    await save('save_work_record', {
-      ...caseScope,
-      input: { id: draft.id, caseId: item.id, body },
-    });
-  } else {
-    if (body.length > 200) throw Error('待办名称请控制在 200 字以内。');
-    await save('save_work_task', {
-      input: {
-        ...caseScope,
-        task: {
-          id: draft.id,
-          caseId: item.id,
-          title: body,
-          dueDate: draft.due || null,
-          completed: false,
-        },
-        waitingFor: '',
-        outcome: '',
-      },
-    });
-  }
+  return save('save_chat_work', {
+    caseId: item.id,
+    id,
+    turn,
+    review: {
+      requestId,
+      kind: draft.kind,
+      proposalId: draft.proposalId ?? null,
+      decision,
+      ...(draft.kind === 'event' && decision === 'confirm' ? { schedule: draft.schedule } : {}),
+      body: decision === 'reject' ? '' : body,
+      due: decision === 'reject' ? null : draft.due || null,
+    },
+  });
 }

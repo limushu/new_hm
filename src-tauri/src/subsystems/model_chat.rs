@@ -95,6 +95,22 @@ pub fn model_pending_turn(
         || super::sync::workspace_owner(window.app_handle()),
     )
 }
+#[tauri::command(async)]
+pub fn model_locate_source(
+    window: WebviewWindow,
+    case_id: String,
+    id: String,
+    turn: usize,
+    step: usize,
+) -> DriverResult<attachments::Location> {
+    local(&window)?;
+    let model = window.state::<ModelChat>();
+    let app = window.state::<crate::AppState>();
+    let session = model.session(&super::sync::workspace_owner(window.app_handle())?, &id)?;
+    let store = app.0.lock()?;
+    session.locate_source(&store, &case_id, turn, step)
+}
+
 #[tauri::command]
 pub async fn model_recover_next(
     window: WebviewWindow,
@@ -285,17 +301,19 @@ pub async fn export_chat_document(
     .map_err(|_| error("storage_unavailable"))?
 }
 #[tauri::command(async)]
-pub fn model_history_receipt(
+pub fn save_chat_work(
     window: WebviewWindow,
+    case_id: String,
     id: String,
     turn: usize,
-    kind: String,
-) -> DriverResult<()> {
+    review: case_work::Review,
+) -> DriverResult<case_work::Receipt> {
     local(&window)?;
-    window
-        .state::<ModelChat>()
-        .session(&super::sync::workspace_owner(window.app_handle())?, &id)?
-        .receipt(turn, &kind)
+    let model = window.state::<ModelChat>();
+    let app = window.state::<crate::AppState>();
+    let session = model.session(&super::sync::workspace_owner(window.app_handle())?, &id)?;
+    let store = app.0.lock()?;
+    session.review_work(&store, &case_id, turn, review)
 }
 #[tauri::command]
 pub fn model_tool_catalog(

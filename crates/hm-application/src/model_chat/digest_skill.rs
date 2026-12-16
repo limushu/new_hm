@@ -113,6 +113,7 @@ mod tests {
                     research_expert: None,
                     text_files: false,
                     originals: false,
+                    original_limit_bytes: 0,
                     original_extensions: &[],
                     streaming: false,
                     collect_reply: false,

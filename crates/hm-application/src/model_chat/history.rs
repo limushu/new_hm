@@ -33,6 +33,8 @@ pub struct Session {
 }
 #[derive(Serialize)]
 pub struct SavedTurn {
+    #[serde(rename = "requestId")]
+    pub request_id: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<super::agent::Step>,
     pub question: String,
@@ -272,6 +274,33 @@ impl HistoryStore {
             [session,draft],|r|r.get(0)).optional().map_err(storage)?;
         serde_json::from_str(&json.ok_or_else(|| err("agent_message_missing"))?).map_err(storage)
     }
+    /// Use the persisted step at this exact turn. An index miss or a turn
+    /// with no steps must not resolve to a later entry in the conversation.
+    pub(super) fn case_step(
+        &self,
+        case: &str,
+        session: &str,
+        turn: usize,
+        step: usize,
+    ) -> DriverResult<super::agent::Step> {
+        let data: Option<String> = self
+            .open()?
+            .query_row(
+                "SELECT a.steps FROM turns t JOIN sessions s ON s.id=t.session_id
+             LEFT JOIN turn_agent_steps a ON a.seq=t.seq
+             WHERE s.id=? AND s.case_id=? ORDER BY t.seq LIMIT 1 OFFSET ?",
+                params![session, case, i64::try_from(turn).map_err(storage)?],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(storage)?
+            .flatten();
+        let missing = || err("model_thread_changed");
+        let steps: Vec<super::agent::Step> =
+            serde_json::from_str(&data.ok_or_else(missing)?).map_err(storage)?;
+        steps.into_iter().nth(step).ok_or_else(missing)
+    }
+
     pub(super) fn turns(&self, id: &str) -> DriverResult<Vec<SavedTurn>> {
         let db = self.open()?;
         let mut query=db.prepare("SELECT question,answer,refs,state,receipts,documents,
@@ -279,7 +308,7 @@ impl HistoryStore {
             (SELECT items FROM turn_suggestions WHERE seq=turns.seq),
             (SELECT steps FROM turn_agent_steps WHERE seq=turns.seq),
             (SELECT json_group_object(e.name,e.code) FROM output_errors e WHERE e.seq=turns.seq),
-            (SELECT json_group_object(t.name,json(t.timing)) FROM output_times t WHERE t.seq=turns.seq)
+            (SELECT json_group_object(t.name,json(t.timing)) FROM output_times t WHERE t.seq=turns.seq), request_id
             FROM turns JOIN sessions s ON s.id=turns.session_id LEFT JOIN turn_outputs USING(seq)
             WHERE session_id=? ORDER BY seq").map_err(storage)?;
         let rows = query
@@ -297,6 +326,7 @@ impl HistoryStore {
                     r.get::<_, Option<String>>(9)?,
                     r.get::<_, String>(10)?,
                     r.get::<_, String>(11)?,
+                    r.get::<_, String>(12)?,
                 ))
             })
             .map_err(storage)?;
@@ -314,6 +344,7 @@ impl HistoryStore {
                 steps,
                 file_errors,
                 times,
+                request_id,
             ) = row.map_err(storage)?;
             let verified_outputs = documents.is_some();
             let documents = match documents {
@@ -322,6 +353,7 @@ impl HistoryStore {
                 None => vec![],
             };
             Ok(SavedTurn {
+                request_id,
                 steps: steps
                     .map(|s| serde_json::from_str(&s))
                     .transpose()
@@ -591,17 +623,5 @@ impl HistoryStore {
             .and_then(|t| t.steps.iter().find_map(|s| s.edit.as_ref()))
             .ok_or_else(|| err("word_edit_anchor"))?;
         self.word_decision(case, id, turn, proposal, None)
-    }
-    pub(super) fn receipt(&self, id: &str, turn: usize, kind: &str) -> DriverResult<()> {
-        let (path, label) = match kind {
-            "task" => ("$.task", "已添加到本案待办"),
-            "record" => ("$.record", "已存为工作记录"),
-            _ => return Err(err("research_arguments_invalid")),
-        };
-        let changed=self.open()?.execute("UPDATE turns SET receipts=json_set(receipts,?,?) WHERE seq=(SELECT seq FROM turns WHERE session_id=? ORDER BY seq LIMIT 1 OFFSET ?)",params![path,label,id,i64::try_from(turn).map_err(storage)?]).map_err(storage)?;
-        if changed == 0 {
-            return Err(err("model_history_unavailable"));
-        }
-        Ok(())
     }
 }

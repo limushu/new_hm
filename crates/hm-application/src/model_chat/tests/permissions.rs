@@ -33,6 +33,7 @@ impl agent::CaseReader for Reader {
             text: "核对用机密标记392".into(),
             materials: vec![],
             step: agent::Step {
+                work: None,
                 skill: None,
                 label: "已查阅".into(),
                 detail: "成功".into(),
@@ -323,4 +324,66 @@ async fn revoking_between_local_observation_and_model_submission_stops_the_turn(
             .state,
         Finish::Waiting
     );
+}
+
+#[tokio::test]
+async fn a_large_request_keeps_tool_discovery_and_budget_matches_the_actual_call() {
+    for mode in [HistoryMode::Messages, HistoryMode::ProviderSession] {
+        let dir = tempfile::tempdir().unwrap();
+        let model = Arc::new(Fake::new("policy-test", mode));
+        let app = ModelChat::new([model.clone() as Arc<dyn ModelDriver>])
+            .with_history(dir.path().join("history.db"));
+        let reader = Reader(AtomicUsize::new(0));
+        let query = "查阅本案当事人";
+        let preview = |text_bytes| {
+            app.context_budget(
+                context::ContextDraft {
+                    local_files: vec![],
+                    skill: None,
+                    note_query: String::new(),
+                    note_owner: Some("actor".into()),
+                    specialized: false,
+                    case_id: CASE.into(),
+                    provider: "policy-test".into(),
+                    connection: "p".into(),
+                    conversation_id: None,
+                    case_agent: false,
+                    workspace_read: false,
+                    wechat: super::super::WechatIntent::None,
+                    text_bytes,
+                    files: vec![],
+                },
+                Some(&reader),
+            )
+            .unwrap()
+        };
+        let full = preview(query.len());
+        assert_eq!(full.guide.mode, Some(context::GuideMode::Full));
+        let text = format!(
+            "{}{query}",
+            "x".repeat(full.limit_bytes - full.directory_bytes - query.len() + 1)
+        );
+        let partial = preview(text.len());
+        assert_eq!(partial.guide.mode, Some(context::GuideMode::Tools));
+        assert!(partial.directory_bytes < full.directory_bytes);
+        assert_eq!(
+            preview(full.limit_bytes).guide.mode,
+            Some(context::GuideMode::Omitted)
+        );
+        let reply = app
+            .send_with_reader(ask(&app, CASE, &text), &sink, Some(&reader))
+            .await
+            .unwrap();
+        assert_eq!(
+            reply.interaction.unwrap().permission.unwrap().capability,
+            "case.parties"
+        );
+        assert_eq!(reader.0.load(Ordering::SeqCst), 0);
+        let questions = model.questions.lock().unwrap();
+        assert_eq!(questions.len(), 1);
+        assert_eq!(questions[0].len(), partial.input_bytes);
+        assert!(questions[0].ends_with(&text));
+        assert!(questions[0].contains(r#""tool":"parties""#));
+        assert!(!questions[0].contains("按索引介绍功能"));
+    }
 }

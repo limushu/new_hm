@@ -125,6 +125,7 @@ async fn corrected_notes_survive_long_history_and_scope_changes_without_resendin
         assert_eq!(sent.contains("新结论888"), enabled);
         assert!(!sent.contains("旧结论") && !sent.contains("原话777"));
         let draft = context::ContextDraft {
+            local_files: vec![],
             skill: None,
             note_query: String::new(),
             note_owner: Some("alice".into()),
@@ -284,6 +285,7 @@ async fn older_relevant_note_is_selected_traceable_and_never_replaced_by_a_chang
     let preview = chat
         .context_budget(
             context::ContextDraft {
+                local_files: vec![],
                 skill: None,
                 note_query: query.into(),
                 note_owner: Some("alice".into()),

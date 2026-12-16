@@ -53,6 +53,42 @@ const loopback = createServer(async (req, res) => {
     const last = payload.messages.at(-1).content;
     let answer = prompts.length === 1 ? '收到青竹' : '青竹';
     answer = longReview.reply(last) ?? answer;
+    if (last.endsWith('验收拟建本案待办')) {
+      assert.ok(last.includes('case.task.draft'));
+      answer = JSON.stringify({
+        tool: 'extension',
+        name: 'case.task.draft',
+        input: { body: '核对签章底稿', due: '2026-12-18' },
+      });
+    }
+    if (last.endsWith('验收安排核对日程')) {
+      assert.ok(last.includes('case.event.draft'));
+      assert.ok(last.includes('前1轮　已拒绝记录'));
+      answer = JSON.stringify({
+        tool: 'extension',
+        name: 'case.event.draft',
+        input: {
+          body: '汇总签收凭据',
+          schedule: {
+            startDate: '2026-12-20',
+            endDate: '2026-12-20',
+            startTime: '13:00',
+            endTime: '14:00',
+            location: '待核对地点',
+          },
+        },
+      });
+    }
+    if (last.endsWith('验收新增本案工作记录')) {
+      assert.ok(last.includes('case.record.draft'));
+      assert.ok(last.includes('前1轮　已保存待办'));
+      assert(!last.includes('调整后的签章底稿'));
+      answer = JSON.stringify({
+        tool: 'extension',
+        name: 'case.record.draft',
+        input: { body: '受控草案，不应落库' },
+      });
+    }
     if (last.includes('自动化验收：核对凭证') && payload.model === 'fixture-task') {
       if (last.includes('本案未完成待办按计划日期排列') && last.includes('核对示例借条与转账材料'))
         answer = '核对完成，已查阅本案未完成待办。';
@@ -287,6 +323,15 @@ try {
   const original = await invoke('model_original_file', { caseId: id, id: material });
   assert.equal(original.size, Buffer.byteLength('青竹'.repeat(1600) + '文件末尾验收代号-山茶七一'));
   await assert.rejects(() => invoke('model_original_file', { caseId: 'other-case', id: material }));
+  const planReference = (provider, caseId = id) =>
+    invoke('model_prepare_reference', { caseId, id: material, provider });
+  assert.deepEqual(await planReference('deepseek'), {
+    kind: 'local',
+    file: original,
+    characters: 3200 + '文件末尾验收代号-山茶七一'.length,
+  });
+  assert.deepEqual(await planReference('zhihe-main'), { kind: 'original', file: original });
+  await assert.rejects(() => planReference('deepseek', 'other-case'));
   const catalog = Object.fromEntries(await invoke('model_catalog'));
   assert.deepEqual(Object.keys(catalog).sort(), [
     'chatgpt',
@@ -379,16 +424,26 @@ try {
   const tabs = casePage.getByRole('tablist', { name: '案件功能' });
   await expect(tabs.getByRole('tab').last()).toHaveText('案件助手');
   await expect(tabs.getByRole('tab').last().locator('.assistant-mark')).toBeVisible();
+  await expect(general).toHaveCount(0);
+  // The chat opens compact. Verify its saved draft survives disclosure
+  // and compare the expanded header with the other tabs at the same size.
+  const compactTitle = casePage.getByRole('button', { name: /展开案件信息.*借款合同纠纷/ });
+  await expect(compactTitle).toBeVisible();
+  await expect(casePage.locator('.case-properties')).toBeHidden();
+  const compactTabs = await tabs.boundingBox();
+  await expect(dlg.getByLabel('普通对话问题')).toHaveValue('检查 ');
+  await dlg.getByRole('option', { name: /本机摘录.md/ }).click();
+  await expect(dlg.getByRole('button', { name: '移除本机摘录.md' })).toBeVisible();
+  await compactTitle.click();
+  await expect(casePage.getByLabel('案件名称', { exact: true })).toBeVisible();
+  const expandedTabs = await tabs.boundingBox();
+  assert(compactTabs && expandedTabs && expandedTabs.y > compactTabs.y);
   const headingBox = await casePage.locator('.case-toolbar').boundingBox();
   const titleBox = await casePage.locator('.case-title-row').boundingBox();
   const propertiesBox = await casePage.locator('.case-properties').boundingBox();
   assert(headingBox && titleBox && propertiesBox);
   assert(titleBox.y - headingBox.y >= 36, 'case title should have room below window controls');
   assert(propertiesBox.y >= titleBox.y + titleBox.height, 'case attributes belong below the title');
-  await expect(general).toHaveCount(0);
-  await expect(dlg.getByLabel('普通对话问题')).toHaveValue('检查 ');
-  await dlg.getByRole('option', { name: /本机摘录.md/ }).click();
-  await expect(dlg.getByRole('button', { name: '移除本机摘录.md' })).toBeVisible();
   const chatHeader = await caseHeaderBounds(casePage);
   await casePage.getByRole('tab', { name: '材料', exact: true }).click();
   await expect(dlg).not.toBeVisible();
@@ -409,6 +464,7 @@ try {
     .getByRole('button', { name: '案件助手', exact: true })
     .click();
   await expect(dlg.getByLabel('普通对话问题')).toHaveValue('检查 ');
+  await expect(compactTitle).toBeVisible();
   await dlg.getByRole('button', { name: '移除本机摘录.md' }).click();
   await expect(dlg.locator('.ca-workspaces')).toHaveCount(0);
   await expect(dlg.getByRole('complementary', { name: '本案资料栏' })).toContainText('本机摘录.md');
@@ -496,7 +552,7 @@ try {
     const device = prompts[1]
       .at(-1)
       .content.split('\n')
-      .find((line) => line.startsWith('本机报告的设备能力'));
+      .find((line) => line.startsWith('本机能力（需授权并连接）'));
     assert.ok(device?.includes('打开方式') && device.includes('本人微信'));
   }
   assert(!JSON.stringify(prompts).includes('借款合同'));
@@ -596,14 +652,14 @@ try {
   );
   assert.equal(latest.steps[2].source.id, material);
   assert.equal(latest.steps[2].source.offset, 2400);
-  assert.match(latest.steps[2].source.version, /^[a-f0-9]{12}$/);
+  assert.equal(latest.steps[2].source.version, original.digest);
   await reopened.getByRole('button', { name: /模型上下文，270 tokens/ }).click();
   const meter = reopened.getByRole('region', { name: '上下文用量明细' });
   await meter.getByText('上轮实际请求 · 4 步').click();
   await expect(meter).toContainText('case.materials@1');
   await expect(meter).toContainText('case.read@1');
   await expect(meter.locator('.ca-meter-steps section').last()).toContainText(
-    latest.steps[2].source.version,
+    latest.steps[2].source.version.slice(0, 12),
   );
   await page.keyboard.press('Escape');
   assert.equal(latest.question, '查阅本机摘录并核对末尾代号');
@@ -612,13 +668,18 @@ try {
   await sourceDialog.getByText('核对原问答', { exact: true }).click();
   await expect(sourceDialog.locator('.note-source summary')).toHaveCount(2);
   await sourceDialog.locator('.note-source summary').last().click();
-  await expect(sourceDialog).toContainText(latest.steps[2].source.version);
+  await expect(sourceDialog).toContainText(latest.steps[2].source.version.slice(0, 12));
   await expect(sourceDialog).toContainText(latest.steps[2].source.quote);
   await page.keyboard.press('Escape');
   await trail
     .getByRole('button', { name: /本机摘录.md/ })
     .last()
     .click();
+  const located = trail.getByRole('region', { name: '核对原文' });
+  await expect(located).toContainText('已核对原件版本');
+  await expect(located).toContainText('第 2401 字');
+  await expect(located.locator('mark')).toHaveText(latest.steps[2].source.quote);
+  await located.getByRole('button', { name: '打开材料' }).click();
   const caseDetails = page.getByRole('region', { name: '案件详情', exact: true });
   await expect(caseDetails.locator('.material-row.is-focused')).toContainText('本机摘录.md');
   await caseDetails.getByRole('tab', { name: '案件助手', exact: true }).click();
@@ -635,6 +696,7 @@ try {
       mobile: false,
     });
     try {
+      await caseDetails.getByRole('button', { name: /展开案件信息/ }).click();
       const mobileHeader = await caseHeaderBounds(caseDetails);
       await caseDetails.getByRole('tab', { name: '材料', exact: true }).click();
       assertSameCaseHeader(mobileHeader, await caseHeaderBounds(caseDetails));
@@ -935,6 +997,10 @@ try {
   const expectedTools = [
     'case.materials',
     'case.read',
+    'case.find',
+    'case.task.draft',
+    'case.record.draft',
+    'case.event.draft',
     'case.overview',
     'case.timeline',
     'case.parties',
@@ -949,7 +1015,11 @@ try {
   for (const tool of expectedTools) {
     const entry = registry.filter({ has: page.getByText(tool, { exact: true }) });
     await expect(entry).toHaveCount(1);
-    if (tool.startsWith('case.') || tool.startsWith('source.') || tool === 'register.active') {
+    if (
+      (tool.startsWith('case.') && !tool.endsWith('.draft')) ||
+      tool.startsWith('source.') ||
+      tool === 'register.active'
+    ) {
       await expect(entry).toContainText('使用前询问');
     }
     if (tool.endsWith('.draft')) await expect(entry).toContainText('仅拟稿');
@@ -990,6 +1060,62 @@ try {
   assert.equal((await invoke('model_status', { provider: 'compatible' })).model, 'fixture-law');
   console.log(
     'PASS: tool directory, same conversation after model change, retained draft and role history, isolated global default.',
+  );
+  await activeChat.getByLabel('继续追问').fill('验收拟建本案待办');
+  await activeChat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  const taskProposal = activeChat.getByRole('region', { name: '待办草稿' });
+  await expect(taskProposal).toContainText('核对签章底稿');
+  assert(!(await invoke('load_workspace')).tasks.some((t) => t.title.includes('签章底稿')));
+  await taskProposal.getByRole('button', { name: '核对待办' }).click();
+  await activeChat.getByLabel('待办事项').fill('核对调整后的签章底稿');
+  await activeChat.getByRole('button', { name: '确认保存' }).click();
+  await expect(activeChat.getByRole('region', { name: '已添加到本案待办' })).toContainText(
+    '核对调整后的签章底稿',
+  );
+  assert.equal(
+    (await invoke('load_workspace')).tasks.filter(
+      (t) => t.caseId === id && t.title === '核对调整后的签章底稿',
+    ).length,
+    1,
+  );
+  await activeChat.getByRole('button', { name: '查看待办', exact: true }).click();
+  const taskDetails = page.getByRole('dialog', { name: '对象详情', exact: true });
+  await expect(taskDetails).toContainText('核对调整后的签章底稿');
+  await page.keyboard.press('Escape');
+  await expect(taskDetails).toBeHidden();
+  await activeChat.getByLabel('继续追问').fill('验收新增本案工作记录');
+  await activeChat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await activeChat
+    .getByRole('region', { name: '工作记录草稿' })
+    .getByRole('button', { name: '拒绝' })
+    .click();
+  await expect(activeChat.getByRole('region', { name: '已拒绝，未保存' })).toBeVisible();
+  assert(!(await invoke('load_workspace')).workRecords.some((r) => r.body.includes('受控草案')));
+  await activeChat.getByLabel('继续追问').fill('验收安排核对日程');
+  await activeChat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await activeChat
+    .getByRole('region', { name: '日程草稿' })
+    .getByRole('button', { name: '核对日程' })
+    .click();
+  await activeChat.getByLabel('地点（可选）').fill('核对现场');
+  assert(!(await invoke('load_workspace')).calendarEvents.some((e) => e.title === '汇总签收凭据'));
+  await activeChat.getByRole('button', { name: '确认保存' }).click();
+  await activeChat.getByRole('button', { name: '查看日程', exact: true }).click();
+  const eventDetails = page.getByRole('dialog', { name: '对象详情', exact: true });
+  await expect(eventDetails).toContainText('汇总签收凭据');
+  await page.keyboard.press('Escape');
+  const event = (await invoke('load_workspace')).calendarEvents.filter(
+    (e) => e.title === '汇总签收凭据',
+  );
+  assert.equal(event.length, 1);
+  assert.equal(event[0].caseId, id);
+  assert.equal(event[0].location, '核对现场');
+  assert.equal(event[0].reminderMinutes, null);
+  console.log(
+    'PASS: reviewed a proposed event in the originating case, opened its live details and verified the calendar.',
+  );
+  console.log(
+    'PASS: registered actions proposed on the active case, edited and confirmed task, withheld reviewed content, rejected record.',
   );
   await page.getByRole('tab', { name: '脉络', exact: true }).click();
   await page
@@ -1035,6 +1161,10 @@ try {
   assert.equal(runs[0].id, automation.run);
   assert.equal(runs[0].session, automation.session);
   assert.equal(prompts.length, previousCount);
+  const decisions = await invoke('model_history_open', { id: thread.id });
+  assert.equal(decisions.at(-3).receipts.task, '已添加到本案待办');
+  assert.equal(decisions.at(-2).receipts.record, '已拒绝，未保存');
+  assert.equal(decisions.at(-1).receipts.event, '已添加到本案日程');
   const restored = (await invoke('model_history_list')).find((s) => s.id === thread.id);
   assert.equal(
     (

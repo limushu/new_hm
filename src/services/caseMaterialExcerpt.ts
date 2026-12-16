@@ -4,7 +4,7 @@ import { nativeInvoke } from '../platform/ipc';
 export type Excerpt = { text: string; truncated: boolean };
 const maxCharacters = 3000;
 export function supportsExcerpt(name: string) {
-  return /\.(?:docx|txt|md|pdf)$/i.test(name);
+  return /\.(?:docx?|txt|md|markdown|csv|pdf)$/i.test(name);
 }
 export async function readCaseMaterialExcerpt(caseId: string, id: string): Promise<Excerpt> {
   const source = await nativeInvoke<({ kind: 'text' } & Excerpt) | { kind: 'pdf'; path: string }>(

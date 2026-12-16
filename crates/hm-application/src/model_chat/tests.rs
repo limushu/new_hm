@@ -1,6 +1,8 @@
 use super::*;
+mod case_work;
 mod memory_scope;
 mod permissions;
+mod selected_files;
 mod skills;
 mod source_access;
 mod switching;
@@ -119,6 +121,7 @@ impl ModelDriver for Fake {
             background_tasks: self.id != "foreground-only",
             text_files: false,
             originals: false,
+            original_limit_bytes: 0,
             original_extensions: &[],
             streaming: self.mode == HistoryMode::Messages,
             collect_reply: matches!(self.id, "interactive" | "agent-forms" | "expert"),
@@ -387,6 +390,14 @@ impl ModelDriver for Fake {
             let staged = source_access::script(self.id, &t.input.question);
             let answer = if let Some(action) = staged.as_deref() {
                 action
+            } else if self.id == "policy-test" && t.input.question.ends_with("追加待办") {
+                r#"{"tool":"extension","name":"case.task.draft","input":{"body":"复核银行流水","due":"2026-12-18"}}"#
+            } else if self.id == "policy-test" && t.input.question.ends_with("拟定核对日程") {
+                r#"{"tool":"extension","name":"case.event.draft","input":{"body":"签章核对","schedule":{"startDate":"2026-12-19","endDate":"2026-12-19","startTime":"10:00","endTime":"11:00","location":"现场"}}}"#
+            } else if self.id == "policy-test" && t.input.question.ends_with("写入工作记录") {
+                r#"{"tool":"extension","name":"case.record.draft","input":{"body":"已收对账单"}}"#
+            } else if self.id == "policy-test" && t.input.question.ends_with("查文末原句") {
+                r#"{"tool":"find","query":"末尾验收","material":"M1","offset":0}"#
             } else if self.id == "policy-test" && t.input.question.ends_with("总结对照方法") {
                 r#"{"tool":"extension","name":"skill.draft","input":{"name":"对照方法","description":"比较差异","instructions":"步骤机密7921","outcome":"列出两份依据"}}"#
             } else if self.id == "policy-test" && t.input.question.ends_with("比较差异") {
@@ -745,6 +756,7 @@ async fn agent_edit_is_scoped_persisted_and_only_applied_after_confirmation() {
 }
 fn req(provider: &str, handle: Option<String>, question: &str) -> Input {
     Input {
+        local_files: vec![],
         use_case_notes: false,
         skill: None,
         interactive: false,
@@ -979,6 +991,7 @@ async fn next_request_matches_the_budget_after_restart_and_does_not_borrow_anoth
         .conversation_id
         .unwrap();
     let draft = |case_id: &str| context::ContextDraft {
+        local_files: vec![],
         skill: None,
         note_query: String::new(),
         note_owner: None,
@@ -1210,6 +1223,7 @@ async fn long_conversation_keeps_recent_context_available() {
     let budget = s
         .context_budget(
             context::ContextDraft {
+                local_files: vec![],
                 skill: None,
                 note_query: String::new(),
                 note_owner: None,

@@ -6,11 +6,13 @@ import '../../../src/styles.css';
 import '../../../src/themes.css';
 import '../../../src/components/workspace.css';
 import '../../../src/components/buttons.css';
+import '../../../src/features/cases/case-workspace.css';
 import { emptyWorkspace, type CaseFile, type Material } from '../../../src/domain/types';
-import type { SkillEntry, SkillRequest } from '../../../src/services/modelChat';
+import type { Commands } from '../../../src/domain/types';
+import type { SkillEntry, SkillRequest, SessionTurn } from '../../../src/services/modelChat';
 let skills: SkillEntry[] = [];
 const calls: unknown[] = [];
-const savedTurns: { question: string; answer: string; refs: string[] }[] = [];
+const savedTurns: SessionTurn[] = [];
 let note: { text: string; enabled: boolean } | undefined;
 let mainStatus = 'closed';
 const plan = {
@@ -72,7 +74,7 @@ Object.assign(window, {
           },
         };
       if (name === 'dictation_state') return { capture: 'recording', speech: null };
-      if (name === 'discard_dictation' || name === 'model_history_receipt') return;
+      if (name === 'discard_dictation') return;
       if (name === 'model_history_list')
         return savedTurns.length
           ? [
@@ -140,6 +142,7 @@ Object.assign(window, {
           limitBytes: web ? 32768 : 131072,
           inputBytes: draft.textBytes + (web ? 0 : 320),
           directoryBytes: web ? 0 : 320,
+          guide: web ? { mode: 'omitted', transferOmitted: false, transferBytes: 0 } : undefined,
           toolBytes: 0,
           fileTextBytes: 0,
           specialized: false,
@@ -152,6 +155,7 @@ Object.assign(window, {
                   omittedTurns: 0,
                   toolTurns: 0,
                   inputBytes: 330,
+                  guide: { mode: 'tools', transferOmitted: true, transferBytes: 0 },
                   historyBytes: 0,
                   files: [],
                   usage: { inputTokens: 480, outputTokens: 160 },
@@ -230,6 +234,55 @@ Object.assign(window, {
         if (Reflect.get(window, 'connectWindowTransition')) throw { code: 'main_chat_window' };
         return;
       }
+      if (
+        ['model_prepare_reference', 'model_material_excerpt', 'model_original_file'].includes(name)
+      )
+        calls.push({ name, args });
+      if (name === 'model_locate_source') {
+        if (
+          args.caseId !== 'case-fixture' ||
+          args.id !== 'fixture-api' ||
+          args.turn !== 0 ||
+          args.step !== 0
+        )
+          throw { code: 'model_thread_changed' };
+        if (Reflect.get(window, 'sourceChanged')) throw { code: 'research_attachment_changed' };
+        return {
+          file: { id: 'file-a', name: '验收条件.docx', digest: 'a'.repeat(64) },
+          textOnly: false,
+          line: 121,
+          offset: 12560,
+          before: '交接记录。',
+          quote: '验收须签字。',
+          after: '款项另行结算。',
+        };
+      }
+      if (name === 'model_prepare_reference') {
+        if (args.caseId !== 'case-fixture' || args.id !== 'file-a') throw Error('材料不在本案');
+        if (Reflect.get(window, 'longMaterial'))
+          return {
+            kind: 'local',
+            characters: 321456,
+            file: {
+              id: 'file-a',
+              name: '验收条件.docx',
+              mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+              size: 35123456,
+              digest: 'a'.repeat(64),
+            },
+          };
+        if (args.provider !== 'zhihe-main') return { kind: 'excerpt', text: '虚构材料摘录' };
+        return {
+          kind: 'original',
+          file: {
+            id: 'file-a',
+            name: '验收条件.docx',
+            mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            size: 512,
+            digest: 'original-contract',
+          },
+        };
+      }
       if (name === 'model_original_file' && args.id === 'file-a' && args.caseId === 'case-fixture')
         return {
           id: 'file-a',
@@ -295,12 +348,26 @@ Object.assign(window, {
             (request.conversationId === 'fixture-main' ? '青竹' : '收到'),
         );
         const display = request.display as { question: string; refs: string[] };
-        savedTurns.push({ ...display, answer });
+        const work = Reflect.get(window, 'workProposal');
+        const steps = work ? [{ label: '拟建', detail: '请核对', source: null, work }] : undefined;
+        savedTurns.push({
+          ...display,
+          answer,
+          state: 'complete',
+          requestId: String(request.requestId),
+          steps,
+        });
         const docs =
           Reflect.get(window, 'fixtureDelivery') && savedTurns.length === 1
             ? ['验收条件.docx']
             : [];
-        return { state: 'complete', conversationId: 'fixture-main', answer, documents: docs };
+        return {
+          state: 'complete',
+          conversationId: 'fixture-main',
+          answer,
+          documents: docs,
+          steps,
+        };
       }
       if (name === 'research_status') return { installed: true, configured: true };
       if (name === 'research_models') return ['synthetic-chat', 'fixture-review'];
@@ -540,7 +607,27 @@ Object.assign(window, {
           return { state: 'stopped', answer: '第一段。' };
         }
         channel.onmessage({ type: 'delta', text: '第二段。' });
-        return { state: 'complete', answer: '第一段。第二段。', conversationId: 'fixture-api' };
+        const steps = Reflect.get(window, 'longMaterial')
+          ? [
+              {
+                label: '检索材料正文',
+                detail: '验收条件.docx · 第 12201–13400 字',
+                source: {
+                  id: 'file-a',
+                  name: '验收条件.docx',
+                  version: 'a'.repeat(64),
+                  quote: '验收须签字。',
+                  offset: 12560,
+                },
+              },
+            ]
+          : [];
+        return {
+          state: 'complete',
+          answer: '第一段。第二段。',
+          conversationId: 'fixture-api',
+          steps,
+        };
       }
       if (name === 'research_model_status')
         return args.provider === 'deepseek' ? 'synthetic-chat' : null;
@@ -579,7 +666,18 @@ if (
   !localStorage.getItem('anjian.assistant.primaryProvider')
 )
   localStorage.setItem('anjian.assistant.primaryProvider', 'zhihe-main');
+if (new URLSearchParams(location.search).has('embedded')) {
+  // Mirror the bounded flex parent that hosts the assistant in a real case.
+  Object.assign(document.getElementById('root')!.style, {
+    display: 'flex',
+    flexDirection: 'column',
+    height: '100dvh',
+  });
+}
 function Fixture() {
+  const [calendarEvents, setCalendarEvents] = useState(emptyWorkspace.calendarEvents);
+  const [tasks, setTasks] = useState(emptyWorkspace.tasks);
+  const [workRecords, setRecords] = useState(emptyWorkspace.workRecords);
   const [materials, setMaterials] = useState(samples);
   return (
     <SubsystemProvider>
@@ -603,9 +701,64 @@ function Fixture() {
             } as (typeof emptyWorkspace.proceedings)[number],
           ],
           materials,
+          tasks,
+          workRecords,
+          calendarEvents,
         }}
         save={async (name, args) => {
           calls.push({ name, args });
+          if (name === 'save_chat_work') {
+            const { review, turn } = args as Commands['save_chat_work']['args'];
+            const original = savedTurns[turn];
+            if (
+              Reflect.get(window, 'failWork') ||
+              !original ||
+              original.requestId !== review.requestId
+            )
+              throw { code: 'agent_action_changed' };
+            const reject = review.decision === 'reject';
+            const result = reject
+              ? { label: '已拒绝，未保存', id: null, body: null, due: null }
+              : {
+                  label: {
+                    task: '已添加到本案待办',
+                    record: '已存为工作记录',
+                    event: '已添加到本案日程',
+                  }[review.kind],
+                  schedule: review.schedule,
+                  id: review.kind + '-created-' + turn,
+                  body: review.body,
+                  due: review.due,
+                };
+            if (result.id) {
+              const ref = { id: result.id, caseId: fixtureCase.id };
+              const schedule = review.schedule;
+              if (review.kind === 'event' && schedule)
+                setCalendarEvents((rows) => [
+                  ...rows,
+                  { ...ref, ...schedule, title: review.body, notes: '' },
+                ]);
+              if (review.kind === 'task')
+                setTasks((rows) => [
+                  ...rows,
+                  { ...ref, title: review.body, dueDate: review.due, completed: false },
+                ]);
+              if (review.kind === 'record')
+                setRecords((rows) => [
+                  ...rows,
+                  { ...ref, body: review.body, createdAt: '2026-12-16' },
+                ]);
+            }
+            savedTurns[turn] = {
+              ...original,
+              receipts: {
+                ...original.receipts,
+                [review.kind]: result.label,
+                [review.kind + '_receipt']: JSON.stringify(result),
+              },
+            };
+            return result as never;
+          }
           if (name === 'save_word_document') {
             const data = args as { expected: string; content: string };
             if (data.expected !== Reflect.get(window, 'wordSnapshot').digest)

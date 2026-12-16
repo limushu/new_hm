@@ -3,7 +3,7 @@ use crate::{Error, Result, Store};
 use quick_xml::{events::Event, Reader};
 use std::io::{Cursor, Read, Seek};
 
-const MAX_FILE: u64 = 8 * 1024 * 1024;
+pub const INLINE_BINARY_BYTES: u64 = 8 * 1024 * 1024;
 fn invalid() -> Error {
     Error::Validation("research_attachment_invalid".into())
 }
@@ -12,6 +12,17 @@ fn too_large() -> Error {
 }
 
 impl Store {
+    /// Extract the main story only. Binary Word is a read-only input.
+    pub fn legacy_word_text(bytes: &[u8]) -> Result<String> {
+        super::legacy_word::body(bytes)
+    }
+
+    /// Selecting a long document does not give a model the entire container.
+    /// Only the main XML story is inflated, with an independent expansion cap.
+    pub fn word_reference_text(file: std::fs::File) -> Result<String> {
+        word_xml(file, MAX_WORD_BYTES as usize)
+    }
+
     pub fn word_review_text(bytes: &[u8]) -> Result<String> {
         read_word_body(Cursor::new(bytes))
     }
@@ -82,18 +93,28 @@ impl Store {
             ));
         }
         let f = std::fs::File::open(self.material_path(id)?)?;
+        if ext == "doc" {
+            let mut bytes = Vec::new();
+            f.take(super::legacy_word::MAX_CONTAINER + 1)
+                .read_to_end(&mut bytes)?;
+            return Ok((
+                item.name,
+                "text/plain",
+                Self::legacy_word_text(&bytes)?.into_bytes(),
+            ));
+        }
         if ext == "docx" {
             if f.metadata()?.len() > MAX_WORD_BYTES {
                 return Err(Error::Validation("word_review_file_large".into()));
             }
             return Ok((item.name, "text/plain", read_word_body(f)?.into_bytes()));
         }
-        if f.metadata()?.len() > MAX_FILE {
+        if f.metadata()?.len() > INLINE_BINARY_BYTES {
             return Err(too_large());
         }
         let mut bytes = Vec::new();
-        f.take(MAX_FILE + 1).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > MAX_FILE {
+        f.take(INLINE_BINARY_BYTES + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > INLINE_BINARY_BYTES {
             return Err(too_large());
         }
         let mime = match ext.as_str() {
@@ -110,6 +131,10 @@ impl Store {
 }
 
 fn read_word_body(source: impl Read + Seek) -> Result<String> {
+    word_xml(source, 2 * 1024 * 1024)
+}
+
+fn word_xml(source: impl Read + Seek, text_limit: usize) -> Result<String> {
     let mut archive = zip::ZipArchive::new(source).map_err(|_| invalid())?;
     let document = archive
         .by_name("word/document.xml")
@@ -125,10 +150,10 @@ fn read_word_body(source: impl Read + Seek) -> Result<String> {
     if xml.len() as u64 > MAX_WORD_BYTES {
         return Err(Error::Validation("word_review_xml_large".into()));
     }
-    word_body(&xml)
+    word_body(&xml, text_limit)
 }
 
-fn word_body(xml: &str) -> Result<String> {
+fn word_body(xml: &str, text_limit: usize) -> Result<String> {
     let mut r = Reader::from_str(xml);
     let mut body = String::new();
     let mut in_text = false;
@@ -157,7 +182,7 @@ fn word_body(xml: &str) -> Result<String> {
             Event::Eof => break,
             _ => {}
         }
-        if body.len() > 2 * 1024 * 1024 {
+        if body.len() > text_limit {
             return Err(Error::Validation("word_review_text_large".into()));
         }
     }

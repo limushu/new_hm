@@ -418,6 +418,17 @@
 .ca-draft > div {
   justify-content: flex-end;
 }
+.ca-draft > .ca-schedule-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(142px, 100%), 1fr));
+  gap: 10px;
+}
+.ca-schedule-fields label {
+  min-width: 0;
+}
+.ca-draft [role='alert'] {
+  color: var(--danger);
+}
 .ca-chips {
   display: flex;
   flex-wrap: wrap;
@@ -964,6 +975,10 @@
   border-radius: 13px;
   box-shadow: var(--sheet-shadow);
   text-align: left;
+}
+/* Give the picker the available height even in a short embedded case. */
+.ca-empty .ca-chat-column:has(.ca-picker)::after {
+  flex: 0;
 }
 .ca-empty:has(.ca-picker) .ca-scroll {
   min-height: 0;

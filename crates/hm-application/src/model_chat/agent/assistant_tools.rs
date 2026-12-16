@@ -94,6 +94,7 @@ impl Run {
             return Err(err("agent_message_size"));
         }
         let step = Step {
+            work: None,
             skill: None,
             label: "准备微信消息".into(),
             detail: "收件人：本人微信".into(),
