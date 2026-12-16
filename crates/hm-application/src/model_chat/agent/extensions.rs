@@ -169,6 +169,7 @@ pub(in crate::model_chat) enum Proposal {
         target: String,
     },
     Draft(Box<Step>),
+    Compare(super::evidence::Request),
     Ask(super::clarification::QuestionSpec),
     Progress(super::progress::WorkPlan),
 }
@@ -338,7 +339,7 @@ impl Registry {
         let policy = cap.policy();
         if !matches!(
             (policy.effect, &plan),
-            (Effect::Propose, Proposal::Draft(_))
+            (Effect::Propose, Proposal::Draft(_) | Proposal::Compare(_))
                 | (Effect::Read, Proposal::Prepare { .. })
                 | (Effect::Ask, Proposal::Ask(_))
                 | (Effect::Progress, Proposal::Progress(_))

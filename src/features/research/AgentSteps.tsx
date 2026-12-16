@@ -14,7 +14,7 @@ import {
 } from '../../services/modelChat';
 import { errorMessage } from '../../services/errors';
 
-function PassageLink({
+export function PassageLink({
   address,
   step,
   openMaterial,

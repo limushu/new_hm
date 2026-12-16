@@ -110,6 +110,7 @@ fn label(kind: Kind, name: &str) -> String {
             | "case.page"
             | "case.timeline"
             | "case.parties"
+            | "case.evidence.compare"
             | "case.tasks"
             | "case.record.draft"
             | "case.task.draft"

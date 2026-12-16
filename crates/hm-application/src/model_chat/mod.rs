@@ -116,6 +116,7 @@ impl ModelChat {
         let mut s = Self::default();
         skills::register(&mut s.extensions);
         case_work::register(&mut s.extensions);
+        s.extensions.install(agent::evidence::Compare);
         s.extensions.install(agent::clarification::AskUser);
         s.extensions.install(agent::progress::UpdatePlan);
         s.extensions.install(history_search::FindHistory);

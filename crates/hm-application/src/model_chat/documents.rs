@@ -346,6 +346,9 @@ impl ModelChat {
                 body.push_str("\n### 案卷查阅记录\n");
                 for step in &t.steps {
                     body.push_str(&format!("\n- {} · {}", step.label, step.detail));
+                    if let Some(comparison) = &step.comparison {
+                        body.push_str(&format!("\n  {}\n", comparison.note.replace('\n', "\n  ")));
+                    }
                     if let Some(source) = &step.source {
                         body.push_str(&format!("\n  > {}", source.quote.replace('\n', "\n  > ")));
                     }

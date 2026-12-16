@@ -14,7 +14,7 @@ import {
 import './case-notes.css';
 
 export type NoteStart =
-  | TurnAddress
+  | (TurnAddress & { suggestion?: string })
   | { version: string }
   | { excerpt: RecallExcerpt }
   | { query: string };
@@ -73,8 +73,8 @@ export default function CaseNotes({
   const { id, profile } = service;
   const needle = query.trim();
   const list = view.kind === 'list';
-  function edit(row: CaseNote) {
-    setText(row.text ?? (Array.from(row.answer).length <= 400 ? row.answer : ''));
+  function edit(row: CaseNote, suggestion?: string) {
+    setText(row.text ?? suggestion ?? (Array.from(row.answer).length <= 400 ? row.answer : ''));
     setView({ kind: 'edit', row });
   }
   useEffect(() => {
@@ -87,7 +87,7 @@ export default function CaseNotes({
         ? { action: 'trace', version: initial.version }
         : 'excerpt' in initial
           ? { action: 'source', session: initial.excerpt.session, turn: initial.excerpt.turn }
-          : { action: 'source', ...initial }
+          : { action: 'source', session: initial.session, turn: initial.turn }
       : needle
         ? { action: 'search', query: needle }
         : { action: 'list' };
@@ -112,7 +112,7 @@ export default function CaseNotes({
                 )
                   throw Error('这段原话已变化，请重新搜索。');
                 setView({ kind: 'source', row });
-              } else edit(data[0]);
+              } else edit(data[0], initial.suggestion);
             } else setRows(data);
           })
           .catch((e) => {

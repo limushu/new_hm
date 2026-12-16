@@ -7,6 +7,107 @@ import { expect } from '@playwright/test';
 const cancelQuestion = '请让我选择核对资料的范围，取消后继续说明下一步。';
 const question = '请在我选择的文件夹里核对送货凭证的签收情况。';
 const answer = '原文明确记载本批尚未签收。';
+const issue = '跨来源核查案款。更正，其中3万元属于另案，不能当成还款。';
+export function evidenceReply(last) {
+  if (last.endsWith(issue)) return JSON.stringify({ tool: 'materials', query: '范围清单' });
+  if (!last.includes(issue)) return;
+  const call = (name, input) => JSON.stringify({ tool: 'extension', name, input });
+  if (last.includes('本案范围暂计 150000.00 元'))
+    return '现有材料存在归属冲突。按当事人更正暂列本案 15 万元，另案 3 万元，收付记录仍需要核实。';
+  if (last.includes('证据编号 E4') && last.includes('对方称全部款项归入本案'))
+    return call('case.evidence.compare', {
+      issue: '18 万元能否全部计入本案',
+      lines: [
+        { reference: 'E2', relation: 'supports', reason: '银行清单可以核对合计，未按案号拆分。' },
+        { reference: 'E4', relation: 'conflicts', reason: '对方归属说法与最新陈述有出入。' },
+      ],
+      gap: '补充另案案号、票据和逐笔回单',
+      allocation: {
+        total: { reference: 'E2', literal: '18万元' },
+        outside: { reference: 'U', literal: '3万元' },
+      },
+    });
+  const file = last.match(/(R[a-f0-9]{12}) · 说明函.txt/i)?.[1];
+  if (file) return call('source.directory', { reference: file, offset: 0 });
+  if (last.includes('证据编号 E2') && last.includes('汇总金额18万元'))
+    return call('source.directory', { query: '' });
+  if (last.includes('M1  范围清单.md'))
+    return JSON.stringify({ tool: 'read', material: 'M1', offset: 0 });
+  return '不能核实来源。';
+}
+export async function verifyEvidence({ chat, id, root, exe, pid, prompts, invoke }) {
+  const file = await invoke('create_text_document', {
+    target: { caseId: id },
+    name: '范围清单.md',
+    body: '银行回单汇总金额18万元，未注明案号。',
+  });
+  const folder = join(root, 'proof-files');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, '说明函.txt'), '对方称全部款项归入本案。尚未提供逐笔清单。');
+  writeFileSync(join(folder, '私密旁证.txt'), '未允许引用的旁证');
+  const before = prompts.length;
+  await chat.getByRole('button', { name: '允许智能体查阅本案材料' }).click();
+  await chat.page().getByRole('button', { name: '仅允许下一次提问' }).click();
+  const input = chat.locator('textarea[aria-autocomplete="list"]');
+  await input.fill(issue);
+  await chat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  const pick = chat.getByRole('button', { name: '允许并预览' });
+  await expect(pick)
+    .toBeVisible({ timeout: 12000 })
+    .catch(async (error) => {
+      throw new Error(
+        String(error) +
+          ' ' +
+          (await chat
+            .locator('.ca-answer')
+            .last()
+            .textContent({ timeout: 750 })
+            .catch(() => '')) +
+          ' ' +
+          prompts
+            .slice(before)
+            .map((row) => row.at(-1).content.slice(-180))
+            .join(' / '),
+      );
+    });
+  await pick.click();
+  await chooseFolder(folder, pid, exe, false);
+  const form = chat.locator('.ca-turn-choice');
+  await expect(form).toContainText('说明函.txt', { timeout: 12000 });
+  if (await form.getByRole('searchbox').count()) await form.getByRole('searchbox').fill('说明函');
+  await form.locator('.ca-share-row').filter({ hasText: '说明函' }).click();
+  await form.getByLabel(/本轮允许模型/).check();
+  await form.getByRole('button', { name: '允许阅读所选文件' }).click();
+  const card = chat.getByRole('region', { name: '证据对照' });
+  await expect(card).toContainText('150000.00 元', { timeout: 13000 });
+  await expect(card).toContainText('尚未提供逐笔清单');
+  await expect(card).toContainText('未注明案号');
+  await expect(card).toContainText('按用户陈述');
+  await card.getByRole('button', { name: '核对本案原件' }).click();
+  await expect(card.getByRole('region', { name: '核对原文' })).toContainText('汇总金额18万元');
+  assert.equal(
+    await invoke('read_text_document', { id: file }),
+    '银行回单汇总金额18万元，未注明案号。',
+  );
+  assert(!JSON.stringify(prompts.slice(before)).includes('私密旁证'));
+  assert(!JSON.stringify(prompts.slice(before)).includes('proof-files'));
+  const stored = (await invoke('model_history_list'))[0];
+  const rows = await invoke('model_history_open', { id: stored.id });
+  const steps = rows.at(-1).steps;
+  assert.equal(steps[1].source.id, file);
+  assert.equal(steps[3].source.origin, 'source.directory');
+  assert.equal(steps[4].comparison.scope.result, '150000.00 元');
+  await input.fill('本轮核对后保留的草稿');
+  await card.getByRole('button', { name: '整理为本案要点' }).click();
+  const notes = chat.page().getByRole('dialog', { name: '本案要点' });
+  await expect(notes.getByRole('textbox')).toHaveValue(/未据此认定还款/);
+  await notes.getByRole('button', { name: '取消' }).click();
+  await expect(input).toHaveValue('本轮核对后保留的草稿');
+  await input.fill('');
+  console.log(
+    'PASS: case material and one approved Windows directory excerpt, versioned evidence, 18 minus 3 allocation without implying repayment, source check and note preview.',
+  );
+}
 export function directoryReply(last) {
   const call = (input) => JSON.stringify({ tool: 'extension', name: 'source.directory', input });
   if (last.endsWith(cancelQuestion) || last.endsWith(question)) return call({ query: '' });
@@ -34,33 +135,7 @@ export async function verifyDirectory(chat, freshPrompt, root, exe, pid, prompts
     );
     await chat.getByRole('button', { name: '发送给自定义模型服务' }).click();
     await chat.getByRole('button', { name: '允许并预览' }).click();
-    const picker = spawn(
-      'pwsh',
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-STA',
-        '-File',
-        resolve('tests/native/pick-skill.ps1'),
-        '-TaskPid',
-        String(pid),
-        '-ExpectedExecutable',
-        exe,
-        '-Title',
-        '选择本次只读检索的文件夹',
-        '-File',
-        folder,
-        ...(cancel ? ['-Cancel'] : []),
-      ],
-      { windowsHide: true, timeout: 23000 },
-    );
-    let errors = '';
-    picker.stderr.on('data', (c) => (errors = (errors + c).slice(-500)));
-    const code = await new Promise((done, fail) => {
-      picker.on('error', fail);
-      picker.on('close', done);
-    });
-    assert.equal(code, 0, errors);
+    await chooseFolder(folder, pid, exe, cancel);
   }
   await choose(true);
   await expect(chat.locator('.ca-answer').last()).toContainText('仍可另选资料');
@@ -115,4 +190,34 @@ export async function verifyDirectory(chat, freshPrompt, root, exe, pid, prompts
   console.log(
     'PASS: Windows canceled and reopened the folder picker, searched 62 entries, shared one file, verified negative wording and retained the local scope only on this device.',
   );
+}
+
+async function chooseFolder(folder, pid, exe, cancel) {
+  const picker = spawn(
+    'pwsh',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-STA',
+      '-File',
+      resolve('tests/native/pick-skill.ps1'),
+      '-TaskPid',
+      String(pid),
+      '-ExpectedExecutable',
+      exe,
+      '-Title',
+      '选择本次只读检索的文件夹',
+      '-File',
+      folder,
+      ...(cancel ? ['-Cancel'] : []),
+    ],
+    { windowsHide: true, timeout: 23000 },
+  );
+  let errors = '';
+  picker.stderr.on('data', (c) => (errors = (errors + c).slice(-500)));
+  const code = await new Promise((done, fail) => {
+    picker.on('error', fail);
+    picker.on('close', done);
+  });
+  assert.equal(code, 0, errors);
 }

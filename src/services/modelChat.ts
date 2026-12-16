@@ -271,7 +271,22 @@ export type WorkPlan = {
   }[];
 };
 export type SkillUse = { base: SkillBase; version: number; via: 'selected' | 'approved' };
+type EvidenceAmount = { reference: string; literal: string };
+export type EvidenceComparison = {
+  issue: string;
+  gap: string;
+  note: string;
+  lines: { reference: string; relation: 'supports' | 'conflicts' | 'unclear'; reason: string }[];
+  scope?: {
+    total: EvidenceAmount;
+    outside: EvidenceAmount;
+    result: string;
+    basis: string;
+    reported: boolean;
+  } | null;
+};
 export type AgentStep = {
+  comparison?: EvidenceComparison;
   selection?: { target: string; names: string[]; body: boolean };
   direction?: string;
   goal?: SessionGoal;

@@ -7,6 +7,7 @@ pub(super) use assistant_tools::{register_context, wechat_guidance, TOOL_QUESTIO
 pub(super) mod capabilities;
 pub(super) mod clarification;
 mod directions;
+pub mod evidence;
 mod execution;
 pub(super) mod extensions;
 pub mod goal;
@@ -103,6 +104,8 @@ pub struct SelectionRecord {
 }
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 pub struct Step {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comparison: Option<evidence::Comparison>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<super::profile::Effective>,
     /// Local only. Never send as part of the tool response or exported summary.
@@ -893,6 +896,45 @@ impl TurnRunner<'_> {
                         (self.events)(Event::Submitted(job.view.conversation_id.clone()))?;
                         continue;
                     }
+                    permissions::Plan::Compare(request) => {
+                        let (observation, status) = match run.reconcile(request, &job.view.text) {
+                            Ok(observation) => (observation, Measured::Complete),
+                            Err(_) => {
+                                let mut rejected=Observation::notice("证据对照未通过","只使用本轮至少两份不同正文的 E 编号和完整金额。另案归属必须有明确原话，有歧义请去掉 allocation 并向用户核实。不可把另案归属视作还款。");
+                                rejected
+                                    .step
+                                    .record(evidence::NAME, goal::State::Blocked, None);
+                                (rejected, Measured::Blocked)
+                            }
+                        };
+                        self.trace
+                            .tool(evidence::NAME, tool_start, status, Access::Review);
+                        run.calls.push(tool.clone());
+                        let step = run.accept_observation(
+                            serde_json::to_string(tool)
+                                .map_err(|_| err("research_protocol_invalid"))?,
+                            observation,
+                            out.cursor,
+                            &job.view.text,
+                        )?;
+                        if let Some(context) = job.contexts.last_mut() {
+                            context.action = Some(format!(
+                                "{}@1:{}",
+                                evidence::NAME,
+                                if step.comparison.is_some() {
+                                    "observed"
+                                } else {
+                                    "blocked"
+                                }
+                            ))
+                        }
+                        job.checkpoint.clear();
+                        job.view.interaction = None;
+                        self.chat.record_job(self.thread, job, self.durable)?;
+                        (self.events)(Event::Step(Box::new(step)))?;
+                        (self.events)(Event::Submitted(job.view.conversation_id.clone()))?;
+                        continue;
+                    }
                     permissions::Plan::RepeatedQuestion => {
                         let step = run.accept_observation(
                             serde_json::to_string(tool).map_err(|_| err("research_protocol_invalid"))?,
@@ -1326,6 +1368,23 @@ impl Run {
             };
             let row = &self.materials[n - 1];
             data.push_str(&format!("\nM{n}  {}", row.name));
+        }
+        if let Some(source) = observation
+            .step
+            .source
+            .as_ref()
+            .filter(|s| !s.version.is_empty() && !s.quote.is_empty() && data.contains(&s.quote))
+        {
+            if self
+                .preview_offers()
+                .is_some_and(|offers| offers.offered(evidence::NAME))
+            {
+                data.push_str(&format!(
+                    "\n证据编号 E{}，本轮可对照的原文为「{}」。",
+                    self.steps.len() + 1,
+                    source.quote
+                ));
+            }
         }
         self.steps.push(observation.step.clone());
         self.past.push(Past {

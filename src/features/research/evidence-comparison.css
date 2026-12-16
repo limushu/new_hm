@@ -1,0 +1,84 @@
+.ca-evidence {
+  margin: 12px 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text);
+}
+.ca-evidence-title,
+.ca-evidence-tail,
+.ca-evidence button {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+}
+.ca-evidence-title svg {
+  color: var(--accent-text);
+  flex: none;
+}
+.ca-evidence small {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.ca-evidence-item {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  margin-top: 10px;
+}
+.ca-evidence-item > strong {
+  margin-right: 10px;
+  color: var(--accent-text);
+}
+.ca-evidence-item > strong[data-relation='conflicts'] {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--accent-text);
+  text-underline-offset: 4px;
+}
+.ca-evidence-item blockquote {
+  border-left: 2px solid var(--line);
+  padding: 1px 10px;
+  margin: 6px 0;
+  white-space: pre-wrap;
+}
+.ca-evidence button {
+  min-height: 36px;
+  border: none;
+  background: transparent;
+  color: var(--accent-text);
+  border-radius: 7px;
+  padding: 4px 6px;
+  font-size: 13px;
+}
+.ca-evidence button:hover {
+  background: var(--hover);
+}
+.ca-evidence-amount {
+  display: grid;
+  gap: 3px;
+  margin-top: 8px;
+  padding: 9px 12px;
+  background: var(--wash);
+  border-radius: 8px;
+}
+.ca-evidence-amount strong {
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+}
+.ca-evidence-tail {
+  margin-top: 10px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+@media (pointer: coarse) {
+  .ca-evidence button {
+    min-height: 42px;
+  }
+}

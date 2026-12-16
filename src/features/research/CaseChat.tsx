@@ -90,6 +90,7 @@ import ResourceLibrary, { ResourceAction } from './ResourceLibrary';
 import SkillLibrary from './SkillLibrary';
 import ToolPermissions from './ToolPermissions';
 import AgentSettings from './AgentSettings';
+import EvidenceComparisonCard from './EvidenceComparisonCard';
 import ChatHistory from './ChatHistory';
 import CaseWorkspaceNav from './CaseWorkspaceNav';
 import AgentSteps from './AgentSteps';
@@ -1279,6 +1280,34 @@ export default function CaseChat({
                           <AssistantAnswer text={t.answer} />
                         )}
                       </div>
+                      {work &&
+                        chat.handle &&
+                        storedTurn(t) &&
+                        t.steps?.map(
+                          (step, idx) =>
+                            step.comparison && (
+                              <EvidenceComparisonCard
+                                key={idx}
+                                comparison={step.comparison}
+                                superseded={
+                                  !!t.steps
+                                    ?.slice(idx + 1)
+                                    .some((next) => next.direction || next.comparison)
+                                }
+                                steps={t.steps!}
+                                openMaterial={openMaterial}
+                                address={{ caseId, session: chat.handle!, turn: turnNumber(i) }}
+                                note={(suggestion) =>
+                                  setNotePanel({
+                                    session: chat.handle!,
+                                    turn: turnNumber(i),
+                                    suggestion,
+                                  })
+                                }
+                                disabled={a.busy || editing || !!pending || t.state !== 'complete'}
+                              />
+                            ),
+                        )}
                       <WorkPlan
                         plan={t.steps?.filter((step) => step.plan).at(-1)?.plan}
                         disabled={skillLocked || !!reasking || planOnly}

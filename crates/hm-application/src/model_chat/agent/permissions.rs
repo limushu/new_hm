@@ -174,6 +174,7 @@ pub(super) enum Plan {
     Skipped(&'static str),
     Request,
     Draft(Box<Step>),
+    Compare(super::evidence::Request),
     Ask,
     RepeatedQuestion,
     Progress(super::progress::WorkPlan),
@@ -275,6 +276,7 @@ impl Run {
                         "同一次查阅已经完成。请直接使用上一步的结果继续，不要再次发起相同请求。",
                     ))
                 }
+                Proposal::Compare(request) => return Ok(Plan::Compare(request)),
                 Proposal::Ask(question) => {
                     self.clarification =
                         Some(super::clarification::Pending::new(tool.clone(), question));
@@ -690,7 +692,10 @@ impl Job {
                         && req.view.purpose.as_ref() == Some(&purpose)
                         && target == req.view.target
                 }
-                Proposal::Draft(_) | Proposal::Ask(_) | Proposal::Progress(_) => false,
+                Proposal::Draft(_)
+                | Proposal::Ask(_)
+                | Proposal::Compare(_)
+                | Proposal::Progress(_) => false,
             };
             if title != req.view.operation || !matches {
                 return Err(err("agent_lease_changed"));
