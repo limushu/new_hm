@@ -4,7 +4,17 @@ for (const width of [320, 1366]) {
   test('本机检索按范围筛选、翻页并保留真实选择 · ' + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 768 });
     await page.goto('/tests/ui/fixtures/research.html?newUser');
-    await page.evaluate(() => Reflect.set(window, 'stagedScenario', 'large'));
+    await page.evaluate((dark) => {
+      Reflect.set(window, 'stagedScenario', 'large');
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      const native = Reflect.get(window, '__TAURI_INTERNALS__');
+      const invoke = native.invoke;
+      native.invoke = async (name: string, args: { address: { row: number } }) => {
+        if (name !== 'model_directory_photo') return invoke(name, args);
+        if (args.address.row === 53) throw { code: 'agent_source_changed' };
+        return (await fetch('/src-tauri/icons/128x128.png')).arrayBuffer();
+      };
+    }, width === 320);
     await page.getByRole('button', { name: '案件助手', exact: true }).click();
     const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
     if (width === 320) {
@@ -35,7 +45,25 @@ for (const width of [320, 1366]) {
     await card.getByLabel('提供第 26 项', { exact: true }).check();
     await filter.selectOption('names');
     await expect(card).toContainText('现场51.jpg');
-    await card.getByLabel('提供第 51 项', { exact: true }).check();
+    await filter.selectOption('photo');
+    await card.getByRole('button', { name: '本机看图 · 第 51 项' }).click();
+    const photo = page.getByRole('dialog', { name: '本机看图' });
+    await expect(photo).toContainText('128 × 128');
+    await photo.getByRole('button', { name: '勾选名称' }).click();
+    await photo.getByRole('button', { name: '下一张' }).click();
+    await expect(photo).toContainText('字节相同');
+    expect(
+      await photo.evaluate((el) =>
+        [el, ...el.querySelectorAll('.dialog-body,.photo-nav,.photo-stage')].every(
+          (n) => n.scrollWidth <= n.clientWidth + 1,
+        ),
+      ),
+    ).toBe(true);
+    await photo.getByRole('button', { name: '下一张' }).click();
+    await expect(photo.getByRole('alert')).toContainText('文件已变化');
+    await photo.getByRole('button', { name: '关闭' }).click();
+    await expect(filter).toHaveValue('photo');
+    await expect(card.getByLabel('提供第 51 项', { exact: true })).toBeChecked();
     await filter.selectOption('readable');
     const search = card.getByRole('searchbox');
     await search.fill('回执49');

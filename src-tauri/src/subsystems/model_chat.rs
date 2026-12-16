@@ -103,6 +103,20 @@ pub fn model_workspace(
     )
 }
 #[tauri::command(async)]
+pub fn model_directory_photo(
+    window: WebviewWindow,
+    case_id: String,
+    address: sources::photos::Address,
+) -> DriverResult<tauri::ipc::Response> {
+    let owner = skill_owner(&window, &case_id)?;
+    let bytes = window
+        .state::<ModelChat>()
+        .directory_photo(&owner, &case_id, address)?;
+    verify_owner(&window, &case_id, &owner)?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command(async)]
 pub fn model_result_page(
     window: WebviewWindow,
     case_id: String,

@@ -17,6 +17,8 @@ use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 use uuid::Uuid;
 
+mod photos;
+
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub(super) struct Access {
     #[serde(default)]
@@ -143,6 +145,12 @@ impl Request {
         if preview.disclosure == Some(Disclosure::Names) {
             self.view.name_selection = Some(NameSelection {
                 scope: preview.local_scope.clone(),
+                photos: preview
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, r)| r.locator["photo"].is_object().then_some(i + 1))
+                    .collect(),
                 max_items: sources::MAX_ROWS,
                 max_bytes: sources::SHARE_BYTES,
                 readable: preview

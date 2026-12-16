@@ -222,6 +222,11 @@ pub(in crate::model_chat) trait Capability: Send + Sync {
     ) -> DriverResult<Inspection> {
         Err(err("permission_denied"))
     }
+    /// A renderer may ask to view an existing local preview row. The model
+    /// has no operation for this path and never receives the bytes.
+    fn local_image(&self, _row: &Candidate) -> DriverResult<Vec<u8>> {
+        Err(err("permission_denied"))
+    }
     // The same pinned capability can validate a delayed disclosure and issue
     // private, turn-scoped references for subsequent tools.
     fn disclose(
@@ -339,6 +344,14 @@ impl Registry {
             .filter(|o| o.version == cap.policy().version)
             .ok_or_else(invalid)?;
         Ok((cap.as_ref(), offer))
+    }
+    pub(super) fn local_image(&self, name: &str, row: &Candidate) -> DriverResult<Vec<u8>> {
+        let cap = self
+            .0
+            .get(name)
+            .filter(|c| c.policy().effect == Effect::Read)
+            .ok_or_else(|| err("permission_denied"))?;
+        cap.local_image(row)
     }
     pub(super) fn propose(
         &self,

@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 pub mod crossref;
+pub mod photos;
 pub mod web;
 pub mod wikisource;
 
@@ -131,6 +132,12 @@ pub trait SourceDriver: Send + Sync {
         }
         self.search(query)
     }
+    fn supports_photo_preview(&self) -> bool {
+        false
+    }
+    fn photo(&self, _locator: &Value, _version: &str) -> DriverResult<Vec<u8>> {
+        Err(err("permission_denied"))
+    }
     fn allow_selected_reads(&self) -> bool {
         false
     }
@@ -193,6 +200,9 @@ fn resolve(offer: &Offer, id: &str) -> DriverResult<Reference> {
 }
 
 impl Capability for Source {
+    fn local_image(&self, row: &Candidate) -> DriverResult<Vec<u8>> {
+        photos::preview(&*self.0, row)
+    }
     fn public_search(&self) -> bool {
         self.0.public_search()
     }
@@ -348,6 +358,11 @@ impl Source {
                     locator: hit.locator,
                 })
                 .map_err(|_| err("agent_source_changed"))?
+            } else if private_preview
+                && self.0.supports_photo_preview()
+                && photos::supported(&hit.title)
+            {
+                json!({"photo":{"title":hit.title,"version":hit.version,"locator":hit.locator}})
             } else {
                 Value::Null
             };

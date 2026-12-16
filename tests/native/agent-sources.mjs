@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { expect } from '@playwright/test';
@@ -212,7 +212,12 @@ export function directoryReply(last) {
 export async function verifyDirectory(chat, freshPrompt, root, exe, pid, prompts) {
   const folder = join(root, 'proof-files');
   mkdirSync(folder);
-  for (let i = 0; i < 60; i++) writeFileSync(join(folder, '现场影像' + i + '.jpg'), '');
+  for (let i = 0; i < 57; i++) writeFileSync(join(folder, '现场影像' + i + '.jpg'), '');
+  const pictures = join(folder, '验收资料', '现场', '记录', '原片');
+  mkdirSync(pictures, { recursive: true });
+  const image = readFileSync(resolve('src-tauri/icons/128x128.png'));
+  const named = (i) => join(pictures, '核对照片' + i + '.png');
+  for (let i = 1; i <= 3; i++) writeFileSync(named(i), image);
   writeFileSync(
     join(folder, '送货凭证.txt'),
     '核实各批次。'.repeat(800) + '本批尚未签收。末段已核对',
@@ -233,6 +238,33 @@ export async function verifyDirectory(chat, freshPrompt, root, exe, pid, prompts
   const form = chat.locator('.ca-turn-choice');
   await expect(form).toContainText(folder, { timeout: 12000 });
   await expect(form).toContainText('列出 62 项');
+  const beforeImage = prompts.length;
+  await form.getByLabel('筛选范围').selectOption('photo');
+  await form.getByRole('searchbox').fill('核对照片');
+  await expect(form.getByRole('button', { name: /本机看图/ })).toHaveCount(3);
+  await form
+    .getByRole('button', { name: /本机看图/ })
+    .first()
+    .click();
+  const dialogImage = chat.page().getByRole('dialog', { name: '本机看图' });
+  await expect(dialogImage).toContainText('128 × 128');
+  await dialogImage.locator('summary').click();
+  await expect(dialogImage).toContainText(named(1));
+  await dialogImage.getByRole('button', { name: '原始大小' }).click();
+  await dialogImage.getByRole('button', { name: '下一张' }).click();
+  await expect(dialogImage).toContainText('字节相同');
+  await dialogImage.getByRole('button', { name: '勾选名称' }).click();
+  if (process.env.ANJIAN_VERIFY_SCREENSHOTS === '1')
+    await chat.page().screenshot({ path: resolve('.local/agent-photo.png') });
+  await dialogImage.getByRole('button', { name: '取消勾选名称' }).click();
+  writeFileSync(named(3), 'fixture changed');
+  await dialogImage.getByRole('button', { name: '下一张' }).click();
+  await expect(dialogImage.getByRole('alert')).toContainText('文件已变化');
+  await dialogImage.getByRole('button', { name: '关闭' }).click();
+  await expect(form.getByRole('searchbox')).toHaveValue('核对照片');
+  assert.deepEqual(readFileSync(named(1)), image);
+  assert.equal(prompts.length, beforeImage);
+  await form.getByLabel('筛选范围').selectOption('all');
   await form.getByRole('searchbox').fill('送货凭证');
   await form.locator('.ca-share-row').filter({ hasText: '送货凭证' }).click();
   await form.getByLabel(/本轮允许模型/).check();
@@ -247,8 +279,18 @@ export async function verifyDirectory(chat, freshPrompt, root, exe, pid, prompts
   await expect(record).toContainText('送货凭证.txt');
   assert.equal(prompts.length, initial + 5);
   const sent = JSON.stringify(prompts.slice(initial));
-  for (const secret of ['proof-files', '无关会谈', '现场影像', '不得提供此会谈'])
+  for (const secret of [
+    'proof-files',
+    '无关会谈',
+    '现场影像',
+    '不得提供此会谈',
+    '核对照片',
+    'iVBORw0K',
+  ])
     assert(!sent.includes(secret), secret);
+  console.log(
+    'PASS: local deep photo preview decodes actual PNG, preserves the filter, matches duplicate bytes, rejects replacement and discloses no image or unselected name.',
+  );
   const follow = chat.getByLabel('继续追问');
   for (const task of ['整理已核对内容', '只列待确认事项']) {
     await follow.fill(task);

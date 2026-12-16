@@ -35,6 +35,16 @@ pub(super) fn script(id: &str, text: &str) -> Option<String> {
 }
 struct TestDriver(Arc<AtomicUsize>, &'static str);
 impl SourceDriver for TestDriver {
+    fn supports_photo_preview(&self) -> bool {
+        self.allow_selected_reads()
+    }
+    fn photo(&self, locator: &Value, version: &str) -> DriverResult<Vec<u8>> {
+        assert_eq!(version, "1");
+        assert_eq!(locator["privatePicture"], 0);
+        Ok(vec![
+            0xff, 0xd8, 0xff, 0xc0, 0, 8, 8, 0, 1, 0, 1, 1, 0xff, 0xd9,
+        ])
+    }
     fn allow_selected_reads(&self) -> bool {
         self.1 == "source.secondary"
     }
@@ -61,7 +71,7 @@ impl SourceDriver for TestDriver {
             let mut hits: Vec<_> = (0..2600)
                 .map(|i| Hit {
                     title: format!("照片{i:04}.jpg"),
-                    locator: Value::Null,
+                    locator: json!({"privatePicture":i}),
                     version: "1".into(),
                     readable: false,
                 })
@@ -466,6 +476,25 @@ async fn large_private_preview_restarts_and_sends_only_selected_late_passage() {
     assert!(view.summary.as_deref().unwrap().contains("未覆盖全部"));
     assert_eq!(view.name_selection.as_ref().unwrap().readable.len(), 46);
     assert!(view.preview[45].contains("最后回执.txt"));
+    assert_eq!(view.name_selection.as_ref().unwrap().photos.len(), 2002);
+    assert!(!serde_json::to_string(view)
+        .unwrap()
+        .contains("privatePicture"));
+    let photo = |row| crate::model_chat::sources::photos::Address {
+        row,
+        session: names.conversation_id.clone().unwrap(),
+        choice: names.interaction.as_ref().unwrap().id.clone(),
+    };
+    let picture = make().directory_photo("actor", &case, photo(47)).unwrap();
+    assert_eq!(picture.last(), Some(&0xd9));
+    for row in [0, 1, 46, 2049] {
+        assert!(make().directory_photo("actor", &case, photo(row)).is_err());
+    }
+    let mut expired = photo(47);
+    expired.choice.push('x');
+    assert!(make().directory_photo("actor", &case, expired).is_err());
+    assert!(make().directory_photo("someone", &case, photo(47)).is_err());
+    assert!(make().directory_photo("actor", "other", photo(47)).is_err());
     let choose = |s: &[usize]| resume(&app, &case, &id, &names, s);
     for invalid in [
         (47..80).collect::<Vec<_>>(),
@@ -477,6 +506,7 @@ async fn large_private_preview_restarts_and_sends_only_selected_late_passage() {
     assert_eq!(driver.seen.lock().unwrap().len(), 1);
     let done = make().send(choose(&[46, 2049]), &sink).await.unwrap();
     assert_eq!(done.state, Finish::Complete);
+    assert!(make().directory_photo("actor", &case, photo(47)).is_err());
     assert_eq!(count.load(Ordering::SeqCst), 2);
     let evidence = done.steps[1].source.as_ref().unwrap();
     assert_eq!(evidence.quote, "本单尚未签收。");

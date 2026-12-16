@@ -2,10 +2,11 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowRight, Check, ChevronLeft, ShieldCheck } from 'lucide-react';
 import Button from '../../components/Button';
 import DisclosureList from './DisclosureList';
-import type { Decision, Interaction } from '../../services/modelChat';
+import type { Decision, Interaction, PictureList } from '../../services/modelChat';
 
 export default function TurnChoice({
   choice,
+  pictures,
   receiver,
   busy,
   submitting,
@@ -13,6 +14,7 @@ export default function TurnChoice({
   manage,
 }: {
   choice: Interaction;
+  pictures?: PictureList;
   receiver?: string;
   busy: boolean;
   submitting: boolean;
@@ -125,6 +127,7 @@ export default function TurnChoice({
               </small>
               <DisclosureList
                 permission={choice.permission}
+                pictures={pictures}
                 disabled={disabled}
                 selected={selected}
                 label={label}

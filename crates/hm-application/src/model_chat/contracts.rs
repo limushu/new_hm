@@ -170,6 +170,9 @@ pub struct NameSelection {
     pub max_bytes: usize,
     /// One-based row indices. Name-only hits cannot confer read access.
     pub readable: Vec<usize>,
+    /// A disjoint set. These rows can be inspected here but share only their names.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub photos: Vec<usize>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

@@ -265,7 +265,13 @@ export type Interaction = {
     purpose?: string;
     preview?: string[];
     selectedReads?: boolean;
-    nameSelection?: { scope?: string; maxItems: number; maxBytes: number; readable: number[] };
+    nameSelection?: {
+      scope?: string;
+      maxItems: number;
+      maxBytes: number;
+      readable: number[];
+      photos?: number[];
+    };
     disclosure?: 'names' | 'excerpts' | 'catalog';
     summary?: string;
     model?: string;
@@ -716,7 +722,10 @@ export type Passage = {
   quote: string;
   after: string;
 };
+export type PictureList = { caseId: string; session: string; choice: string };
 export const modelChat = {
+  directoryPhoto: ({ caseId, ...address }: PictureList, row: number) =>
+    nativeInvoke<ArrayBuffer>('model_directory_photo', { caseId, address: { ...address, row } }),
   maskCredentials: (text: string) =>
     nativeInvoke<string | null>('model_mask_credentials', { text }),
   control: (caseId: string, session: string, command: ControlCommand) =>

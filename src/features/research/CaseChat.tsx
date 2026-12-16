@@ -1981,6 +1981,11 @@ export default function CaseChat({
                         <TurnChoice
                           key={chat.interaction.id}
                           choice={chat.interaction}
+                          pictures={
+                            chat.handle
+                              ? { session: chat.handle, choice: chat.interaction.id, caseId }
+                              : undefined
+                          }
                           receiver={service.label}
                           manage={() => setPermissionPanel(true)}
                           busy={a.busy || status !== 'ready'}

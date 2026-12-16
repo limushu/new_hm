@@ -805,6 +805,7 @@ Object.assign(window, {
                         maxItems: 32,
                         maxBytes: 10000,
                         readable: Array.from({ length: 50 }, (_, i) => i + 1),
+                        photos: Array.from({ length: 78 }, (_, i) => i + 51),
                       }
                     : undefined,
                 summary: preview ? '列出 ' + preview.length + ' 项，未读取正文' : undefined,

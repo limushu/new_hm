@@ -1,0 +1,123 @@
+.ca-name-entry {
+  display: contents;
+}
+.ca-photo-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: stretch;
+  min-width: 0;
+}
+.case-assistant .ca-photo-entry > button,
+.ca-picture button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: center;
+  background: var(--surface-soft);
+  color: var(--accent-text);
+  padding: 5px 12px;
+  min-height: 38px;
+  font-size: 13px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+}
+.ca-picture button:disabled {
+  opacity: 0.5;
+}
+.ca-picture button:enabled:hover,
+.case-assistant .ca-photo-entry > button:enabled:hover {
+  border-color: var(--accent-text);
+}
+.workspace-dialog.photo-dialog {
+  width: min(900px, calc(100vw - 24px));
+}
+.ca-picture {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ca-picture p {
+  margin: 0;
+}
+.ca-picture .photo-nav,
+.ca-picture .photo-info {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ca-picture small,
+.ca-picture details,
+.photo-info,
+.photo-nav {
+  color: var(--muted);
+  font-size: 13px;
+}
+.ca-picture summary {
+  cursor: pointer;
+  min-height: 32px;
+  padding: 5px 0;
+  color: var(--accent-text);
+}
+.photo-path {
+  user-select: text;
+  cursor: text;
+}
+.photo-info span {
+  flex: 1;
+  min-width: 125px;
+}
+.photo-info p {
+  flex-basis: 100%;
+  color: var(--accent-text);
+}
+.ca-picture [role='alert'] {
+  color: var(--danger);
+}
+.ca-picture .photo-select {
+  margin-left: auto;
+}
+.ca-picture .photo-select[aria-pressed='true'] {
+  border-color: var(--accent-text);
+}
+.photo-stage {
+  min-height: 110px;
+  min-width: 0;
+  overflow: auto;
+  max-height: 48dvh;
+  border-radius: 9px;
+  background: var(--surface-soft);
+  display: grid;
+  place-items: safe center;
+}
+.photo-stage img {
+  display: block;
+  max-height: 48dvh;
+  max-width: 100%;
+  object-fit: contain;
+}
+.photo-stage.zoom img {
+  max-width: none;
+  max-height: none;
+}
+.photo-stage:has([role='status']) img {
+  visibility: hidden;
+  position: absolute;
+}
+@media (max-width: 480px) {
+  .photo-nav button {
+    min-height: 40px;
+    min-width: 40px;
+    padding: 5px 8px;
+  }
+  .ca-picture .photo-nav {
+    gap: 5px;
+  }
+}

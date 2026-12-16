@@ -260,6 +260,13 @@ fn walk_files(root: &Path, query: &str, stop: Option<&AtomicBool>) -> DriverResu
 }
 
 fn original_bytes(locator: &Value, revision: &str) -> DriverResult<(String, Vec<u8>)> {
+    pinned_bytes(locator, revision, Kind::Document)
+}
+enum Kind {
+    Document,
+    Photo,
+}
+fn pinned_bytes(locator: &Value, revision: &str, kind: Kind) -> DriverResult<(String, Vec<u8>)> {
     let root = Path::new(locator["root"].as_str().ok_or_else(changed)?);
     let relative = Path::new(locator["relative"].as_str().ok_or_else(changed)?);
     let mut guards = local_root(root)?;
@@ -279,9 +286,18 @@ fn original_bytes(locator: &Value, revision: &str) -> DriverResult<(String, Vec<
         }
     }
     let ext = extension(&path);
-    if !resources::supported(&ext) || path == root {
+    if path == root {
         return Err(denied());
     }
+    let (max, error) = match kind {
+        Kind::Document if resources::supported(&ext) => {
+            (sources::EXTRACTION_BYTES, "agent_source_budget")
+        }
+        Kind::Photo if matches!(ext.as_str(), "png" | "jpg" | "jpeg") => {
+            (sources::photos::MAX_IMAGE as u64, "agent_image_too_large")
+        }
+        _ => return Err(denied()),
+    };
     let file = OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ)
@@ -298,11 +314,11 @@ fn original_bytes(locator: &Value, revision: &str) -> DriverResult<(String, Vec<
     if version(&md) != revision {
         return Err(changed());
     }
-    if md.len() > sources::EXTRACTION_BYTES {
-        return Err(DriverError::invalid_state("agent_source_budget"));
+    if md.len() > max {
+        return Err(DriverError::invalid_state(error));
     }
     let mut bytes = Vec::new();
-    file.take(sources::EXTRACTION_BYTES + 1)
+    file.take(max + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| changed())?;
     if bytes.len() as u64 != md.len() {
@@ -427,6 +443,12 @@ impl ResourceDriver for LocalSource {
     }
 }
 impl SourceDriver for LocalSource {
+    fn supports_photo_preview(&self) -> bool {
+        true
+    }
+    fn photo(&self, locator: &Value, version: &str) -> DriverResult<Vec<u8>> {
+        pinned_bytes(locator, version, Kind::Photo).map(|(_, bytes)| bytes)
+    }
     fn location(&self, question: &str) -> Option<String> {
         destination(question)
     }
@@ -443,7 +465,7 @@ impl SourceDriver for LocalSource {
         Description {
             id: "source.directory",
             name: "检索本机目录",
-            guidance: "案笺识别用户指定的磁盘或目录，未指定时由用户选取。query 只填文件名关键词，多词空格分隔匹配任一，空字符串列目录。支持按编号申请或查找 DOCX、TXT、MD、CSV 正文和 PDF 文字层，照片只列文件名。需要整盘整理时优先用 resource.collect",
+            guidance: "案笺识别用户指定的磁盘或目录，未指定时由用户选取。query 只填文件名关键词，多词空格分隔匹配任一，空字符串列目录。支持按编号申请或查找 DOCX、TXT、MD、CSV 正文和 PDF 文字层，可按文件名查照片，用户可单独本机预览；你只能看到选中的名称，不能推断图中内容。需要整盘整理时优先用 resource.collect",
             search_notice: "只在本机查找文件名。你可以决定哪些文件交给模型阅读。",
             read_notice: "只读，不修改原件。你可以先预览再提供给模型。",
             query_required: false,
@@ -528,6 +550,27 @@ mod tests {
         assert_eq!(pictures.hits.len(), 1000);
         assert!(pictures.hits.iter().all(|h| !h.readable));
         assert_eq!(all.local_scope.as_deref(), dir.path().to_str());
+    }
+
+    #[test]
+    fn photo_preview_uses_the_original_identity_and_never_grants_a_document_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let child = dir.path().join("2026").join("现场");
+        fs::create_dir_all(&child).unwrap();
+        let file = child.join("签收.PNG");
+        let png = include_bytes!("../../../icons/128x128.png");
+        fs::write(&file, png).unwrap();
+        fs::write(child.join("回单.txt"), "末段").unwrap();
+        let driver = LocalSource(Arc::new(Picker(0.into(), Some(dir.path().to_owned()))));
+        let photo = driver.search("签收").unwrap().unwrap().hits.pop().unwrap();
+        assert!(!photo.readable);
+        assert_eq!(driver.photo(&photo.locator, &photo.version).unwrap(), png);
+        assert!(driver.read(&photo.locator, &photo.version).is_err());
+        let note = driver.search("回单").unwrap().unwrap().hits.pop().unwrap();
+        assert!(driver.photo(&note.locator, &note.version).is_err());
+        fs::write(&file, b"changed").unwrap();
+        assert!(driver.photo(&photo.locator, &photo.version).is_err());
+        assert_eq!(fs::read(&file).unwrap(), b"changed");
     }
 
     #[test]

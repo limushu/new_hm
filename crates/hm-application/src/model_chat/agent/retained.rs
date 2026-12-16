@@ -28,7 +28,7 @@ const INLINE: usize = 12 * 1024;
 const TOTAL: usize = 1024 * 1024;
 const CHARS: usize = 1200;
 const IMAGE_CHUNK: usize = 384 * 1024;
-const MAX_IMAGE: usize = 16 * 1024 * 1024;
+use crate::model_chat::sources::photos::MAX_IMAGE;
 pub(super) const NAME: &str = "result.read";
 pub(in crate::model_chat) struct ReadResult;
 
@@ -217,14 +217,7 @@ fn image_data(store: &impl CaseFiles, case: &str, id: &str) -> DriverResult<(Fil
     file.take((MAX_IMAGE + 1) as u64)
         .read_to_end(&mut bytes)
         .map_err(|_| unavailable())?;
-    if bytes.len() > MAX_IMAGE {
-        return Err(err("agent_image_too_large"));
-    }
-    match mime {
-        "image/png" if bytes.starts_with(b"\x89PNG\r\n\x1a\n") => {}
-        "image/jpeg" if bytes.starts_with(&[0xff, 0xd8, 0xff]) => {}
-        _ => return Err(unavailable()),
-    }
+    crate::model_chat::sources::photos::check_header(mime, &bytes)?;
     Ok((
         FileRef {
             id: id.into(),
