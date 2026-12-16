@@ -25,6 +25,11 @@ tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 zip = { version = "4.6.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 quick-xml = "0.42"
 html5ever = "0.39"
+# Loop dispatch keeps guest instruction count independent of the host call stack.
+# Use loop dispatch even on unoptimized Windows builds. Do not rely on
+# native tail-call elimination for the guest instruction limit.
+wasmi = { version = "2.0.6", default-features = false, features = ["stable", "std", "validate", "portable-dispatch"] }
+wasmparser = { version = "0.228.0", default-features = false, features = ["std"] }
 
 # Match the Windows desktop transport when exercising the provider in isolation.
 [target.'cfg(windows)'.dev-dependencies]
@@ -32,3 +37,4 @@ reqwest = { version = "0.12", default-features = false, features = ["system-prox
 
 [dev-dependencies]
 tempfile = "3"
+wat = "=1.228.0"

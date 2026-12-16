@@ -54,6 +54,10 @@ struct Request {
 
 pub(super) fn inspection_error(code: &str) -> &'static str {
     match code {
+        "panel_changed" => "本机组件或授权已变化，请重新核对。未发送结果。",
+        "panel_execution_failed" => "本机组件出错或已超出计算上限，已停止运行。",
+        "panel_output_limit" | "panel_share_limit" => "组件结果超出了本次预算，请缩短输入。",
+        "panel_output_invalid" => "组件未返回有效的可见文字。未发送结果。",
         "agent_web_address" => {
             "仅能读取你在问题中给出的公开 HTTPS 地址。无法确认公网位置，已停止。"
         }
@@ -980,11 +984,17 @@ impl Job {
             req.view.operation,
             observation.step.detail
         );
+        let history_call = chat.extensions.history_call(&req.call)?;
         run.calls.push(req.call);
         self.checkpoint.clear();
         self.view.interaction = None;
-        run.accept_observation(call, observation, run.cursor.clone(), &self.view.text)
-            .map(Some)
+        run.accept_observation(
+            history_call,
+            observation,
+            run.cursor.clone(),
+            &self.view.text,
+        )
+        .map(Some)
     }
 }
 

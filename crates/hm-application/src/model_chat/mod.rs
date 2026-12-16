@@ -16,6 +16,7 @@ pub mod grants;
 pub mod history;
 mod jobs;
 pub mod memory;
+pub mod panels;
 pub mod privacy;
 pub mod profile;
 mod relevance;
@@ -98,6 +99,8 @@ pub struct ModelChat {
     board: Mutex<board::Live>,
     companions: Mutex<board::links::Grants>,
     connectors: Option<Arc<dyn connectors::Driver>>,
+    panels: Option<Arc<dyn panels::Driver>>,
+    staged_panel: Mutex<Option<panels::Pending>>,
     bundle: Mutex<Option<resources::bundle::Pending>>,
     workspaces: Option<Arc<workspace::Workspaces>>,
     archive: Mutex<Option<history::import::Staged>>,

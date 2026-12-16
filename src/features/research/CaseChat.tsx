@@ -90,6 +90,8 @@ import CaseNotes, { type NoteStart } from './CaseNotes';
 import CompositionReview from './CompositionReview';
 import ResourceLibrary, { ResourceAction } from './ResourceLibrary';
 import SkillLibrary from './SkillLibrary';
+import LocalPanels, { AnswerPanelButton } from './LocalPanels';
+import { useLocalPanels } from './useLocalPanels';
 import ToolPermissions from './ToolPermissions';
 import AgentSettings from './AgentSettings';
 import EvidenceComparisonCard from './EvidenceComparisonCard';
@@ -457,6 +459,8 @@ export default function CaseChat({
   useEffect(() => {
     setMode('ask');
   }, [caseId, service.id, service.profile, chat.activeModel, navigation?.sessionId]);
+  const canUsePanels = supports(manifest, 'local-panels');
+  const localPanels = useLocalPanels(caseId, chat.handle, visible && canUsePanels);
   const feedback = useAnswerFeedback(caseId, chat.handle, turns.some(storedTurn));
   const controls = useSessionControls({
     caseId,
@@ -1070,6 +1074,18 @@ export default function CaseChat({
           }}
         />
       )}
+      {localPanels.intent && (
+        <LocalPanels
+          caseId={caseId}
+          intent={localPanels.intent}
+          close={localPanels.close}
+          disabled={skillLocked || !!reasking}
+          insert={(text) => {
+            fillComposer([question.trimEnd(), text].filter(Boolean).join('\n\n'));
+            localPanels.close();
+          }}
+        />
+      )}
       {skillPanel && (
         <SkillLibrary
           resource={
@@ -1081,6 +1097,14 @@ export default function CaseChat({
               : undefined
           }
           caseId={caseId}
+          panels={
+            canUsePanels
+              ? () => {
+                  setSkillPanel(undefined);
+                  localPanels.manage();
+                }
+              : undefined
+          }
           initial={skillPanel === true ? undefined : skillPanel}
           close={() => setSkillPanel(undefined)}
           changed={(rows) => {
@@ -1796,6 +1820,14 @@ export default function CaseChat({
                         >
                           <Quote size={15} />
                         </button>
+                        {t.state === 'complete' && t.answer && !t.imported && (
+                          <AnswerPanelButton
+                            {...localPanels.answer}
+                            input={t.answer}
+                            disabled={skillLocked || !!reasking}
+                          />
+                        )}
+
                         {chat.handle && storedTurn(t) && t.state === 'complete' && t.requestId && (
                           <FeedbackButton id={t.requestId} feedback={feedback} />
                         )}
@@ -2202,7 +2234,9 @@ export default function CaseChat({
                 workspaceRead={workspaceRead}
                 onMode={() => setPermissionPanel(true)}
                 onSettings={() => setSettingsOpen(true)}
+                panels={canUsePanels ? localPanels.composer : undefined}
                 pages={{
+                  panels: canUsePanels ? localPanels.manage : undefined,
                   skills: () => setSkillPanel(true),
                   tools: () => setGuide({ tools: true }),
                   help: () => setGuide(''),

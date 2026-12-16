@@ -16,6 +16,7 @@ import {
   evidenceReply,
   verifyEvidence,
 } from './agent-sources.mjs';
+import { panelReply, verifyPanels } from './agent-panels.mjs';
 import { connectorReply, verifyConnectors } from './agent-connectors.mjs';
 import { workReply, verifyWorkBoard, releaseBoard } from './agent-board.mjs';
 import { officeReply, verifyOffice } from './agent-office.mjs';
@@ -312,6 +313,7 @@ const loopback = createServer(async (req, res) => {
       answer = '排队问题已处理，请提供对应的付款凭证。';
     }
     answer =
+      panelReply(last) ??
       connectorReply(last) ??
       (await workReply(last)) ??
       officeReply(last) ??
@@ -2371,6 +2373,7 @@ try {
   if (process.argv.includes('--public')) await verifyPublicWeb(reopenedCase);
   await verifyWorkBoard({ chat: reopenedCase, prompts, invoke });
   await verifyConnectors({ chat: reopenedCase, prompts, invoke, id });
+  await verifyPanels({ chat: reopenedCase, id, root, exe, pid, prompts, invoke });
 } finally {
   releaseControl();
   releaseBoard();

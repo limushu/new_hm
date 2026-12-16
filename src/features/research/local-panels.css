@@ -1,0 +1,106 @@
+.workspace-dialog.lp-dialog {
+  width: min(622px, calc(100vw - 24px));
+}
+.lp,
+.lp section,
+.lp label,
+.lp-select {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.lp .lp-choice,
+.lp-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lp-row {
+  flex-wrap: wrap;
+}
+.lp section,
+.lp-select {
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  padding: 14px;
+  gap: 8px;
+}
+.lp-select {
+  background: transparent;
+  text-align: start;
+  color: var(--text);
+}
+.lp-select:hover {
+  background: var(--surface-soft);
+}
+.lp h3,
+.lp strong {
+  font-size: 14px;
+  font-weight: 550;
+}
+.lp h3,
+.lp p,
+.lp ol,
+.lp pre {
+  margin: 0;
+}
+.lp p,
+.lp summary,
+.lp small {
+  font-size: 13px;
+  color: var(--muted);
+}
+.lp summary {
+  cursor: pointer;
+}
+.lp code {
+  display: block;
+  font-size: 12px;
+  word-break: break-all;
+  margin-top: 6px;
+}
+.lp textarea,
+.lp pre,
+.lp ol {
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 34dvh;
+  background: var(--surface-soft);
+  border-radius: 8px;
+  font: inherit;
+  color: var(--text);
+  padding: 10px;
+}
+.lp textarea {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--line-strong);
+  resize: vertical;
+}
+.lp ol {
+  padding-inline-start: 36px;
+}
+.lp li + li {
+  margin-top: 6px;
+}
+.lp [role='alert'] {
+  color: var(--red-text);
+}
+.lp-choice input {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+@media (max-width: 460px) {
+  .lp section {
+    padding: 10px;
+  }
+  .lp-row .ui-button {
+    min-height: 38px;
+  }
+}

@@ -884,8 +884,7 @@ impl TurnRunner<'_> {
                             },
                             Access::Scope,
                         );
-                        let call = serde_json::to_string(tool)
-                            .map_err(|_| err("research_protocol_invalid"))?;
+                        let call = self.chat.extensions.history_call(tool)?;
                         let step =
                             run.accept_observation(call, observation, out.cursor, &job.view.text)?;
                         if let Some(context) = job.contexts.last_mut() {
@@ -939,8 +938,7 @@ impl TurnRunner<'_> {
                         self.trace.tool(name, tool_start, status, access);
                         run.calls.push(tool.clone());
                         let step = run.accept_observation(
-                            serde_json::to_string(tool)
-                                .map_err(|_| err("research_protocol_invalid"))?,
+                            self.chat.extensions.history_call(tool)?,
                             observation,
                             out.cursor,
                             &job.view.text,
@@ -969,7 +967,7 @@ impl TurnRunner<'_> {
                     }
                     permissions::Plan::RepeatedQuestion => {
                         let step = run.accept_observation(
-                            serde_json::to_string(tool).map_err(|_| err("research_protocol_invalid"))?,
+                            self.chat.extensions.history_call(tool)?,
                             Observation::notice(
                                 "已跳过重复提问",
                                 "这个问题已答复或跳过，请根据已有信息继续办理。无法确定的事实请标为待核实。"
@@ -998,8 +996,7 @@ impl TurnRunner<'_> {
                             return Ok(out);
                         }
                         let step = run.accept_observation(
-                            serde_json::to_string(tool)
-                                .map_err(|_| err("research_protocol_invalid"))?,
+                            self.chat.extensions.history_call(tool)?,
                             Observation::notice("跳过无效操作", reason),
                             out.cursor,
                             &job.view.text,

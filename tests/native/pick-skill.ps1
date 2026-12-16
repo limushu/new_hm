@@ -3,7 +3,7 @@ param([int]$TaskPid, [string]$ExpectedExecutable, [string]$Title, [string]$File,
 $ErrorActionPreference = 'Stop'
 if ((Get-Process -Id $TaskPid).Path -ne $ExpectedExecutable -or
     [IO.Path]::GetDirectoryName($ExpectedExecutable) -ne [IO.Path]::GetDirectoryName($File) -or
-    [IO.Path]::GetFileName($File) -notin @('proof.md', 'proof-files', 'editable-fixtures', 'measure-test.json', 'proof-archive.zip', 'proof-bundle.zip', 'proof-export.zip')) { throw 'Unexpected task or file' }
+    [IO.Path]::GetFileName($File) -notin @('proof.md', 'proof-files', 'editable-fixtures', 'measure-test.json', 'proof-archive.zip', 'proof-bundle.zip', 'proof-export.zip', 'sample-panel.json')) { throw 'Unexpected task or file' }
 Add-Type -TypeDefinition @'
 using System;
 using System.Text;
@@ -65,6 +65,7 @@ public static class SkillDialog {
         (title=="导出已核对的技能包" && System.IO.Path.GetFileName(file)=="proof-export.zip")) &&
         !System.IO.File.Exists(file) && !System.IO.Directory.Exists(file);
       bool archive=System.IO.File.Exists(file) && ((title=="选择会话导出包" && System.IO.Path.GetFileName(file)=="proof-archive.zip") ||
+        (title=="选择案笺本机组件 JSON" && System.IO.Path.GetFileName(file)=="sample-panel.json") ||
         (title=="选择包含资料的技能包" && System.IO.Path.GetFileName(file)=="proof-bundle.zip"));
       if (title == "导出当前版本的技能说明" || ((folder||saveReport||archive) && cancelFolder)) {
         var cancel = GetDlgItem(window,2);

@@ -63,6 +63,15 @@ Object.assign(window, {
             { id: 'recording', state: 'ready', capabilities: ['record-audio'] },
             { id: 'speech', state: 'ready', capabilities: ['transcribe-audio'] },
             { id: 'maintenance', state: 'ready', capabilities: ['personal-wechat'] },
+            ...(new URLSearchParams(location.search).has('localPanels')
+              ? [
+                  {
+                    id: 'modelChat',
+                    state: 'ready',
+                    capabilities: ['model-conversation', 'local-panels'],
+                  },
+                ]
+              : []),
           ],
         };
       if (name === 'start_dictation') {

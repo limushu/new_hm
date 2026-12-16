@@ -26,6 +26,7 @@ export type Capability =
   | 'system-calendar'
   | 'system-notifications'
   | 'account-login'
+  | 'local-panels'
   | 'model-conversation';
 
 export interface RuntimeManifest {

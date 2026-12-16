@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "id": "sample.amounts",
+  "version": 1,
+  "name": "提取金额线索",
+  "description": "保留含元、人民币符号或数字紧接万、亿的句子。保留否定与上下文措辞，命中结果仍需核对。",
+  "layout": "lines",
+  "places": [
+    "composer",
+    "answer"
+  ],
+  "module": "AGFzbQEAAAABBgFgAX8BfwMCAQAFBAEBAgIHFgIGbWVtb3J5AgAJdHJhbnNmb3JtAAAKlgIBkwIBB38DQCACKAIAQf///wdxIQQgBEHli44ERiAEQe//lgVGciAEQf//A3FBwssCRnIEQEEBIQYLIAJBAEcgBEHk8Z4ERiAEQeT1/gVGcnEEQCACQQFrLQAAQTBrQQpJBEBBASEGCwsgBEHjgYoERiAEQe/57gRGciAEQe/5/gRGIARB7/mGBEZyciEFIAUgAiAARiACLQAAQQpGIAItAABBDUZycnIEQCAFBEAgAkEDaiECCyAGBEAgAiABayEHIAMEQCADQQo6AICABCADQQFqIQMLIANBgIAEaiABIAf8CgAAIAMgB2ohA0EAIQYLIAVFBEAgAkEBaiECCyACIQEFIAJBAWohAgsgAiAATQ0ACyADCwBBBG5hbWUCLwEACAADbGVuAQVzdGFydAIBcAMDb3V0BAR3b3JkBQNjdXQGA2hpdAcGYW1vdW50AwkBAAEABG5leHQ="
+}

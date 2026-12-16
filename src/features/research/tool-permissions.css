@@ -78,6 +78,10 @@
 .ca-share-toolbar button:hover:not(:disabled) {
   background: var(--hover);
 }
+.ca-permission-purpose {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .ca-read-preview {
   display: grid;
   min-width: 0;

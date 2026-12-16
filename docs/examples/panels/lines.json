@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "id": "sample.lines",
+  "version": 1,
+  "name": "整理多余空行",
+  "description": "去掉空行及仅含空格或制表符的行，保留其余各行内容和顺序。",
+  "layout": "text",
+  "places": [
+    "composer",
+    "answer"
+  ],
+  "module": "AGFzbQEAAAABBgFgAX8BfwMCAQAFBAEBAgIHFgIGbWVtb3J5AgAJdHJhbnNmb3JtAAAKigEBhwEBBn8DQCACLQAAIQQgAiAARiAEQQpGIARBDUZycgRAIAUEQCADBEAgA0EKOgCAgAQgA0EBaiEDCyACIAFrIQYgA0GAgARqIAEgBvwKAAAgAyAGaiEDCyACQQFqIQFBACEFBSAEQSBHIARBCUdxBEBBASEFCwsgAkEBaiECIAIgAE0NAAsgAwsAOwRuYW1lAikBAAcAA2xlbgEFc3RhcnQCAXADA291dAQBYwUHdmlzaWJsZQYEc2l6ZQMJAQABAARuZXh0"
+}

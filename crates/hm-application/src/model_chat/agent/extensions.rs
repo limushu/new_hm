@@ -206,6 +206,11 @@ pub(in crate::model_chat) trait Capability: Send + Sync {
     fn policy(&self) -> Policy;
     fn title(&self) -> &'static str;
     fn offer(&self, ctx: &Context<'_>) -> DriverResult<Option<Offer>>;
+    /// Tools processing inline text may omit their arguments from the next
+    /// assistant message. Keep the exact local request for replay checks.
+    fn repeat_arguments(&self) -> bool {
+        true
+    }
     fn public_search(&self) -> bool {
         false
     }
@@ -249,6 +254,16 @@ pub(in crate::model_chat) trait Capability: Send + Sync {
 #[derive(Default)]
 pub(in crate::model_chat) struct Registry(BTreeMap<&'static str, Arc<dyn Capability>>);
 impl Registry {
+    pub(super) fn history_call(&self, tool: &super::Tool) -> DriverResult<String> {
+        if let super::Tool::Extension { name, .. } = tool {
+            if let Some(cap) = self.0.get(name.as_str()) {
+                if !cap.repeat_arguments() {
+                    return Ok(format!("{}，输入已省略。", cap.title()));
+                }
+            }
+        }
+        serde_json::to_string(tool).map_err(|_| err("research_protocol_invalid"))
+    }
     pub(in crate::model_chat) fn adjustable(&self) -> Vec<&'static str> {
         self.0
             .iter()

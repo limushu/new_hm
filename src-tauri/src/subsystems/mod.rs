@@ -70,7 +70,10 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             hm_runtime::Availability::Unsupported
         },
         capabilities: if model_installed {
-            vec![hm_runtime::Capability::ModelConversation]
+            vec![
+                hm_runtime::Capability::ModelConversation,
+                hm_runtime::Capability::LocalPanels,
+            ]
         } else {
             vec![]
         },

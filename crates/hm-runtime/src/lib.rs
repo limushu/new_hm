@@ -34,6 +34,7 @@ pub enum Capability {
     SystemCalendar,
     AccountLogin,
     ModelConversation,
+    LocalPanels,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

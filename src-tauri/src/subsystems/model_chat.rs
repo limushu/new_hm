@@ -52,7 +52,8 @@ pub(crate) fn setup(app: &AppHandle) {
     let chat = ModelChat::new(drivers)
         .with_manifest(&native.manifest())
         .with_history(path)
-        .with_evidence_ledger(LedgerFiles(app.clone()));
+        .with_evidence_ledger(LedgerFiles(app.clone()))
+        .with_panels(panels::Wasm);
     #[cfg(windows)]
     let chat = chat
         .with_workspace(crate::platforms::WorkspacePicker(
@@ -323,6 +324,23 @@ impl attachments::CaseFiles for LedgerFiles {
     fn case_file(&self, case: &str, id: &str) -> DriverResult<(String, std::fs::File)> {
         attachments::CaseFiles::case_file(&self.0.state::<crate::AppState>().0, case, id)
     }
+}
+
+#[tauri::command(async)]
+pub fn model_panels(
+    window: WebviewWindow,
+    case_id: String,
+    action: panels::Action,
+) -> DriverResult<panels::Panel> {
+    let owner = skill_owner(&window, &case_id)?;
+    let platform = window.state::<crate::platforms::NativeDrivers>();
+    window.state::<ModelChat>().panels(
+        &owner,
+        &case_id,
+        action,
+        platform.documents.as_ref(),
+        || verify_owner(&window, &case_id, &owner),
+    )
 }
 
 #[tauri::command(async)]

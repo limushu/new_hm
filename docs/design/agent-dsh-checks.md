@@ -71,7 +71,7 @@
 | 57 | 导入外部聊天记录，来源保留且不继承权限 | 通过 | Windows 实测选择 DeepSeek 第 3 版 ZIP、当前分支、原件字节、重复检测、原话和来源重开。通用消息 JSON、跨账号拒绝、取消及更换原件、续问不带入旧内容见 tests/import.rs。个人账号的导出包未测试 | `deepseek-chat-import` |
 | 58 | 历史、待处理状态、回执与资料持久化，重启后可重建 | 通过 | 引擎 task_runtime、resources，桌面任务和技能恢复 | `session-projection` `session-projection-cache` `storage` `storage-domain` `storage-json` |
 | 59 | 运行时、工具耗时与失败率分项统计，数据可控 | 通过 | 每个会话本机可暂停、恢复、清空最近 1000 条。模型尝试、工具、会话执行分项计时，失败与拒绝区分，已测清空期间在途请求与恢复。未捕获的旧记录不推算 | `otel` `session-telemetry-otel` `product-analytics` `desktop-product-telemetry` |
-| 60 | 扩展运行时、动态界面插槽、隔离执行与热更新 | 未做 | 页面和平台依赖已有分层，无任意扩展运行时 | `hmr` `client-hmr` `harness-dev-context` `cordis-host-runner` `cordis-client-runner` `tool-cordis` `ui-cordis` `modules` `script-realm` `script-realm-iframe` `ui-slots` `shared-texture` |
+| 60 | 扩展运行时、动态界面插槽、隔离执行与热更新 | 通过 | 见 [本机文字组件](agent-local-panels.md)。Windows 导入独立 Wasm 包，按包声明挂载输入框和回答操作，限额执行，无宿主导入。确认新版本后不重启即更换入口，旧授权失效。仅支持宿主渲染的文字组件 | `hmr` `client-hmr` `harness-dev-context` `cordis-host-runner` `cordis-client-runner` `tool-cordis` `ui-cordis` `modules` `script-realm` `script-realm-iframe` `ui-slots` `shared-texture` |
 
 ## 验证路径
 
@@ -104,9 +104,12 @@
 | 从本案以前的摘录查争点 | 人工整理已读原句。资料库副本与案卷原件区分，临时线索可标注。新话题在本机检索、再次核对后由用户选择 | `agent/evidence/ledger` 管理来源绑定、日期、意见、按版本复核和 `case.evidence.search`，原文仅存于原会话办理记录。`EvidenceBook.tsx` 提供按日期筛选排序、批量查看和插入草稿，`tests/native/agent-sources.mjs` 用 Windows 开发构建验证换话题、原件核对、草稿、逐项选择和删除标注。仅本机，删除来源会话将删除关联标注 |
 | 在多层文件夹中定位现场照片 | 用户按当前待选行查看图片，能看到位置、字节数和已看同件的提示，可翻阅图片。授予名称不授予图片读取 | `agent/permissions/photos.rs` 校验账号、会话和当前待确认项，`sources/photos.rs` 做体积和长宽检查，`platforms/windows/sources.rs` 打开已核对的文件。`tests/native/agent-sources.mjs` 读取实际 PNG、比较同件、拦截替换和核对出站内容 |
 | 从命令打开当前工具清单 | 使用相同工作设置、模型、会话与当前草稿发现扩展，区分仅拟计划和被停用的工具 | `ModelChat::discover_draft` 与 `ToolDirectory.tsx`，Windows 受控服务验证停用工具的目录状态与实际请求，`tests/ui/agent-commands.spec.ts` 验证窄屏、全角斜杠、输入法、草稿和无发送 |
+| 本机组件处理原话 | 在本案安装「提取金额线索」并启用。比较调用前后模型请求。升级时改变名称、版本及插槽，核对撤销授权、拒绝旧回执和当前会话入口更新 | `panels` 管理版本和授权，`panels/wasm.rs` 运行限额模块，`LocalPanels.tsx` 渲染。`tests/native/agent-panels.mjs` 实测 Windows，`tests/ui/agent-panels.spec.ts` 验证窄屏、长文字和失效回执 |
 | 两处资料互相矛盾 | 两个来源的片段分别授权，未取得的内容不能推定。核对金额更正和相反证据的出处 | Windows 用案卷清单和获准读取的外部说明函验证原文编号、版本和待补事项。用户更正 18 万元中的 3 万元属另案，本机按整数分试算本案暂计 15 万元。`agent/evidence.rs`、`EvidenceComparisonCard.tsx` 和 `tests/native/agent-sources.mjs`。关系和理由需要人工判断 |
 
 ## 已知限制
+
+- [本机文字组件](agent-local-panels.md)采用受限 WebAssembly，只支持宿主提供的输入框、回答操作和纯文本结果。用户确认版本后在当前窗口刷新。没有直接兼容 Cordis、任意网页脚本、共享纹理、开发服务器热重载或进程级隔离。Windows 使用测试组件和回环模型，未验证其他平台。
 
 - 本案证据摘录在本机按账号和案件隔离。每次最多整理或复用 8 条，带入草稿前最多 16,000 字。资料库使用留存副本，临时目录和外部旧摘录不自动复用。导入轮次不能充当原件凭证，导入后本机新查阅的材料可以使用。检索按原词或日期匹配，未做语义搜索。删除来源会话会连同标注删除。
 

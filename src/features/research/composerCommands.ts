@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { ComponentEntry } from '../../services/localPanels';
 import { modelChat, type SkillChoice } from '../../services/modelChat';
 import { errorMessage } from '../../services/errors';
 
@@ -11,6 +12,7 @@ const pages = [
   ['tasks', '任务', '任务与分支', '分工 成员 编排'],
   ['files', '工作区', '会话工作区', '文件 文件夹'],
   ['skills', '技能', '管理技能', '技能库 方法 导入 扩展 MCP'],
+  ['panels', '组件', '本机组件', '安装 插件 处理文字'],
   ['help', '帮助', '功能地图与使用指南', '指南 索引'],
 ] as const;
 
@@ -29,6 +31,7 @@ export const compactCommand = /^[／/]compact(?:\s+|$)/iu;
 export type CommandMatch = { kind: 'command'; end: number; filter: string };
 export type Command = { key: string; label: string; description: string } & (
   | { action: 'skill'; entry: SkillChoice }
+  | { action: 'panel'; entry: ComponentEntry }
   | { action: 'open'; page: LocalPage }
   | { action: 'plan' | 'goal' | 'compact' }
 );
@@ -47,6 +50,7 @@ export function useComposerCommands(
   session: string | null,
   query: string | undefined,
   available: PageCommands,
+  panels: ComponentEntry[] = [],
 ) {
   const scope = query === undefined ? '' : JSON.stringify([caseId, session]);
   const [loaded, setLoaded] = useState<Catalog>();
@@ -94,6 +98,18 @@ export function useComposerCommands(
         entry.version +
         (entry.manualOnly ? ' · 手动' : ''),
     });
+  }
+  for (const entry of panels) {
+    const { id, name, description, version } = entry.info;
+    if (normalized([id, name, description].join(' ')).includes(filter)) {
+      commands.push({
+        key: 'panel:' + id,
+        label: name,
+        description: '本机 · v' + version,
+        action: 'panel',
+        entry,
+      });
+    }
   }
   if ('plan仅拟计划'.includes(filter))
     commands.push({

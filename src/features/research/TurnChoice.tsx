@@ -150,7 +150,7 @@ export default function TurnChoice({
               )}
             </>
           ) : purpose ? (
-            <small>{purpose}</small>
+            <small className="ca-permission-purpose">{purpose}</small>
           ) : (
             <small>
               允许后将读取结果交给当前模型（{provider}）{model ? ' · ' + model : ''}

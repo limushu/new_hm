@@ -11,6 +11,7 @@ import {
   Search,
   Sparkles,
   Plug,
+  Blocks,
 } from 'lucide-react';
 import Dialog from '../../components/Dialog';
 import Button from '../../components/Button';
@@ -61,6 +62,7 @@ export default function SkillLibrary({
   close,
   changed,
   useSkill,
+  panels,
   resource,
   ask,
 }: {
@@ -70,6 +72,7 @@ export default function SkillLibrary({
   changed: (entries: SkillEntry[]) => void;
   useSkill: (entry: SkillChoice) => void;
   ask: () => void;
+  panels?: () => void;
   resource?: (intent: ResourceIntent) => void;
 }) {
   const independent = caseId === generalChatId;
@@ -621,6 +624,11 @@ export default function SkillLibrary({
               <Button icon={Plug} disabled={busy} onClick={() => setExtensions(true)}>
                 扩展
               </Button>
+              {panels && (
+                <Button icon={Blocks} disabled={busy} onClick={panels}>
+                  本机组件
+                </Button>
+              )}
               <Button disabled={busy} icon={Plus} onClick={() => show(form())}>
                 新建
               </Button>

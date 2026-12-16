@@ -3,6 +3,7 @@ import {
   ArrowUp,
   ListChecks,
   AtSign,
+  Blocks,
   BookOpenText,
   Check,
   FileText,
@@ -14,6 +15,7 @@ import {
   Square,
   X,
 } from 'lucide-react';
+import type { ComponentEntry } from '../../services/localPanels';
 import type { Material } from '../../domain/types';
 import { canCiteMaterial, materialReference, sendsOriginal } from './materialReference';
 import { VoiceInput } from '../../components/VoiceTextArea';
@@ -74,6 +76,7 @@ type Props = {
   onMode?: () => void;
   onSettings?: () => void;
   pages: PageCommands;
+  panels?: { rows: ComponentEntry[]; open: (entry: ComponentEntry, text: string) => void };
   openCompaction: () => void;
   selectSkill: (entry: SkillChoice) => boolean;
   commandScope: string | null;
@@ -152,6 +155,7 @@ export default function ChatComposer(p: Props) {
     p.commandScope,
     commandMenu?.filter,
     p.pages,
+    p.panels?.rows,
   );
   const shortcut = localCommand(p.question);
   const part = p.refs.find((r) => r.key === preview);
@@ -306,6 +310,12 @@ export default function ChatComposer(p: Props) {
     if (commandMenu && c.command) {
       const command = c.command;
       const rest = p.question.slice(commandMenu.end).trimStart();
+      if (command.action === 'panel') {
+        close();
+        p.setQuestion(rest);
+        p.panels?.open(command.entry, rest);
+        return;
+      }
       if (command.action === 'open') return openPage(command.page, rest);
       if (command.action === 'skill' && !p.selectSkill(command.entry)) return;
       close();
@@ -457,7 +467,9 @@ export default function ChatComposer(p: Props) {
                 onClick={() => void choose(c)}
               >
                 {c.command ? (
-                  c.command.action === 'skill' ? (
+                  c.command.action === 'panel' ? (
+                    <Blocks size={16} />
+                  ) : c.command.action === 'skill' ? (
                     <Sparkles size={16} />
                   ) : c.command.action === 'plan' ? (
                     <ListChecks size={16} />
@@ -471,8 +483,12 @@ export default function ChatComposer(p: Props) {
                 )}
                 <span>
                   {c.label}
-                  {c.command?.action === 'skill' && (
-                    <small className="ca-method-note">{c.command.entry.description}</small>
+                  {(c.command?.action === 'panel' || c.command?.action === 'skill') && (
+                    <small className="ca-method-note">
+                      {c.command.action === 'panel'
+                        ? c.command.entry.info.description
+                        : c.command.entry.description}
+                    </small>
                   )}
                 </span>
                 <small>{usable(c) ? c.description : '不支持此格式'}</small>
