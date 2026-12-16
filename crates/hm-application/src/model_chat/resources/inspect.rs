@@ -1,7 +1,6 @@
 //! Classification is a local hint. A template name is never proof of safe reuse.
 use super::{err, extension, sources};
 use hm_runtime::platform::DriverResult;
-use std::io::{Cursor, Read};
 
 pub(super) struct Review {
     pub category: &'static str,
@@ -22,62 +21,12 @@ pub(super) fn creatable(ext: &str) -> bool {
     sources::can_extract(ext) || matches!(ext, "pptx" | "xlsx" | "doc")
 }
 fn office_text(ext: &str, bytes: &[u8]) -> DriverResult<String> {
-    let invalid = || err("agent_source_format");
-    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| invalid())?;
-    let ppt = matches!(ext, "potx" | "pptx");
-    let main = if ppt {
-        "ppt/presentation.xml"
+    let format = if matches!(ext, "pptx" | "potx") {
+        hm_core::office::Format::Presentation
     } else {
-        "xl/workbook.xml"
+        hm_core::office::Format::Workbook
     };
-    if zip.by_name(main).is_err() || zip.by_name("[Content_Types].xml").is_err() {
-        return Err(invalid());
-    }
-    let mut parts = zip
-        .file_names()
-        .filter(|name| {
-            name.ends_with(".xml")
-                && if ppt {
-                    name.starts_with("ppt/slides/slide")
-                } else {
-                    *name == "xl/sharedStrings.xml" || name.starts_with("xl/worksheets/sheet")
-                }
-        })
-        .map(String::from)
-        .collect::<Vec<_>>();
-    if parts.len() > 2000 {
-        return Err(err("agent_source_budget"));
-    }
-    parts.sort();
-    let mut text = String::new();
-    let mut capacity = sources::EXTRACTION_BYTES;
-    for path in parts {
-        let f = zip.by_name(&path).map_err(|_| invalid())?;
-        let mut data = Vec::new();
-        f.take(capacity + 1)
-            .read_to_end(&mut data)
-            .map_err(|_| invalid())?;
-        capacity = capacity
-            .checked_sub(data.len() as u64)
-            .ok_or_else(|| err("agent_source_budget"))?;
-        let mut xml = quick_xml::Reader::from_reader(data.as_slice());
-        use quick_xml::events::Event;
-        let mut reading = false;
-        loop {
-            match xml.read_event().map_err(|_| invalid())? {
-                Event::Start(t) => reading = matches!(t.local_name().as_ref(), "t" | "v"),
-                Event::End(_) => reading = false,
-                Event::Text(t) if reading => {
-                    text.push_str(&t.xml10_content());
-                    text.push('\n');
-                }
-                Event::DocType(_) => return Err(invalid()),
-                Event::Eof => break,
-                _ => {}
-            }
-        }
-    }
-    Ok(text)
+    hm_core::office::text(bytes, format).map_err(crate::errors::core_error)
 }
 pub(super) fn analyze(name: &str, bytes: &[u8]) -> DriverResult<Review> {
     if bytes.is_empty() || bytes.len() as u64 > sources::EXTRACTION_BYTES {

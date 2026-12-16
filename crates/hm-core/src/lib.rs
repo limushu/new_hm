@@ -21,6 +21,8 @@ mod schedule;
 mod stages;
 mod storage_location;
 pub mod store;
+pub mod office;
+pub mod package;
 pub mod word_comments;
 mod workflows;
 mod workspace;

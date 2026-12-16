@@ -122,6 +122,14 @@ export default function CompositionReview({
               {preview.mixed.length > 0 && (
                 <p>有 {preview.mixed.length} 处跨越不同格式，保存后请核对样式。</p>
               )}
+              {/\.xlsx$/i.test(proposal.name) && (
+                <p>
+                  表格按单元格列出，数值为底本原始值。公式和图表缓存未重算，打开后请核对计算结果和显示格式。
+                </p>
+              )}
+              {/\.pptx$/i.test(proposal.name) && (
+                <p>按幻灯片顺序预览文字。保存后请核对排版、图表和演讲者备注。</p>
+              )}
               <small>
                 将另存至「{caseTitle}
                 」。保留底本其他内容，页眉、修订、批注和隐藏信息可能未出现在正文预览里。

@@ -258,7 +258,10 @@ pub fn apply_with_author(bytes: &[u8], notes: &[WordComment], author: &str) -> R
         return Err(invalid());
     }
     let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|_| invalid())?;
-    if zip.len() > 4096 || zip.file_names().any(|p| p.starts_with("_xmlsignatures/")) {
+    if zip.len() > 4096
+        || !crate::package::unambiguous(bytes, &mut zip)
+        || zip.file_names().any(|p| p.starts_with("_xmlsignatures/"))
+    {
         return Err(invalid());
     }
     let main = read_part(&mut zip, "word/document.xml")?;
@@ -401,6 +404,14 @@ pub fn apply_with_author(bytes: &[u8], notes: &[WordComment], author: &str) -> R
 }
 
 fn write_parts(
+    zip: ZipArchive<Cursor<&[u8]>>,
+    changed: BTreeMap<String, String>,
+) -> Result<Vec<u8>> {
+    let updated = rewrite_parts(zip, changed)?;
+    Store::validate_word_original(&updated)?;
+    Ok(updated)
+}
+pub(crate) fn rewrite_parts(
     mut zip: ZipArchive<Cursor<&[u8]>>,
     changed: BTreeMap<String, String>,
 ) -> Result<Vec<u8>> {
@@ -423,9 +434,7 @@ fn write_parts(
             .map_err(|_| invalid())?;
         output.write_all(data.as_bytes())?;
     }
-    let updated = output.finish().map_err(|_| invalid())?.into_inner();
-    Store::validate_word_original(&updated)?;
-    Ok(updated)
+    Ok(output.finish().map_err(|_| invalid())?.into_inner())
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -437,6 +446,7 @@ pub struct Replacement {
 
 mod edits;
 pub use edits::{plan_replacements, replace_text, WordPlan};
+pub(crate) use edits::{rewrite_runs, SegmentEdit};
 
 impl Store {
     pub fn case_word_bytes(&self, case: &str, id: &str) -> Result<Vec<u8>> {

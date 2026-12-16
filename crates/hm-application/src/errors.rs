@@ -17,7 +17,10 @@ pub fn core_error(error: hm_core::Error) -> DriverError {
             DriverError::invalid_state("sync_local_changed")
         }
         hm_core::Error::Validation(detail)
-            if detail.starts_with("word_comment_")
+            if matches!(
+                detail.as_str(),
+                "agent_office_protected" | "agent_source_format" | "agent_source_budget"
+            ) || detail.starts_with("word_comment_")
                 || detail.starts_with("word_edit_")
                 || detail.starts_with("word_review_") =>
         {

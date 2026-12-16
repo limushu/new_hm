@@ -1,4 +1,41 @@
 import { expect, test } from '@playwright/test';
+test('新话题切换中不吞首句，切换失败保留原草稿', async ({ page }) => {
+  await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => {
+    const native = Reflect.get(window, '__TAURI_INTERNALS__');
+    const invoke = native.invoke;
+    native.invoke = (name: string, args: unknown) =>
+      name === 'model_reset'
+        ? new Promise<void>((resolve, reject) => {
+            Reflect.set(window, 'finishReset', (success: boolean) =>
+              success ? resolve() : reject(new Error('切换失败')),
+            );
+          })
+        : invoke(name, args);
+  });
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const chat = page.getByRole('region', { name: '智合普通对话' });
+  await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
+  const input = chat.locator('textarea[aria-autocomplete="list"]');
+  await input.fill('旧话题第一句');
+  await chat.getByRole('button', { name: '发送给智合' }).click();
+  await expect(chat.locator('.ca-answer')).toHaveCount(1);
+  await input.fill('尚未发送的旧草稿');
+  for (const success of [false, true]) {
+    await chat.getByRole('button', { name: '新会话', exact: true }).click();
+    await expect(input).toBeDisabled();
+    await page.evaluate((ok) => Reflect.get(window, 'finishReset')(ok), success);
+    if (!success) {
+      await expect(input).toBeEnabled();
+      await expect(input).toHaveValue('尚未发送的旧草稿');
+    }
+  }
+  await input.fill('新话题第一句');
+  await chat.getByRole('button', { name: '发送给智合' }).click();
+  await expect(chat.locator('.ca-answer')).toHaveCount(1);
+  await expect(chat).toContainText('新话题第一句');
+  await expect(chat).not.toContainText('尚未发送的旧草稿');
+});
 for (const width of [320, 1366]) {
   test('已保存回答纠错、会话改名置顶、归档恢复 · ' + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 780 });

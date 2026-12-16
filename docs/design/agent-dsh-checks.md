@@ -41,7 +41,7 @@
 | 27 | 文件树与文件读写、移动或重命名、删除，写入前检查目标 | 通过 | Windows 实际选择子目录、勾选片段、拟修改、移动、删除、冲突换名保存。支持范围见下方 | `tool-fs` `workspace-files` `ui-sidebar-files` `ui-file-actions` |
 | 28 | 汇总本轮实际文件变动，查看差异、确认及恢复 | 通过 | Windows 按会话和轮次查看前后内容与回执，确认后可撤销，按原始字节复核。外部编辑不纳入清单 | `workspace-changes` |
 | 29 | 拖放或点选附件，选择仅本机查阅或提供给指定连接 | 通过 | 引擎 selected_files，桌面拖放、附件及权限 | `attachment-local` `file-upload` `ui-attachment` `ui-file-drag` `file-reference-local` |
-| 30 | 阅读和编辑常见办公格式，保留样式、图表、批注和末段 | 部分 | Word 实测，表格与演示文稿通用编辑待补 | `office-kit` `skill-office` `tool-document` `ui-sidebar-documentpreview` |
+| 30 | 阅读和编辑常见办公格式，保留样式、图表、批注和末段 | 通过 | Windows 另存 DOCX、XLSX、PPTX。独立重读表格与演示，原包逐项比较图表、批注或备注、样式、末行末页。公式缓存只读 | `office-kit` `skill-office` `tool-document` `ui-sidebar-documentpreview` |
 | 31 | 从答复回到真实产物，重启可开，同一文件归档防重 | 通过 | 桌面 Word 和文件归档，UI 文档下载 | `deliverable-file-references` `present` `ui-deliverables` `open-in-app` `ui-open-in-app` |
 | 32 | 发现、批准后加载、手动限定、编辑、停用及旧版复用 | 通过 | 引擎 skills，桌面手选，UI 技能管理 | `skill` `tool-skill` `ui-skill` |
 | 33 | 导入导出带相对资源及依赖声明的方法，校验来源、版本和路径 | 通过 | Windows 真实 ZIP 选择、导入、导出及依赖与字节核验，重开对话按相对路径只读所选文件 | `skill-filesystem` `upstream-skills` `workspace-dependencies` |
@@ -96,9 +96,12 @@
 | 会话工作区 | 授权保存在进程内并绑定账号、案件和对话。审批后才能提供所选名称或正文。修改已有文件需使用本轮已读版本，替换范围须来自授权片段并且原文唯一。确认前核对快照和路径，记录前后内容，写后按字节核对。撤销生成逆向差异，仍须确认 | 公共规则和驱动契约在 `workspace/`，Windows 在 `platforms/windows/sources/workspace.rs` 固定父目录、检查真实身份，阻止重解析点、硬链接与案笺数据目录，按句柄移动或删除。界面 `WorkspaceFiles.tsx`。`tests/workspace_files.rs`、Windows 驱动及 `tests/native/agent-workspace.mjs` |
 | 公开检索和指定链接 | 公开文库与 Crossref 分别注册、可停用。检索结果名称和内容需分别预览。文献书目、登记摘要与全文分开标注。单页读取只允许用户原问题中的公开 HTTPS 域名、标准端口，禁重定向。检查解析到的全部地址并固定连接地址，不继承代理、令牌或站点会话。页面仅按不可信文本处理 | `sources/`、`AgentSettings.tsx`、`tests/web_access.rs`。Windows `verifySettings`、`verifyPublicWeb`。联网测试使用公开示例页和书目检索词。协议见 [Crossref REST API](https://www.crossref.org/documentation/retrieve-metadata/rest-api/)，特殊用途地址参考 [IANA IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry/) 和 [IANA IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry/) |
 | 技能随附资料 | 根目录或单层外目录内的 `SKILL.md` 与 `assets/`、`templates/`、`examples/`、`references/`。可读取 `metadata.anjian-dependencies`，不安装依赖。含 `anjian.json` 的包比对版本、依赖和逐件 SHA-256，未提供清单的包另行提示。与资料库共用同一保存事务和查阅授权 | 公共用例 `resources/bundle.rs`、`resources/collections.rs`，复用 `DocumentDriver`。Windows `tests/native/agent-bundle.mjs` 经系统选择器导入导出、复核清单、启用后跨会话按相对路径访问同名文件。`SkillBundle.tsx` 显示确认范围 |
+| 台账改标题、演示稿改两种字体间的文字 | 按工作簿及演示关系定位，不用 ZIP 顺序。隐藏行列和隐藏页不发给模型。公式缓存、保护内容和重复引用的共享文本不能改。另存前要求原件匹配并重读变更结果 | `hm-core/office`、`package`、`word_comments` 和 `resources/{inspect,drafting}`。Windows 运行 `tests/native/model-chat.mjs --office`，Python 使用 xlsxwriter、openpyxl、python-pptx 生成并独立重读，逐项比较解压后字节 |
 | 两处资料互相矛盾 | 两个来源的片段分别授权，未取得的内容不能推定。核对金额更正和相反证据的出处 | Windows 用案卷清单和获准读取的外部说明函验证原文编号、版本和待补事项。用户更正 18 万元中的 3 万元属另案，本机按整数分试算本案暂计 15 万元。`agent/evidence.rs`、`EvidenceComparisonCard.tsx` 和 `tests/native/agent-sources.mjs`。关系和理由需要人工判断 |
 
 ## 已知限制
+
+- Office 验收针对 DOCX、XLSX、PPTX 的已有文字或普通数值及原包保护。数值按原值显示，公式只读且不会重算，修改后应在署名提交前用办公软件复核。没有在桌面 Office 做像素级渲染、换行溢出或打印校对。
 
 - 技能 ZIP 最多 32 MiB，展开合计最多 64 MiB、128 份文档，清单和说明分别限 64 KiB。允许的资料后缀为 md、txt、csv、docx、xlsx、pptx、pdf、dotx、xltx 和 potx，另受原件和正文提取预算约束。不解包执行脚本，不监视系统目录。导出基于已保存版本和启用的关联原件。文件摘要不能证明发行人身份。依赖是调用前检查的工具声明，未附送解释器或安装程序。
 

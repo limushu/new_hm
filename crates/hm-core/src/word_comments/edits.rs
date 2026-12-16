@@ -362,12 +362,78 @@ fn apply_patches(main: &str, mut patches: Vec<Patch<'_>>) -> Result<String> {
     Ok(out)
 }
 
+/// Non-Word OOXML uses the same reviewed inline text operation. Its reader
+/// supplies the exact original text nodes, never markup from a provider.
+pub(crate) struct SegmentEdit<'a> {
+    pub starts: &'a [usize],
+    pub range: Range<usize>,
+    pub change: &'a Replacement,
+    pub index: usize,
+}
+pub(crate) fn rewrite_runs(
+    main: &str,
+    edits: &[SegmentEdit<'_>],
+    mixed: &mut Vec<usize>,
+) -> Result<String> {
+    let xml = parse(main)?;
+    let wanted: HashSet<usize> = edits
+        .iter()
+        .flat_map(|e| e.starts.iter().copied())
+        .collect();
+    let by_offset: BTreeMap<_, _> = xml
+        .descendants()
+        .filter(|n| n.is_element() && wanted.contains(&n.range().start))
+        .map(|n| (n.range().start, n))
+        .collect();
+    let mut patches = vec![];
+    for item in edits {
+        let mut text = String::new();
+        let mut runs = vec![];
+        for offset in item.starts {
+            let node = *by_offset.get(offset).ok_or_else(anchor)?;
+            let content = node.text().ok_or_else(anchor)?;
+            let start = text.len();
+            text.push_str(content);
+            if start >= item.range.end || text.len() <= item.range.start {
+                continue;
+            }
+            let style = node
+                .parent_element()
+                .and_then(|n| {
+                    n.children()
+                        .find(|p| p.is_element() && p.tag_name().name() == "rPr")
+                })
+                .map(|r| &main[r.range()])
+                .unwrap_or("");
+            runs.push(Span {
+                node,
+                bytes: start..text.len(),
+                style,
+            });
+        }
+        if runs.is_empty()
+            || text.get(item.range.clone()) != Some(item.change.before.as_str())
+            || ![item.range.start, item.range.end].iter().all(|edge| {
+                *edge == text.len() || text.grapheme_indices(true).any(|(i, _)| i == *edge)
+            })
+        {
+            return Err(anchor());
+        }
+        if plan_change(&runs, item.range.clone(), item.change, &mut patches)? {
+            mixed.push(item.index)
+        }
+    }
+    apply_patches(main, patches)
+}
 pub fn plan_replacements(bytes: &[u8], changes: &[Replacement]) -> Result<WordPlan> {
     if changes.is_empty() || changes.len() > MAX_REVIEW_ITEMS || bytes.len() as u64 > MAX {
         return Err(anchor());
     }
     let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|_| invalid())?;
-    if zip.len() > 4096 || zip.file_names().any(|p| p.starts_with("_xmlsignatures/")) {
+    if zip.len() > 4096
+        || !crate::package::unambiguous(bytes, &mut zip)
+        || zip.file_names().any(|p| p.starts_with("_xmlsignatures/"))
+    {
         return Err(invalid());
     }
     let main = read_part(&mut zip, "word/document.xml")?;

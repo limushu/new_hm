@@ -180,6 +180,7 @@ export default function CaseChat({
     openLabel = website ? '打开智合官方登录页' : '配置模型连接',
     detailsLabel = website ? '继续登录' : '查看模型连接';
   const [mode, setMode] = useState<Mode>('ask');
+  const [resetting, setResetting] = useState(false);
   const [onceCase, setCaseAgent] = useState(false);
   const caseAgent = mode === 'auto' ? !!work : onceCase;
   function changeMode(next: Mode) {
@@ -675,12 +676,18 @@ export default function CaseChat({
     else onConfigure?.();
   }
   async function newSession() {
-    await chat.reset();
-    navigation?.drafts.delete(draftKey(caseId));
-    clearEditor();
-    setHistoryOpen(false);
-    if (!railWide) closeWorkspace();
-    navigation?.newSession();
+    setResetting(true);
+    try {
+      await chat.reset();
+      navigation?.drafts.delete(draftKey(caseId));
+      clearEditor();
+      setHistoryOpen(false);
+      if (!railWide) closeWorkspace();
+      navigation?.newSession();
+      requestAnimationFrame(() => composerInput.current?.focus());
+    } finally {
+      setResetting(false);
+    }
   }
   async function saveDraft(value: WorkDraft & { index: number }, decision: 'confirm' | 'reject') {
     const turn = turns[value.index];
@@ -2048,7 +2055,7 @@ export default function CaseChat({
                 }
                 visible={visible}
                 pick={archive.pick}
-                locked={archive.busy || chat.opening}
+                locked={archive.busy || chat.opening || resetting}
                 onVoiceActivity={setVoiceActive}
                 caseId={caseId}
                 cases={navigation?.cases}

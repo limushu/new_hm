@@ -162,6 +162,8 @@ export const operationMessages: Record<string, string> = {
   chatgpt_busy: '已有一个 ChatGPT 连接操作正在进行。',
   chatgpt_sign_out_first: '请先退出当前 ChatGPT 连接，再使用另一个账号。',
   word_edit_anchor: '修改的原文无法唯一定位，或跨越了文档中的字段或批注边界。',
+  agent_office_protected:
+    '这个位置包含公式、重复引用、受保护的区域或不支持的格式。请核对原文并选择可单独修改的文字或完整数值。',
   word_edit_style: '改写范围过大，无法可靠保留原样式。请分成几处较短的修改。',
   word_edit_confirm_style: '有改动跨越不同样式。请核对格式提示后再确认，旧版建议请重新审阅。',
   word_edit_refresh: '写入结果与原预览不一致。请重新审阅这份文档。',

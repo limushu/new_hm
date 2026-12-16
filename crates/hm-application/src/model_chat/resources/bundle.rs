@@ -113,16 +113,7 @@ fn unpack(raw: &[u8]) -> DriverResult<Content> {
     {
         return Err(size());
     }
-    let end = raw
-        .windows(4)
-        .rposition(|s| s == b"PK\x05\x06")
-        .ok_or_else(invalid)?;
-    let tail = raw.get(end..end + 22).ok_or_else(invalid)?;
-    if usize::from(u16::from_le_bytes([tail[10], tail[11]])) != archive.len()
-        || end + 22 + usize::from(u16::from_le_bytes([tail[20], tail[21]])) != raw.len()
-        || archive.offset() != 0
-        || archive.has_overlapping_files().map_err(|_| invalid())?
-    {
+    if !hm_core::package::unambiguous(raw, &mut archive) {
         return Err(invalid());
     }
     let mut names = HashSet::new();

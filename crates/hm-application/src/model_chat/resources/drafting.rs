@@ -56,7 +56,7 @@ impl Capability for Compose {
         if ctx.case == uuid::Uuid::nil().to_string() || !available(ctx)? {
             return Ok(None);
         }
-        Ok(Some(Offer{guidance:r#"按底本起草文件时，先查阅获准底本和本案依据。仅使用本轮 resource.read 返回的引用和原文，保留未知字段。输出 {"tool":"extension","name":"resource.compose","input":{"reference":"R…","name":"新文件.docx","changes":[{"before":"段内唯一原文","after":"结合本案改写的文字"}]}}。支持 docx、txt、md，扩展名不变。新的案件材料须审阅后保存。"#.into(),private:json!({}),..Default::default()}))
+        Ok(Some(Offer{guidance:r#"按底本起草文件时，先查阅获准底本和本案依据。仅使用本轮 resource.read 返回的引用和原文，保留未知字段。输出 {"tool":"extension","name":"resource.compose","input":{"reference":"R…","name":"新文件.docx","changes":[{"before":"段内唯一原文","after":"结合本案改写的文字"}]}}。支持 docx、txt、md、xlsx、pptx，扩展名不变。表格与幻灯片只改一个单元格或段落中的唯一文字，不改公式，数值须整格。新的案件材料须审阅后保存。"#.into(),private:json!({}),..Default::default()}))
     }
     fn propose(&self, input: &Value, offer: &Offer) -> DriverResult<Proposal> {
         let Input {
@@ -67,7 +67,7 @@ impl Capability for Compose {
         let source = Excerpt::get(offer, &reference)?;
         let ext = extension(&name);
         if ext != extension(&source.name)
-            || !matches!(ext.as_str(), "docx" | "txt" | "md")
+            || !matches!(ext.as_str(), "docx" | "txt" | "md" | "xlsx" | "pptx")
             || name.starts_with('.')
             || name.trim() != name
             || name.chars().count() > 180
@@ -112,6 +112,14 @@ impl Composition {
         let ext = extension(original);
         if self.digest != hash(bytes) || ext != extension(&self.name) || self.changes.is_empty() {
             return Err(expired());
+        }
+        if matches!(ext.as_str(), "xlsx" | "pptx") {
+            let format = if ext == "xlsx" {
+                hm_core::office::Format::Workbook
+            } else {
+                hm_core::office::Format::Presentation
+            };
+            return hm_core::office::plan(bytes, format, &self.changes).map_err(core_error);
         }
         if ext == "docx" {
             return word_comments::plan_replacements(bytes, &self.changes).map_err(core_error);
