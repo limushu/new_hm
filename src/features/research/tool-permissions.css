@@ -22,6 +22,27 @@
 .ca-permissions [role='alert'] {
   color: var(--danger);
 }
+.ca-share-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--text-xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.ca-share-toolbar button {
+  border: 0;
+  background: transparent;
+  color: var(--accent-text);
+  border-radius: 7px;
+  padding: 5px 8px;
+  min-height: 30px;
+  font: inherit;
+}
+.ca-share-toolbar button:hover:not(:disabled) {
+  background: var(--hover);
+}
 .ca-read-preview {
   display: grid;
   min-width: 0;
@@ -46,7 +67,12 @@
   overflow-wrap: anywhere;
 }
 .case-assistant .ca-permission .ca-share-row:has(:checked) {
-  border-color: var(--accent-text);
+  border-color: color-mix(in srgb, var(--accent-text) 43%, var(--line));
+  background: color-mix(in srgb, var(--accent-text) 5%, var(--surface));
+}
+.case-assistant .ca-permission .ca-share-row:focus-within {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 1px;
 }
 .case-assistant .ca-share-row input[type='checkbox'],
 .case-assistant .ca-remember input[type='checkbox'] {

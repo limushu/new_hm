@@ -254,6 +254,7 @@ impl Capability for TestSource {
             },
             text: "资料库标记831".into(),
             materials: vec![],
+            handles: vec![],
         })
     }
 }

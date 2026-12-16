@@ -57,16 +57,22 @@ pub(super) async fn fetch_update(app: &tauri::AppHandle) -> Result<Option<Update
         tauri::Url::parse("https://github.com/limushu/new_hm/releases/latest/download/latest.json")
             .map_err(|e| e.to_string())?,
     );
-    let update = app
+    let updater = app
         .updater_builder()
         .endpoints(endpoints)
         .map_err(|e| e.to_string())?
         .timeout(std::time::Duration::from_secs(15))
         .build()
-        .map_err(|e| e.to_string())?
-        .check()
-        .await
-        .map_err(|e| format!("暂时无法连接更新服务：{e}"))?;
+        .map_err(|e| e.to_string())?;
+    // Only the read-only manifest request is retryable. Do not retry an
+    // invalid response, installer download, signature check, or installation.
+    let update = check_manifest(
+        || updater.check(),
+        std::time::Duration::from_millis(600),
+        retryable,
+    )
+    .await
+    .map_err(|_| "暂时无法连接更新服务，请检查网络或更新源后重试。".to_string())?;
     let info = update.as_ref().map(|u| UpdateInfo {
         version: u.version.clone(),
         notes: u.body.clone(),
@@ -76,6 +82,23 @@ pub(super) async fn fetch_update(app: &tauri::AppHandle) -> Result<Option<Update
     let _ = app.emit("update-available", &info);
     Ok(info)
 }
+fn retryable(error: &tauri_plugin_updater::Error) -> bool {
+    matches!(error, tauri_plugin_updater::Error::Reqwest(e) if e.is_timeout() || e.is_connect() || (e.is_request() && !e.is_redirect() && !e.is_decode()))
+}
+async fn check_manifest<T, E, F: std::future::Future<Output = Result<T, E>>>(
+    mut get: impl FnMut() -> F,
+    wait: std::time::Duration,
+    retry: impl FnOnce(&E) -> bool,
+) -> Result<T, E> {
+    match get().await {
+        Err(error) if retry(&error) => {
+            tokio::time::sleep(wait).await;
+            get().await
+        }
+        result => result,
+    }
+}
+
 #[tauri::command]
 pub async fn install_update(
     app: tauri::AppHandle,
@@ -135,4 +158,54 @@ pub(super) fn setup(
         },
     )?;
     Ok(())
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::check_manifest;
+    use tauri_plugin_updater::Error;
+    #[test]
+    fn only_a_failed_manifest_transport_is_retried_once() {
+        tauri::async_runtime::block_on(async {
+            let mut calls = 0;
+            let result = check_manifest(
+                || {
+                    calls += 1;
+                    std::future::ready(Err::<(), _>(Error::Network("invalid response".into())))
+                },
+                std::time::Duration::ZERO,
+                super::retryable,
+            )
+            .await;
+            assert!(result.is_err());
+            assert_eq!(calls, 1);
+            // An unused loopback port forces a connection failure.
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/latest.json", listener.local_addr().unwrap());
+            drop(listener);
+            let client = reqwest::Client::builder().no_proxy().build().unwrap();
+            for recover in [true, false] {
+                let mut requests = 0;
+                let result = check_manifest(
+                    || {
+                        requests += 1;
+                        let second = requests == 2;
+                        let request = client.get(&url);
+                        async move {
+                            if recover && second {
+                                return Ok(42);
+                            }
+                            request.send().await?;
+                            Ok(0)
+                        }
+                    },
+                    std::time::Duration::ZERO,
+                    |error: &reqwest::Error| error.is_connect(),
+                )
+                .await;
+                assert_eq!(requests, 2);
+                assert_eq!(result.ok(), recover.then_some(42));
+            }
+        });
+    }
 }

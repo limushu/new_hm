@@ -101,7 +101,7 @@ impl PreparedSyncSnapshot {
         let root = directory.path().canonicalize()?;
         let path = root.join("workspace.sqlite3");
         let db = Connection::open(&path)?;
-        db.execute_batch("PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON; DELETE FROM reminder_deliveries; DELETE FROM settings; VACUUM;")?;
+        db.execute_batch("PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON; DELETE FROM reminder_deliveries; DROP TABLE IF EXISTS local_work_commits; DELETE FROM settings; VACUUM;")?;
         drop(db);
         let mut total = std::fs::metadata(&path)?.len();
         manifest
@@ -157,7 +157,7 @@ fn logical_fingerprint(db: &Connection, files: &BTreeMap<String, String>) -> Res
     let mut hasher = Sha256::new();
     let schema: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     framed(&mut hasher, &schema.to_le_bytes());
-    let tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('settings','reminder_deliveries') ORDER BY name")?
+    let tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('settings','reminder_deliveries','local_work_commits') ORDER BY name")?
         .query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
     for table in tables {
         framed(&mut hasher, table.as_bytes());

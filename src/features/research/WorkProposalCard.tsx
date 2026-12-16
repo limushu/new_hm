@@ -75,7 +75,8 @@ export default function WorkProposalCard({
   const Icon = done ? (rejected ? Ban : CheckCheck) : workIcons[proposal.kind];
   const due = receipt ? receipt.due : proposal.due;
   const schedule = receipt ? receipt.schedule : proposal.schedule;
-  const heading = done || label + '草稿';
+  const change = proposal.change;
+  const heading = done || (change ? (change.complete ? '待确认完成' : '待办变更') : label + '草稿');
   return (
     <section aria-label={heading} className="ca-work-proposal">
       <header>
@@ -83,6 +84,17 @@ export default function WorkProposalCard({
         <strong>{heading}</strong>
         <span title={title}>{title}</span>
       </header>
+      {change && !rejected && !change.complete && (
+        <div className="ca-work-before">
+          <small>原待办 · {change.before.due || '未安排日期'}</small>
+          <p>{change.before.title}</p>
+        </div>
+      )}
+      {change && !rejected && !change.complete && (
+        <small>
+          {done ? '保存后' : '拟改为'} · {due || '未安排日期'}
+        </small>
+      )}
       {!rejected && <p>{receipt?.body ?? proposal.body}</p>}
       {schedule && !rejected && (
         <small>
@@ -92,7 +104,7 @@ export default function WorkProposalCard({
           {schedule.location && ' · ' + schedule.location}
         </small>
       )}
-      {due && <small>内部计划日期 · {due}</small>}
+      {due && (!change || change.complete) && <small>内部计划日期 · {due}</small>}
       {done && receipt?.id && (
         <footer>
           <WorkLink kind={proposal.kind} objectId={receipt.id} inspect={inspect} />
@@ -100,11 +112,12 @@ export default function WorkProposalCard({
       )}
       {!done && (
         <footer>
+          {change && <WorkLink kind="task" inspect={inspect} objectId={change.before.id} />}
           <Button disabled={busy} variant="ghost" onClick={reject}>
             拒绝
           </Button>
           <Button disabled={busy} variant="primary" onClick={open}>
-            核对{label}
+            {change ? '核对变更' : '核对' + label}
           </Button>
         </footer>
       )}

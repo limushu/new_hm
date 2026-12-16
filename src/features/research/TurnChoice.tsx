@@ -62,6 +62,7 @@ export default function TurnChoice({
     const { operation, target, provider, model, rememberMinutes, purpose, preview, summary } =
       choice.permission;
     const staged = !!preview?.length;
+    const allSelected = staged && selected.length === preview.length;
     const names = choice.permission.disclosure === 'names';
     const subject = names ? '名称' : choice.permission.disclosure === 'excerpts' ? '摘录' : '资料';
     return (
@@ -83,17 +84,32 @@ export default function TurnChoice({
                 仅将勾选的{names ? '名称和引用编号' : subject}发送给 {provider}
                 {model ? ' · ' + model : ''}。
               </small>
+              {preview.length > 1 && (
+                <div className="ca-share-toolbar">
+                  <span aria-live="polite">
+                    已选 {selected.length} / {preview.length} 项
+                  </span>
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => setSelected(allSelected ? [] : preview.map((_, i) => i + 1))}
+                  >
+                    {allSelected ? '清空选择' : '全选本页'}
+                  </button>
+                </div>
+              )}
               <div className="ca-read-preview">
                 {preview.map((text, i) => (
                   <label key={i} className="ca-share-row">
                     <input
                       type="checkbox"
                       aria-label={'提供第 ' + (i + 1) + ' 项'}
+                      aria-describedby={groupId + '-item-' + i}
                       checked={selected.includes(i + 1)}
                       disabled={disabled}
                       onChange={() => toggle(i + 1)}
                     />
-                    <span>{text}</span>
+                    <span id={groupId + '-item-' + i}>{text}</span>
                   </label>
                 ))}
               </div>

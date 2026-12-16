@@ -208,6 +208,197 @@ async fn draft_is_inert_until_review_and_bound_to_this_exact_turn_across_restart
     }
 }
 
+pub(super) fn script(driver: &str, input: &str) -> Option<String> {
+    use serde_json::{json, Value};
+    if driver != "policy-test" || !input.contains("待办变更验收") {
+        return None;
+    }
+    if input.ends_with("待办变更验收") {
+        return Some(json!({"tool":"tasks","offset":0}).to_string());
+    }
+    let data: String = serde_json::from_str(input.lines().last()?).ok()?;
+    let page: Value = serde_json::from_str(data.lines().last()?).ok()?;
+    let targets = page["tasks"].as_array()?;
+    let task = targets
+        .iter()
+        .find(|t| t["title"] == "取回原件变更标识" && t["due"] == "2026-12-21")?;
+    assert!(
+        task.get("id").is_none() && task.get("revision").is_none() && task.get("caseId").is_none()
+    );
+    let r = &task["reference"];
+    let action = if input.contains("完成待办变更验收") {
+        json!({"action":"complete","reference":r})
+    } else {
+        json!({"action":"revise","reference":r,"due":"2026-12-24"})
+    };
+    Some(json!({"tool":"extension","name":"case.task.change.draft","input":action}).to_string())
+}
+
+#[tokio::test]
+async fn change_only_an_observed_pending_task_rechecking_ownership_state_and_receipt() {
+    for mode in [HistoryMode::Messages, HistoryMode::ProviderSession] {
+        for action in ["完成", "延期", "拒绝", "过期", "拒读", "丢回执"] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut store = hm_core::Store::open(&dir.path().join("work.db")).unwrap();
+            store.seed_example(CASE).unwrap();
+            let other = Uuid::new_v4().to_string();
+            store.seed_example(&other).unwrap();
+            let add = |c: &str, d: &str| {
+                store
+                    .add_task(hm_core::AddTask {
+                        case_id: c.to_owned(),
+                        title: "取回原件变更标识".into(),
+                        due_date: Some(d.to_owned()),
+                    })
+                    .unwrap()
+            };
+            let wrong = add(&other, "2026-12-21");
+            let same = add(CASE, "2026-12-19");
+            let id = add(CASE, "2026-12-21");
+            let reader = WorkspaceCell::new(store, || {});
+            let task = |id: &str| {
+                reader
+                    .lock()
+                    .unwrap()
+                    .workspace()
+                    .unwrap()
+                    .tasks
+                    .into_iter()
+                    .find(|t| t.id == id)
+                    .unwrap()
+            };
+            let make = || {
+                ModelChat::new([Arc::new(Fake::new("policy-test", mode)) as Arc<dyn ModelDriver>])
+                    .with_history(dir.path().join("chat.db"))
+            };
+            let app = make();
+            let input = ask(&app, CASE, &format!("{action}待办变更验收"));
+            let req = input.request_id.clone();
+            let first = app
+                .send_with_reader(input, &sink, Some(&reader))
+                .await
+                .unwrap();
+            let sid = first.conversation_id.unwrap();
+            let card = first.interaction.unwrap();
+            assert_eq!(card.permission.unwrap().capability, "case.tasks");
+            let app = make();
+            let mut next = ask(&app, CASE, "获取原答复");
+            next.collect_request_id = Some(req.clone());
+            next.conversation_id = Some(sid.clone());
+            next.decision = Some(super::Decision {
+                id: card.id,
+                answer: None,
+                selected: vec![usize::from(action == "拒读")],
+            });
+            let reply = app
+                .send_with_reader(next, &sink, Some(&reader))
+                .await
+                .unwrap();
+            let draft = reply.steps.into_iter().find_map(|s| s.work);
+            if action == "拒读" {
+                assert!(draft.is_none());
+                continue;
+            }
+            let draft = draft.unwrap();
+            let change = draft.change.as_ref().unwrap();
+            assert_eq!(change.before.id, id);
+            assert!(!task(&id).completed);
+            assert_eq!(task(&id).due_date.as_deref(), Some("2026-12-21"));
+            let app = make();
+            let session = app.session("actor", &sid).unwrap();
+            let review = || Review {
+                request_id: req.clone(),
+                kind: Kind::Task,
+                decision: Decision::Confirm,
+                proposal_id: Some(draft.proposal_id),
+                body: draft.body.clone(),
+                due: draft.due.clone(),
+                schedule: None,
+            };
+            let commit = |case: &str, r| session.review_work(&reader.lock().unwrap(), case, 0, r);
+            assert!(commit(&other, review()).is_err());
+            assert!(commit(
+                CASE,
+                Review {
+                    proposal_id: None,
+                    ..review()
+                }
+            )
+            .is_err());
+            match action {
+                "过期" => {
+                    reader.lock().unwrap().toggle_task(&id, true).unwrap();
+                    assert_eq!(
+                        commit(CASE, review()).unwrap_err().code,
+                        "agent_task_changed"
+                    );
+                    assert!(session.turns().unwrap()[0].receipts.is_empty());
+                }
+                "拒绝" => {
+                    assert!(commit(
+                        CASE,
+                        Review {
+                            decision: Decision::Reject,
+                            ..review()
+                        }
+                    )
+                    .unwrap()
+                    .id
+                    .is_none());
+                    assert!(commit(CASE, review()).is_err());
+                    assert_eq!(task(&id).due_date.as_deref(), Some("2026-12-21"));
+                }
+                _ => {
+                    if change.complete {
+                        assert!(commit(
+                            CASE,
+                            Review {
+                                body: "偷换".into(),
+                                ..review()
+                            }
+                        )
+                        .is_err());
+                    }
+                    let receipt = commit(CASE, review()).unwrap();
+                    assert_eq!(receipt.id.as_ref(), Some(&id));
+                    assert_eq!(task(&id).completed, change.complete);
+                    assert_eq!(task(&id).due_date, review().due);
+                    assert_eq!(receipt, commit(CASE, review()).unwrap());
+                    if action == "丢回执" {
+                        let db = app.history().unwrap().open().unwrap();
+                        db.execute("UPDATE turns SET receipts='{}' WHERE request_id=?", [&req])
+                            .unwrap();
+                        db.execute("DELETE FROM action_decisions WHERE action_id=?", [&req])
+                            .unwrap();
+                        reader.lock().unwrap().toggle_task(&id, true).unwrap();
+                        assert!(commit(
+                            CASE,
+                            Review {
+                                decision: Decision::Reject,
+                                ..review()
+                            }
+                        )
+                        .is_err());
+                        assert!(commit(
+                            CASE,
+                            Review {
+                                body: "篡改".into(),
+                                ..review()
+                            }
+                        )
+                        .is_err());
+                        assert_eq!(receipt, commit(CASE, review()).unwrap());
+                        assert!(task(&id).completed);
+                    }
+                }
+            }
+            assert!(!task(&wrong).completed && !task(&same).completed);
+            assert_eq!(task(&same).due_date.as_deref(), Some("2026-12-19"));
+            assert_eq!(task(&wrong).due_date.as_deref(), Some("2026-12-21"));
+        }
+    }
+}
+
 #[tokio::test]
 async fn refused_or_recycled_records_are_not_written_by_replay() {
     use super::super::agent::extensions::{Capability, Offer};

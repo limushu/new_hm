@@ -8,6 +8,8 @@ export const operationMessages: Record<string, string> = {
   personal_wechat_busy: '微信连接正在处理，请稍后再试。',
   personal_binding_changed: '当前账号的微信绑定已变化，请重新连接。',
   agent_work_schedule: '请核对日程起止日期和时间，全天日程请留空两个时间。',
+  agent_work_change_invalid: '请核对原待办。标记完成时无法同时修改标题或日期。',
+  agent_task_changed: '原待办已变化或已处理，本次没有修改。请查看当前待办并重新提出变更。',
   agent_work_invalid: '请核对草稿。待办与日程标题限 200 字，工作记录限 2 万字。',
   agent_work_date: '待办日期无效，请选择日期或留空。',
   agent_action_changed: '本次操作已有决定或目标已变化，请重开对话查看结果。',

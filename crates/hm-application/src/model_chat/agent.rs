@@ -843,6 +843,7 @@ pub struct Observation {
     pub step: Step,
     pub text: String,
     pub materials: Vec<Material>,
+    pub handles: Vec<extensions::Handle>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Run {
@@ -1064,6 +1065,9 @@ impl Run {
         cursor: Option<String>,
         original: &str,
     ) -> DriverResult<Step> {
+        if let Some(access) = &mut self.interactive {
+            access.remember(observation.handles)?;
+        }
         let mut data = observation.text;
         for material in observation.materials {
             let n = match self.materials.iter().position(|m| m.id == material.id) {
@@ -1102,7 +1106,7 @@ impl Run {
     }
 }
 impl Observation {
-    fn notice(label: &str, detail: &str) -> Self {
+    pub(super) fn notice(label: &str, detail: &str) -> Self {
         Self {
             step: Step {
                 label: label.into(),
@@ -1111,6 +1115,7 @@ impl Observation {
             },
             text: detail.into(),
             materials: vec![],
+            handles: vec![],
         }
     }
 }

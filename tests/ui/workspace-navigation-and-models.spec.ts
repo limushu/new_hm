@@ -706,6 +706,13 @@ test('新来源先授权检索再预览多选，问题和未选名称不混入�
   await expect(panel).toContainText('仅将勾选的名称和引用编号发送给 DeepSeek');
   const submit = panel.getByRole('button', { name: /发送.*名称/ });
   await expect(submit).toBeDisabled();
+  await panel.getByRole('button', { name: '全选本页' }).click();
+  await expect(panel).toContainText('已选 3 / 3 项');
+  await panel.getByRole('button', { name: '清空选择' }).click();
+  await expect(submit).toBeDisabled();
+  await expect(panel.getByRole('checkbox', { name: '提供第 3 项' })).toHaveAccessibleDescription(
+    /客户提供的版本/,
+  );
   await panel.getByRole('checkbox', { name: '提供第 3 项' }).check();
   await panel.getByRole('checkbox', { name: '提供第 1 项' }).check();
   await expect(submit).toContainText('2');
@@ -997,7 +1004,7 @@ test('需求地图分别展示本轮办案验收、已发布版本和候选需�
     expect(active.has(id)).toBe(true);
   expect(active.has('SKILL-02')).toBe(true);
   expect(backlog.has('SKILL-03')).toBe(true);
-  await expect(guide.getByRole('heading', { name: 'Windows 1.10.34' })).toBeVisible();
+  await expect(guide.getByRole('heading', { name: 'Windows 1.10.35' })).toBeVisible();
   expect([...active].filter((id) => backlog.has(id))).toEqual([]);
   await expect(guide.getByRole('heading', { name: 'Windows 1.10.31' })).toBeVisible();
   await expect(guide.getByRole('heading', { name: 'Windows 1.10.30' })).toBeVisible();

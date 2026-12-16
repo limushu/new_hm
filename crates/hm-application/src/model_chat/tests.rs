@@ -393,7 +393,8 @@ impl ModelDriver for Fake {
                     cursor: None,
                 });
             }
-            let staged = source_access::script(self.id, &t.input.question);
+            let staged = source_access::script(self.id, &t.input.question)
+                .or_else(|| case_work::script(self.id, &t.input.question));
             let answer = if let Some(action) = staged.as_deref() {
                 action
             } else if self.id == "policy-test" && t.input.question.contains("计划样案") {

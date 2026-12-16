@@ -158,7 +158,12 @@ fn observe(
                     }
                 ),
             );
-            result.text=format!("本机日期 {date}。本案未完成待办按计划日期排列，空日期表示未安排。计划日期不能推定为法定期限。\n{}",serde_json::to_string(&page).map_err(|_|super::err("research_protocol_invalid"))?);
+            let tasks = crate::model_chat::case_work::reference_tasks(page.tasks, &mut result)?;
+            let page = serde_json::json!({"tasks":tasks,"next_offset":page.next_offset});
+            result.text = format!(
+                "本机日期 {date}。本案未完成待办按计划日期排列，空日期表示未安排。\
+                计划日期不能推定为法定期限。仅可用本轮返回的 reference 指定原待办。\n{page}"
+            );
             Ok(result)
         }
         Tool::Timeline => {

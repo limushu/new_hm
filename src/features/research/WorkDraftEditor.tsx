@@ -18,6 +18,12 @@ export default function WorkDraftEditor({
   save: () => void;
   close: () => void;
 }) {
+  const change = draft.change;
+  const unchanged =
+    !!change &&
+    !change.complete &&
+    draft.body.trim() === change.before.title &&
+    draft.due === (change.before.due ?? '');
   const schedule = draft.kind === 'event' ? draft.schedule : undefined;
   const update = (patch: Partial<WorkSchedule>) => {
     if (schedule) setDraft({ ...draft, schedule: { ...schedule, ...patch } });
@@ -25,19 +31,30 @@ export default function WorkDraftEditor({
   const error = schedule && scheduleError(schedule);
   return (
     <div className="ca-draft">
-      <strong>核对{workLabels[draft.kind]}</strong>
+      <strong>
+        {change ? (change.complete ? '标记为完成' : '修改原待办') : '核对' + workLabels[draft.kind]}
+      </strong>
       <small>将保存到「{title}」</small>
-      <label>
-        {{ record: '记录正文', task: '待办事项', event: '日程名称' }[draft.kind]}
-        <textarea
-          rows={draft.kind === 'record' ? 4 : 2}
-          value={draft.body}
-          maxLength={draft.kind === 'record' ? 20000 : 200}
-          placeholder={draft.kind === 'task' ? '写下一项可以执行的具体事项' : undefined}
-          onChange={(e) => setDraft({ ...draft, body: e.target.value })}
-        />
-      </label>
-      {draft.kind === 'task' && (
+      {change && (
+        <div className="ca-work-before">
+          <small>原待办 · {change.before.due || '未安排日期'}</small>
+          <p>{change.before.title}</p>
+          {change.complete && <small>仅更改完成状态，保留日期、关联和备注。</small>}
+        </div>
+      )}
+      {!change?.complete && (
+        <label>
+          {{ record: '记录正文', task: '待办事项', event: '日程名称' }[draft.kind]}
+          <textarea
+            rows={draft.kind === 'record' ? 4 : 2}
+            value={draft.body}
+            maxLength={draft.kind === 'record' ? 20000 : change ? 500 : 200}
+            placeholder={draft.kind === 'task' ? '写下一项可以执行的具体事项' : undefined}
+            onChange={(e) => setDraft({ ...draft, body: e.target.value })}
+          />
+        </label>
+      )}
+      {draft.kind === 'task' && !change?.complete && (
         <label>
           内部计划日期（可选）
           <input
@@ -109,11 +126,17 @@ export default function WorkDraftEditor({
           取消
         </Button>
         <Button
-          disabled={busy || !draft.body.trim() || !!error || (draft.kind === 'event' && !schedule)}
+          disabled={
+            busy ||
+            unchanged ||
+            !draft.body.trim() ||
+            !!error ||
+            (draft.kind === 'event' && !schedule)
+          }
           variant="primary"
           onClick={() => save()}
         >
-          确认保存
+          {change ? (change.complete ? '确认完成' : '确认修改') : '确认保存'}
         </Button>
       </div>
     </div>

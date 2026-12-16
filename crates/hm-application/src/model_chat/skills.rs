@@ -138,7 +138,8 @@ impl Capability for Load {
         Ok(Observation {
             step:entry.receipt(ctx.available),
             text:format!("已选技能方法，仅按用户本次目标使用。依赖只表示需要的工具，未获准的操作必须另行申请。未提供的事实不得用旧案代填。\n{value}"),
-            materials:vec![],
+            materials: vec![],
+            handles: vec![],
         })
     }
 }

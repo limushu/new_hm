@@ -57,6 +57,8 @@ impl super::history::HistoryStore {
             match task.as_deref() {
                 Some("已拒绝，未保存") => statuses.push("已拒绝待办"),
                 Some("已添加到本案待办") => statuses.push("已保存待办"),
+                Some("已更新本案待办") => statuses.push("已更新待办"),
+                Some("已完成本案待办") => statuses.push("已标记待办完成"),
                 _ => {}
             }
             match record.as_deref() {

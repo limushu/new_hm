@@ -47,6 +47,24 @@ impl Discovery {
     pub(in crate::model_chat) fn offered(&self, id: &str) -> bool {
         self.0.contains_key(id)
     }
+    /// Only trusted local reads can issue handles. A provider cannot submit a
+    /// raw object id. Private values stay within this run, including on resume.
+    pub(super) fn retain_handles(&mut self, handles: Vec<Handle>) -> DriverResult<()> {
+        for handle in handles {
+            let Some(offer) = self.0.get_mut(handle.capability) else {
+                continue;
+            };
+            let saved = offer
+                .private
+                .as_object_mut()
+                .ok_or_else(|| err("model_choice_changed"))?;
+            if saved.contains_key(&handle.key) {
+                return Err(err("model_choice_changed"));
+            }
+            saved.insert(handle.key, handle.value);
+        }
+        Ok(())
+    }
     pub(super) fn retain_candidates(
         &mut self,
         name: &str,
@@ -80,6 +98,12 @@ impl Discovery {
             .collect()
     }
 }
+pub struct Handle {
+    pub(in crate::model_chat) capability: &'static str,
+    pub(in crate::model_chat) key: String,
+    pub(in crate::model_chat) value: Value,
+}
+
 /// Nothing returned by an inspection reaches a model until separately selected.
 /// The host displays text verbatim. A locator exists only in the private job.
 #[derive(Clone, Serialize, Deserialize)]
