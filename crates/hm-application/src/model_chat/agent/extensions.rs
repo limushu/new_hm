@@ -18,6 +18,7 @@ pub(in crate::model_chat) struct Context<'a> {
     pub available: &'a [&'a str],
     /// Bounded local routing signal for offers. Never copied into a model catalog.
     pub query: &'a str,
+    pub session: Option<&'a str>,
 }
 
 /// Public instructions and the private version map are pinned separately.
@@ -264,7 +265,7 @@ impl Registry {
         case: &str,
         question: &str,
     ) -> DriverResult<Discovery> {
-        self.discover_for(history, owner, case, question, false)
+        self.discover_for(history, owner, case, question, None, false)
     }
     pub(in crate::model_chat) fn discover_for(
         &self,
@@ -272,6 +273,7 @@ impl Registry {
         owner: &str,
         case: &str,
         question: &str,
+        session: Option<&str>,
         plan_only: bool,
     ) -> DriverResult<Discovery> {
         // Never infer a directory from an incomplete path.
@@ -286,6 +288,7 @@ impl Registry {
             case,
             available: &[],
             query,
+            session,
         };
         let mut result = Discovery::default();
         for (name, capability) in &self.0 {

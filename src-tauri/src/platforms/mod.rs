@@ -11,7 +11,7 @@ use std::sync::Arc;
 #[cfg(windows)]
 pub(crate) use windows::identity::receive_callback;
 #[cfg(windows)]
-pub(crate) use windows::sources::LocalSource;
+pub(crate) use windows::sources::{LocalSource, WorkspacePicker};
 
 pub struct NativeDrivers {
     #[cfg(desktop)]

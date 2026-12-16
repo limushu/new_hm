@@ -50,6 +50,12 @@ pub(crate) fn setup(app: &AppHandle) {
         .with_history(path);
     #[cfg(windows)]
     let chat = chat
+        .with_workspace(crate::platforms::WorkspacePicker(
+            native.local_filesystem.clone(),
+            app.state::<hm_core::StorageLocation>()
+                .data_directory
+                .clone(),
+        ))
         .with_resources(crate::platforms::LocalSource(
             native.local_filesystem.clone(),
         ))
@@ -69,6 +75,24 @@ pub fn case_assistant_tool(
     let app = window.state::<crate::AppState>();
     let store = app.0.lock()?;
     case_tools::run(&store, &case_id, tool)
+}
+#[tauri::command(async)]
+pub fn model_workspace(
+    window: WebviewWindow,
+    case_id: String,
+    session: String,
+    revision: Option<String>,
+    request: workspace::Request,
+) -> DriverResult<workspace::Reply> {
+    let owner = skill_owner(&window, &case_id)?;
+    window.state::<ModelChat>().workspace(
+        &owner,
+        &case_id,
+        &session,
+        revision.as_deref(),
+        request,
+        || verify_owner(&window, &case_id, &owner),
+    )
 }
 #[tauri::command(async)]
 pub fn model_result_page(

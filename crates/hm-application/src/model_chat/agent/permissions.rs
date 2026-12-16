@@ -895,6 +895,7 @@ impl Job {
                     }
                 } else {
                     let ctx = Context {
+                        session: Some(&self.view.conversation_id),
                         query: "",
                         history: chat.history()?,
                         owner: self.tool_owner.as_deref().ok_or_else(invalid)?,

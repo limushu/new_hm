@@ -22,6 +22,8 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
 };
 
+mod workspace;
+pub(crate) use workspace::WorkspacePicker;
 pub(crate) struct LocalSource(pub Arc<dyn LocalFilesystemDriver>);
 const MAX_VISITED: usize = 25_000;
 const MAX_DEPTH: usize = 24;

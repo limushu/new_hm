@@ -27,6 +27,7 @@ pub mod resources;
 pub mod skills;
 pub mod sources;
 mod switching;
+pub mod workspace;
 pub use switching::SwitchModel;
 pub(crate) mod task_runtime;
 pub use jobs::PendingTurn;
@@ -90,6 +91,7 @@ struct State {
 }
 #[derive(Default)]
 pub struct ModelChat {
+    workspaces: Option<Arc<workspace::Workspaces>>,
     archive: Mutex<Option<history::import::Staged>>,
     device_features: String,
     extensions: agent::extensions::Registry,
@@ -558,6 +560,7 @@ impl ModelChat {
                     .ok_or_else(|| err("sync_account_changed"))?,
                 &thread.scope.case_id,
                 query,
+                incoming.conversation_id.as_deref(),
                 incoming.plan_only,
             )?
         } else {

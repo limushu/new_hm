@@ -34,12 +34,12 @@
 | 20 | 会话级操作、按轮次定位及轨迹导航 | 通过 | agent-navigation 目录按问题、答复、来源和办理步骤检索，定位原步骤或反馈。用户回读时不抢动滚动条，支持回到最新及按轮跳转 | `tool-session-control` `session-turn-outline` `ui-trajectory` |
 | 21 | 一次性、限时授权、拒绝和撤回，批准与澄清分离 | 通过 | 引擎 permissions，桌面本案授权 | `permission` `approval` `ui-approval` `ui-permission` |
 | 22 | 凭据保留本机，在界面、日志、导出和上下文中保护敏感值 | 通过 | Windows 以模拟凭据实测草稿拦截、手动遮挡、回环请求、答复、历史、统计和归档字节。privacy.rs 测分片与常见令牌。服务授权经凭据驱动单独装配。不能识别所有凭据，二进制原件和历史库不做清洗 | `authorization` `ui-secret-mask` `credentials` |
-| 23 | 限定工作区、真实路径与读写，拦截链接逃逸和越权 | 部分 | 现有文件源已做校验，缺泛化执行沙箱 | `sandbox` `sandbox-policy` `fs-sandbox` `fs-observation-policy` |
+| 23 | 限定工作区、真实路径与读写，拦截链接逃逸和越权 | 通过 | Windows 目录驱动与可替换驱动验证只读、撤权、替换目录、硬链接和路径越界。仅覆盖会话文件 | `sandbox` `sandbox-policy` `fs-sandbox` `fs-observation-policy` |
 | 24 | 切换工作区、展示当前范围并隔离案件、账号和授权 | 通过 | 引擎 source_access、memory_scope，桌面跨案隔离 | `working-directory` `working-directory-context` `workspace` `workspace-controller` `ui-workspace` |
 | 25 | 选择本机位置，拒绝后继续，会话能复查实际范围 | 通过 | Windows WebView2 和系统目录选择器取消后重新选择，筛选 62 项，核对办理记录和实际模型请求，见 tests/native/agent-sources.mjs | `directory-picker` `ui-directory-picker-browse` `ui-directory-picker-native` |
 | 26 | 递归查找、全文定位、分页、丢失及未覆盖范围反馈 | 通过 | Windows 目录驱动千张图片和末尾文书，source_access 验证 2,646 项中的选取、末段定位、未覆盖提示和异动，agent-sources 验证跨页筛选 | `tool-fs-search` |
-| 27 | 文件树与文件读写、移动或重命名、删除，写入前检查目标 | 部分 | 已有案件材料管理和版本核验，任意工作区操作待补 | `tool-fs` `workspace-files` `ui-sidebar-files` `ui-file-actions` |
-| 28 | 汇总本轮实际文件变动，查看差异、确认及恢复 | 部分 | Word 逐处审阅，缺少通用变更清单 | `workspace-changes` |
+| 27 | 文件树与文件读写、移动或重命名、删除，写入前检查目标 | 通过 | Windows 实际选择子目录、勾选片段、拟修改、移动、删除、冲突换名保存。支持范围见下方 | `tool-fs` `workspace-files` `ui-sidebar-files` `ui-file-actions` |
+| 28 | 汇总本轮实际文件变动，查看差异、确认及恢复 | 通过 | Windows 按会话和轮次查看前后内容与回执，确认后可撤销，按原始字节复核。外部编辑不纳入清单 | `workspace-changes` |
 | 29 | 拖放或点选附件，选择仅本机查阅或提供给指定连接 | 通过 | 引擎 selected_files，桌面拖放、附件及权限 | `attachment-local` `file-upload` `ui-attachment` `ui-file-drag` `file-reference-local` |
 | 30 | 阅读和编辑常见办公格式，保留样式、图表、批注和末段 | 部分 | Word 实测，表格与演示文稿通用编辑待补 | `office-kit` `skill-office` `tool-document` `ui-sidebar-documentpreview` |
 | 31 | 从答复回到真实产物，重启可开，同一文件归档防重 | 通过 | 桌面 Word 和文件归档，UI 文档下载 | `deliverable-file-references` `present` `ui-deliverables` `open-in-app` `ui-open-in-app` |
@@ -93,9 +93,12 @@
 | 工作区规则与办案角色 | 规则保存在本机，只适用于保存时的账号、连接和模型。个人、本案、当轮指示按顺序提高优先级，停用工具取两页并集。每次执行校验连接与授权。定时任务和单独委托不自动继承规则 | 公共层 `profile.rs`、`agent.rs`、`context.rs`，能力取自驱动契约，桌面 `agent_settings`，界面 `AgentSettings.tsx` |
 | 从个人导出包恢复问答 | 只导入已选会话的完整文本对。预览校验后重新读取原件，按账号和案件去重。导入内容默认不进入模型上下文、模型切换摘录或自动查找，手选引用另行处理 | 公共层 `history/import.rs` 和 `history/import/format.rs`，选择器由 DocumentDriver 提供。界面 `ImportHistory.tsx` |
 | 从长结果中找回原句与原图 | 获准的文字超过 6 KiB 时在本机随会话保存，每轮合计最多 1 MiB。超过 12 KiB 的单次结果可用本轮凭据从任意字符续读。案卷 PNG、JPEG 保留版本引用，原件需仍可用，最多 16 MiB。按字节读取，图片不随续读发给模型 | `agent/retained.rs`、`ResultViewer.tsx`。`tests/retained.rs` 复核重启、拆段、篡改和隔离。Windows `verifyRetained` 复核末段和 PNG 实际解码 |
+| 会话工作区 | 授权保存在进程内并绑定账号、案件和对话。审批后才能提供所选名称或正文。修改已有文件需使用本轮已读版本，替换范围须来自授权片段并且原文唯一。确认前核对快照和路径，记录前后内容，写后按字节核对。撤销生成逆向差异，仍须确认 | 公共规则和驱动契约在 `workspace/`，Windows 在 `platforms/windows/sources/workspace.rs` 固定父目录、检查真实身份，阻止重解析点、硬链接与案笺数据目录，按句柄移动或删除。界面 `WorkspaceFiles.tsx`。`tests/workspace_files.rs`、Windows 驱动及 `tests/native/agent-workspace.mjs` |
 | 两处资料互相矛盾 | 两个来源的片段分别授权，未取得的内容不能推定。核对金额更正和相反证据的出处 | Windows 用案卷清单和获准读取的外部说明函验证原文编号、版本和待补事项。用户更正 18 万元中的 3 万元属另案，本机按整数分试算本案暂计 15 万元。`agent/evidence.rs`、`EvidenceComparisonCard.tsx` 和 `tests/native/agent-sources.mjs`。关系和理由需要人工判断 |
 
 ## 已知限制
+
+- 会话工作区支持既有本机文件夹内的 UTF-8 TXT、MD、Markdown、CSV 与日志，单件最多 512 KiB。每级最多检查 2,048 项。仅汇总通过会话工具执行的变更，不监控外部编辑和 Git。磁盘写入期间独占目标，写前在本机会话库保留副本。断电时可能存在未完成写入，需查看待核实记录。删除后的恢复仅还原文字字节和路径，不含原来的权限或附加数据流。没有授予命令行权限。
 
 - 会话文本检查由 `model_chat/privacy.rs` 统一执行，主要覆盖常见密钥前缀、授权头、具名的密码和令牌、带凭据的网址以及私钥标记。未命名密码、变形编码和二进制原件仍需用户自行核对。导入历史按识别结果遮挡。旧记录的显示保护不会删除旧库和既有归档中的原文。输入框在点击遮挡前仍保留可编辑的草稿。
 

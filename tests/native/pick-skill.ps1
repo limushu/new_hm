@@ -3,7 +3,7 @@ param([int]$TaskPid, [string]$ExpectedExecutable, [string]$Title, [string]$File,
 $ErrorActionPreference = 'Stop'
 if ((Get-Process -Id $TaskPid).Path -ne $ExpectedExecutable -or
     [IO.Path]::GetDirectoryName($ExpectedExecutable) -ne [IO.Path]::GetDirectoryName($File) -or
-    [IO.Path]::GetFileName($File) -notin @('proof.md', 'proof-files', 'measure-test.json', 'proof-archive.zip')) { throw 'Unexpected task or file' }
+    [IO.Path]::GetFileName($File) -notin @('proof.md', 'proof-files', 'editable-fixtures', 'measure-test.json', 'proof-archive.zip')) { throw 'Unexpected task or file' }
 Add-Type -TypeDefinition @'
 using System;
 using System.Text;
@@ -58,8 +58,9 @@ public static class SkillDialog {
       uint pid;
       GetWindowThreadProcessId(window, out pid);
       if (pid != id) continue;
-      bool folder = title == "选择本次只读检索的文件夹" &&
-        System.IO.Path.GetFileName(file)=="proof-files" && System.IO.Directory.Exists(file);
+      bool folder = System.IO.Directory.Exists(file) && (
+        (title == "选择本次只读检索的文件夹" && System.IO.Path.GetFileName(file)=="proof-files") ||
+        (title == "选择本次会话的工作区" && System.IO.Path.GetFileName(file)=="editable-fixtures"));
       bool saveReport=title=="保存脱敏运行记录" && System.IO.Path.GetFileName(file)=="measure-test.json" &&
         !System.IO.File.Exists(file) && !System.IO.Directory.Exists(file);
       bool archive=title=="选择会话导出包" && System.IO.Path.GetFileName(file)=="proof-archive.zip" && System.IO.File.Exists(file);

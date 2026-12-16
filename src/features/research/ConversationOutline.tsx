@@ -3,6 +3,7 @@ import {
   ArrowDown,
   Copy,
   CornerDownLeft,
+  FolderOpen,
   ListTree,
   MessageSquarePlus,
   Quote,
@@ -20,13 +21,22 @@ import ActivityInspector from './ActivityInspector';
 type Props = {
   caseId: string;
   session: string | null;
+  files?: () => void;
   nav: TurnNavigation;
   turns: AssistantTurn[];
   feedback?: Map<string, TurnFeedback>;
   review: (request: string) => void;
 };
 const filters = { all: '全部', steps: '办理', feedback: '反馈' };
-export function ConversationOutline({ nav, turns, feedback, review, caseId, session }: Props) {
+export function ConversationOutline({
+  nav,
+  turns,
+  feedback,
+  review,
+  caseId,
+  session,
+  files,
+}: Props) {
   const [activity, setActivity] = useState(false);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<keyof typeof filters>('all');
@@ -79,6 +89,20 @@ export function ConversationOutline({ nav, turns, feedback, review, caseId, sess
         <small>
           {rows.length} / {turns.length} 轮
         </small>
+        {files && session && (
+          <button
+            type="button"
+            aria-label="会话工作区"
+            title="工作区文件与变更"
+            onClick={() => {
+              nav.close();
+              files();
+            }}
+          >
+            <FolderOpen size={15} />
+            文件
+          </button>
+        )}
         <button type="button" title="关闭会话目录" aria-label="关闭会话目录" onClick={nav.close}>
           <X size={16} />
         </button>

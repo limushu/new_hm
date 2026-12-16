@@ -20,6 +20,7 @@ pub enum Capability {
     FilePicker,
     LocalFilePicker,
     SkillResources,
+    SessionFiles,
     FileExport,
     ExternalOpen,
     RevealFile,

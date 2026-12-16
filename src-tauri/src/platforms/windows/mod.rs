@@ -105,6 +105,7 @@ pub fn manifest() -> hm_runtime::RuntimeManifest {
         let cap = match sub.id {
             SubsystemId::Documents => {
                 sub.capabilities.push(Capability::SkillResources);
+                sub.capabilities.push(Capability::SessionFiles);
                 Capability::ChooseApplication
             }
             SubsystemId::Maintenance => Capability::PersonalWechat,

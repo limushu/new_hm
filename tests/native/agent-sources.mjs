@@ -192,7 +192,7 @@ export async function verifyDirectory(chat, freshPrompt, root, exe, pid, prompts
   );
 }
 
-async function chooseFolder(folder, pid, exe, cancel) {
+export async function chooseFolder(folder, pid, exe, cancel, title = '选择本次只读检索的文件夹') {
   const picker = spawn(
     'pwsh',
     [
@@ -206,7 +206,7 @@ async function chooseFolder(folder, pid, exe, cancel) {
       '-ExpectedExecutable',
       exe,
       '-Title',
-      '选择本次只读检索的文件夹',
+      title,
       '-File',
       folder,
       ...(cancel ? ['-Cancel'] : []),

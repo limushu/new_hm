@@ -94,6 +94,8 @@ import EvidenceComparisonCard from './EvidenceComparisonCard';
 import ChatHistory from './ChatHistory';
 import CaseWorkspaceNav from './CaseWorkspaceNav';
 import AgentSteps from './AgentSteps';
+import WorkspaceFiles from './WorkspaceFiles';
+import type { Review as FileReview } from '../../services/workspaceFiles';
 import WorkPlan from './WorkPlan';
 import ReviewProposal from './ReviewProposal';
 import { archiveChatDocument, describeTransfer, useChatDocuments } from './chatDocuments';
@@ -185,6 +187,7 @@ export default function CaseChat({
     setWorkspaceRead(false);
     setMode(next);
   }
+  const [filePanel, setFiles] = useState<true | FileReview>();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [permissionPanel, setPermissionPanel] = useState(false);
   const [resource, setResource] = useState<{
@@ -439,6 +442,7 @@ export default function CaseChat({
     setWorkspaceRead(false);
     setPermissionPanel(false);
     setSettingsOpen(false);
+    setFiles(undefined);
   }, [caseId, service.id, service.profile, chat.handle, chat.activeModel]);
   useEffect(() => {
     setMode('ask');
@@ -1070,6 +1074,15 @@ export default function CaseChat({
           }}
         />
       )}
+      {filePanel && chat.handle && (
+        <WorkspaceFiles
+          key={chat.handle}
+          caseId={caseId}
+          session={chat.handle}
+          review={filePanel === true ? undefined : filePanel}
+          close={() => setFiles(undefined)}
+        />
+      )}
       {work && notePanel && (
         <CaseNotes
           caseId={caseId}
@@ -1185,6 +1198,7 @@ export default function CaseChat({
           )}
           {nav.outline && (
             <ConversationOutline
+              files={supports(manifest, 'session-files') ? () => setFiles(true) : undefined}
               caseId={caseId}
               session={chat.handle}
               nav={nav}
@@ -1330,6 +1344,22 @@ export default function CaseChat({
                             : undefined
                         }
                       />
+                      {chat.handle &&
+                        storedTurn(t) &&
+                        supports(manifest, 'session-files') &&
+                        t.steps?.map((s, step) =>
+                          s.workspace ? (
+                            <button
+                              type="button"
+                              className="ca-file-review"
+                              key={step}
+                              onClick={() => setFiles({ turn: turnNumber(i), step })}
+                            >
+                              <FolderOpen size={16} />
+                              核对工作区变更
+                            </button>
+                          ) : null,
+                        )}
                       {work &&
                         chat.handle &&
                         storedTurn(t) &&

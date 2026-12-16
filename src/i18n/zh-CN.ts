@@ -186,6 +186,11 @@ export const operationMessages: Record<string, string> = {
   model_context_too_long: '这条消息超过了当前模型连接可接收的长度，请缩短正文后重试。',
   model_request_repeated: '这条消息已提交过。请先查看答复，以免重复发送。',
   agent_image_too_large: '本机图片预览上限为 16 MiB，请在案卷中查看原件。',
+  agent_workspace_path: '请使用工作区内的相对路径，文件夹须已存在，名称请避开隐藏和保留名称。',
+  agent_workspace_changed: '目录、内容或权限已变化，或文件正被占用。请刷新后核对原件及变更记录。',
+  agent_workspace_text: '仅支持不超过 512 KiB 的 UTF-8 纯文本，不能包含空字节。',
+  agent_workspace_unavailable: '当前设备没有安装会话文件驱动。',
+  agent_workspace_anchor: '请核对要替换的原句，完整文字应在文件中只出现一次。',
   agent_result_missing: '无法核对这份结果的版本和位置，请重新查阅原件。',
   agent_result_no_match: '从指定位置起没有找到匹配原文。',
   agent_secret_input:

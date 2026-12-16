@@ -16,6 +16,7 @@ import {
   evidenceReply,
   verifyEvidence,
 } from './agent-sources.mjs';
+import { verifyWorkspace, workspaceReply } from './agent-workspace.mjs';
 import { longWordReview } from './long-word-review.mjs';
 if (process.platform !== 'win32') throw Error('Windows test required');
 const testParent = resolve(process.env.ANJIAN_NATIVE_VERIFY_DIR || '.local');
@@ -306,7 +307,7 @@ const loopback = createServer(async (req, res) => {
       assert(last.includes(controlGoal));
       answer = '排队问题已处理，请提供对应的付款凭证。';
     }
-    answer = evidenceReply(last) ?? directoryReply(last) ?? answer;
+    answer = workspaceReply(last) ?? evidenceReply(last) ?? directoryReply(last) ?? answer;
     if (last.endsWith('核查发票日期与交付日期是否一致')) answer = '已找到两组日期，需要交叉核对。';
     if (last.includes('独立续办轮次')) {
       assert(last.includes('核查发票日期与交付日期是否一致'));
@@ -2284,6 +2285,7 @@ try {
   await verifyMaskedChat(reopenedCase);
   await verifyEvidence({ chat: reopenedCase, id, root, exe, pid, prompts, invoke });
   await verifyRetained(reopenedCase, id);
+  await verifyWorkspace({ chat: reopenedCase, root, exe, pid, prompts });
 } finally {
   releaseControl();
   finishFirstAnswer();

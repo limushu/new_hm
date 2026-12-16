@@ -24,6 +24,7 @@ mod source_access;
 mod switching;
 mod task_runtime;
 mod word_styles;
+mod workspace_files;
 use std::sync::atomic::{AtomicBool, Ordering};
 const CASE: &str = "11111111-1111-4111-8111-111111111111";
 

@@ -293,6 +293,7 @@ export type ResultSlice = { offset: number; end: number } & (
   | { kind: 'image'; content: string }
 );
 export type AgentStep = {
+  workspace?: { mount: string; change: import('./workspaceFiles').Change };
   output?: RetainedResult;
   comparison?: EvidenceComparison;
   selection?: { target: string; names: string[]; body: boolean };

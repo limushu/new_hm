@@ -1,0 +1,159 @@
+.workspace-dialog.ca-files-dialog {
+  width: min(780px, calc(100vw - 24px));
+}
+.ca-files,
+.ca-files fieldset,
+.ca-files label {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  font-size: 14px;
+}
+.ca-files fieldset {
+  padding: 0;
+  border: 0;
+  margin: 0;
+}
+.ca-files p,
+.ca-files small {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.ca-files .error-message {
+  color: var(--red-text);
+}
+.ca-files label {
+  gap: 4px;
+}
+.ca-files-location,
+.ca-files label.ca-files-permission,
+.ca-files-bar,
+.ca-files-record,
+.ca-file-review {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ca-files-location span,
+.ca-files-bar strong,
+.ca-files-record button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.ca-files-bar button:last-child {
+  margin-left: auto;
+}
+.ca-files-bar button[aria-pressed='true'],
+.ca-file-review {
+  background: var(--accent-faint);
+  color: var(--accent-text);
+}
+.ca-file-review {
+  border: none;
+  padding: 8px 12px;
+  cursor: pointer;
+  border-radius: 8px;
+  font-size: 14px;
+}
+.ca-files-list {
+  max-height: min(416px, 44dvh);
+  overflow: auto;
+  min-height: 60px;
+}
+.ca-files-list > button,
+.ca-files-list .ca-files-record button:first-child {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  background: transparent;
+  width: 100%;
+  border: none;
+  border-radius: 8px;
+  min-height: 40px;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  padding: 8px;
+  font-size: 14px;
+}
+.ca-files-list > button:hover,
+.ca-files-list .ca-files-record button:first-child:hover {
+  background: var(--item-emphasis);
+}
+.ca-files-list span {
+  flex: 1;
+  min-width: 0;
+}
+.ca-files-record small {
+  display: block;
+}
+.ca-files textarea,
+.ca-files input:not([type='checkbox']) {
+  min-width: 0;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  color: var(--text);
+  background: transparent;
+  font-size: 14px;
+}
+.ca-files textarea {
+  min-height: 150px;
+  height: 38dvh;
+  resize: vertical;
+  line-height: 1.7;
+}
+.ca-files summary {
+  cursor: pointer;
+  padding-block: 8px;
+}
+.ca-files details .ca-files-bar {
+  margin-top: 8px;
+}
+.ca-files-diff {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.ca-files-diff section {
+  min-width: 0;
+}
+.ca-files-diff pre {
+  max-height: 42dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  padding: 12px;
+  border-radius: 8px;
+  font: inherit;
+  line-height: 1.75;
+  min-height: 80px;
+  margin: 4px 0;
+}
+.ca-files-diff mark {
+  background: var(--accent-faint);
+  color: var(--text);
+}
+.ca-files-diff section:first-child mark {
+  background: color-mix(in srgb, var(--red-text) 12%, transparent);
+}
+@media (max-width: 600px) {
+  .ca-files-diff {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ca-files-diff pre {
+    max-height: 25dvh;
+  }
+  .ca-files .ui-button {
+    padding-inline: 9px;
+  }
+  .ca-files-bar {
+    gap: 4px;
+  }
+}
