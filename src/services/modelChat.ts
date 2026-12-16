@@ -77,8 +77,43 @@ export type SkillDraft = {
   dependencies: string[];
 };
 export type SkillBase = { id: string; revision: string };
-export type SkillChoice = SkillBase &
-  Pick<SkillDraft, 'name' | 'description' | 'manualOnly'> & {
+export type ResourceIntent =
+  | { action: 'collect'; location?: string | null; session?: string | null; inventory?: boolean }
+  | { action: 'browse'; base: SkillBase; query?: string };
+export type Candidate = {
+  key: string;
+  name: string;
+  recommended: boolean;
+  category: string;
+  available: boolean;
+};
+export type StoredResource = {
+  key: string;
+  name: string;
+  origin: string;
+  category: string;
+  creatable: boolean;
+  enabled: boolean;
+};
+type ResourceRequest =
+  | ((
+      | { action: 'scan'; location?: string }
+      | { action: 'preview'; key: string }
+      | { action: 'save'; keys: string[]; personal: boolean; request?: string }
+      | { action: 'list' | 'close' }
+    ) & { session: string })
+  | { action: 'browse'; base: SkillBase }
+  | { action: 'activate'; base: SkillBase; key: string; enabled: boolean };
+export type ResourceResult =
+  | { kind: 'list'; rows: Candidate[]; incomplete: boolean; skipped: number; duplicates: number }
+  | { kind: 'preview'; name: string; text: string; truncated: boolean }
+  | { kind: 'saved'; base: SkillBase; count: number; personal: boolean; added: number }
+  | { kind: 'library'; rows: StoredResource[] }
+  | { kind: 'closed' };
+export type SkillChoice = SkillBase & { resources?: number } & Pick<
+    SkillDraft,
+    'name' | 'description' | 'manualOnly'
+  > & {
     personal: boolean;
     version: number;
   };
@@ -90,6 +125,7 @@ export type SkillPreview = {
   originalName: string;
 };
 export type SkillEntry = SkillBase & {
+  resources?: number;
   draft: SkillDraft;
   source?: SkillSource;
   personal: boolean;
@@ -141,6 +177,7 @@ export type Interaction = {
   permission?: {
     purpose?: string;
     preview?: string[];
+    selectedReads?: boolean;
     disclosure?: 'names' | 'excerpts';
     summary?: string;
     model?: string;
@@ -173,6 +210,7 @@ export type WorkPlan = {
 };
 export type SkillUse = { base: SkillBase; version: number; via: 'selected' | 'approved' };
 export type AgentStep = {
+  resource?: ResourceIntent;
   skillUse?: SkillUse;
   plan?: WorkPlan;
   history?: RecallExcerpt[];
@@ -227,6 +265,7 @@ export type Event =
   | { type: 'step'; text: AgentStep }
   | { type: 'delta'; text: string };
 export type Request = {
+  autoLocal?: boolean;
   localFiles?: FileRef[];
   skill?: SkillBase;
   researchProvider?: string;
@@ -277,6 +316,7 @@ export type SessionTurn = {
       | 'event_receipt'
       | 'record_receipt'
       | 'task_receipt'
+      | 'library_receipt'
       | 'word_edit'
       | 'word_rejected'
       | 'word_selection'
@@ -379,6 +419,8 @@ export const modelChat = {
     nativeInvoke<SkillPreview | null>('pick_skill_file', { caseId }),
   exportSkillFile: (caseId: string, base: SkillBase) =>
     nativeInvoke<boolean>('export_skill_file', { caseId, base }),
+  resources: (caseId: string, request: ResourceRequest) =>
+    nativeInvoke<ResourceResult>('assistant_resources', { caseId, request }),
   skillIndex: (caseId: string) => nativeInvoke<SkillChoice[]>('assistant_skill_index', { caseId }),
   skills: (caseId: string, request: SkillRequest) =>
     nativeInvoke<SkillEntry[]>('assistant_skills', { caseId, request }),

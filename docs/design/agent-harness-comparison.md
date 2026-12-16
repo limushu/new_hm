@@ -1,6 +1,6 @@
 # 从 DeepSeek Harness 到案笺
 
-2026 年 12 月 16 日 · 按[公开源码 5cbf6b8d61](https://github.com/deepseek-ai/deepseek-harness/tree/5cbf6b8d614020bb10f4c1343b0f26c61a40767f)逐项核对。链接指向该版本实现，不能据此断言每个发行渠道都已启用。案笺列对应 Windows 1.10.30 至 1.10.36。正式交付以[版本与需求地图](case-agent-version-map.md)为准。
+2026 年 12 月 16 日 · 按[公开源码 5cbf6b8d61](https://github.com/deepseek-ai/deepseek-harness/tree/5cbf6b8d614020bb10f4c1343b0f26c61a40767f)逐项核对。链接指向该版本实现，不能据此断言每个发行渠道都已启用。案笺列对应 Windows 1.10.30 至 1.10.38。正式交付以[版本与需求地图](case-agent-version-map.md)为准。
 
 ## 怎样判断一个能力真的接入了
 
@@ -63,6 +63,10 @@ DSH 的[斜杠菜单](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6
 DSH 的[文件检索](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/fs/tool-fs-search/src/grep.ts#L157)保留路径、行号和行内容，再按需要读上下文。案笺的范围还要跟随案件、材料版本和人的授权。搜索“签收”时，若从命中字符开始存摘录，“买方未签收六箱”会变成“签收六箱”。模型收到的上下文里有“未”，人看到的摘录却可能丢字。
 
 RAG-01 将下一处搜索的位置和本次摘录的起点分开。授权内的连续原文按标点向前后扩展，限在同一页。检索词最多 160 字，前取最多 80 字、后取最多 100 字。回查按原件摘要和实际位置校验，复制时给出版本与位置。长句和跨页条件仍需人核对。历史摘录保持原样。该规则不能替代反证识别。
+
+## 1.10.38 的实现与差距
+
+参考 DSH 分离会话策略、工具执行和技能资源的方式。案笺 [工作模式和本机任务](agent-capabilities-and-skills.md) 已把指定位置的盘点、资料归集、操作中止与本轮授权接入公共执行层。一个技能可管理一组留存底本。当前主要按名称、文档结构与待填字段筛选，不能保证找全行业模板。仍缺跨来源连续规划的质量评估、通用技能资源包和受控的外部工具安装流程。
 
 ## 开发先后与验证方式
 

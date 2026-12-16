@@ -29,6 +29,8 @@ pub(super) struct Access {
     #[serde(default)]
     external_context: bool,
     denied: Vec<String>,
+    #[serde(default)]
+    selected: Vec<(String, String)>,
 }
 
 impl Access {
@@ -48,8 +50,9 @@ struct Request {
     view: PermissionView,
 }
 
-fn inspection_error(code: &str) -> &'static str {
+pub(super) fn inspection_error(code: &str) -> &'static str {
     match code {
+        "agent_source_location" => "未找到指定位置。请检查磁盘和目录，或选择其他文件夹。",
         "agent_source_changed" => "来源已变化或授权已过期，请重新选取。",
         "agent_source_unavailable" => "来源暂时无法连接。未取得资料，请稍后重试。",
         "agent_source_format" => "该格式暂时无法提取正文。未发送正文。",
@@ -103,12 +106,7 @@ impl Request {
         if let [selected] = selected.as_slice() {
             if let Some(source) = &selected.evidence {
                 result.step.source = Some(source.clone());
-                result.step.detail = format!(
-                    "{} · {} · 版本 {}",
-                    source.name,
-                    preview.summary,
-                    source.version.chars().take(12).collect::<String>()
-                );
+                result.step.detail = format!("{} · 已读取正文", source.name);
             }
         }
         let text = selected
@@ -145,6 +143,8 @@ impl Request {
 
 pub(super) enum Plan {
     Existing,
+    Unavailable,
+    Skipped(&'static str),
     Request,
     Draft(Box<Step>),
     Ask,
@@ -167,6 +167,25 @@ impl Run {
         if !self.allow_case_reads {
             self.input = original.clone();
         }
+    }
+
+    pub(super) fn local_task(
+        &self,
+        tool: &Tool,
+        registry: &Registry,
+    ) -> Option<Box<dyn super::extensions::LocalTask>> {
+        let Tool::Extension { name, .. } = tool else {
+            return None;
+        };
+        let access = self.interactive.as_ref()?;
+        if !self.auto_local
+            || self.plan_only
+            || access.external_context
+            || !access.denied.is_empty()
+        {
+            return None;
+        }
+        registry.local_task(&access.discovery, name)
     }
 
     pub(super) fn preview_offers(&self) -> Option<&Discovery> {
@@ -219,23 +238,39 @@ impl Run {
         }
         let (policy, title, target, purpose) = if let Tool::Extension { name, input } = tool {
             if access.denied.contains(name) {
-                return Ok(Plan::Existing);
+                return Ok(Plan::Skipped(
+                    "这项查阅已结束。未再次读取，请使用已有内容。",
+                ));
+            }
+            if !access.discovery.offered(name) {
+                return Ok(Plan::Unavailable);
             }
             let Ok((policy, title, proposal)) = registry.propose(&access.discovery, name, input)
             else {
-                return Ok(Plan::Existing);
+                return Ok(Plan::Skipped(
+                    "工具或资料引用无效。请从本轮可用工具和已选择的文件中核对，再继续。",
+                ));
             };
             match proposal {
                 Proposal::Ask(question) if question.answered(&self.calls, name) => {
                     return Ok(Plan::RepeatedQuestion);
                 }
                 Proposal::Progress(plan) => return Ok(Plan::Progress(plan)),
-                _ if self.calls.contains(tool) => return Ok(Plan::Existing),
+                _ if self.calls.contains(tool) => {
+                    return Ok(Plan::Skipped(
+                        "同一次查阅已经完成。请直接使用上一步的结果继续，不要再次发起相同请求。",
+                    ))
+                }
                 Proposal::Ask(question) => {
                     self.clarification =
                         Some(super::clarification::Pending::new(tool.clone(), question));
                     self.cursor = cursor.map(str::to_owned);
                     return Ok(Plan::Ask);
+                }
+                Proposal::Draft(step)
+                    if step.skill.is_some() && access.discovery.has_explicit_source() =>
+                {
+                    return Ok(Plan::Skipped("有真实来源需要处理，单独的技能说明不能交付实际资料。请先用资料整理工具。若只需方法，先向用户澄清。"));
                 }
                 Proposal::Draft(step) => return Ok(Plan::Draft(step)),
                 Proposal::Read { target } => (policy, title, target, None),
@@ -256,13 +291,9 @@ impl Run {
                 return Ok(Plan::Existing);
             }
             let target = match tool {
-                Tool::Read { material, offset }
-                | Tool::Page {
-                    material, offset, ..
-                }
-                | Tool::Find {
-                    material, offset, ..
-                } => {
+                Tool::Read { material, .. }
+                | Tool::Page { material, .. }
+                | Tool::Find { material, .. } => {
                     let Some(item) = material
                         .strip_prefix('M')
                         .and_then(|n| n.parse::<usize>().ok())
@@ -275,22 +306,14 @@ impl Run {
                         if *page == 0 || !item.name.to_ascii_lowercase().ends_with(".pdf") {
                             return Ok(Plan::Existing);
                         }
-                        format!(
-                            "本案《{}》第 {page} 页 · 从页内第 {} 字起，最多 2400 字，仅文字层",
-                            item.name,
-                            offset.saturating_add(1)
-                        )
+                        format!("本案《{}》第 {page} 页的文字内容", item.name)
                     } else if let Tool::Find { query, .. } = tool {
                         if !super::tools::valid_query(query) {
                             return Ok(Plan::Existing);
                         }
-                        format!("本案《{}》 · 查找「{query}」 · 从第 {} 字起，提供匹配处及前后文，最多 1200 字", item.name,offset.saturating_add(1))
+                        format!("本案《{}》 · 查找「{query}」并查看原文", item.name)
                     } else {
-                        format!(
-                            "本案《{}》从第 {} 个字符起，最多 2400 字",
-                            item.name,
-                            offset.saturating_add(1)
-                        )
+                        format!("本案《{}》的部分正文", item.name)
                     }
                 }
                 Tool::Materials { query, offset } if query.chars().count() <= 160 => {
@@ -320,6 +343,7 @@ impl Run {
             view: PermissionView {
                 purpose,
                 preview: vec![],
+                selected_reads: false,
                 disclosure: None,
                 summary: None,
                 remember_minutes: (registry::repeatable(tool)
@@ -340,6 +364,8 @@ impl Run {
 }
 
 pub(super) enum Authorization<'a> {
+    LocalPreview,
+    Selected,
     Decision(&'a Decision),
     Remembered(String),
 }
@@ -393,6 +419,53 @@ impl Job {
     fn request(&self) -> Option<&Request> {
         self.agent.as_ref()?.interactive.as_ref()?.pending.as_ref()
     }
+    // The initial query may only stage names locally. Sending any of them
+    // requires a separate decision, scoped to this exact preview.
+    pub(super) fn scoped_preview(&self) -> bool {
+        let Some(run) = &self.agent else { return false };
+        let Some(access) = &run.interactive else {
+            return false;
+        };
+        let Some(req) = &access.pending else {
+            return false;
+        };
+        let Tool::Extension { name, input } = &req.call else {
+            return false;
+        };
+        run.auto_local
+            && !run.plan_only
+            && !access.external_context
+            && access.denied.is_empty()
+            && req.inspection.is_none()
+            && req.view.purpose.is_some()
+            && input.get("reference").is_none()
+            && input["query"].is_string()
+            && access.discovery.scoped_preview(name)
+    }
+    pub(super) fn already_selected(&self) -> bool {
+        let Some(req) = self.request() else {
+            return false;
+        };
+        let Tool::Extension { name, input } = &req.call else {
+            return false;
+        };
+        let Some(reference) = input["reference"].as_str() else {
+            return false;
+        };
+        req.inspection.is_none()
+            && req.view.purpose.is_some()
+            && self
+                .agent
+                .as_ref()
+                .and_then(|r| r.interactive.as_ref())
+                .is_some_and(|a| {
+                    a.discovery.selected_reads(name)
+                        && a.selected
+                            .iter()
+                            .any(|(n, id)| n == name && id == reference)
+                })
+    }
+
     pub(super) fn awaiting_permission(&self) -> bool {
         self.request().is_some()
     }
@@ -414,6 +487,11 @@ impl Job {
                 options: if req.inspection.is_some() {
                     std::iter::once("不提供".to_string())
                         .chain(req.view.preview.iter().cloned())
+                        .chain(
+                            req.view
+                                .selected_reads
+                                .then(|| "本轮允许阅读所选文件".to_owned()),
+                        )
                         .collect()
                 } else {
                     let mut options = vec!["仅允许这一次".into(), "拒绝".into()];
@@ -445,8 +523,21 @@ impl Job {
             .filter(|s| !s.is_empty())
             .ok_or_else(invalid)?;
         req.check_target(&self.scope, model)?;
-        let mut selection = None;
+        let mut selection = Vec::new();
+        let mut include_body = false;
         let choice = match authorization {
+            Authorization::LocalPreview => {
+                if !self.scoped_preview() {
+                    return Err(invalid());
+                }
+                0
+            }
+            Authorization::Selected => {
+                if !self.already_selected() {
+                    return Err(invalid());
+                }
+                0
+            }
             Authorization::Decision(choice) => {
                 if req.id != choice.id
                     || req.id != self.checkpoint
@@ -466,7 +557,16 @@ impl Job {
                         if choice.selected.contains(&0) {
                             return Err(invalid());
                         }
-                        selection = Some(choice.selected.as_slice());
+                        for &index in &choice.selected {
+                            if req.view.selected_reads && index == req.view.preview.len() + 1 {
+                                include_body = true;
+                            } else {
+                                selection.push(index);
+                            }
+                        }
+                        if selection.is_empty() {
+                            return Err(invalid());
+                        }
                         0
                     }
                 } else {
@@ -534,14 +634,16 @@ impl Job {
         {
             return Err(invalid());
         }
-        let authorized_by = match authorization {
-            Authorization::Remembered(id) => Some(id),
+        let authorized_by = match &authorization {
+            Authorization::Remembered(id) => Some(id.clone()),
             Authorization::Decision(_) if choice == 2 => Some(chat.history()?.remember_read(
                 &binding,
                 &req.view.operation,
                 &req.view.target,
             )?),
-            Authorization::Decision(_) => None,
+            Authorization::Decision(_) | Authorization::Selected | Authorization::LocalPreview => {
+                None
+            }
         };
         if let Some(id) = authorized_by {
             if !chat
@@ -558,7 +660,21 @@ impl Job {
             let result = if let Tool::Extension { name, input } = &req.call {
                 access.external_context = true;
                 if let Some(preview) = &req.inspection {
-                    req.share(&mut access.discovery, name, preview, selection)
+                    let result =
+                        req.share(&mut access.discovery, name, preview, Some(&selection))?;
+                    if include_body
+                        && access.discovery.selected_reads(name)
+                        && preview.disclosure == Some(crate::model_chat::Disclosure::Names)
+                    {
+                        for i in &selection {
+                            if let Some(reference) =
+                                preview.rows[i - 1].locator["reference"].as_str()
+                            {
+                                access.selected.push((name.clone(), reference.to_owned()));
+                            }
+                        }
+                    }
+                    Ok(result)
                 } else if req.view.purpose.is_some() {
                     match chat
                         .extensions
@@ -575,8 +691,33 @@ impl Job {
                         .await
                     {
                         Ok(preview) if !preview.rows.is_empty() => {
-                            access.pending = Some(req.stage(preview));
-                            return Ok(None);
+                            if matches!(authorization, Authorization::Selected) {
+                                if preview.rows.len() != 1
+                                    || preview.disclosure
+                                        != Some(crate::model_chat::Disclosure::Excerpts)
+                                    || !preview.rows[0].evidence.as_ref().is_some_and(|e| {
+                                        Some(e.id.as_str()) == input["reference"].as_str()
+                                    })
+                                {
+                                    return Err(invalid());
+                                }
+                                req.clone().stage(preview.clone()).share(
+                                    &mut access.discovery,
+                                    name,
+                                    &preview,
+                                    Some(&[1]),
+                                )
+                            } else {
+                                let mut next = req.clone().stage(preview);
+                                next.view.selected_reads = next.view.disclosure
+                                    == Some(crate::model_chat::Disclosure::Names)
+                                    && access.discovery.selected_reads(name)
+                                    && next.inspection.as_ref().is_some_and(|p| {
+                                        p.rows.iter().any(|r| r.locator["reference"].is_string())
+                                    });
+                                access.pending = Some(next);
+                                return Ok(None);
+                            }
                         }
                         Ok(preview) => {
                             // Empty results and cancellations carry only trusted status text.
@@ -637,6 +778,9 @@ impl Job {
         observation.step.detail = format!(
             "{} · {} · {}",
             match choice {
+                0 if matches!(authorization, Authorization::LocalPreview) => "本机查找",
+                0 if include_body => "本轮允许阅读所选文件",
+                0 if matches!(authorization, Authorization::Selected) => "已按本轮选择阅读",
                 0 if req.inspection.is_some() => "已同意提供",
                 0 => "仅允许一次",
                 1 => "已拒绝",

@@ -53,6 +53,13 @@ const loopback = createServer(async (req, res) => {
     const last = payload.messages.at(-1).content;
     let answer = prompts.length === 1 ? '收到青竹' : '青竹';
     answer = longReview.reply(last) ?? answer;
+    if (last.endsWith('基于底本生成新文件的 Skill。') || last.endsWith('只清点文件和重复项。')) {
+      const name = last.endsWith('只清点文件和重复项。')
+        ? 'resource.inventory'
+        : 'resource.collect';
+      assert(last.includes(name));
+      answer = JSON.stringify({ tool: 'extension', name, input: {} });
+    }
     if (last.endsWith('验收改期原待办') || last.endsWith('验收完成原待办')) {
       assert(last.includes('case.task.change.draft'));
       answer = JSON.stringify({ tool: 'tasks', offset: 0 });
@@ -94,7 +101,7 @@ const loopback = createServer(async (req, res) => {
     if (last.includes('助手答复，待核实｜已明确核对范围')) {
       answer = '找到了上轮答复，作为线索。';
     }
-    if (last.endsWith('/plan 验收制定取证步骤')) {
+    if (last.endsWith('验收制定取证步骤')) {
       assert.ok(
         last.includes('plan.update') && !last.includes('case.read') && !last.includes('user.ask'),
       );
@@ -1147,6 +1154,8 @@ try {
     'inbox.draft',
     'skill.draft',
     'skill.load',
+    'resource.collect',
+    'resource.create',
     'source.wikisource',
     'source.directory',
   ];
@@ -1460,6 +1469,55 @@ try {
   console.log(
     'PASS: matching accept retained the negative qualifier in the PDF receipt and the verified passage.',
   );
+  const folder = join(root, '样本 库');
+  mkdirSync(folder);
+  const template = join(folder, '意见书空白模板.docx');
+  writeFileSync(template, originalBytes);
+  writeFileSync(join(folder, '不应提供的名称.txt'), '绝不外发');
+  writeFileSync(join(folder, '封面.md'), '项目____日期____');
+  writeFileSync(join(folder, '重复文件.docx'), originalBytes);
+  writeFileSync(join(folder, '待转换.wps'), '未转换');
+  const beforeCollect = prompts.length;
+  await activeChat.getByRole('button', { name: /工作模式 ·/ }).click();
+  await activeChat.getByRole('button', { name: /自动查阅/ }).click();
+  await activeChat.getByLabel('继续追问').fill('在“' + folder + '”只清点文件和重复项。');
+  await activeChat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await activeChat.getByRole('button', { name: '查看盘点结果' }).click();
+  const inventory = page.getByRole('dialog', { name: '文件盘点' });
+  await expect(inventory).toContainText('合并重复 1 份');
+  await expect(inventory).toContainText('不应提供的名称');
+  await expect(inventory.getByRole('checkbox')).toHaveCount(0);
+  await inventory.getByRole('button', { name: '关闭', exact: true }).click();
+  const goal =
+    '1. 检索“' +
+    folder +
+    '”，识别具有复用价值的模板文件。2. 建立真实的模板库，管理这些文件。3. 创建可以调用模板库、基于底本生成新文件的 Skill。';
+  await activeChat.getByLabel('继续追问').fill(goal);
+  await activeChat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await activeChat.getByRole('button', { name: '核对并入库' }).click();
+  const assets = page.getByRole('dialog', { name: '整理本机资料' });
+  await expect(assets).toContainText(folder);
+  await assets.getByRole('button', { name: /意见书空白模板/ }).click();
+  await expect(assets.locator('pre')).toContainText(originalParagraphs.at(-1));
+  await assets.getByRole('button', { name: '返回列表' }).click();
+  await assets.getByRole('button', { name: '选择当前列表' }).click();
+  await expect(assets.getByRole('checkbox', { checked: true })).toHaveCount(2);
+  if (process.env.ANJIAN_VERIFY_SCREENSHOTS)
+    await page.screenshot({ path: join(testParent, 'library.png') });
+  await assets.getByRole('button', { name: /保存到本案库/ }).click();
+  await expect(assets).toContainText('本案资料库共 2 份');
+  assert.equal(prompts.length, beforeCollect + 2);
+  for (const messages of prompts.slice(beforeCollect)) {
+    assert(!JSON.stringify(messages).includes('不应提供的名称'));
+    assert(!JSON.stringify(messages).includes('绝不外发'));
+  }
+  assert.deepEqual(readFileSync(template), Buffer.from(originalBytes));
+  writeFileSync(template, '替换原始来源以证实从库取件');
+  await assets.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(activeChat.getByRole('button', { name: '打开资料库' })).toContainText('已收录 2 份');
+  console.log(
+    'PASS: host ran two model-selected actions on an explicit local scope, deduped, grouped two documents under one skill and kept local results off the wire.',
+  );
   await page.getByRole('tab', { name: '脉络', exact: true }).click();
   await expect(page.locator('.chronicle-timeline')).toBeVisible();
   const entry = page.locator('.chronicle-entry-title').filter({ hasText: originalName }).first();
@@ -1517,6 +1575,7 @@ try {
     assert.equal(matches.length, 1, question);
     return matches[0];
   };
+  assert.equal(JSON.parse(byQuestion(goal).receipts.library_receipt).count, 2);
   assert.equal(byQuestion('验收拟建本案待办').receipts.task, '已添加到本案待办');
   assert.equal(byQuestion('验收新增本案工作记录').receipts.record, '已拒绝，未保存');
   assert.equal(byQuestion('验收安排核对日程').receipts.event, '已添加到本案日程');
@@ -1558,6 +1617,42 @@ try {
   );
   console.log(
     'PASS: restarted after the answer commit, recovered the exact task and session without another model call.',
+  );
+  await page.keyboard.press('Escape');
+  await page
+    .locator('.sidebar nav')
+    .getByRole('button', { name: '案件', exact: true })
+    .first()
+    .click();
+  await page.getByText('示例 · 借款合同纠纷', { exact: true }).first().click();
+  await page.getByRole('tab', { name: '案件助手', exact: true }).click();
+  const reopenedCase = page.getByRole('tabpanel', { name: '案件助手', exact: true });
+  await reopenedCase.getByRole('button', { name: '开始新话题' }).click();
+  const freshPrompt = reopenedCase.getByLabel('普通对话问题');
+  await freshPrompt.fill('/按模板创建文件');
+  await reopenedCase.getByRole('option', { name: /按模板创建文件/ }).click();
+  await freshPrompt.fill('用意见书空白模板新建文件');
+  await reopenedCase.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await reopenedCase.getByRole('button', { name: '打开资料库' }).click();
+  const collection = page.getByRole('dialog', { name: '资料库' });
+  await expect(collection.getByLabel('搜索资料')).toHaveValue('意见书空白模板');
+  await expect(collection).toContainText('意见书空白模板');
+  await collection.getByRole('button', { name: '新建', exact: true }).click();
+  const makeFile = page.getByRole('dialog', { name: '从底本新建文件' });
+  await makeFile.getByLabel('新文件名').fill('新案底稿.docx');
+  await makeFile.getByRole('button', { name: '确认新建' }).click();
+  await expect(makeFile).toContainText('已创建并存入案件材料');
+  const filed = (await invoke('load_workspace')).materials.filter(
+    (f) => f.caseId === id && f.name === '新案底稿.docx',
+  );
+  assert.equal(filed.length, 1);
+  const stored = await invoke('open_word_document', {
+    source: { kind: 'caseMaterial', caseId: id, id: filed[0].id },
+  });
+  assert.deepEqual(Buffer.from(stored.content, 'base64'), Buffer.from(originalBytes));
+  assert.equal(prompts.length, previousCount);
+  console.log(
+    'PASS: new session after restart reused the saved skill, copied the exact reviewed bytes and did not touch the original.',
   );
 } finally {
   finishFirstAnswer();

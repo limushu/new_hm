@@ -26,6 +26,8 @@ import {
 export function useModelConversation({
   caseId,
   caseAgent = false,
+  planningMode = false,
+  autoLocal = false,
   workspaceRead = false,
   canMessage = false,
   reviewTarget,
@@ -46,6 +48,8 @@ export function useModelConversation({
 }: {
   caseId: string;
   caseAgent?: boolean;
+  planningMode?: boolean;
+  autoLocal?: boolean;
   workspaceRead?: boolean;
   canMessage?: boolean;
   reviewTarget?: string;
@@ -257,7 +261,7 @@ export function useModelConversation({
     const text = original?.text ?? suggestion ?? question.trim();
     if (!text || opening || status !== 'ready' || (!original && uncertain) || active.current)
       return;
-    const planOnly = !original && planning(text);
+    const planOnly = !original && (planningMode || planning(text));
     if (planOnly && !planGoal(text).trim()) throw Error('请写下想让助手规划的目标。');
     if (planOnly && (refs.length || researchProvider))
       throw Error('仅拟计划使用当前对话，请先移除引用或关闭专项研究。');
@@ -349,7 +353,7 @@ export function useModelConversation({
           ...(localFiles.length ? { localFiles } : {}),
           ...(!original && annotate ? { annotateMaterial: annotate } : {}),
           ...(!original && edit ? { editMaterial: edit } : {}),
-          ...(planOnly ? { planOnly: true } : {}),
+          ...(planOnly ? { planOnly: true } : !original && autoLocal ? { autoLocal: true } : {}),
           ...(!planOnly && caseAgent ? { caseAgent: true } : {}),
           ...(!planOnly && allowRegister ? { workspaceRead: true } : {}),
           wechat: !planOnly && canMessage ? wechatIntent(text) : undefined,

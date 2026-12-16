@@ -63,16 +63,19 @@ import {
   officialChat,
   type ModelStatus,
   type SwitchModel,
+  type ResourceIntent,
   type SkillDraft,
   type SkillChoice,
   type Connection,
 } from '../../services/modelChat';
 import { modelActions } from '../../services/modelPresentation';
+import type { Mode } from './AssistantMode';
 import ChatComposer from './ChatComposer';
 import ComposerModelPicker, { type ServiceOption } from './ComposerModelPicker';
 import { useContextBudget } from './ContextMeter';
 import CaseInspector from './CaseInspector';
 import CaseNotes, { type NoteStart } from './CaseNotes';
+import ResourceLibrary, { ResourceAction } from './ResourceLibrary';
 import SkillLibrary from './SkillLibrary';
 import ToolPermissions from './ToolPermissions';
 import ChatHistory from './ChatHistory';
@@ -120,6 +123,7 @@ export default function CaseChat({
   experts = [],
   caseId,
   work,
+  saveMaterial,
   onBusy,
   service = officialChat,
   onConfigure,
@@ -140,6 +144,7 @@ export default function CaseChat({
   experts?: { id: string; label: string }[];
   caseId: string;
   work?: CaseWork;
+  saveMaterial?: CaseWork['save'];
   onBusy?: (busy: boolean) => void;
   service?: Connection;
   onConfigure?: () => void;
@@ -159,8 +164,16 @@ export default function CaseChat({
   const website = service.login === 'website',
     openLabel = website ? '打开智合官方登录页' : '配置模型连接',
     detailsLabel = website ? '继续登录' : '查看模型连接';
-  const [caseAgent, setCaseAgent] = useState(false);
+  const [mode, setMode] = useState<Mode>('ask');
+  const [onceCase, setCaseAgent] = useState(false);
+  const caseAgent = mode === 'auto' ? !!work : onceCase;
+  function changeMode(next: Mode) {
+    setCaseAgent(false);
+    setWorkspaceRead(false);
+    setMode(next);
+  }
   const [permissionPanel, setPermissionPanel] = useState(false);
+  const [resource, setResource] = useState<{ intent: ResourceIntent; request?: string }>();
   const [skillPanel, setSkillPanel] = useState<SkillDraft | true>();
   const [notePanel, setNotePanel] = useState<NoteStart | true>();
   const [contextRevision, refreshContext] = useState(0);
@@ -348,6 +361,8 @@ export default function CaseChat({
   );
   const editing = archive.busy || voiceActive;
   const chat = useModelConversation({
+    planningMode: mode === 'plan',
+    autoLocal: mode === 'auto',
     workspaceRead,
     canMessage,
     wordMaterials: files.filter((f) => /\.docx$/i.test(f.name)),
@@ -372,6 +387,7 @@ export default function CaseChat({
     },
     restore: setRefs,
     afterSend: () => {
+      if (mode === 'plan') setMode('ask');
       setDraft(null);
       if (reasking) {
         restoreComposer();
@@ -402,6 +418,9 @@ export default function CaseChat({
     setWorkspaceRead(false);
     setPermissionPanel(false);
   }, [caseId, service.id, service.profile, chat.handle, chat.activeModel]);
+  useEffect(() => {
+    setMode('ask');
+  }, [caseId, service.id, service.profile, chat.activeModel, navigation?.sessionId]);
   const skillLocked = a.busy || editing || chat.opening || !!pending || !!uncertain;
   const lastFocus = useRef(0);
   useEffect(() => {
@@ -485,7 +504,7 @@ export default function CaseChat({
     fillComposer(prior.question);
   }
   const turnNumber = (index: number) => turns.slice(0, index).filter(storedTurn).length;
-  const planOnly = planning(question);
+  const planOnly = mode === 'plan' || planning(question);
   const hint = !planOnly && !pending && !uncertain && productHint(question);
   const contextBudget = useContextBudget(
     caseId,
@@ -539,6 +558,7 @@ export default function CaseChat({
   function clearEditor() {
     setCaseAgent(false);
     setWorkspaceRead(false);
+    setMode('ask');
     setReasking(undefined);
     setReviewId(undefined);
     setEditId(undefined);
@@ -834,13 +854,58 @@ export default function CaseChat({
           enabled={work ? caseAgent : workspaceRead}
           destination={[service.label, chat.activeModel].filter(Boolean).join(' · ')}
           change={
-            skillLocked || chat.interaction ? undefined : work ? setCaseAgent : setWorkspaceRead
+            skillLocked || chat.interaction
+              ? undefined
+              : (enabled) => {
+                  setMode('ask');
+                  if (work) setCaseAgent(enabled);
+                  else setWorkspaceRead(enabled);
+                }
           }
           close={() => setPermissionPanel(false)}
         />
       )}
+      {resource && (
+        <ResourceLibrary
+          intent={resource.intent}
+          request={resource.request}
+          caseId={caseId}
+          caseTitle={work?.item.title}
+          cases={navigation?.cases}
+          save={work?.save ?? saveMaterial}
+          close={() => setResource(undefined)}
+          changed={(saved) => {
+            refreshContext((n) => n + 1);
+            if (resource.request) {
+              const receipt = JSON.stringify({
+                ...saved.base,
+                personal: saved.personal,
+                count: saved.count,
+              });
+              chat.replace(
+                turns.map((t) =>
+                  t.requestId === resource.request
+                    ? { ...t, receipts: { ...t.receipts, library_receipt: receipt } }
+                    : t,
+                ),
+              );
+            }
+          }}
+          open={(id, file) =>
+            id === caseId ? openMaterial(file) : navigation?.openCase?.(id, 'materials', file)
+          }
+        />
+      )}
       {skillPanel && (
         <SkillLibrary
+          resource={
+            supports(manifest, 'skill-resources')
+              ? (intent) => {
+                  setSkillPanel(undefined);
+                  setResource({ intent });
+                }
+              : undefined
+          }
           caseId={caseId}
           initial={skillPanel === true ? undefined : skillPanel}
           close={() => setSkillPanel(undefined)}
@@ -1091,6 +1156,23 @@ export default function CaseChat({
                             />
                           );
                         })}
+                      {t.steps?.map(
+                        (step, idx) =>
+                          step.resource && (
+                            <ResourceAction
+                              key={'resource-' + idx}
+                              intent={step.resource}
+                              disabled={skillLocked || planOnly}
+                              receipt={t.receipts?.library_receipt}
+                              open={(intent) =>
+                                setResource({
+                                  intent,
+                                  request: storedTurn(t) ? t.requestId : undefined,
+                                })
+                              }
+                            />
+                          ),
+                      )}
                       {t.steps?.map(
                         (step, idx) =>
                           step.skill && (
@@ -1397,11 +1479,13 @@ export default function CaseChat({
                       <ReplyByline />
                       <div className="ca-answer-bubble">
                         {streamingAnswer && <AssistantAnswer text={streamingAnswer} />}
-                        {!chat.interaction &&
+                        {(!chat.interaction || !!pending) &&
                           ((pending && !streamingAnswer) || (!pending && chat.awaitingReply)) && (
                             <span className="ca-thinking" role="status">
                               <LoaderCircle size={15} />
-                              思考中
+                              {chat.steps.at(-1)?.detail.endsWith('…')
+                                ? chat.steps.at(-1)?.detail
+                                : '思考中'}
                             </span>
                           )}
                         {!pending && !chat.interaction && chat.paused && (
@@ -1435,7 +1519,13 @@ export default function CaseChat({
                       </div>
                       <WorkPlan
                         plan={chat.latestPlan}
-                        phase={chat.interaction ? '等待确认' : chat.paused ? '已暂停' : '办理中'}
+                        phase={
+                          chat.interaction && !pending
+                            ? '等待确认'
+                            : chat.paused
+                              ? '已暂停'
+                              : '办理中'
+                        }
                       />
                       <AgentSteps steps={chat.steps} />
                       {chat.interaction && (
@@ -1446,8 +1536,6 @@ export default function CaseChat({
                           manage={() => setPermissionPanel(true)}
                           busy={a.busy || status !== 'ready'}
                           submitting={!!pending}
-                          stopping={stopping}
-                          stop={chat.stop}
                           respond={(choice) => void a.run(() => chat.respond(choice))}
                         />
                       )}
@@ -1551,8 +1639,10 @@ export default function CaseChat({
                 )}
               </div>
             )}
-            {!chat.interaction && (
+            {(!chat.interaction || !!pending) && (
               <ChatComposer
+                mode={mode}
+                changeMode={changeMode}
                 key={composerVersion}
                 inputRef={composerInput}
                 editId={editId}
@@ -1642,9 +1732,10 @@ export default function CaseChat({
                   !!question.trim()
                 }
                 send={() => {
-                  if (!planOnly && !workspaceRead && asksForCaseRegister(question))
-                    setConfirmRegister(true);
-                  else void a.run(send);
+                  if (!planOnly && !workspaceRead && asksForCaseRegister(question)) {
+                    if (mode === 'auto' && !work) void a.run(() => send(undefined, true));
+                    else setConfirmRegister(true);
+                  } else void a.run(send);
                 }}
                 stop={chat.stop}
                 caseTitle={work?.item.title}

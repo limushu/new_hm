@@ -65,6 +65,21 @@ impl Discovery {
         }
         Ok(())
     }
+    pub(super) fn has_explicit_source(&self) -> bool {
+        self.0.values().any(|v| v.private["location"].is_string())
+    }
+    pub(super) fn scoped_preview(&self, name: &str) -> bool {
+        self.selected_reads(name)
+            && self
+                .0
+                .get(name)
+                .is_some_and(|o| o.private["location"].is_string())
+    }
+    pub(super) fn selected_reads(&self, name: &str) -> bool {
+        self.0
+            .get(name)
+            .is_some_and(|o| o.private["selectedReads"] == true)
+    }
     pub(super) fn retain_candidates(
         &mut self,
         name: &str,
@@ -136,11 +151,26 @@ pub(in crate::model_chat) struct InspectionScope {
     pub owner: String,
     pub case: String,
 }
+pub(in crate::model_chat) trait LocalTask: Send {
+    fn execute(
+        self: Box<Self>,
+        scope: &InspectionScope,
+        stop: Arc<std::sync::atomic::AtomicBool>,
+        step: &mut Step,
+        progress: &dyn Fn(&str),
+    ) -> DriverResult<()>;
+}
+
 pub(in crate::model_chat) trait Capability: Send + Sync {
     fn policy(&self) -> Policy;
     fn title(&self) -> &'static str;
     fn offer(&self, ctx: &Context<'_>) -> DriverResult<Option<Offer>>;
     fn propose(&self, input: &Value, offer: &Offer) -> DriverResult<Proposal>;
+    /// Read-only local work requires a target derived from the human message.
+    /// The model can request the operation but cannot supply that target.
+    fn local_task(&self, _offer: &Offer) -> Option<Box<dyn LocalTask>> {
+        None
+    }
     fn inspect(
         &self,
         _scope: &InspectionScope,
@@ -184,13 +214,18 @@ impl Registry {
         question: &str,
         plan_only: bool,
     ) -> DriverResult<Discovery> {
-        let query: String = question.trim().chars().take(256).collect();
+        // Never infer a directory from an incomplete path.
+        let query = if question.chars().count() <= 4096 {
+            question.trim()
+        } else {
+            ""
+        };
         let ctx = Context {
             history,
             owner,
             case,
             available: &[],
-            query: &query,
+            query,
         };
         let mut result = Discovery::default();
         for (name, capability) in &self.0 {
@@ -203,6 +238,14 @@ impl Registry {
             }
         }
         Ok(result)
+    }
+    pub(super) fn local_task(
+        &self,
+        discovery: &Discovery,
+        name: &str,
+    ) -> Option<Box<dyn LocalTask>> {
+        let (cap, offer) = self.resolve(discovery, name).ok()?;
+        cap.local_task(offer)
     }
     pub(in crate::model_chat) fn catalog(&self, discovery: &Discovery) -> Vec<super::ToolInfo> {
         self.0

@@ -33,7 +33,12 @@ pub(super) fn initialize(db: &Connection) -> rusqlite::Result<()> {
         CREATE TABLE IF NOT EXISTS assistant_skill_sources(
         id TEXT NOT NULL, version INTEGER NOT NULL, origin TEXT NOT NULL,
         PRIMARY KEY(id,version),
-        FOREIGN KEY(id,version) REFERENCES assistant_skill_versions(id,version) ON DELETE CASCADE);",
+        FOREIGN KEY(id,version) REFERENCES assistant_skill_versions(id,version) ON DELETE CASCADE);
+        CREATE TABLE IF NOT EXISTS assistant_skill_assets(
+        id TEXT NOT NULL REFERENCES assistant_skills ON DELETE CASCADE,
+        resource_id TEXT PRIMARY KEY,name TEXT NOT NULL,origin TEXT NOT NULL,category TEXT NOT NULL,
+        digest TEXT NOT NULL,content BLOB NOT NULL, enabled INTEGER NOT NULL,
+        UNIQUE(id,digest));",
     )
 }
 
@@ -52,7 +57,7 @@ impl Capability for Author {
         "起草技能"
     }
     fn offer(&self, _: &Context<'_>) -> DriverResult<Option<Offer>> {
-        Ok(Some(Offer { guidance: r#"用户想创建、提炼或保存 Skill 时，去掉具体案情、路径和身份信息，保留方法和参数。用户指定仅手动使用时在 input 加 manualOnly 为 true。必要时先询问。起草时只输出 {"tool":"extension","name":"skill.draft","input":{"name":"名称","description":"用途和适用条件","inputs":"待填参数","instructions":"操作步骤与限制","outcome":"交付和检查标准","dependencies":[]}}。用户在本机审核后保存。技能只能提供指引，不能授权。"#.into(),
+        Ok(Some(Offer { guidance: r#"只用于纯方法。用户要求先查找、整理、绑定真实资料时，须先使用对应的资源工具，不得用此动作代替。用户想提炼或保存 Skill 时，去掉具体案情、路径和身份信息，保留方法和参数。用户指定仅手动使用时在 input 加 manualOnly 为 true。必要时先询问。起草时只输出 {"tool":"extension","name":"skill.draft","input":{"name":"名称","description":"用途和适用条件","inputs":"待填参数","instructions":"操作步骤与限制","outcome":"交付和检查标准","dependencies":[]}}。用户在本机审核后保存。技能只能提供指引，不能授权。"#.into(),
             ..Default::default()
         }))
     }
@@ -234,6 +239,8 @@ pub struct Entry {
     pub personal: bool,
     pub enabled: bool,
     pub draft: Draft,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resources: Option<u32>,
 }
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Summary {
@@ -247,6 +254,8 @@ pub struct Summary {
     pub description: String,
     #[serde(skip_serializing_if = "String::is_empty", default)]
     pub revision: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resources: Option<u32>,
 }
 
 impl Summary {
@@ -321,6 +330,10 @@ impl Entry {
     }
     fn receipt(&self, available: &[&str], via: Invocation) -> Step {
         Step {
+            resource: self.resources.map(|_| super::resources::Intent::Browse {
+                base: self.base.clone(),
+                query: String::new(),
+            }),
             skill_use: Some(SkillUse {
                 base: self.base.clone(),
                 version: self.version,
@@ -356,7 +369,7 @@ fn entries(
 ) -> DriverResult<Vec<Entry>> {
     let mut q = db
         .prepare(
-            "SELECT s.id,s.revision,s.scope,s.enabled,v.version,v.digest,v.body,i.origin
+            "SELECT s.id,s.revision,s.scope,s.enabled,v.version,v.digest,v.body,i.origin,(SELECT NULLIF(count(*),0) FROM assistant_skill_assets a WHERE a.id=s.id)
           FROM assistant_skills s JOIN assistant_skill_versions v ON v.id=s.id
           LEFT JOIN assistant_skill_sources i ON v.id=i.id AND v.version=i.version
           WHERE s.owner=?1 AND s.scope IN ('',?2)
@@ -377,11 +390,13 @@ fn entries(
                 r.get(5)?,
                 r.get::<_, String>(6)?,
                 r.get::<_, Option<String>>(7)?,
+                r.get::<_, Option<u32>>(8)?,
             ))
         })
         .map_err(storage)?;
     rows.map(|result| {
-        let (base, case, enabled, version, digest, body, origin) = result.map_err(storage)?;
+        let (base, case, enabled, version, digest, body, origin, resources) =
+            result.map_err(storage)?;
         let source = origin
             .as_deref()
             .map(serde_json::from_str::<exchange::Source>)
@@ -397,6 +412,7 @@ fn entries(
         draft.validate()?;
         Ok(Entry {
             base,
+            resources,
             source,
             personal: case.is_empty(),
             enabled,
@@ -410,6 +426,15 @@ fn entries(
 
 impl HistoryStore {
     pub fn skills(&self, owner: &str, case: &str, action: Action) -> DriverResult<Vec<Entry>> {
+        self.save_bundle(owner, case, action, None)
+    }
+    pub(super) fn save_bundle(
+        &self,
+        owner: &str,
+        case: &str,
+        action: Action,
+        bundle: Option<&super::resources::Bundle>,
+    ) -> DriverResult<Vec<Entry>> {
         if owner.is_empty() || Uuid::parse_str(case).is_err() {
             return Err(err("permission_denied"));
         }
@@ -448,9 +473,17 @@ impl HistoryStore {
                     return Err(err("agent_skill_invalid"));
                 }
                 let scope = if personal { "" } else { case };
+                if let Some(batch) = bundle {
+                    if let Some(id) = batch.current(&tx, owner, scope)? {
+                        batch.append(&tx, &id)?;
+                        let result = entries(&tx, owner, case, None)?;
+                        tx.commit().map_err(storage)?;
+                        return Ok(result);
+                    }
+                }
                 let (id, version) = if let Some(base) = base {
                     let (original, current) = check(&base)?;
-                    if original != scope {
+                    if original != scope || source.is_some() && tx.query_row("SELECT EXISTS(SELECT 1 FROM assistant_skill_assets WHERE id=?)",[&base.id],|r|r.get::<_,bool>(0)).map_err(storage)? {
                         return Err(changed());
                     }
                     let next = current.checked_add(1).ok_or_else(changed)?;
@@ -458,7 +491,7 @@ impl HistoryStore {
                         params![next,enabled,revision,now,base.id]).map_err(storage)?;
                     (base.id, next)
                 } else {
-                    let id = Uuid::new_v4().to_string();
+                    let id = bundle.map_or_else(|| Uuid::new_v4().to_string(), |b| b.id.clone());
                     tx.execute(
                         "INSERT INTO assistant_skills VALUES(?,?,?,1,?,?,?)",
                         params![id, owner, scope, enabled, revision, now],
@@ -466,6 +499,9 @@ impl HistoryStore {
                     .map_err(storage)?;
                     (id, 1)
                 };
+                if let Some(batch) = bundle {
+                    batch.append(&tx, &id)?;
+                }
                 let body = serde_json::to_string(&draft).map_err(storage)?;
                 let digest = format!("{:x}", Sha256::digest(body.as_bytes()));
                 tx.execute(
@@ -516,7 +552,8 @@ impl HistoryStore {
         let db = self.open()?;
         let mut q = db.prepare(
             "SELECT s.id,v.version,json_extract(v.body,'$.name'),json_extract(v.body,'$.description'),
-                    s.revision,s.scope='',coalesce(json_extract(v.body,'$.manualOnly'),0)
+                    s.revision,s.scope='',coalesce(json_extract(v.body,'$.manualOnly'),0),
+                    (SELECT NULLIF(count(*),0) FROM assistant_skill_assets a WHERE a.id=s.id)
              FROM assistant_skills s JOIN assistant_skill_versions v ON s.id=v.id AND s.current=v.version
              WHERE s.owner=?1 AND s.scope IN ('',?2) AND s.enabled=1 ORDER BY s.updated DESC,s.id"
         ).map_err(storage)?;
@@ -530,6 +567,7 @@ impl HistoryStore {
                     revision: r.get(4)?,
                     personal: r.get(5)?,
                     manual_only: r.get(6)?,
+                    resources: r.get(7)?,
                 })
             })
             .map_err(storage)?;
@@ -586,6 +624,7 @@ impl HistoryStore {
                 revision: selected.revision.clone(),
             },
             version: selected.version,
+            resources: selected.resources,
             source: None,
             digest,
             personal: scope.is_empty(),

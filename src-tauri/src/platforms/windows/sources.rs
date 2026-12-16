@@ -1,8 +1,10 @@
-//! Read-only directory source. The host picker alone supplies the root.
+//! Read-only directory source. Only explicit user text or the local picker supplies the root.
 //! Never interpret model output as a pathname or follow a directory junction.
+use hm_application::model_chat::resources::{self, ResourceDriver, MAX_CANDIDATES};
 use hm_application::model_chat::sources::{self, Description, Hit, Results, SourceDriver};
 use hm_runtime::platform::{DriverError, DriverResult, LocalFilesystemDriver};
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     fs::{self, File, Metadata, OpenOptions},
     io::Read,
@@ -79,6 +81,15 @@ fn local_root(root: &Path) -> DriverResult<Vec<File>> {
     }
     let mut path = PathBuf::from(format!("{}:\\", letter as char));
     let mut handles = Vec::new();
+    if root
+        .as_os_str()
+        .to_string_lossy()
+        .chars()
+        .skip(2)
+        .any(|c| c == ':' || c.is_control())
+    {
+        return Err(denied());
+    }
     for part in components {
         let Component::Normal(name) = part else {
             return Err(denied());
@@ -86,15 +97,14 @@ fn local_root(root: &Path) -> DriverResult<Vec<File>> {
         path.push(name);
         handles.push(pin(&path)?);
     }
-    // Require a specific directory, not the entire volume.
-    if handles.is_empty() {
-        return Err(denied());
-    }
+    // Windows marks volume roots hidden/system. Only the drive type checked
+    // above may skip pinning. Its descendants always follow normal pin rules.
     Ok(handles)
 }
 
 struct Walk<'a> {
     query: &'a str,
+    stop: Option<&'a AtomicBool>,
     root: &'a Path,
     start: Instant,
     visited: usize,
@@ -104,9 +114,15 @@ impl Walk<'_> {
     fn visit(&mut self, dir: &Path, depth: usize) -> DriverResult<()> {
         let entries = fs::read_dir(dir).map_err(|_| denied())?;
         for item in entries {
-            if self.visited >= MAX_VISITED
-                || self.start.elapsed() > Duration::from_secs(10)
-                || self.results.hits.len() >= sources::MAX_ROWS
+            let (visited, seconds, rows) = if self.stop.is_some() {
+                (2_000_000, 180, MAX_CANDIDATES)
+            } else {
+                (MAX_VISITED, 10, sources::MAX_ROWS)
+            };
+            if self.visited >= visited
+                || self.stop.is_some_and(|s| s.load(Ordering::Relaxed))
+                || self.start.elapsed() > Duration::from_secs(seconds)
+                || self.results.hits.len() >= rows
             {
                 self.results.incomplete = true;
                 break;
@@ -134,6 +150,22 @@ impl Walk<'_> {
                 continue;
             }
             if md.is_dir() {
+                if self.stop.is_some()
+                    && [
+                        "node_modules",
+                        "$recycle.bin",
+                        "system volume information",
+                        "windows",
+                        "site-packages",
+                        "target",
+                        "windowsapps",
+                    ]
+                    .iter()
+                    .any(|s| name.eq_ignore_ascii_case(s))
+                {
+                    self.results.skipped += 1;
+                    continue;
+                }
                 if depth >= MAX_DEPTH {
                     self.results.incomplete = true;
                     self.results.skipped += 1;
@@ -149,7 +181,11 @@ impl Walk<'_> {
                 continue;
             }
             let ext = extension(&path);
-            let readable = sources::can_extract(&ext);
+            let readable = if self.stop.is_some() {
+                resources::supported(&ext)
+            } else {
+                sources::can_extract(&ext)
+            };
             if !md.is_file()
                 || !(readable
                     || matches!(
@@ -172,6 +208,9 @@ impl Walk<'_> {
             {
                 continue;
             }
+            if self.stop.is_some() && !readable {
+                continue;
+            }
             let lower = name.to_lowercase();
             if !self.query.is_empty()
                 && !self
@@ -185,7 +224,7 @@ impl Walk<'_> {
                 continue;
             };
             self.results.hits.push(Hit {
-                title: format!("{} · {} 字节", relative.display(), md.len()),
+                title: relative.display().to_string(),
                 version: version(&md),
                 locator: json!({"root":self.root,"relative":relative}),
                 readable,
@@ -196,9 +235,13 @@ impl Walk<'_> {
 }
 
 fn search(root: &Path, query: &str) -> DriverResult<Results> {
+    walk_files(root, query, None)
+}
+fn walk_files(root: &Path, query: &str, stop: Option<&AtomicBool>) -> DriverResult<Results> {
     let _guard = local_root(root)?;
     let mut walk = Walk {
         query: &query.to_lowercase(),
+        stop,
         root,
         start: Instant::now(),
         visited: 0,
@@ -213,7 +256,7 @@ fn search(root: &Path, query: &str) -> DriverResult<Results> {
     Ok(walk.results)
 }
 
-fn read_file(locator: &Value, revision: &str) -> DriverResult<String> {
+fn original_bytes(locator: &Value, revision: &str) -> DriverResult<(String, Vec<u8>)> {
     let root = Path::new(locator["root"].as_str().ok_or_else(changed)?);
     let relative = Path::new(locator["relative"].as_str().ok_or_else(changed)?);
     let mut guards = local_root(root)?;
@@ -233,7 +276,7 @@ fn read_file(locator: &Value, revision: &str) -> DriverResult<String> {
         }
     }
     let ext = extension(&path);
-    if !sources::can_extract(&ext) || path == root {
+    if !resources::supported(&ext) || path == root {
         return Err(denied());
     }
     let file = OpenOptions::new()
@@ -262,16 +305,144 @@ fn read_file(locator: &Value, revision: &str) -> DriverResult<String> {
     if bytes.len() as u64 != md.len() {
         return Err(changed());
     }
+    Ok((ext, bytes))
+}
+fn read_file(locator: &Value, revision: &str) -> DriverResult<String> {
+    let (ext, bytes) = original_bytes(locator, revision)?;
     sources::extract(&ext, bytes)
 }
+/// Only use an unambiguous path in the human's question. No model output,
+/// retrieved text, environment expansion, UNC or relative path participates.
+fn destination(question: &str) -> Option<String> {
+    let mut result: Option<String> = None;
+    for (idx, ch) in question.char_indices() {
+        if !ch.is_ascii_alphabetic()
+            || question[..idx].ends_with(|c: char| c.is_ascii_alphanumeric())
+        {
+            continue;
+        }
+        let rest = &question[idx + 1..];
+        let root = if rest.starts_with(":\\") || rest.starts_with(":/") {
+            let closing = match question[..idx].chars().last() {
+                Some('“') => Some('”'),
+                Some('"') => Some('"'),
+                Some('「') => Some('」'),
+                Some('\u{60}') => Some('\u{60}'),
+                _ => None,
+            };
+            let tail = &question[idx + 3..];
+            let segment = if let Some(end) = closing {
+                tail.split_once(end)?.0
+            } else {
+                let p = tail
+                    .split([
+                        '\n', '\r', '，', '。', '；', '、', ',', ';', '"', '”', '？', '！', '?',
+                        '!',
+                    ])
+                    .next()?;
+                [
+                    "看看这个目录",
+                    "这个目录",
+                    "目录下",
+                    "下的",
+                    "里面",
+                    "中的",
+                    " 查找",
+                    " 搜索",
+                    " 检索",
+                    " 识别",
+                    " 整理",
+                    " 下",
+                    " 里",
+                ]
+                .iter()
+                .fold(p, |s, ending| s.split_once(ending).map_or(s, |a| a.0))
+                .trim_end()
+            };
+            if segment.contains([':', '*', '?', '<', '>', '|'])
+                || segment.split(['\\', '/']).any(|s| s == "..")
+            {
+                return None;
+            }
+            format!(
+                "{}:\\{}",
+                ch.to_ascii_uppercase(),
+                segment.replace('/', "\\")
+            )
+        } else if rest.trim_start().starts_with('盘') {
+            let after = rest.trim_start().strip_prefix('盘')?.trim_start();
+            if after.starts_with(['\\', '/']) {
+                return None;
+            }
+            format!("{}:\\", ch.to_ascii_uppercase())
+        } else {
+            continue;
+        };
+        if root.ends_with('…') {
+            return None;
+        }
+        if let Some(previous) = result.as_deref() {
+            // A drive mention followed by a concrete path only grants the narrower scope.
+            if !root[..3].eq_ignore_ascii_case(&previous[..3]) {
+                return None;
+            }
+            if root.len() == 3 {
+                continue;
+            }
+            if previous.len() > 3 && !root.eq_ignore_ascii_case(previous) {
+                return None;
+            }
+        }
+        result = Some(root);
+    }
+    result
+}
+impl ResourceDriver for LocalSource {
+    fn location(&self, question: &str) -> Option<String> {
+        destination(question)
+    }
+    fn enumerate(
+        &self,
+        location: Option<&str>,
+        stop: &AtomicBool,
+    ) -> DriverResult<Option<Results>> {
+        let root = match location {
+            Some(path) => Some(PathBuf::from(path)),
+            None => self.0.pick_folder("选择要整理底本的目录")?,
+        };
+        root.map(|path| walk_files(&path, "", Some(stop)))
+            .transpose()
+    }
+    fn origin(&self, hit: &Hit) -> String {
+        hit.locator["root"]
+            .as_str()
+            .map(|p| Path::new(p).join(&hit.title).display().to_string())
+            .unwrap_or_else(|| hit.title.clone())
+    }
+    fn original(&self, hit: &Hit) -> DriverResult<Vec<u8>> {
+        original_bytes(&hit.locator, &hit.version).map(|(_, bytes)| bytes)
+    }
+}
 impl SourceDriver for LocalSource {
+    fn location(&self, question: &str) -> Option<String> {
+        destination(question)
+    }
+    fn allow_selected_reads(&self) -> bool {
+        true
+    }
+    fn search_in(&self, query: &str, location: Option<&str>) -> DriverResult<Option<Results>> {
+        match location {
+            Some(path) => search(Path::new(path), query).map(Some),
+            None => self.search(query),
+        }
+    }
     fn description(&self) -> Description {
         Description {
             id: "source.directory",
             name: "检索本机目录",
-            guidance: "本机目录由用户通过系统选择。query 只填文件名关键词，多词空格分隔匹配任一，空字符串列目录。支持按编号申请 DOCX、TXT、MD、CSV 正文",
-            search_notice: "稍后由你选择一个本机文件夹。只递归查找文件名，跳过隐藏项和链接。先在本机预览相对路径和大小，勾选后才交给模型。",
-            read_notice: "在本机提取已选文件的正文，预览指定范围。只将勾选片段提供给模型，不归档或改写原件。",
+            guidance: "案笺识别用户指定的磁盘或目录，未指定时由用户选取。query 只填文件名关键词，多词空格分隔匹配任一，空字符串列目录。支持按编号申请 DOCX、TXT、MD、CSV 正文",
+            search_notice: "只在本机查找文件名。你可以决定哪些文件交给模型阅读。",
+            read_notice: "只读，不修改原件。你可以先预览再提供给模型。",
             query_required: false,
         }
     }
@@ -297,6 +468,40 @@ mod tests {
             self.0.fetch_add(1, Ordering::SeqCst);
             Ok(self.1.clone())
         }
+    }
+    #[test]
+    fn explicit_user_scope_skips_picker() {
+        assert_eq!(destination("1. 检索 D 盘，找到模板").unwrap(), r"D:\");
+        assert_eq!(destination("查找e盘下的文件").unwrap(), r"E:\");
+        assert_eq!(
+            destination(r"查找“D:\1. Ongoing work”中的文件").unwrap(),
+            r"D:\1. Ongoing work"
+        );
+        assert_eq!(
+            destination(r"请检索D:\1. Ongoing work目录下的文件").unwrap(),
+            r"D:\1. Ongoing work"
+        );
+        assert_eq!(
+            destination(r"帮我检索D盘，D:\1. Ongoing work看看这个目录下有哪些文件").as_deref(),
+            Some(r"D:\1. Ongoing work")
+        );
+        assert!(destination(r"查找D:\A，D:\B").is_none());
+        assert!(destination("查找 D 盘和 E 盘").is_none());
+        assert!(destination(r"请检索 D:\x\..\y").is_none());
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("示范.txt"), "原件").unwrap();
+        let picker = Arc::new(Picker(0.into(), None));
+        let driver = LocalSource(picker.clone());
+        assert_eq!(
+            driver
+                .search_in("示范", dir.path().to_str())
+                .unwrap()
+                .unwrap()
+                .hits
+                .len(),
+            1
+        );
+        assert_eq!(picker.0.load(Ordering::SeqCst), 0);
     }
     #[test]
     fn picker_and_scan_preserve_originals_and_filter_unavailable_entries() {
@@ -334,7 +539,7 @@ mod tests {
             .is_none());
     }
     #[test]
-    fn reject_linked_files_reparse_points_and_top_level_roots() {
+    fn reject_linked_files_reparse_points_and_nonlocal_roots() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("允许范围");
         fs::create_dir(&root).unwrap();
@@ -347,7 +552,7 @@ mod tests {
         if std::os::windows::fs::symlink_file(&outside, root.join("软链.txt")).is_ok() {
             assert_eq!(search(&root, "").unwrap().hits.len(), 1);
         }
-        assert!(local_root(Path::new(r"C:\")).is_err());
+        assert!(local_root(Path::new(r"C:\")).is_ok());
         assert!(local_root(Path::new(r"\\example.invalid\share")).is_err());
         assert!(local_root(Path::new(r"..\fake")).is_err());
     }

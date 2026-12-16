@@ -28,6 +28,7 @@ import {
 import type { SkillChoice } from '../../services/modelChat';
 import ContextMeter from './ContextMeter';
 
+import AssistantMode, { type Mode } from './AssistantMode';
 import { planning, planGoal, type AssistantNavigation, type ContextPart } from './caseAssistant';
 
 type Props = {
@@ -59,6 +60,8 @@ type Props = {
   originals: readonly string[];
   service: string;
   caseAgent?: boolean;
+  mode: Mode;
+  changeMode: (value: Mode) => void;
   workspaceRead?: boolean;
   onMode?: () => void;
   openSkills: () => void;
@@ -95,7 +98,7 @@ export default function ChatComposer(p: Props) {
     p.onVoiceActivity(voiceActive);
     return () => p.onVoiceActivity(false);
   }, [voiceActive, p.onVoiceActivity]);
-  const planOnly = planning(p.question);
+  const planOnly = p.mode === 'plan' || planning(p.question);
   const general = !p.caseTitle && !!p.onEnterCase;
   const initialMenu =
     p.browseMaterials && p.caseTitle ? { kind: 'all' as const, filter: '' } : null;
@@ -228,6 +231,11 @@ export default function ChatComposer(p: Props) {
     return matchCommand(text, caret) ?? (p.caseTitle || general ? matchMention(text, caret) : null);
   }
   function update(text: string, caret: number) {
+    if (planning(text)) {
+      p.changeMode('plan');
+      text = planGoal(text);
+      caret = 0;
+    }
     p.setQuestion(text);
     setIssue('');
     setPreview('');
@@ -247,7 +255,8 @@ export default function ChatComposer(p: Props) {
       const rest = p.question.slice(commandMenu.end).trimStart();
       if (command.action === 'skill' && !p.selectSkill(command.entry)) return;
       close();
-      p.setQuestion(command.action === 'plan' ? '/plan ' + rest : rest);
+      if (command.action === 'plan') p.changeMode('plan');
+      p.setQuestion(rest);
       if (command.action === 'library') p.openSkills();
       else requestAnimationFrame(() => area.current?.focus());
       return;
@@ -341,7 +350,7 @@ export default function ChatComposer(p: Props) {
               className="ca-local-pick"
               onClick={() => {
                 close();
-                p.setQuestion('/plan ' + p.question.trimStart());
+                p.changeMode('plan');
                 requestAnimationFrame(() => area.current?.focus());
               }}
             >
@@ -563,12 +572,13 @@ export default function ChatComposer(p: Props) {
           <span>
             {p.refs.length || p.researchProvider
               ? '请先移除引用并关闭专项研究'
-              : '仅按对话拟计划，本轮不办理'}
+              : '只列步骤，不读取文件或执行操作'}
           </span>
           <button
             type="button"
             disabled={p.pending || p.locked}
             onClick={() => {
+              p.changeMode('ask');
               p.setQuestion(planGoal(p.question));
               area.current?.focus();
             }}
@@ -643,6 +653,12 @@ export default function ChatComposer(p: Props) {
               <Plus size={19} />
             </button>
           )}
+          <AssistantMode
+            mode={planOnly ? 'plan' : p.mode}
+            change={p.changeMode}
+            inCase={!!p.caseTitle}
+            disabled={p.pending || p.locked || reading || voiceActive}
+          />
           {!planOnly && p.onMode && (
             <button
               type="button"
@@ -655,9 +671,7 @@ export default function ChatComposer(p: Props) {
               onClick={p.onMode}
             >
               <BookOpen size={15} />
-              <span>
-                {p.workspaceRead ? '本轮查阅台账' : p.caseAgent ? '本轮查阅本案' : '按需询问'}
-              </span>
+              {p.mode === 'ask' && (p.caseAgent || p.workspaceRead) && <span>本轮已允许</span>}
             </button>
           )}
           {(!planOnly || !!p.researchProvider) && p.caseTitle && p.experts.length > 0 && (
@@ -716,7 +730,7 @@ export default function ChatComposer(p: Props) {
             onClick={p.pending ? p.stop : p.send}
           >
             {p.pending ? (
-              <Square size={14} />
+              <Square size={13} fill="currentColor" strokeWidth={1.5} />
             ) : reading ? (
               <LoaderCircle size={16} />
             ) : (

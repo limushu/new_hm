@@ -6,6 +6,7 @@ pub use assistant_tools::MessageDraft;
 pub(super) use assistant_tools::{register_context, wechat_guidance, TOOL_QUESTION};
 pub(super) mod capabilities;
 pub(super) mod clarification;
+mod execution;
 pub(super) mod extensions;
 mod permissions;
 pub mod progress;
@@ -100,6 +101,8 @@ pub struct Step {
     pub work: Option<super::case_work::Draft>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skill: Option<super::skills::Draft>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource: Option<super::resources::Intent>,
     #[serde(default, rename = "skillUse", skip_serializing_if = "Option::is_none")]
     pub skill_use: Option<super::skills::SkillUse>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -755,17 +758,56 @@ impl TurnRunner<'_> {
                         (self.events)(Event::Submitted(job.view.conversation_id.clone()))?;
                         continue;
                     }
+                    permissions::Plan::Unavailable => {
+                        out.answer = "本轮没有可用的对应工具。未读取资料，也没有修改文件。".into();
+                        out.documents.clear();
+                        out.suggestions.clear();
+                        return Ok(out);
+                    }
+                    permissions::Plan::Skipped(reason) => {
+                        if run.steps.last().is_some_and(|s| s.label == "跳过无效操作") {
+                            out.answer = format!(
+                                "助手未能继续完成任务。{reason} 已完成的查阅保留在办理记录中。"
+                            );
+                            out.documents.clear();
+                            out.suggestions.clear();
+                            return Ok(out);
+                        }
+                        let step = run.accept_observation(
+                            serde_json::to_string(tool)
+                                .map_err(|_| err("research_protocol_invalid"))?,
+                            Observation::notice("跳过无效操作", reason),
+                            out.cursor,
+                            &job.view.text,
+                        )?;
+                        job.checkpoint.clear();
+                        job.view.interaction = None;
+                        self.chat.record_job(self.thread, job, self.durable)?;
+                        (self.events)(Event::Step(Box::new(step)))?;
+                        (self.events)(Event::Submitted(job.view.conversation_id.clone()))?;
+                        continue;
+                    }
                     permissions::Plan::Request => {
-                        if let Some(id) = job.remembered(self.chat, self.model)? {
-                            let step = job
+                        let approval = if job.scoped_preview() {
+                            Some(permissions::Authorization::LocalPreview)
+                        } else if job.already_selected() {
+                            Some(permissions::Authorization::Selected)
+                        } else {
+                            job.remembered(self.chat, self.model)?
+                                .map(permissions::Authorization::Remembered)
+                        };
+                        if let Some(authorization) = approval {
+                            let Some(step) = job
                                 .resolve_permission(
-                                    permissions::Authorization::Remembered(id),
+                                    authorization,
                                     self.model,
                                     self.reader,
                                     self.chat,
                                 )
                                 .await?
-                                .ok_or_else(|| err("model_choice_changed"))?;
+                            else {
+                                return job.permission_prompt();
+                            };
                             self.chat.record_job(self.thread, job, self.durable)?;
                             (self.events)(Event::Step(Box::new(step)))?;
                             (self.events)(Event::Submitted(job.view.conversation_id.clone()))?;
@@ -773,7 +815,22 @@ impl TurnRunner<'_> {
                         }
                         return job.permission_prompt();
                     }
-                    permissions::Plan::Draft(step) => {
+                    permissions::Plan::Draft(mut step) => {
+                        if let Some(task) = run.local_task(tool, &self.chat.extensions) {
+                            self.execute_local(
+                                task,
+                                job.tool_owner.as_deref(),
+                                &job.scope,
+                                &mut step,
+                                cancel.clone(),
+                            )
+                            .await?;
+                            if *cancel.borrow() {
+                                self.chat
+                                    .finish_job(&job.view.conversation_id, &job.view.request_id)?;
+                                continue;
+                            }
+                        }
                         out.answer = step.detail.clone();
                         out.documents.clear();
                         out.suggestions.clear();
@@ -784,7 +841,7 @@ impl TurnRunner<'_> {
                     permissions::Plan::Existing => {}
                 }
                 if run.interactive.is_some() && !run.grants().permits(tool) {
-                    out.answer = "该操作没有获得新的授权，或无法定位所需的资料。已停止本次请求，没有读取更多内容。".into();
+                    out.answer = "本次工具请求无法执行。请核对所选案件和材料，之前已完成的查阅仍保留在办理记录中。".into();
                     out.documents.clear();
                     out.suggestions.clear();
                     return Ok(out);
@@ -851,6 +908,8 @@ pub struct Observation {
 pub(super) struct Run {
     #[serde(default)]
     pub plan_only: bool,
+    #[serde(default)]
+    pub auto_local: bool,
     #[serde(default)]
     workspace_read: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -984,6 +1043,7 @@ impl Run {
         };
         Self {
             plan_only: false,
+            auto_local: false,
             allow_case_reads: true,
             workspace_read: false,
             interactive: None,

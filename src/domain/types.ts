@@ -188,6 +188,15 @@ export interface Commands {
     };
     result: string;
   };
+  create_skill_material: {
+    args: {
+      caseId: string;
+      name: string;
+      requestId: string;
+      selection: { base: { id: string; revision: string }; key: string };
+    };
+    result: string;
+  };
   archive_chat_document: {
     args: { caseId: string; id: string; turn: number; name: string };
     result: string;

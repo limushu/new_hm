@@ -227,7 +227,7 @@ impl HistoryStore {
         let entries = self.skills(owner, case, super::Action::Versions { base: base.clone() })?;
         let entry = entries
             .first()
-            .filter(|e| e.base == base)
+            .filter(|e| e.base == base && e.resources.is_none())
             .ok_or_else(changed)?;
         let text = encode(entry)?;
         let size = driver.export("导出当前版本的技能说明", "SKILL.md", &mut text.as_bytes())?;

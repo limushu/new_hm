@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ArrowRight, Check, ChevronLeft, ShieldCheck, Square } from 'lucide-react';
+import { ArrowRight, Check, ChevronLeft, ShieldCheck } from 'lucide-react';
 import Button from '../../components/Button';
 import type { Decision, Interaction } from '../../services/modelChat';
 
@@ -8,8 +8,6 @@ export default function TurnChoice({
   receiver,
   busy,
   submitting,
-  stopping,
-  stop,
   respond,
   manage,
 }: {
@@ -17,9 +15,7 @@ export default function TurnChoice({
   receiver?: string;
   busy: boolean;
   submitting: boolean;
-  stopping: boolean;
   manage?: () => void;
-  stop: () => void;
   respond: (decision: Decision) => void;
 }) {
   const [selected, setSelected] = useState<number[]>([]);
@@ -58,12 +54,25 @@ export default function TurnChoice({
     });
   }
 
+  if (submitting) return null;
   if (choice.permission) {
     const { operation, target, provider, model, rememberMinutes, purpose, preview, summary } =
       choice.permission;
     const staged = !!preview?.length;
     const allSelected = staged && selected.length === preview.length;
     const names = choice.permission.disclosure === 'names';
+    const selectedReads = !!choice.permission.selectedReads;
+    const label = (s: string) => {
+      const [first, ...body] = s.split('\n');
+      const header = first
+        .replace(/^R[0-9a-f]{12} · /i, '')
+        .replace(/ · 正文摘要值 [a-f0-9]+ · 第 [^\n]+$/i, '')
+        .replace(/ · 从第 \d+ 字起，最多 \d+ 字$/, '')
+        .replace(/ · \d+ 字节$/, '')
+        .replace(/(?: · )?从(?:页内)?第 \d+ (?:字|个字符)起，最多 \d+ 字.*$/, ' · 部分正文')
+        .replace(/ · 从第 \d+ 字起，提供匹配处及前后文，最多 \d+ 字$/, ' · 核对原文');
+      return [header, ...body].join('\n');
+    };
     const subject = names ? '名称' : choice.permission.disclosure === 'excerpts' ? '摘录' : '资料';
     return (
       <section className="ca-turn-choice" aria-labelledby={groupId} aria-busy={submitting}>
@@ -71,17 +80,31 @@ export default function TurnChoice({
           <div className="ca-choice-title">
             <ShieldCheck size={17} />
             <h3 ref={title} id={groupId} tabIndex={-1}>
-              {staged ? '选择要发送的' + subject : operation}
+              {selectedReads
+                ? '哪些文件可以交给助手？'
+                : staged
+                  ? '选择要发送的' + subject
+                  : operation}
             </h3>
           </div>
-          <span>{staged ? operation + ' · ' + target : target}</span>
+          <span>{label(target)}</span>
           {staged ? (
             <>
               <small>
-                {summary}。{names && '读取正文时会再次询问。'}
+                {summary?.replace(/第 \d+–\d+ 字 · .+/, '请核对以下内容')}。
+                {names && !selectedReads && '读取正文时会再次询问。'}
               </small>
               <small>
-                仅将勾选的{names ? '名称和引用编号' : subject}发送给 {provider}
+                {selectedReads ? (
+                  remember ? (
+                    '可按需读取所选文件的正文并发送给 '
+                  ) : (
+                    '只将所选文件名发送给 '
+                  )
+                ) : (
+                  <>仅将勾选的{names ? '名称和引用编号' : subject}发送给 </>
+                )}{' '}
+                {provider}
                 {model ? ' · ' + model : ''}。
               </small>
               {preview.length > 1 && (
@@ -109,10 +132,20 @@ export default function TurnChoice({
                       disabled={disabled}
                       onChange={() => toggle(i + 1)}
                     />
-                    <span id={groupId + '-item-' + i}>{text}</span>
+                    <span id={groupId + '-item-' + i}>{label(text)}</span>
                   </label>
                 ))}
               </div>
+              {selectedReads && (
+                <label className="ca-remember">
+                  <input
+                    type="checkbox"
+                    checked={remember}
+                    onChange={(e) => setRemember(e.target.checked)}
+                  />
+                  本轮允许模型按需阅读所选文件的正文，无需逐段确认
+                </label>
+              )}
             </>
           ) : purpose ? (
             <small>{purpose}</small>
@@ -146,11 +179,7 @@ export default function TurnChoice({
               '案笺权限申请'
             )}
           </span>
-          {submitting ? (
-            <Button variant="ghost" icon={Square} disabled={stopping} onClick={stop}>
-              停止接收
-            </Button>
-          ) : (
+          {!submitting && (
             <>
               <Button
                 variant="ghost"
@@ -166,13 +195,18 @@ export default function TurnChoice({
                   respond({
                     id: choice.id,
                     selected: staged
-                      ? [...selected].sort((a, b) => a - b)
+                      ? [
+                          ...selected,
+                          ...(remember && selectedReads ? [preview.length + 1] : []),
+                        ].sort((a, b) => a - b)
                       : [remember && rememberMinutes ? 2 : 0],
                   })
                 }
               >
                 {staged
-                  ? `发送${selected.length ? ' ' + selected.length + ' 项' : '所选'}${subject}`
+                  ? selectedReads && remember
+                    ? '允许阅读所选文件'
+                    : `发送${selected.length ? ' ' + selected.length + ' 项' : '所选'}${subject}`
                   : purpose
                     ? '允许并预览'
                     : remember && rememberMinutes
@@ -281,11 +315,7 @@ export default function TurnChoice({
             上一题
           </Button>
         )}
-        {submitting ? (
-          <Button variant="ghost" icon={Square} disabled={stopping} onClick={stop}>
-            停止接收
-          </Button>
-        ) : (
+        {!submitting && (
           <Button
             variant="primary"
             icon={last ? Check : ArrowRight}

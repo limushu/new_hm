@@ -30,6 +30,7 @@ fn label(capability: Capability) -> &'static str {
         ForegroundMaintenance => "前台维护",
         FilePicker => "选取文件",
         LocalFilePicker => "选取本机文件",
+        SkillResources => "技能资料库",
         FileExport => "导出文件",
         ExternalOpen => "外部打开",
         RevealFile => "打开所在目录",

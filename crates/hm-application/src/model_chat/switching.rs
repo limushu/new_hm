@@ -123,7 +123,9 @@ impl ModelChat {
             10 * 1024
         };
         {
-            let mut query = tx.prepare("SELECT question,answer FROM turns WHERE session_id=? ORDER BY seq DESC LIMIT ?").map_err(storage)?;
+            let mut query = tx.prepare("SELECT question,answer FROM turns WHERE session_id=? AND NOT EXISTS(
+                SELECT 1 FROM turn_agent_steps a,json_each(a.steps) j WHERE a.seq=turns.seq AND json_type(j.value,'$.resource') IS NOT NULL)
+                ORDER BY seq DESC LIMIT ?").map_err(storage)?;
             let mut rows = query
                 .query(params![edit.session, RECENT])
                 .map_err(storage)?;

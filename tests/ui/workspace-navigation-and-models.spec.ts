@@ -826,7 +826,8 @@ test('助手起草、审核、保存、引用指定版本和停用技能都由�
   await follow.press('Escape');
   await follow.fill('/计划');
   await methods.getByRole('option', { name: /仅拟计划/ }).click();
-  await expect(follow).toHaveValue('/plan ');
+  await expect(follow).toHaveValue('');
+  await expect(chat.getByRole('button', { name: '工作模式 · 计划' })).toBeVisible();
 });
 
 test('模型配置从本案进入对应服务，切换供应商保持草稿并用已存密钥选模型', async ({ page }, info) => {
@@ -1065,6 +1066,8 @@ test('需求地图分别展示本轮办案验收、已发布版本和候选需�
     expect(active.has(id)).toBe(true);
   expect(active.has('SKILL-02')).toBe(true);
   expect(backlog.has('SKILL-03')).toBe(true);
+  expect(active.has('SKILL-04')).toBe(true);
+  await expect(guide.getByRole('heading', { name: 'Windows 1.10.38' })).toBeVisible();
   await expect(guide.getByRole('heading', { name: 'Windows 1.10.37' })).toBeVisible();
   expect([...active].filter((id) => backlog.has(id))).toEqual([]);
   await expect(guide.getByRole('heading', { name: 'Windows 1.10.31' })).toBeVisible();

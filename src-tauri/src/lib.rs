@@ -350,6 +350,8 @@ pub fn run() {
             subsystems::model_chat::model_context_budget,
             subsystems::model_chat::assistant_skill_index,
             subsystems::model_chat::assistant_skills,
+            subsystems::model_chat::assistant_resources,
+            subsystems::model_chat::create_skill_material,
             subsystems::model_chat::pick_skill_file,
             subsystems::model_chat::export_skill_file,
             subsystems::model_chat::assistant_read_permissions,

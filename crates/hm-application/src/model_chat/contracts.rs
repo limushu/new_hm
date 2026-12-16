@@ -95,6 +95,9 @@ pub struct Input {
     /// Restricts a new interactive turn. Recovery uses the pinned run.
     #[serde(default)]
     pub plan_only: bool,
+    /// Only an interactive turn may opt in to local work on its explicit target.
+    #[serde(default)]
+    pub auto_local: bool,
     #[serde(default)]
     pub skill: Option<super::skills::Base>,
     #[serde(default)]
@@ -162,6 +165,9 @@ pub struct PermissionView {
     pub purpose: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub preview: Vec<String>,
+    /// Only an extra, explicit selection in the host form may include body access.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub selected_reads: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disclosure: Option<Disclosure>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
