@@ -505,9 +505,12 @@ impl ModelChat {
         }
         // The attempt id is new even when collecting a prior request. Only
         // the original request id is used for provider recovery and receipts.
-        if let Some(history) = self.history.as_ref().filter(|_| incoming.display.is_some()) {
-            history.claim_attempt(&incoming, &id)?;
-        }
+        let round =
+            if let Some(history) = self.history.as_ref().filter(|_| incoming.display.is_some()) {
+                history.claim_attempt(&incoming, &id)?
+            } else {
+                None
+            };
         {
             let mut s = self.lock()?;
             if s.dispatched.len() >= 256 {
@@ -649,7 +652,9 @@ impl ModelChat {
                 .tool_owner
                 .as_deref()
                 .ok_or_else(|| err("sync_account_changed"))?;
-            let existing = if incoming.conversation_id.is_some() {
+            let existing = if let Some(goal) = round {
+                Some(goal)
+            } else if incoming.conversation_id.is_some() {
                 self.history()?.current_goal(&id, owner)?
             } else {
                 None
@@ -696,6 +701,7 @@ impl ModelChat {
                 if incoming.interactive {
                     run.enable_interactive(&incoming.input, discovery, destination);
                     if let Some(goal) = goal {
+                        run.input.question.insert_str(0, &goal.round_guide(request));
                         run.input.question.insert_str(0, &goal.guidance());
                         run.goal = Some(goal);
                     }
@@ -757,7 +763,7 @@ impl ModelChat {
         let result = runner
             .drive(&mut job, incoming.decision.as_ref(), rx, instructions)
             .await;
-        let out = match result {
+        let mut out = match result {
             Ok(o) => o,
             Err(e) => {
                 if !cap.collect_reply
@@ -772,6 +778,7 @@ impl ModelChat {
                         | "model_turn_ended"
                         | "model_quota_exhausted"
                         | "agent_lease_changed"
+                        | "agent_round_changed"
                 ) || ((cap.collect_reply || job.active_expert().is_some())
                     && e.code == "model_action_required")
                 {
@@ -833,6 +840,7 @@ impl ModelChat {
         {
             return Err(err("research_protocol_invalid"));
         }
+        let round_commit = controls::RoundCommit::prepare(&mut job, &mut out)?;
         let documents = documents::names(out.documents);
         let report = job.agent.as_ref().and_then(|r| r.research.as_ref());
         let output_cursor = report
@@ -899,6 +907,7 @@ impl ModelChat {
                         &id,
                         &thread,
                         history::CompletedTurn {
+                            round_commit,
                             request,
                             display,
                             answer: &out.answer,

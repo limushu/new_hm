@@ -233,6 +233,7 @@ impl TurnRunner<'_> {
                     suggestions: vec![],
                 });
             }
+            job.check_round(self.chat)?;
             if job.checkpoint.is_empty() && self.respond_to_controls(job, None)? {
                 if job.goal_paused() {
                     return Ok(directions::stopped());
@@ -470,6 +471,7 @@ impl TurnRunner<'_> {
             let attempt = self
                 .execute_exchange(driver, job, exchange, cancel.clone(), sink)
                 .await?;
+            job.check_round(self.chat)?;
             let mut out = attempt.out;
             if delegated.is_some()
                 && mode == HistoryMode::ProviderSession

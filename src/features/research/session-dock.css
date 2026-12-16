@@ -63,6 +63,43 @@
   resize: vertical;
   font-size: 14px;
 }
+.ca-goal-rounds,
+.ca-round-setup,
+.ca-round-setup label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.ca-goal-rounds {
+  padding: 0 5px 5px;
+  color: var(--muted);
+}
+.ca-goal-rounds p {
+  margin: 0;
+  line-height: 1.55;
+}
+.ca-round-setup {
+  flex: 1 1 100%;
+  justify-content: flex-end;
+}
+.ca-round-setup p {
+  flex: 1 1 100%;
+}
+.ca-round-setup label {
+  margin-right: auto;
+}
+.ca-round-setup select {
+  min-height: 32px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.case-assistant .ca-goal-rounds button:last-child:enabled {
+  color: var(--accent-text);
+  background: var(--accent-faint);
+}
 .ca-queue-list {
   padding: 2px 0 2px 8px;
   color: var(--muted);

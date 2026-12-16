@@ -537,6 +537,7 @@ export function useModelConversation({
             'model_turn_ended',
             'model_action_required',
             'agent_lease_changed',
+            'agent_round_changed',
           ].includes(e.code));
       if (
         handle &&

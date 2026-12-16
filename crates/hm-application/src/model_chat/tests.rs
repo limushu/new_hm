@@ -4,6 +4,7 @@ mod clarification;
 mod compaction_flow;
 mod controls;
 mod goal;
+mod goal_rounds;
 mod history_recall;
 mod library_drafting;
 mod memory_scope;

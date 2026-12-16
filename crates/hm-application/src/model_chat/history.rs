@@ -10,6 +10,7 @@ pub struct DisplayQuestion {
     pub refs: Vec<String>,
 }
 pub(super) struct CompletedTurn<'a> {
+    pub round_commit: Option<super::controls::RoundCommit>,
     pub request: &'a str,
     pub display: &'a DisplayQuestion,
     pub answer: &'a str,
@@ -160,6 +161,7 @@ impl HistoryStore {
         turn: CompletedTurn<'_>,
     ) -> DriverResult<()> {
         let CompletedTurn {
+            round_commit,
             request,
             display,
             answer,
@@ -186,6 +188,9 @@ impl HistoryStore {
           params![id,thread.scope.case_id,thread.scope.provider,thread.scope.connection,title,when,serde_json::to_string(thread).map_err(storage)?]).map_err(storage)?;
         tx.execute("INSERT INTO turns(session_id,request_id,question,answer,refs,state) VALUES(?,?,?,?,?,?)",params![id,request,display.question,answer,serde_json::to_string(&display.refs).map_err(storage)?,if state==Finish::Length{"length"}else{"complete"}]).map_err(storage)?;
         let seq = tx.last_insert_rowid();
+        if let Some(round) = round_commit {
+            round.save(&tx, id)?;
+        }
         if let Some(origin) = output_origin.filter(|_| !documents.is_empty()) {
             tx.execute(
                 "INSERT INTO output_origins(seq,provider,connection) VALUES(?,?,?)",

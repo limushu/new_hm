@@ -23,7 +23,7 @@
 | 09 | 大结果分段留存，支持从原偏移继续取回文本和图像 | 部分 | 已测五段长 Word 和 PDF 指定页，通用图像留存待做 | `spill-local` `spill-policy` `image-offload` |
 | 10 | 按工作区加载规则、角色及模型配置，核对规则来源与优先级 | 部分 | 案件要点和手选方法已接入，缺少独立角色配置 | `agent-instructions` `agent-preset-registry` `ui-agent-preset` |
 | 11 | 显式目标可在后续轮次保留、更新、暂停、结束，重启可恢复 | 通过 | 引擎 controls，桌面 /goal 和目标栏 | `goal` `command-goal` `ui-goal` |
-| 12 | 无用户输入时按目标继续办理，阻塞时交给用户，旧版本不得继续 | 部分 | 轮内会核对未办事项，尚无完整的跨轮唤醒 | `goal-round-driver` `tool-goal` |
+| 12 | 无用户输入时按目标继续办理，阻塞时交给用户，旧版本不得继续 | 通过 | tests/goal_rounds 覆盖双驱动、重启、暂停前后、等待授权、重复进展和用户插话。Windows verifyRounds 选定两轮后自动沿用进展，保留草稿。仅当前打开的会话可自动发送，重开需明确继续 | `goal-round-driver` `tool-goal` |
 | 13 | 只拟计划不执行，选定部分后再开始，随时回看计划 | 通过 | 引擎 progress，桌面计划操作 | `plan-mode` `ui-plan` |
 | 14 | 步骤可更新，显示受阻与完成，模型不能代替宿主提供执行回执 | 通过 | 引擎 goal、progress，桌面计划记录 | `tool-todo` |
 | 15 | 主动提问、单选、多选、补充、跳过和恢复 | 通过 | 引擎 clarification，桌面主动澄清 | `user-questions` `tool-ask-user` `ui-user-questions` |

@@ -33,6 +33,7 @@ impl TurnRunner<'_> {
             if *cancel.borrow() {
                 break directions::stopped();
             }
+            job.check_round(self.chat)?;
             let contacted = AtomicBool::new(false);
             let checkpoint = |point: &str, action| {
                 contacted.store(true, Ordering::SeqCst);

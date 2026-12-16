@@ -441,6 +441,6 @@ fn concurrent_workers_share_a_single_attempt() {
         let other = scope.spawn(claim);
         [claim(), other.join().unwrap()]
     });
-    assert!(results.contains(&Ok(())));
+    assert!(results.contains(&Ok(None)));
     assert!(results.contains(&Err("model_request_repeated".into())));
 }

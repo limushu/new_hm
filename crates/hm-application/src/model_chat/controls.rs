@@ -11,6 +11,9 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+mod rounds;
+pub(super) use rounds::RoundCommit;
+
 pub(super) fn initialize(db: &Connection) -> rusqlite::Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS assistant_goals(
         session TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE,
@@ -44,6 +47,8 @@ pub struct Goal {
     pub text: String,
     pub revision: String,
     pub phase: Phase,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rounds: Option<rounds::Rounds>,
 }
 impl Goal {
     pub fn initial(text: &str) -> DriverResult<Self> {
@@ -53,6 +58,7 @@ impl Goal {
         Ok(Self {
             text: text.into(),
             phase: Phase::Active,
+            rounds: None,
             revision: revision(),
         })
     }
@@ -101,6 +107,10 @@ pub enum Command {
         text: String,
         revision: Option<String>,
     },
+    Advance {
+        revision: String,
+        limit: u8,
+    },
     Change {
         revision: String,
         phase: Phase,
@@ -121,6 +131,7 @@ pub struct Message {
 pub struct Panel {
     pub goal: Option<Goal>,
     pub messages: Vec<Message>,
+    pub advance: Option<Message>,
 }
 
 fn goal_on(db: &Connection, session: &str, owner: &str) -> DriverResult<Option<Goal>> {
@@ -162,7 +173,15 @@ pub(super) fn panel(db: &Connection, session: &str, owner: &str) -> DriverResult
         .map_err(storage)?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(storage)?;
-    Ok(Panel { goal, messages })
+    let advance = match goal.as_ref() {
+        Some(g) if messages.is_empty() => g.advance_on(db, session)?,
+        _ => None,
+    };
+    Ok(Panel {
+        goal,
+        messages,
+        advance,
+    })
 }
 
 impl HistoryStore {
@@ -198,9 +217,16 @@ impl HistoryStore {
                 if state.goal.as_ref().map(|g|&g.revision)!=rev.as_ref(){return Err(stale());}
                 update=Some(Goal::initial(text.trim())?);
             }
+            Command::Advance{revision:rev,limit}=>{
+                let mut goal=state.goal.take().filter(|g|g.revision==rev && g.phase==Phase::Active).ok_or_else(stale)?;
+                if !state.messages.is_empty() || tx.query_row("SELECT EXISTS(SELECT 1 FROM assistant_jobs WHERE session_id=?)",[session],|r|r.get::<_,bool>(0)).map_err(storage)?{return Err(stale())}
+                goal.begin(limit)?;
+                update=Some(goal)
+            }
             Command::Change{revision:rev,phase}=>{
                 let mut goal=state.goal.take().filter(|g|g.revision==rev).ok_or_else(stale)?;
                 goal.phase=phase;
+                goal.rounds=None;
                 goal.revision=revision();
                 update=Some(goal);
             }
@@ -243,7 +269,11 @@ impl HistoryStore {
 
 // Verify and reserve the exact plain-text head of this route's queue in the
 // same transaction as claim_attempt. A crashed attempt is held for inspection.
-pub(super) fn check_queue(db: &Connection, input: &Input, session: &str) -> DriverResult<()> {
+pub(super) fn check_queue(
+    db: &Connection,
+    input: &Input,
+    session: &str,
+) -> DriverResult<Option<Goal>> {
     let Some(rev) = input.queue_revision.as_ref() else {
         if db
             .query_row(
@@ -255,12 +285,21 @@ pub(super) fn check_queue(db: &Connection, input: &Input, session: &str) -> Driv
         {
             return Err(stale());
         }
-        return Ok(());
+        if input.collect_request_id.is_none() {
+            rounds::supersede(db, session, input)?;
+        }
+        return Ok(None);
     };
     let owner = input.tool_owner.as_deref().ok_or_else(stale)?;
     if !input.interactive
         || input.collect_request_id.is_some()
         || input.goal.is_some()
+        || input.research_first
+        || input.research_provider.is_some()
+        || input.annotate_material.is_some()
+        || input.edit_material.is_some()
+        || input.decision.is_some()
+        || input.conversation_id.as_deref() != Some(session)
         || input.auto_local
         || input.workspace_read
         || input.case_agent
@@ -282,14 +321,20 @@ pub(super) fn check_queue(db: &Connection, input: &Input, session: &str) -> Driv
         .messages
         .iter()
         .find(|m| m.mode == Mode::Queue)
+        .or(state.advance.as_ref())
         .ok_or_else(stale)?;
     if msg.held || msg.id!=input.request_id || &msg.revision!=rev || msg.text!=input.input.question
-       || state.goal.is_some_and(|g|g.phase==Phase::Paused)
+       || state.goal.as_ref().is_some_and(|g|g.phase==Phase::Paused)
        || !db.query_row("SELECT EXISTS(SELECT 1 FROM sessions WHERE id=? AND case_id=? AND provider=? AND connection=?)",
         params![session,input.case_id,input.provider,input.connection],|r|r.get::<_,bool>(0)).map_err(storage)?{
        return Err(stale())
     }
-    Ok(())
+    if state.advance.is_some() {
+        Ok(state.goal)
+    } else {
+        rounds::supersede(db, session, input)?;
+        Ok(None)
+    }
 }
 
 pub(super) fn checkpoint(db: &Connection, job: &Job) -> DriverResult<()> {

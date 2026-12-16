@@ -206,6 +206,7 @@ export const operationMessages: Record<string, string> = {
   agent_source_changed: '文件已变化或本次查找已过期。请重新查找并核对。',
   agent_source_location: '请指定一个可访问的本机磁盘或文件夹。',
   agent_source_format: '无法读取文件正文，请检查文件格式或加密状态。',
+  agent_round_changed: '目标已暂停、结束或修改，原续办已停止。请核对最新目标。',
   agent_control_changed: '任务、连接或排队内容已变化。请核对当前会话后重试。',
   agent_control_invalid:
     '请填写目标或补充内容。目标最多 4000 字，单条消息最多 8000 字，队列最多 32 条。',

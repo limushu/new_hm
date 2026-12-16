@@ -1,5 +1,15 @@
 import { useState } from 'react';
-import { Check, ChevronDown, ListOrdered, Pause, Pencil, Play, Target, X } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ListOrdered,
+  Pause,
+  Pencil,
+  Play,
+  Repeat2,
+  Target,
+  X,
+} from 'lucide-react';
 import type { InboxMessage, GoalPhase } from '../../services/modelChat';
 import type { ControlState } from './useSessionControls';
 import './session-dock.css';
@@ -13,7 +23,11 @@ export default function SessionDock({ control, restore, resume }: Props) {
   const { panel, change, updating, running, eligible, toggleQueue } = control;
   const [expanded, setExpanded] = useState(false);
   const [edit, setEdit] = useState<{ row?: InboxMessage; revision: string; text: string }>();
+  const [showRounds, setShowRounds] = useState(false);
+  const [limit, setLimit] = useState(3);
   const goal = panel?.goal;
+  const rounds = goal?.rounds;
+  const { canAdvance, continuing, resumeRounds, busy } = control;
   const messages = panel?.messages ?? [];
   const queued = messages.filter((m) => m.mode === 'queue');
   const steering = messages.filter((m) => m.mode === 'steer');
@@ -82,6 +96,18 @@ export default function SessionDock({ control, restore, resume }: Props) {
                 </strong>
                 <span>{goal.text}</span>
               </button>
+              {goal.phase === 'active' && (
+                <button
+                  type="button"
+                  disabled={updating}
+                  title="连续办理"
+                  aria-label="连续办理"
+                  aria-expanded={showRounds}
+                  onClick={() => setShowRounds(!showRounds)}
+                >
+                  <Repeat2 size={16} />
+                </button>
+              )}
               {goal.phase !== 'complete' && (
                 <button
                   disabled={updating}
@@ -100,6 +126,63 @@ export default function SessionDock({ control, restore, resume }: Props) {
               >
                 {goal.phase === 'complete' ? <Play size={15} /> : <Check size={16} />}
               </button>
+            </div>
+          )}
+          {goal.phase === 'active' && !edit && (rounds || showRounds) && (
+            <div className="ca-goal-rounds">
+              {rounds && (
+                <p role="status">
+                  已续办 {rounds.used} / {rounds.limit} 轮 ·{' '}
+                  {!rounds.ticket
+                    ? rounds.status
+                    : busy
+                      ? '正在办理'
+                      : panel?.advance
+                        ? continuing
+                          ? '等待续办'
+                          : '已暂停自动发送'
+                        : '等待核对原请求'}
+                </p>
+              )}
+              {panel?.advance && !continuing && (
+                <button type="button" disabled={!canAdvance} onClick={resumeRounds}>
+                  继续剩余轮次
+                </button>
+              )}
+              {showRounds && (
+                <div className="ca-round-setup">
+                  <p>
+                    沿用当前会话和模型，每轮会产生模型用量。查阅和修改仍需授权。遇到阻塞、重复或交回答复时停止。离开会话后不自动发送。
+                  </p>
+                  <label>
+                    最多
+                    <select
+                      value={limit}
+                      aria-label="最多续办轮数"
+                      onChange={(e) => setLimit(Number(e.target.value))}
+                    >
+                      {[1, 2, 3, 6, 12].map((n) => (
+                        <option key={n} value={n}>
+                          {n} 轮
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button type="button" onClick={() => setShowRounds(false)}>
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canAdvance || continuing}
+                    onClick={async () => {
+                      if (await change({ action: 'advance', revision: goal.revision, limit }))
+                        setShowRounds(false);
+                    }}
+                  >
+                    {rounds ? '重新开始' : '开始续办'}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </section>

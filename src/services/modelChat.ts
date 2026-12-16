@@ -344,7 +344,12 @@ export type Event =
   | { type: 'step'; text: AgentStep }
   | { type: 'delta'; text: string };
 export type GoalPhase = 'active' | 'paused' | 'complete';
-export type SessionGoal = { text: string; revision: string; phase: GoalPhase };
+export type SessionGoal = {
+  text: string;
+  revision: string;
+  phase: GoalPhase;
+  rounds?: { batch: string; used: number; limit: number; status: string; ticket?: string | null };
+};
 export type InboxMessage = {
   id: string;
   revision: string;
@@ -353,12 +358,17 @@ export type InboxMessage = {
   mode: 'steer' | 'queue';
   held: boolean;
 };
-export type SessionControls = { goal?: SessionGoal | null; messages: InboxMessage[] };
+export type SessionControls = {
+  goal?: SessionGoal | null;
+  messages: InboxMessage[];
+  advance?: InboxMessage | null;
+};
 export type ControlCommand =
   | { action: 'list' }
   | { action: 'add'; mode: InboxMessage['mode']; request: string; text: string }
   | { action: 'remove'; id: string; revision: string }
   | { action: 'edit'; id: string; revision: string; text: string }
+  | { action: 'advance'; revision: string; limit: number }
   | { action: 'set_goal'; text: string; revision?: string }
   | { action: 'change'; revision: string; phase: GoalPhase };
 export type Request = {

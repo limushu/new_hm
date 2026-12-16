@@ -301,6 +301,22 @@ const loopback = createServer(async (req, res) => {
       answer = '排队问题已处理，请提供对应的付款凭证。';
     }
     answer = directoryReply(last) ?? answer;
+    if (last.endsWith('核查发票日期与交付日期是否一致')) answer = '已找到两组日期，需要交叉核对。';
+    if (last.includes('独立续办轮次')) {
+      assert(last.includes('核查发票日期与交付日期是否一致'));
+      assert(!last.includes('原有草稿不发出'));
+      const first = last.endsWith('第 1 / 2 轮');
+      if (!first)
+        assert(
+          last.endsWith('第 2 / 2 轮') &&
+            payload.messages.some((m) => m.content.includes('确认开票日')),
+        );
+      answer = JSON.stringify({
+        goal: 'continue',
+        progress: first ? '确认开票日。' : '两者相差三天。',
+        next: first ? '核对实际交付日' : '询问差异原因',
+      });
+    }
     if (last.endsWith('检查重新连接')) answer = '重连后只收件一次';
     if (prompts.length === 1) await firstAnswer;
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -321,6 +337,26 @@ const bind = async (server) => {
   return server.address().port;
 };
 const port = await bind(loopback);
+async function verifyRounds(view) {
+  const count = prompts.length;
+  const input = view.locator('textarea[aria-autocomplete="list"]');
+  await input.fill('/goal 核查发票日期与交付日期是否一致');
+  await view.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await expect(view.locator('.ca-answer').last()).toHaveText('已找到两组日期，需要交叉核对。');
+  await input.fill('原有草稿不发出');
+  const bar = view.getByRole('region', { name: '会话目标' });
+  await bar.getByRole('button', { name: '连续办理' }).click();
+  await bar.getByLabel('最多续办轮数').selectOption('2');
+  assert.equal(prompts.length, count + 1);
+  await bar.getByRole('button', { name: '开始续办' }).click();
+  await expect(bar).toContainText('已续办 2 / 2 轮 · 已到本次轮数上限', { timeout: 16000 });
+  await expect(view.locator('.ca-answer').last()).toContainText('两者相差三天。');
+  await expect(input).toHaveValue('原有草稿不发出');
+  assert.equal(prompts.length, count + 3);
+  console.log(
+    'PASS: native bounded goal scheduled two independent requests, read prior progress, hit the authorized limit and preserved the draft.',
+  );
+}
 async function verifyReconnect(view) {
   const count = prompts.length;
   const shutdown = new Promise((done) => loopback.close(done));
@@ -1844,6 +1880,7 @@ try {
   await reopenedCase.getByRole('button', { name: '开始新话题' }).click();
   await verifyDirectory(reopenedCase, freshPrompt, root, exe, pid, prompts);
   await verifyReconnect(reopenedCase);
+  await verifyRounds(reopenedCase);
 } finally {
   releaseControl();
   finishFirstAnswer();
