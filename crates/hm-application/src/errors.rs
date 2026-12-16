@@ -10,6 +10,9 @@ pub fn core_error(error: hm_core::Error) -> DriverError {
             error.detail = Some(position.to_string());
             error
         }
+        hm_core::Error::Validation(detail) if detail == "agent_task_changed" => {
+            DriverError::invalid_state("agent_task_changed")
+        }
         hm_core::Error::Validation(detail) if detail == "sync_local_changed" => {
             DriverError::invalid_state("sync_local_changed")
         }

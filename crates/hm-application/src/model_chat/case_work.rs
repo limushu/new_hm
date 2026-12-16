@@ -9,6 +9,7 @@ use super::{
     err,
     history::{storage, HistoryStore},
 };
+mod task;
 use crate::errors::core_error;
 use hm_core::{CalendarEvent, RecordInput, Store, Task};
 use hm_runtime::platform::DriverResult;
@@ -16,6 +17,8 @@ use rusqlite::{params, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+pub(super) use task::reference_tasks;
+pub use task::Change;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,12 +73,15 @@ pub struct Draft {
     pub due: Option<String>,
     #[serde(default)]
     pub schedule: Option<Schedule>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change: Option<Change>,
     /// Native proposal identity. Content may change in the review editor.
     pub proposal_id: Uuid,
 }
 
 pub(super) fn register(registry: &mut Registry) {
     registry.install(Kind::Task);
+    registry.install(task::Amend);
     registry.install(Kind::Record);
     registry.install(Kind::Event);
 }
@@ -205,6 +211,7 @@ impl Capability for Kind {
             .into(),
             work: Some(Draft {
                 kind: *self,
+                change: None,
                 body: content.body.trim().into(),
                 due: content.due,
                 schedule: content.schedule,
@@ -291,11 +298,20 @@ impl HistoryStore {
         let body = if rejected { "" } else { review.body.trim() };
         let due = if rejected { None } else { review.due };
         let schedule = if rejected { None } else { review.schedule };
-        if !rejected {
+        let change = draft.as_ref().and_then(|d| d.change.as_ref());
+        if let Some(change) = change {
+            if kind != Kind::Task || schedule.is_some() {
+                return Err(changed());
+            }
+            if !rejected {
+                change.validate(body, due.as_deref())?;
+            }
+        } else if !rejected {
             kind.validate(body, due.as_deref(), schedule.as_ref())?;
         }
         let name = match kind {
             Kind::Event => "case.event.create",
+            Kind::Task if change.is_some() => "case.task.change",
             Kind::Task => "case.task.create",
             Kind::Record => "case.record.create",
         };
@@ -311,6 +327,11 @@ impl HistoryStore {
             body,
             due.as_deref().unwrap_or_default(),
         ];
+        let target;
+        if let Some(change) = change {
+            target = serde_json::to_string(change).map_err(storage)?;
+            scope.push(&target);
+        }
         let serialized;
         if let Some(event) = schedule.as_ref() {
             serialized = serde_json::to_string(event).map_err(storage)?;
@@ -342,18 +363,20 @@ impl HistoryStore {
         let mut bytes = [0u8; 16];
         bytes.copy_from_slice(&digest[..16]);
         let id = Uuid::from_bytes(bytes).to_string();
-        if rejected && store.contains_work_id(&id).map_err(core_error)? {
+        if change.is_none() && rejected && store.contains_work_id(&id).map_err(core_error)? {
             return Err(changed());
         }
         let receipt = Receipt {
             label: match (kind, rejected) {
                 (_, true) => "已拒绝，未保存",
                 (Kind::Event, false) => "已添加到本案日程",
+                (Kind::Task, false) if change.is_some_and(|c| c.complete) => "已完成本案待办",
+                (Kind::Task, false) if change.is_some() => "已更新本案待办",
                 (Kind::Task, false) => "已添加到本案待办",
                 (Kind::Record, false) => "已存为工作记录",
             }
             .into(),
-            id: (!rejected).then(|| id.clone()),
+            id: (!rejected).then(|| change.map_or_else(|| id.clone(), |c| c.before.id.clone())),
             body: (!rejected).then(|| body.into()),
             due: due.clone(),
             schedule: schedule.clone(),
@@ -365,7 +388,18 @@ impl HistoryStore {
             params![serde_json::to_string(&map).map_err(storage)?, seq],
         )
         .map_err(storage)?;
-        if !rejected {
+        if let Some(change) = change {
+            let task = (!rejected).then(|| Task {
+                id: change.before.id.clone(),
+                case_id: case.into(),
+                title: body.into(),
+                due_date: due.clone(),
+                completed: change.complete,
+            });
+            store
+                .review_pending_task(&id, case, &change.before, task.as_ref())
+                .map_err(core_error)?;
+        } else if !rejected {
             kind.commit(store, case, id, body, due, schedule.as_ref())?;
         }
         tx.commit().map_err(storage)?;

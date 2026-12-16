@@ -1,4 +1,11 @@
-import type { CaseFile, SaveAction, Workspace, WorkKind, WorkSchedule } from '../../domain/types';
+import type {
+  CaseFile,
+  TaskChange,
+  SaveAction,
+  Workspace,
+  WorkKind,
+  WorkSchedule,
+} from '../../domain/types';
 
 import type {
   SkillBase,
@@ -160,6 +167,7 @@ export function messageForAssistant(question: string, parts: readonly ContextPar
   return composeAssistantText(question, parts);
 }
 export type WorkDraft = {
+  change?: TaskChange;
   proposalId?: string;
   id: string;
   caseId: string;

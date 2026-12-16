@@ -53,6 +53,20 @@ const loopback = createServer(async (req, res) => {
     const last = payload.messages.at(-1).content;
     let answer = prompts.length === 1 ? '收到青竹' : '青竹';
     answer = longReview.reply(last) ?? answer;
+    if (last.endsWith('验收改期原待办') || last.endsWith('验收完成原待办')) {
+      assert(last.includes('case.task.change.draft'));
+      answer = JSON.stringify({ tool: 'tasks', offset: 0 });
+    } else if (last.includes('验收改期原待办') || last.includes('验收完成原待办')) {
+      const data = JSON.parse(last.split('\n').at(-1));
+      const row = JSON.parse(data.split('\n').at(-1)).tasks.find(
+        (t) => t.title === '核对调整后的签章底稿',
+      );
+      assert(row.reference && !row.id && !row.revision && !row.caseId);
+      const input = last.includes('验收改期原待办')
+        ? { action: 'revise', reference: row.reference, due: '2026-12-28' }
+        : { action: 'complete', reference: row.reference };
+      answer = JSON.stringify({ tool: 'extension', name: 'case.task.change.draft', input });
+    }
     if (last.endsWith('验收查阅附件第三页')) {
       assert.ok(last.includes('页码核验.pdf') && last.includes('"tool":"page"'));
       assert.ok(!last.includes('last-page-proof') && !last.includes('private-cover-code'));
@@ -143,7 +157,9 @@ const loopback = createServer(async (req, res) => {
     }
     if (last.endsWith('验收新增本案工作记录')) {
       assert.ok(last.includes('case.record.draft'));
-      assert.ok(last.includes('前1轮　已保存待办'));
+      assert.ok(last.includes('前1轮　已标记待办完成'));
+      assert.ok(last.includes('前2轮　已更新待办'));
+      assert.ok(last.includes('前3轮　已保存待办'));
       assert(!last.includes('调整后的签章底稿'));
       answer = JSON.stringify({
         tool: 'extension',
@@ -1113,6 +1129,7 @@ try {
     'case.page',
     'case.history.search',
     'case.task.draft',
+    'case.task.change.draft',
     'case.record.draft',
     'case.event.draft',
     'case.overview',
@@ -1197,6 +1214,41 @@ try {
   await expect(taskDetails).toContainText('核对调整后的签章底稿');
   await page.keyboard.press('Escape');
   await expect(taskDetails).toBeHidden();
+  const originalTask = async () =>
+    (await invoke('load_workspace')).tasks.filter(
+      (t) => t.caseId === id && t.title === '核对调整后的签章底稿',
+    );
+  const pendingTask = (await originalTask())[0];
+  const submitTaskRequest = async (text) => {
+    await activeChat.getByLabel('继续追问').fill(text);
+    await activeChat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+    await activeChat.getByRole('button', { name: '仅允许这一次' }).click();
+  };
+  await submitTaskRequest('验收改期原待办');
+  const amended = activeChat.getByRole('region', { name: '待办变更' });
+  await expect(amended).toContainText('2026-12-28');
+  assert.deepEqual((await originalTask())[0], pendingTask);
+  await amended.getByRole('button', { name: '核对变更' }).click();
+  await activeChat.getByLabel('内部计划日期（可选）').fill('2026-12-29');
+  await activeChat.getByRole('button', { name: '确认修改' }).click();
+  await expect(activeChat.getByRole('region', { name: '已更新本案待办' })).toContainText(
+    '2026-12-29',
+  );
+  assert.deepEqual(await originalTask(), [{ ...pendingTask, dueDate: '2026-12-29' }]);
+  await submitTaskRequest('验收完成原待办');
+  await activeChat
+    .getByRole('region', { name: '待确认完成' })
+    .getByRole('button', { name: '核对变更' })
+    .click();
+  assert.equal((await originalTask())[0].completed, false);
+  await activeChat.getByRole('button', { name: '确认完成', exact: true }).click();
+  await expect(activeChat.getByRole('region', { name: '已完成本案待办' })).toBeVisible();
+  assert.deepEqual(await originalTask(), [
+    { ...pendingTask, completed: true, dueDate: '2026-12-29' },
+  ]);
+  console.log(
+    'PASS: authorized pending row, reviewed date change and separate completion affected the same task once.',
+  );
   await activeChat.getByLabel('继续追问').fill('验收新增本案工作记录');
   await activeChat.getByRole('button', { name: '发送给自定义模型服务' }).click();
   await activeChat

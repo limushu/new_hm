@@ -31,6 +31,12 @@ pub(super) struct Access {
     denied: Vec<String>,
 }
 
+impl Access {
+    pub(super) fn remember(&mut self, handles: Vec<super::extensions::Handle>) -> DriverResult<()> {
+        self.discovery.retain_handles(handles)
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 struct Request {
     id: String,

@@ -405,3 +405,119 @@ fn schema_six_upgrade_preserves_unassigned_legacy_work_and_unknown_zero_agreemen
         .next()
         .is_some());
 }
+
+#[test]
+fn reviewed_task_preserves_links_checks_revision_and_syncs_only_the_business_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(&dir.path().join("work.db")).unwrap();
+    let case = archive(&mut store);
+    let (proceeding, stage) = scope(&mut store, &case);
+    let mut draft = task(&case, &proceeding, &stage);
+    let mut proposed = draft.task.clone();
+    store.save_work_task(draft).unwrap();
+    let current = || {
+        store
+            .case_pending_tasks(&case, 0)
+            .unwrap()
+            .tasks
+            .into_iter()
+            .find(|t| t.id == proposed.id)
+            .unwrap()
+    };
+    let first = current();
+    let op = id();
+    let before = store.workspace().unwrap();
+    let link = before
+        .work_links
+        .iter()
+        .find(|l| l.resource_id == first.id)
+        .unwrap();
+    proposed.due_date = None;
+    proposed.title = "整理付款字段及原始凭证".into();
+    let after = proposed.clone();
+    draft = task(&case, &proceeding, &stage);
+    draft.task.id = first.id.clone();
+    draft.outcome = "补充记录".into();
+    store.save_work_task(draft).unwrap();
+    assert!(store
+        .review_pending_task(&op, &case, &first, Some(&after))
+        .is_err());
+    let fresh = current();
+    let linked = store
+        .workspace()
+        .unwrap()
+        .work_links
+        .into_iter()
+        .find(|l| l.resource_id == first.id)
+        .unwrap();
+    assert_eq!(link.stage_id, linked.stage_id);
+    store
+        .review_pending_task(&op, &case, &fresh, Some(&after))
+        .unwrap();
+    let ws = store.workspace().unwrap();
+    let saved = ws.tasks.iter().find(|t| t.id == first.id).unwrap();
+    assert_eq!(saved.title, after.title);
+    assert_eq!(saved.due_date, None);
+    assert!(ws
+        .work_links
+        .iter()
+        .any(|l| l.resource_id == first.id && l.id == linked.id));
+    assert!(ws.task_work.iter().any(|w| w.task_id == first.id
+        && w.outcome == "补充记录"
+        && w.waiting_for == "客户补充流水"));
+    let snapshot = store.create_sync_snapshot().unwrap();
+    let db = rusqlite::Connection::open(
+        std::path::Path::new(&snapshot.info().directory).join("workspace.sqlite3"),
+    )
+    .unwrap();
+    let marker: i32 = db
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE name='local_work_commits'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(marker, 0);
+    let title: String = db
+        .query_row("SELECT title FROM tasks WHERE id=?", [first.id], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(title, after.title);
+}
+
+#[test]
+fn pending_tasks_recheck_indistinguishable_targets_across_pages_even_without_a_due_date() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(&dir.path().join("duplicates.db")).unwrap();
+    let case = archive(&mut store);
+    let (p, stage) = scope(&mut store, &case);
+    let mut first = task(&case, &p, &stage);
+    first.task.due_date = None;
+    let mut complete = first.task.clone();
+    complete.completed = true;
+    store.save_work_task(first).unwrap();
+    let original = store.case_pending_tasks(&case, 0).unwrap().tasks.remove(0);
+    assert!(!original.ambiguous);
+    for _ in 0..10 {
+        let mut other = task(&case, &p, &stage);
+        other.task.due_date = None;
+        store.save_work_task(other).unwrap();
+    }
+    assert!(store
+        .review_pending_task(&id(), &case, &original, Some(&complete))
+        .is_err());
+    let page = store.case_pending_tasks(&case, 0).unwrap();
+    assert!(page.tasks.iter().all(|row| row.ambiguous));
+    let tail = store
+        .case_pending_tasks(&case, page.next_offset.unwrap())
+        .unwrap();
+    assert_eq!(tail.tasks.len(), 1);
+    assert!(tail.tasks[0].ambiguous);
+    assert!(store
+        .workspace()
+        .unwrap()
+        .tasks
+        .iter()
+        .all(|row| !row.completed));
+}

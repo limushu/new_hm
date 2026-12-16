@@ -258,3 +258,15 @@
   justify-content: flex-end;
   flex-wrap: wrap;
 }
+
+.ca-work-before {
+  border-inline-start: 2px solid var(--line);
+  padding-inline-start: 10px;
+  color: var(--muted);
+  min-width: 0;
+}
+.ca-work-before p {
+  margin: 2px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

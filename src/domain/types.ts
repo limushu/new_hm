@@ -122,7 +122,12 @@ export type WorkSchedule = Pick<
   CalendarEvent,
   'startDate' | 'endDate' | 'startTime' | 'endTime' | 'location'
 >;
+export type TaskChange = {
+  complete: boolean;
+  before: { id: string; title: string; due: string | null; revision: string };
+};
 export type WorkProposal = {
+  change?: TaskChange;
   kind: WorkKind;
   body: string;
   due: string | null;
