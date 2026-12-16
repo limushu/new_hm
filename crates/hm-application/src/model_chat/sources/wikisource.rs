@@ -81,6 +81,7 @@ fn pages(v: &Value) -> DriverResult<Results> {
         });
     }
     Ok(Results {
+        local_scope: None,
         hits,
         incomplete: v.get("continue").is_some(),
         skipped,

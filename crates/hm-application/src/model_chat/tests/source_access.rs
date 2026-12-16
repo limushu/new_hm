@@ -13,7 +13,12 @@ pub(super) fn script(id: &str, text: &str) -> Option<String> {
     } else {
         "source.testing"
     };
-    let input = if text.ends_with("用测试来源核对正文") {
+    let input = if text.ends_with("查找末段签收状态") {
+        json!({"query":"目录"})
+    } else if text.contains(" · 最后回执.txt") {
+        let (before, _) = text.split_once(" · 最后回执.txt")?;
+        json!({"reference":&before[before.len()-13..],"find":"签收","offset":15})
+    } else if text.ends_with("用测试来源核对正文") {
         json!({"query":"单据"})
     } else if text.ends_with("自选系统路径") {
         json!({"query":"C:\\some-secret"})
@@ -51,9 +56,39 @@ impl SourceDriver for TestDriver {
         }
     }
     fn search(&self, q: &str) -> DriverResult<Option<Results>> {
+        if q == "目录" {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            let mut hits: Vec<_> = (0..2600)
+                .map(|i| Hit {
+                    title: format!("照片{i:04}.jpg"),
+                    locator: Value::Null,
+                    version: "1".into(),
+                    readable: false,
+                })
+                .collect();
+            hits.extend((0..45).map(|i| Hit {
+                title: format!("未选 {i}{}.txt", "重".repeat(115)),
+                locator: json!({"private":i}),
+                version: "1".into(),
+                readable: true,
+            }));
+            hits.push(Hit {
+                title: "最后回执.txt".into(),
+                locator: json!({"private":"late"}),
+                version: "revision".into(),
+                readable: true,
+            });
+            return Ok(Some(Results {
+                local_scope: Some("本机检索根目录".into()),
+                hits,
+                incomplete: false,
+                skipped: 0,
+            }));
+        }
         assert_eq!(q, "单据");
         self.0.fetch_add(1, Ordering::SeqCst);
         Ok(Some(Results {
+            local_scope: Some("本机检索根目录".into()),
             hits: ["准许的名称", "不得披露的名称", "另一个选中项"]
                 .iter()
                 .enumerate()
@@ -70,6 +105,11 @@ impl SourceDriver for TestDriver {
     }
     fn read(&self, locator: &Value, version: &str) -> DriverResult<String> {
         self.0.fetch_add(1, Ordering::SeqCst);
+        if locator["private"] == "late" {
+            return Ok("先前签收其他物品。".to_owned()
+                + &"段落🌏。".repeat(1300)
+                + "本单尚未签收。末段✓");
+        }
         assert_eq!(locator["private"], "本机目录不外发0");
         assert_eq!(version, "revision");
         Ok("正文第 1 行。最后一行证据✎".into())
@@ -190,6 +230,7 @@ async fn search_and_read_each_require_approval_then_separate_selection_across_re
             .unwrap()
             .contains("本机目录不外发"));
         let prompts = driver.questions.lock().unwrap();
+        assert!(prompts.iter().all(|p| !p.contains("本机检索根目录")));
         assert_eq!(prompts.len(), 4);
         assert!(prompts[3].contains("已经完成"));
         assert!(prompts[1].contains("另一个选中项"));
@@ -258,6 +299,7 @@ async fn same_method_across_transports_and_replaced_source_still_needs_fresh_app
             Some(source)
         );
         let prompts = driver.questions.lock().unwrap();
+        assert!(prompts.iter().all(|p| !p.contains("本机检索根目录")));
         assert!(prompts[0].contains("核对正文并列出末段对应的出处"));
         assert!(!prompts[0].contains("准许的名称"));
         assert!(!prompts[0].contains("最后一行证据"));
@@ -386,10 +428,79 @@ async fn read_only_the_chosen_file_without_prompting_for_each_slice() {
             .quote
             .contains("最后一行"));
         let prompts = driver.questions.lock().unwrap();
+        assert!(prompts.iter().all(|p| !p.contains("本机检索根目录")));
         assert!(!prompts.iter().any(|p| p.contains("不得披露")
             || p.contains("本机目录不外发")
             || p.contains("另一个选中项")));
     }
+}
+
+#[tokio::test]
+async fn large_private_preview_restarts_and_sends_only_selected_late_passage() {
+    let dir = tempfile::tempdir().unwrap();
+    let driver = Arc::new(Fake::new("policy-test", HistoryMode::Messages));
+    let count = Arc::new(AtomicUsize::new(0));
+    let make = || {
+        ModelChat::new([driver.clone() as Arc<dyn ModelDriver>])
+            .with_source(TestDriver(count.clone(), "source.secondary"))
+            .with_history(dir.path().join("jobs.db"))
+    };
+    let case = Uuid::nil().to_string();
+    let app = make();
+    let mut start = ask(&app, &case, "在测试盘查找末段签收状态");
+    start.auto_local = true;
+    let id = start.request_id.clone();
+    let names = app.send(start, &sink).await.unwrap();
+    let view = names
+        .interaction
+        .as_ref()
+        .unwrap()
+        .permission
+        .as_ref()
+        .unwrap();
+    assert_eq!(view.preview.len(), 2048);
+    assert_eq!(
+        view.name_selection.as_ref().unwrap().scope.as_deref(),
+        Some("本机检索根目录")
+    );
+    assert!(view.summary.as_deref().unwrap().contains("未覆盖全部"));
+    assert_eq!(view.name_selection.as_ref().unwrap().readable.len(), 46);
+    assert!(view.preview[45].contains("最后回执.txt"));
+    let choose = |s: &[usize]| resume(&app, &case, &id, &names, s);
+    for invalid in [
+        (47..80).collect::<Vec<_>>(),
+        (1..33).collect(),
+        vec![47, 2049],
+    ] {
+        assert!(make().send(choose(&invalid), &sink).await.is_err());
+    }
+    assert_eq!(driver.seen.lock().unwrap().len(), 1);
+    let done = make().send(choose(&[46, 2049]), &sink).await.unwrap();
+    assert_eq!(done.state, Finish::Complete);
+    assert_eq!(count.load(Ordering::SeqCst), 2);
+    let evidence = done.steps[1].source.as_ref().unwrap();
+    assert_eq!(evidence.quote, "本单尚未签收。");
+    let saved = make()
+        .history()
+        .unwrap()
+        .turns(names.conversation_id.as_ref().unwrap())
+        .unwrap();
+    let record = saved[0].steps[0].selection.as_ref().unwrap();
+    assert!(record.target.contains("本机检索根目录"));
+    assert_eq!(record.names, [view.preview[45].clone()]);
+    assert!(record.body);
+    assert_eq!(
+        evidence.offset,
+        "先前签收其他物品。".chars().count() + 4 * 1300
+    );
+    let prompts = driver.questions.lock().unwrap();
+    assert!(prompts.iter().all(|p| !p.contains("本机检索根目录")));
+    assert!(prompts
+        .iter()
+        .any(|p| p.contains("末段✓") && p.contains("next_offset=")));
+    assert!(prompts.iter().all(|p| !p.contains("照片000")
+        && !p.contains("未选 0")
+        && !p.contains("先前签收其他物品")));
 }
 
 #[tokio::test]

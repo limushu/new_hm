@@ -22,8 +22,43 @@
 .ca-permissions [role='alert'] {
   color: var(--danger);
 }
+.ca-share-filter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  min-width: 0;
+}
+.ca-share-filter input,
+.ca-share-filter select {
+  font: inherit;
+  font-size: var(--text-sm);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  min-height: 34px;
+  min-width: 0;
+  padding: 4px 7px;
+}
+.ca-share-filter input {
+  width: 100%;
+}
+.ca-share-pages,
+.ca-share-pages button {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.ca-share-pages button:disabled {
+  opacity: 0.4;
+}
+.ca-share-warning {
+  color: var(--danger);
+  font-size: var(--text-xs);
+}
 .ca-share-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -116,4 +151,40 @@
 .ca-choice-footer [role='status'] button {
   color: var(--accent-text);
   padding: 5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  white-space: nowrap;
+}
+@container ca-choice (max-width: 365px) {
+  .ca-choice-footer {
+    padding: 5px 7px;
+    gap: 2px;
+  }
+  .ca-choice-footer [role='status'] {
+    margin-inline: 0 auto;
+  }
+  .ca-choice-footer [role='status'] button {
+    width: 36px;
+    justify-content: center;
+  }
+  .ca-choice-footer [role='status'] button span {
+    display: none;
+  }
+  .ca-choice-footer button.ui-button {
+    padding-inline: 7px;
+  }
+  .ca-share-toolbar {
+    gap: 2px;
+  }
+  .ca-share-toolbar button {
+    padding: 4px;
+  }
+  .ca-share-pages button {
+    min-width: 26px;
+  }
+  .ca-permission .ca-remember {
+    font-size: var(--text-xs);
+  }
 }

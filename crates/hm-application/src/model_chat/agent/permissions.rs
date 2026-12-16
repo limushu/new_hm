@@ -9,8 +9,8 @@ use crate::model_chat::{
     err,
     grants::{Binding, MINUTES},
     jobs::Job,
-    Decision, Event, Finish, HistoryMode, Interaction, Outcome, PermissionView, Question, Scope,
-    Sink,
+    sources, Decision, Disclosure, Event, Finish, HistoryMode, Interaction, NameSelection, Outcome,
+    PermissionView, Question, Scope, Sink,
 };
 use hm_runtime::platform::DriverResult;
 use serde::{Deserialize, Serialize};
@@ -91,6 +91,16 @@ impl Request {
         {
             return Err(invalid());
         }
+        if let Some(limits) = &self.view.name_selection {
+            if limits.scope != preview.local_scope {
+                return Err(invalid());
+            }
+        }
+        if preview.disclosure == Some(Disclosure::Names)
+            && !sources::within_budget(selected.iter().map(|r| r.text.as_str()))
+        {
+            return Err(invalid());
+        }
         let handles = registry.disclose(scope, discovery, name, &selected)?;
         discovery.retain_candidates(name, &selected)?;
         let mut result = Observation::notice(
@@ -125,6 +135,19 @@ impl Request {
     fn stage(mut self, preview: Inspection) -> Self {
         self.id = Uuid::new_v4().to_string();
         self.view.disclosure = preview.disclosure;
+        if preview.disclosure == Some(Disclosure::Names) {
+            self.view.name_selection = Some(NameSelection {
+                scope: preview.local_scope.clone(),
+                max_items: sources::MAX_ROWS,
+                max_bytes: sources::SHARE_BYTES,
+                readable: preview
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, r)| r.locator["reference"].is_string().then_some(i + 1))
+                    .collect(),
+            });
+        }
         self.view.preview = preview.rows.iter().map(|row| row.text.clone()).collect();
         self.view.summary = Some(preview.summary.clone());
         self.inspection = Some(preview);
@@ -311,7 +334,7 @@ impl Run {
                         }
                         format!("本案《{}》第 {page} 页的文字内容", item.name)
                     } else if let Tool::Find { query, .. } = tool {
-                        if !super::tools::valid_query(query) {
+                        if !crate::model_chat::passage::valid_query(query) {
                             return Ok(Plan::Existing);
                         }
                         format!("本案《{}》 · 查找「{query}」并查看原文", item.name)
@@ -344,6 +367,7 @@ impl Run {
             call: tool.clone(),
             inspection: None,
             view: PermissionView {
+                name_selection: None,
                 purpose,
                 preview: vec![],
                 selected_reads: false,
@@ -570,7 +594,18 @@ impl Job {
                                 selection.push(index);
                             }
                         }
-                        if selection.is_empty() {
+                        if selection.is_empty()
+                            || (req.view.disclosure == Some(Disclosure::Names)
+                                && !sources::within_budget(
+                                    selection.iter().map(|&i| req.view.preview[i - 1].as_str()),
+                                ))
+                            || (include_body
+                                && !selection.iter().any(|&i| {
+                                    req.inspection.as_ref().is_some_and(|p| {
+                                        p.rows[i - 1].locator["reference"].is_string()
+                                    })
+                                }))
+                        {
                             return Err(invalid());
                         }
                         0
@@ -782,9 +817,20 @@ impl Job {
                             }
                         }
                         Ok(preview) => {
-                            state = State::Blocked;
-                            access.denied.push(group.into());
-                            Ok(Observation::notice(&req.view.operation, &preview.summary))
+                            if preview.disclosure.is_none() {
+                                state = State::Blocked;
+                                access.denied.push(group.into());
+                            }
+                            let mut notice =
+                                Observation::notice(&req.view.operation, &preview.summary);
+                            if let Some(target) = preview.local_scope {
+                                notice.step.selection = Some(super::SelectionRecord {
+                                    target,
+                                    names: vec![],
+                                    body: false,
+                                });
+                            }
+                            Ok(notice)
                         }
                         Err(e) => {
                             state = State::Blocked;
@@ -820,6 +866,22 @@ impl Job {
                 Observation::notice("读取未完成", "资料已变化或暂时无法读取。不要推测内容。")
             })
         };
+        if req.view.disclosure == Some(Disclosure::Names) {
+            observation.step.selection = Some(super::SelectionRecord {
+                target: req
+                    .inspection
+                    .as_ref()
+                    .and_then(|p| p.local_scope.as_ref())
+                    .filter(|path| !req.view.target.contains(path.as_str()))
+                    .map(|path| format!("{path} · {}", req.view.target))
+                    .unwrap_or_else(|| req.view.target.clone()),
+                names: selection
+                    .iter()
+                    .map(|&i| req.view.preview[i - 1].clone())
+                    .collect(),
+                body: include_body,
+            });
+        }
         observation.step.record(policy.name, state, next);
         if let Some(context) = self.contexts.last_mut() {
             context.action = Some(format!(

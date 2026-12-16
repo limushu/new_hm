@@ -19,6 +19,7 @@ mod session;
 pub use session::SessionAccess;
 pub mod case_work;
 pub mod history_search;
+mod passage;
 pub mod resources;
 pub mod skills;
 pub mod sources;

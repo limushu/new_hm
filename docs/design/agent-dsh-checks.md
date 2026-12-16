@@ -36,8 +36,8 @@
 | 22 | 凭据保留本机，在界面、日志、导出和上下文中保护敏感值 | 部分 | 有本机凭据驱动，通用脱敏评测待补 | `authorization` `ui-secret-mask` `credentials` |
 | 23 | 限定工作区、真实路径与读写，拦截链接逃逸和越权 | 部分 | 现有文件源已做校验，缺泛化执行沙箱 | `sandbox` `sandbox-policy` `fs-sandbox` `fs-observation-policy` |
 | 24 | 切换工作区、展示当前范围并隔离案件、账号和授权 | 通过 | 引擎 source_access、memory_scope，桌面跨案隔离 | `working-directory` `working-directory-context` `workspace` `workspace-controller` `ui-workspace` |
-| 25 | 选择本机位置，拒绝后继续，会话能复查实际范围 | 待测 | 已实现系统选取，需桌面入口回归 | `directory-picker` `ui-directory-picker-browse` `ui-directory-picker-native` |
-| 26 | 递归查找、全文定位、分页、丢失及未覆盖范围反馈 | 部分 | 已测资料归集与本案查找，通用目录分页待补 | `tool-fs-search` |
+| 25 | 选择本机位置，拒绝后继续，会话能复查实际范围 | 通过 | Windows WebView2 和系统目录选择器取消后重新选择，筛选 62 项，核对办理记录和实际模型请求，见 tests/native/agent-sources.mjs | `directory-picker` `ui-directory-picker-browse` `ui-directory-picker-native` |
+| 26 | 递归查找、全文定位、分页、丢失及未覆盖范围反馈 | 通过 | Windows 目录驱动千张图片和末尾文书，source_access 验证 2,646 项中的选取、末段定位、未覆盖提示和异动，agent-sources 验证跨页筛选 | `tool-fs-search` |
 | 27 | 文件树与文件读写、移动或重命名、删除，写入前检查目标 | 部分 | 已有案件材料管理和版本核验，任意工作区操作待补 | `tool-fs` `workspace-files` `ui-sidebar-files` `ui-file-actions` |
 | 28 | 汇总本轮实际文件变动，查看差异、确认及恢复 | 部分 | Word 逐处审阅，缺少通用变更清单 | `workspace-changes` |
 | 29 | 拖放或点选附件，选择仅本机查阅或提供给指定连接 | 通过 | 引擎 selected_files，桌面拖放、附件及权限 | `attachment-local` `file-upload` `ui-attachment` `ui-file-drag` `file-reference-local` |
@@ -77,7 +77,7 @@
 
 - 引擎使用 `cargo test --locked -p hm-application --lib model_chat`。主要测试在 [model_chat/tests](../../crates/hm-application/src/model_chat/tests)。消息历史和服务端会话由不同配置的受控驱动复现。
 - 公开文库单测使用 `cargo test --locked -p hm-application --lib public_collection_returns_a_pinned_revision -- --ignored --nocapture`。只发公开查询词，验证读取指定版本。文库和测试网页不提供法律结论。
-- UI 使用 `npm run test:ui -- tests/ui/agent-controls.spec.ts tests/ui/case-assistant.spec.ts tests/ui/workspace-navigation-and-models.spec.ts tests/ui/zhihe-page.spec.ts`。用独立测试数据核对浏览器入口。
+- UI 使用 `npm run test:ui -- tests/ui/agent-controls.spec.ts tests/ui/agent-sources.spec.ts tests/ui/case-assistant.spec.ts tests/ui/workspace-navigation-and-models.spec.ts tests/ui/zhihe-page.spec.ts`。用独立测试数据核对浏览器入口。
 - 桌面使用 `npx tauri build --debug --no-bundle --ci` 和 `node --no-warnings tests/native/model-chat.mjs target/debug/hm-app.exe --website`。测试在独立工作区打开 WebView2、SQLite、受控网页和回环流式模型。代码见 [桌面验收](../../tests/native/model-chat.mjs)。本地开发文件不对外分发。
 - 评审同时执行 `npm run check` 和 `npm run docs:check`。正式 Windows 版遵循原有标签工作流和签名检查。
 
@@ -88,10 +88,12 @@
 | 中途补充、暂停、排队及恢复 | 在原请求返回前改口，检查旧工具执行次数为零。队列更改版本后旧内容不能发送。恢复时已经提交的请求沿用原标识 | 公共层 `controls.rs`、`agent/directions.rs` 和 `jobs.rs`。桌面装配在 `src-tauri/src/subsystems/model_chat.rs`。界面 `SessionDock.tsx` |
 | 独立资料库和技能 | 空库以外的多库关联，个人和本案范围，旧资料迁移，修改、停用、重启及重复保存 | 公共层 `skills.rs`、`resources/collections.rs`、`resources/store.rs`。位置选取和原件获取经 ResourceDriver |
 | 跨会话用底本起草 | 入库后替换外部文件，重启并另开会话。核实所选摘录、本案依据和成稿差异，确认后核对 Word 末段、原件字节和回执。另测原样副本 | 公共层 `resources/reading.rs`、`resources/drafting.rs` 与核心 Word 修改器。界面 `CompositionReview.tsx` |
+| 目录查阅与资料披露 | 文件名检索和指定正文定位分开审批。勾选本轮按需阅读时，仅已选可读取文件可继续。翻页、筛选与办理记录中的选取路径均留在本机 | 公共层 `sources/mod.rs`、`passage.rs`、`agent/permissions.rs`。Windows 目录枚举和原件版本校验在 `platforms/windows/sources.rs`，选择器在桌面驱动。界面 `DisclosureList.tsx` |
 | 两处资料互相矛盾 | 两个来源的片段分别授权，未取得的内容不能推定。核对金额更正和相反证据的出处 | 目前验证了分来源批准和文件引用，完整跨来源对照待验收 |
 
 ## 已知限制
 
+- 通用 Windows 目录查找按名称递归匹配，最多检查 25,000 个条目、24 层子目录或 10 秒。本机预览上限为 2,048 项、1 MiB 名称文本。每次确认最多 32 项、10,000 字节。未覆盖与跳过条目另行提示。DOCX、TXT、MD、CSV 可在已选文件中定位正文。照片只列名称。整理资料库走独立的原件校验与分类预算。
 - 当前排队仅接收文字。恢复会话后主动继续，未授权的附件、技能和工具不会从前一轮转入。流式服务中断时没有服务端续收凭据的请求禁止自动重投。
 - 资料库在本机按账号和案件隔离。库内正文查阅以名称、类别及库名定位，按位置续读。锚定改写支持 DOCX、UTF-8 TXT 和 Markdown。签名文档、歧义锚点或无法安全验证的格式拒绝改写。正文预览不覆盖页眉、批注、修订和所有隐藏内容。
 - 受控模型用于复现正常、错误及恶意返回。真实模型对工具的选择率、真实网站适配、个人账号与真机状态均需另行核验。

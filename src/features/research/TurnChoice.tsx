@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowRight, Check, ChevronLeft, ShieldCheck } from 'lucide-react';
 import Button from '../../components/Button';
+import DisclosureList from './DisclosureList';
 import type { Decision, Interaction } from '../../services/modelChat';
 
 export default function TurnChoice({
@@ -59,7 +60,8 @@ export default function TurnChoice({
     const { operation, target, provider, model, rememberMinutes, purpose, preview, summary } =
       choice.permission;
     const staged = !!preview?.length;
-    const allSelected = staged && selected.length === preview.length;
+    const readable = choice.permission.nameSelection?.readable;
+    const canRead = (ids: number[]) => !readable || ids.some((i) => readable.includes(i));
     const names = choice.permission.disclosure === 'names';
     const selectedReads = !!choice.permission.selectedReads;
     const label = (s: string) => {
@@ -88,6 +90,10 @@ export default function TurnChoice({
             </h3>
           </div>
           <span>{label(target)}</span>
+          {choice.permission.nameSelection?.scope &&
+            !target.includes(choice.permission.nameSelection.scope) && (
+              <span>{choice.permission.nameSelection.scope}</span>
+            )}
           {staged ? (
             <>
               <small>
@@ -107,43 +113,26 @@ export default function TurnChoice({
                 {provider}
                 {model ? ' · ' + model : ''}。
               </small>
-              {preview.length > 1 && (
-                <div className="ca-share-toolbar">
-                  <span aria-live="polite">
-                    已选 {selected.length} / {preview.length} 项
-                  </span>
-                  <button
-                    type="button"
-                    disabled={disabled}
-                    onClick={() => setSelected(allSelected ? [] : preview.map((_, i) => i + 1))}
-                  >
-                    {allSelected ? '清空选择' : '全选本页'}
-                  </button>
-                </div>
-              )}
-              <div className="ca-read-preview">
-                {preview.map((text, i) => (
-                  <label key={i} className="ca-share-row">
-                    <input
-                      type="checkbox"
-                      aria-label={'提供第 ' + (i + 1) + ' 项'}
-                      aria-describedby={groupId + '-item-' + i}
-                      checked={selected.includes(i + 1)}
-                      disabled={disabled}
-                      onChange={() => toggle(i + 1)}
-                    />
-                    <span id={groupId + '-item-' + i}>{label(text)}</span>
-                  </label>
-                ))}
-              </div>
+              <DisclosureList
+                permission={choice.permission}
+                disabled={disabled}
+                selected={selected}
+                label={label}
+                onChange={(next) => {
+                  setSelected(next);
+                  if (!canRead(next)) setRemember(false);
+                }}
+              />
               {selectedReads && (
                 <label className="ca-remember">
                   <input
                     type="checkbox"
                     checked={remember}
+                    disabled={disabled || !canRead(selected)}
                     onChange={(e) => setRemember(e.target.checked)}
                   />
                   本轮允许模型按需阅读所选文件的正文，无需逐段确认
+                  {readable && readable.length < preview.length && '（仅名称的文件除外）'}
                 </label>
               )}
             </>
@@ -172,8 +161,9 @@ export default function TurnChoice({
             {submitting ? (
               '正在处理…'
             ) : manage ? (
-              <button type="button" onClick={manage}>
-                管理授权
+              <button type="button" title="管理授权" aria-label="管理授权" onClick={manage}>
+                <ShieldCheck size={16} />
+                <span>管理授权</span>
               </button>
             ) : (
               '案笺权限申请'

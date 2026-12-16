@@ -94,7 +94,16 @@ pub struct Source {
     pub version: String,
 }
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
+pub struct SelectionRecord {
+    pub target: String,
+    pub names: Vec<String>,
+    pub body: bool,
+}
+#[derive(Clone, Default, Debug, Serialize, Deserialize)]
 pub struct Step {
+    /// Local only. Never send as part of the tool response or exported summary.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection: Option<SelectionRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub receipt: Option<goal::Receipt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

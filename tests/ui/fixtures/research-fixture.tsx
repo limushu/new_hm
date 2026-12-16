@@ -686,9 +686,16 @@ Object.assign(window, {
           Reflect.set(window, 'temporaryRead', true);
         const selection = payload.decision as { id: string; selected: number[] } | undefined;
         if (Reflect.get(window, 'stagedScenario') && selection?.id !== 'choose-sources') {
+          const large = Reflect.get(window, 'stagedScenario') === 'large';
           const preview =
             selection?.id === 'find-sources'
-              ? ['R1 · 条款模板.docx', 'R2 · 隐私记录.docx', 'R3 · 客户提供的版本.docx']
+              ? large
+                ? Array.from({ length: 128 }, (_, i) =>
+                    i < 50
+                      ? 'R' + String(i + 1).padStart(12, '0') + ' · 资料/回执' + (i + 1) + '.docx'
+                      : '现场' + (i + 1) + '.jpg · 仅名称',
+                  )
+                : ['R1 · 条款模板.docx', 'R2 · 隐私记录.docx', 'R3 · 客户提供的版本.docx']
               : undefined;
           return {
             state: 'waiting',
@@ -709,7 +716,16 @@ Object.assign(window, {
                 target: '检索词「合同」',
                 purpose: '先在本机预览，勾选后才会交给模型。',
                 preview,
-                summary: preview ? '列出 3 项，未读取正文' : undefined,
+                selectedReads: !!preview && large,
+                nameSelection:
+                  preview && large
+                    ? {
+                        maxItems: 32,
+                        maxBytes: 10000,
+                        readable: Array.from({ length: 50 }, (_, i) => i + 1),
+                      }
+                    : undefined,
+                summary: preview ? '列出 ' + preview.length + ' 项，未读取正文' : undefined,
               },
             },
           };

@@ -19,6 +19,7 @@ impl ResourceDriver for Local {
     fn enumerate(&self, path: Option<&str>, _: &AtomicBool) -> DriverResult<Option<Results>> {
         assert_eq!(path, Some("private"));
         Ok(Some(Results {
+            local_scope: None,
             incomplete: false,
             skipped: 0,
             hits: ["核对模板.docx", "秘密资料.txt", "重复底本.docx"]

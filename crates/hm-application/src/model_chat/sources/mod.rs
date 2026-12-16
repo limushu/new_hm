@@ -3,7 +3,7 @@
 use super::{
     actions::{Effect, Policy},
     agent::extensions::{Candidate, Capability, Context, Inspection, Offer, Proposal},
-    err, Disclosure, ModelChat,
+    err, passage, Disclosure, ModelChat,
 };
 use hm_runtime::platform::DriverResult;
 use serde::{Deserialize, Serialize};
@@ -13,6 +13,34 @@ use std::sync::Arc;
 pub mod wikisource;
 
 pub const MAX_ROWS: usize = 32;
+pub(super) const SHARE_BYTES: usize = 10_000;
+pub(super) const LOCAL_ROWS: usize = 2048;
+pub(super) const LOCAL_BYTES: usize = 1024 * 1024;
+pub(super) fn within_budget<'a>(texts: impl Iterator<Item = &'a str>) -> bool {
+    let mut bytes = 0;
+    for (i, text) in texts.enumerate() {
+        bytes += text.len() + usize::from(i > 0);
+        if i >= MAX_ROWS || bytes > SHARE_BYTES {
+            return false;
+        }
+    }
+    true
+}
+
+fn priority(hit: &Hit) -> u8 {
+    if hit.readable {
+        return 0;
+    }
+    match hit
+        .title
+        .rsplit_once('.')
+        .map(|(_, ext)| ext.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("jpg" | "jpeg" | "png" | "webp" | "gif" | "heic") => 2,
+        _ => 1,
+    }
+}
 // This is the standalone extraction budget, not an upload or archive limit.
 pub const EXTRACTION_BYTES: u64 = hm_core::word_comments::MAX_WORD_BYTES;
 pub fn can_extract(ext: &str) -> bool {
@@ -56,6 +84,8 @@ pub struct Hit {
     pub readable: bool,
 }
 pub struct Results {
+    /// Local scope in force, including when there are no matches.
+    pub local_scope: Option<String>,
     pub hits: Vec<Hit>,
     pub incomplete: bool,
     pub skipped: usize,
@@ -99,6 +129,8 @@ enum Operation {
         reference: String,
         #[serde(default)]
         offset: usize,
+        #[serde(default)]
+        find: Option<String>,
     },
 }
 #[derive(Deserialize, Serialize)]
@@ -137,7 +169,7 @@ impl Capability for Source {
         let example = json!({"tool":"extension","name":d.id,"input":{"query":"关键词"}});
         Ok(Some(Offer {
             guidance: format!(
-                r#"{}。{}。申请检索只输出 {}。用户选定后，申请正文改用 input 为 {{"reference":"返回的编号","offset":0}}，offset 为字符起点。不得传路径或 URL，不猜编号，未读正文不得当作已核实。"#,
+                r#"{}。{}。申请检索只输出 {}。用户选定后，申请正文改用 input 为 {{"reference":"返回的编号","offset":0}}，offset 为从零开始的字符位置。要在正文中定位可另加 find 字段填原文字串，按 next_offset 继续查找。不得传路径或 URL，不猜编号，未读正文不得当作已核实。"#,
                 d.name, d.guidance, example
             ),
             private: json!({"location":self.0.location(ctx.query),"selectedReads":self.0.allow_selected_reads()}),
@@ -169,14 +201,25 @@ impl Capability for Source {
                     d.search_notice,
                 )
             }
-            Operation::Read { reference, offset } => {
-                if offset > 32 * 1024 * 1024 {
+            Operation::Read {
+                reference,
+                offset,
+                find,
+            } => {
+                if offset > 32 * 1024 * 1024
+                    || find
+                        .as_deref()
+                        .is_some_and(|q| !passage::valid_query(q) || !safe_text(q))
+                {
                     return Err(err("permission_denied"));
                 }
                 let row = resolve(offer, &reference)?;
+                let purpose = find
+                    .map(|q| format!(" · 定位「{q}」及前后文"))
+                    .unwrap_or_default();
                 (
                     format!(
-                        "{} · 从第 {} 字起，最多 {} 字",
+                        "{}{purpose} · 从第 {} 字起，最多 {} 字",
                         row.title,
                         offset + 1,
                         EXCERPT_CHARS
@@ -199,22 +242,37 @@ impl Capability for Source {
         self.propose(input, offer)?;
         match parse(input)? {
             Operation::Search { query } => self.search(&query, offer.private["location"].as_str()),
-            Operation::Read { reference, offset } => {
-                self.excerpt(resolve(offer, &reference)?, offset)
-            }
+            Operation::Read {
+                reference,
+                offset,
+                find,
+            } => self.excerpt(resolve(offer, &reference)?, offset, find.as_deref()),
         }
     }
 }
 
 impl Source {
     fn search(&self, query: &str, location: Option<&str>) -> DriverResult<Inspection> {
-        let Some(result) = self.0.search_in(query, location)? else {
+        let Some(mut result) = self.0.search_in(query, location)? else {
             return Ok(Inspection {
+                local_scope: None,
                 disclosure: None,
                 summary: "已取消选取，未读取资料。".into(),
                 rows: vec![],
             });
         };
+        let private_preview = self.0.allow_selected_reads();
+        let (limit, budget) = if private_preview {
+            // Rank only after enumeration. Keep explicit image searches available.
+            result.hits.sort_by_key(priority);
+            (LOCAL_ROWS, LOCAL_BYTES)
+        } else {
+            (MAX_ROWS, SHARE_BYTES)
+        };
+        let local_scope = result
+            .local_scope
+            .filter(|s| safe_text(s) && s.len() <= 2048);
+        let matched = result.hits.len();
         let mut incomplete = result.incomplete;
         let mut skipped = result.skipped;
         let mut rows = Vec::new();
@@ -236,8 +294,8 @@ impl Source {
             } else {
                 format!("{} · 仅名称", hit.title)
             };
-            bytes += text.len();
-            if rows.len() >= MAX_ROWS || bytes > 10_000 {
+            bytes += text.len() + usize::from(!rows.is_empty());
+            if rows.len() >= limit || bytes > budget {
                 incomplete = true;
                 break;
             }
@@ -259,7 +317,14 @@ impl Source {
                 evidence: None,
             });
         }
-        let mut summary = format!("本次列出 {} 项，未读取正文", rows.len());
+        let readable = rows
+            .iter()
+            .filter(|r| r.locator["reference"].is_string())
+            .count();
+        let mut summary = format!("匹配 {matched} 项，列出 {} 项，未读取正文", rows.len());
+        if private_preview && !rows.is_empty() {
+            summary.push_str(&format!("，其中 {readable} 项支持正文读取"));
+        }
         if incomplete {
             summary.push_str("，未覆盖全部结果，请缩小范围");
         }
@@ -267,19 +332,43 @@ impl Source {
             summary.push_str(&format!("，跳过 {skipped} 项"));
         }
         Ok(Inspection {
+            local_scope,
             disclosure: Some(Disclosure::Names),
             summary,
             rows,
         })
     }
-    fn excerpt(&self, row: Reference, offset: usize) -> DriverResult<Inspection> {
+    fn excerpt(
+        &self,
+        row: Reference,
+        offset: usize,
+        find: Option<&str>,
+    ) -> DriverResult<Inspection> {
         let text = self.0.read(&row.locator, &row.version)?;
         let version = format!("{:x}", Sha256::digest(text.as_bytes()));
+        let hit = if let Some(query) = find {
+            let Some(hit) = passage::locate(&text, offset, query) else {
+                return Ok(Inspection {
+                    local_scope: None,
+                    disclosure: Some(Disclosure::Excerpts),
+                    summary: format!(
+                        "从第 {} 字起没有匹配该字串，不能据此排除其他表述。",
+                        offset + 1
+                    ),
+                    rows: vec![],
+                });
+            };
+            Some(hit)
+        } else {
+            None
+        };
+        let offset = hit.map_or(offset, |(pos, _)| pos.saturating_sub(360));
         let mut it = text.chars().skip(offset);
         let excerpt: String = it.by_ref().take(EXCERPT_CHARS).collect();
         if excerpt.trim().is_empty() {
             return Ok(Inspection {
-                disclosure: None,
+                local_scope: None,
+                disclosure: Some(Disclosure::Excerpts),
                 summary: "该位置没有可读正文。".into(),
                 rows: vec![],
             });
@@ -290,6 +379,15 @@ impl Source {
         } else {
             "已至末尾".into()
         };
+        let coverage = if let Some((pos, next)) = hit {
+            format!(
+                "命中第 {} 字，继续查找 next_offset={next} · {coverage}",
+                pos + 1
+            )
+        } else {
+            coverage
+        };
+        let (quote_at, quote) = passage::evidence_quote(&excerpt, offset, hit);
         let description = format!(
             "{} · {} · 正文摘要值 {} · 第 {}–{} 字 · {coverage}",
             row.reference,
@@ -299,6 +397,7 @@ impl Source {
             end
         );
         Ok(Inspection {
+            local_scope: None,
             disclosure: Some(Disclosure::Excerpts),
             summary: format!("第 {}–{} 字 · {coverage}", offset + 1, end),
             rows: vec![Candidate {
@@ -309,8 +408,8 @@ impl Source {
                     origin: Some(self.0.description().id.into()),
                     name: row.title,
                     version,
-                    offset,
-                    quote: excerpt.chars().take(100).collect(),
+                    offset: quote_at,
+                    quote,
                 }),
                 text: format!("{description}\n{excerpt}"),
                 locator: Value::Null,

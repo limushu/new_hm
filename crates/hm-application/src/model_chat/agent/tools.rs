@@ -307,7 +307,7 @@ fn read_material(
                         None,
                     ))
                 }
-                Tool::Find { query, .. } if valid_query(query) => {
+                Tool::Find { query, .. } if crate::model_chat::passage::valid_query(query) => {
                     Ok(find(&body, *offset, query, &reference))
                 }
                 Tool::Read { .. } => Ok(passage(&body, *offset, 2400, &reference, None)),
@@ -328,13 +328,6 @@ fn read_material(
     }
 }
 
-pub(super) fn valid_query(query: &str) -> bool {
-    !query.trim().is_empty()
-        && query.trim() == query
-        && query.chars().count() <= 160
-        && !query.contains(char::is_control)
-}
-
 fn find(
     document: &attachments::DocumentText,
     offset: usize,
@@ -342,11 +335,7 @@ fn find(
     file: &FileRef,
 ) -> Observation {
     let body = document.body();
-    let at = body
-        .char_indices()
-        .nth(offset)
-        .map_or(body.len(), |(i, _)| i);
-    let Some(relative) = body[at..].find(query) else {
+    let Some((hit, next)) = crate::model_chat::passage::locate(body, offset, query) else {
         return Observation::notice(
             "没有匹配原文",
             &format!(
@@ -356,37 +345,10 @@ fn find(
             ),
         );
     };
-    let hit = offset + body[at..at + relative].chars().count();
     let start = hit
         .saturating_sub(360)
         .max(document.at(hit).map_or(0, |p| p.chars.start));
-    let next = hit + query.chars().count();
     passage(document, start, 1200, file, Some((hit, next)))
-}
-
-/// Quote a contiguous part of the already authorized passage. Starting at
-/// the hit alone can reverse meaning ("未签收" -> "签收"). Keep the cursor
-/// for the next search independent of the expanded quote's starting point.
-fn evidence_quote(excerpt: &str, start: usize, hit: Option<(usize, usize)>) -> (usize, String) {
-    let Some((pos, next)) = hit else {
-        return (start, excerpt.chars().take(100).collect());
-    };
-    let chars: Vec<_> = excerpt.chars().collect();
-    let from = pos - start;
-    let to = next - start;
-    let stop = |ch: &char| matches!(ch, '。' | '？' | '！' | '；' | '?' | '!' | ';');
-    let mut left = from.saturating_sub(80);
-    if let Some(i) = chars[left..from].iter().rposition(stop) {
-        left += i + 1;
-    }
-    while left < from && chars[left].is_whitespace() {
-        left += 1;
-    }
-    let mut right = (to + 100).min(chars.len());
-    if let Some(i) = chars[to - 1..right].iter().position(stop) {
-        right = to + i;
-    }
-    (start + left, chars[left..right].iter().collect())
 }
 
 fn passage(
@@ -410,7 +372,7 @@ fn passage(
     } else {
         "阅读材料"
     };
-    let (quote_at, quote) = evidence_quote(&excerpt, start, hit);
+    let (quote_at, quote) = crate::model_chat::passage::evidence_quote(&excerpt, start, hit);
     let mut result = Observation::notice(
         label,
         &format!("{} · 第 {}–{} 字", file.name, start + 1, end),

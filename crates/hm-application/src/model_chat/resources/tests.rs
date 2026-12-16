@@ -229,6 +229,7 @@ impl ResourceDriver for Fake {
     fn enumerate(&self, path: Option<&str>, _: &AtomicBool) -> DriverResult<Option<Results>> {
         assert_eq!(path, Some("D:\\"));
         Ok(Some(Results {
+            local_scope: None,
             hits: ["空白模板.txt", "其他文件.md", "重复.txt", "待处理.wps"]
                 .iter()
                 .enumerate()

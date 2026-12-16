@@ -179,6 +179,7 @@ impl Capability for FindHistory {
         };
         rows.truncate(8);
         Ok(Inspection {
+            local_scope: None,
             disclosure: Some(Disclosure::Excerpts),
             summary: summary.into(),
             rows,

@@ -1,0 +1,76 @@
+import { expect, test } from '@playwright/test';
+
+for (const width of [320, 1366]) {
+  test('本机检索按范围筛选、翻页并保留真实选择 · ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 768 });
+    await page.goto('/tests/ui/fixtures/research.html?newUser');
+    await page.evaluate(() => Reflect.set(window, 'stagedScenario', 'large'));
+    await page.getByRole('button', { name: '案件助手', exact: true }).click();
+    const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
+    if (width === 320) {
+      const more = chat.getByRole('button', { name: '更多会话操作' });
+      await more.click();
+      await expect(chat.getByRole('button', { name: '技能库' })).toBeVisible();
+      await expect(chat.getByRole('button', { name: '本案要点', exact: true })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(more).toBeFocused();
+      await expect(more).toHaveAttribute('aria-expanded', 'false');
+    }
+    await chat.getByLabel('普通对话问题').fill('查找回执');
+    await chat.getByRole('button', { name: '发送给DeepSeek' }).click();
+    const card = chat.locator('.ca-turn-choice');
+    await card.getByRole('button', { name: '允许并预览' }).click();
+    const next = card.getByRole('button', { name: '下一页' });
+    const all = card.getByRole('button', { name: '全选本页' });
+    const filter = card.getByRole('combobox', { name: '筛选范围' });
+    const read = card.getByLabel(/本轮允许模型/);
+    await expect(read).toBeDisabled();
+    await all.click();
+    await next.click();
+    await all.click();
+    await next.click();
+    await all.click();
+    await expect(card.getByRole('alert')).toContainText('32 项');
+    await expect(card).toContainText('已选 24 / 32 项');
+    await card.getByLabel('提供第 26 项', { exact: true }).check();
+    await filter.selectOption('names');
+    await expect(card).toContainText('现场51.jpg');
+    await card.getByLabel('提供第 51 项', { exact: true }).check();
+    await filter.selectOption('readable');
+    const search = card.getByRole('searchbox');
+    await search.fill('回执49');
+    await expect(card.locator('.ca-share-row')).toHaveCount(1);
+    await card.getByLabel('提供第 49 项', { exact: true }).check();
+    await search.fill('');
+    await filter.selectOption('selected');
+    await card.getByRole('button', { name: '取消本页' }).click();
+    await card.getByRole('button', { name: '取消本页' }).click();
+    await expect(card.locator('.ca-share-row')).toHaveCount(3);
+    await expect(card).toContainText('回执49.docx');
+    await expect(card).toContainText('现场51.jpg');
+    await expect(card.getByRole('alert')).toHaveCount(0);
+    for (const el of [
+      card,
+      card.locator('.ca-choice-content'),
+      card.locator('.ca-choice-footer'),
+    ]) {
+      expect(await el.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+    }
+    if (process.env.ANJIAN_NATIVE_VERIFY_DIR)
+      await page.screenshot({
+        path: process.env.ANJIAN_NATIVE_VERIFY_DIR + '/directory-' + width + '.png',
+      });
+    expect(await chat.locator('.ca-case-name').evaluate((e) => e.clientWidth)).toBeGreaterThan(58);
+    await read.check();
+    await card.getByRole('button', { name: '允许阅读所选文件' }).click();
+    await expect(chat.locator('.ca-answer-bubble')).toContainText('第二段');
+    const requests = await page.evaluate(() =>
+      Reflect.get(window, 'researchCalls')
+        .filter((r: { name: string }) => r.name === 'model_send')
+        .map((r: { args: unknown }) => r.args),
+    );
+    expect(requests).toHaveLength(3);
+    expect(requests[2].decision).toEqual({ id: 'choose-sources', selected: [26, 49, 51, 129] });
+    expect(JSON.stringify(requests[2])).not.toContain('现场');
+  });
+}

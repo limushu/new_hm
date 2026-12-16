@@ -117,7 +117,7 @@ impl Walk<'_> {
             let (visited, seconds, rows) = if self.stop.is_some() {
                 (2_000_000, 180, MAX_CANDIDATES)
             } else {
-                (MAX_VISITED, 10, sources::MAX_ROWS)
+                (MAX_VISITED, 10, MAX_VISITED)
             };
             if self.visited >= visited
                 || self.stop.is_some_and(|s| s.load(Ordering::Relaxed))
@@ -246,6 +246,7 @@ fn walk_files(root: &Path, query: &str, stop: Option<&AtomicBool>) -> DriverResu
         start: Instant::now(),
         visited: 0,
         results: Results {
+            local_scope: root.to_str().map(str::to_owned),
             hits: Vec::new(),
             skipped: 0,
             incomplete: false,
@@ -440,7 +441,7 @@ impl SourceDriver for LocalSource {
         Description {
             id: "source.directory",
             name: "检索本机目录",
-            guidance: "案笺识别用户指定的磁盘或目录，未指定时由用户选取。query 只填文件名关键词，多词空格分隔匹配任一，空字符串列目录。支持按编号申请 DOCX、TXT、MD、CSV 正文",
+            guidance: "案笺识别用户指定的磁盘或目录，未指定时由用户选取。query 只填文件名关键词，多词空格分隔匹配任一，空字符串列目录。支持按编号申请或查找 DOCX、TXT、MD、CSV 正文，照片只列文件名。需要整盘整理时优先用 resource.collect",
             search_notice: "只在本机查找文件名。你可以决定哪些文件交给模型阅读。",
             read_notice: "只读，不修改原件。你可以先预览再提供给模型。",
             query_required: false,
@@ -503,6 +504,26 @@ mod tests {
         );
         assert_eq!(picker.0.load(Ordering::SeqCst), 0);
     }
+    #[test]
+    fn late_documents_and_explicit_photo_query_survive_large_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("Z资料");
+        fs::create_dir(&folder).unwrap();
+        for i in 0..1000 {
+            fs::write(dir.path().join(format!("{i:04}.jpg")), b"").unwrap();
+        }
+        fs::write(folder.join("回执.txt"), "末段").unwrap();
+        fs::write(folder.join("复印件.docx"), b"").unwrap();
+        let all = search(dir.path(), "").unwrap();
+        assert!(!all.incomplete);
+        assert_eq!(all.hits.len(), 1002);
+        assert_eq!(all.hits.iter().filter(|h| h.readable).count(), 2);
+        let pictures = search(dir.path(), "jpg").unwrap();
+        assert_eq!(pictures.hits.len(), 1000);
+        assert!(pictures.hits.iter().all(|h| !h.readable));
+        assert_eq!(all.local_scope.as_deref(), dir.path().to_str());
+    }
+
     #[test]
     fn picker_and_scan_preserve_originals_and_filter_unavailable_entries() {
         let dir = tempfile::tempdir().unwrap();

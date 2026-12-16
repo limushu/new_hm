@@ -142,6 +142,9 @@ pub(in crate::model_chat) struct Candidate {
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub(in crate::model_chat) struct Inspection {
+    /// Picker location for local display. Never include in a provider observation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_scope: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disclosure: Option<super::super::Disclosure>,
     pub summary: String,
@@ -367,13 +370,23 @@ impl Registry {
         let result = tokio::task::spawn_blocking(move || cap.inspect(&scope, &input, &offer))
             .await
             .map_err(|_| err("research_interrupted"))??;
-        if result.rows.len() > 40
+        let local_names = result.disclosure == Some(super::super::Disclosure::Names)
+            && discovery.selected_reads(name);
+        let (max_rows, max_bytes) = if local_names {
+            (
+                super::super::sources::LOCAL_ROWS,
+                super::super::sources::LOCAL_BYTES,
+            )
+        } else {
+            (40, 16_384)
+        };
+        if result.rows.len() > max_rows
             || result.summary.len() > 1024
             || result
                 .rows
                 .iter()
                 .any(|row| row.text.trim().is_empty() || row.text.len() > 10_000)
-            || result.rows.iter().map(|r| r.text.len()).sum::<usize>() > 16_384
+            || result.rows.iter().map(|r| r.text.len()).sum::<usize>() > max_bytes
         {
             return Err(err("research_protocol_invalid"));
         }

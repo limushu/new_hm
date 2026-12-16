@@ -162,7 +162,19 @@ pub enum Disclosure {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub struct NameSelection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    pub max_items: usize,
+    pub max_bytes: usize,
+    /// One-based row indices. Name-only hits cannot confer read access.
+    pub readable: Vec<usize>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct PermissionView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_selection: Option<NameSelection>,
     /// Present only on host-created, staged reads. Choices are the exact
     /// excerpts the user can share. No locator or driver credentials here.
     #[serde(default, skip_serializing_if = "Option::is_none")]

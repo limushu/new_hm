@@ -106,6 +106,32 @@
 .ca-composer-bar .ca-mode[aria-pressed='true'] {
   color: var(--accent-text);
 }
+.ca-more-actions {
+  display: flex;
+}
+.ca-action-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 5px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  overflow: auto;
+}
+.case-assistant .ca-head-tools .ca-action-menu .ca-icon {
+  justify-content: flex-start;
+  padding-inline: 12px;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  color: var(--text);
+}
+.case-assistant .ca-head-tools .ca-action-menu .ca-icon span {
+  display: inline;
+}
 .ca-agent-steps {
   font-size: 12px;
   color: var(--muted);
@@ -122,6 +148,25 @@
 }
 .ca-agent-steps li {
   padding: 4px 0;
+}
+.ca-selection-record,
+.ca-source-line {
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+.ca-selection-record > span {
+  color: var(--text);
+}
+.ca-step-outcome {
+  color: var(--muted);
+  margin-inline-end: 8px;
+}
+.ca-step-outcome:is([data-state='review'], [data-state='prepared']) {
+  color: var(--accent-text);
+}
+.ca-step-outcome[data-state='blocked'] {
+  color: var(--danger);
 }
 .ca-agent-steps li strong {
   font-weight: 550;

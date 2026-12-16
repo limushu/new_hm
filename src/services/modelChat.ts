@@ -214,6 +214,7 @@ export type Interaction = {
     purpose?: string;
     preview?: string[];
     selectedReads?: boolean;
+    nameSelection?: { scope?: string; maxItems: number; maxBytes: number; readable: number[] };
     disclosure?: 'names' | 'excerpts';
     summary?: string;
     model?: string;
@@ -250,6 +251,7 @@ export type WorkPlan = {
 };
 export type SkillUse = { base: SkillBase; version: number; via: 'selected' | 'approved' };
 export type AgentStep = {
+  selection?: { target: string; names: string[]; body: boolean };
   direction?: string;
   goal?: SessionGoal;
   receipt?: {

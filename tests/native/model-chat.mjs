@@ -9,6 +9,7 @@ import { chromium, expect } from '@playwright/test';
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import { verifyWebReply, verifyWebsiteResume, verifyDelegatedResearch } from './zhihe-webview.mjs';
 import { verifyLivePairing, verifyAgentAutomations } from './agent-automations.mjs';
+import { directoryReply, verifyDirectory } from './agent-sources.mjs';
 import { longWordReview } from './long-word-review.mjs';
 if (process.platform !== 'win32') throw Error('Windows test required');
 const testParent = resolve(process.env.ANJIAN_NATIVE_VERIFY_DIR || '.local');
@@ -299,6 +300,7 @@ const loopback = createServer(async (req, res) => {
       assert(last.includes(controlGoal));
       answer = '排队问题已处理，请提供对应的付款凭证。';
     }
+    answer = directoryReply(last) ?? answer;
     if (prompts.length === 1) await firstAnswer;
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     res.end(
@@ -1809,6 +1811,9 @@ try {
   console.log(
     'PASS: live API stream accepted a correction before executing a stale operation and dispatched one queued follow-up without clobbering typed text.',
   );
+  await reopenedCase.getByLabel('继续追问').fill('');
+  await reopenedCase.getByRole('button', { name: '开始新话题' }).click();
+  await verifyDirectory(reopenedCase, freshPrompt, root, exe, pid, prompts);
 } finally {
   releaseControl();
   finishFirstAnswer();

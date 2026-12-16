@@ -184,6 +184,14 @@ function RepeatMethod({ use, picker }: { use: SkillUse; picker: MethodPicker }) 
   );
 }
 
+const receiptLabels = {
+  observed: '已取得结果',
+  prepared: '已准备',
+  review: '待确认',
+  denied: '已拒绝',
+  blocked: '受阻',
+};
+
 export default function AgentSteps({
   steps,
   address,
@@ -205,6 +213,15 @@ export default function AgentSteps({
         {steps.map((step, i) => (
           <li key={i}>
             <strong>{step.label}</strong>
+            {step.receipt && (
+              <span
+                className="ca-step-outcome"
+                title={step.receipt.tool}
+                data-state={step.receipt.state}
+              >
+                {receiptLabels[step.receipt.state]}
+              </span>
+            )}
             {step.source && !step.source.origin && step.source.quote && address && openMaterial ? (
               <PassageLink
                 key={JSON.stringify([
@@ -230,6 +247,29 @@ export default function AgentSteps({
                 <span>{step.detail}</span>
                 {step.source?.quote && <blockquote>{step.source.quote}</blockquote>}
               </>
+            )}
+            {step.selection && (
+              <details className="ca-selection-record">
+                <summary>
+                  检索范围 ·{' '}
+                  {step.selection.names.length
+                    ? '已提供 ' +
+                      step.selection.names.length +
+                      ' 项' +
+                      (step.selection.body ? '，可按需阅读' : '，仅名称')
+                    : '未提供名称'}
+                </summary>
+                <span>{step.selection.target}</span>
+                {step.selection.names.map((name, n) => (
+                  <div key={n}>{name.replace(/^R[0-9a-f]{12} · /i, '')}</div>
+                ))}
+              </details>
+            )}
+            {step.source?.origin && (
+              <div className="ca-source-line">
+                {step.source.name} · 第 {step.source.offset + 1} 字起
+                {step.source.version && ' · ' + step.source.version.slice(0, 12)}
+              </div>
             )}
             {step.skillUse && methods && <RepeatMethod use={step.skillUse} picker={methods} />}
             {step.plan && (

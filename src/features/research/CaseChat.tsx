@@ -43,6 +43,7 @@ import AssistantMark from '../../components/AssistantMark';
 import { useAction } from '../../components/useAction';
 import { useSessionControls } from './useSessionControls';
 import SessionDock from './SessionDock';
+import ConversationActions from './ConversationActions';
 import { useModelConversation } from './useModelConversation';
 import {
   caseContext,
@@ -248,6 +249,7 @@ export default function CaseChat({
   }, [workspaceMenu, railWide]);
   const chatSurface = useRef<HTMLElement>(null);
   const [wideScreen, setWideScreen] = useState(false);
+  const [compactHeader, setCompactHeader] = useState(false);
   const [wideInspector, setWideInspector] = useState(() => {
       if (!embedded) return true;
       try {
@@ -280,6 +282,7 @@ export default function CaseChat({
     const observer = new ResizeObserver(([entry]) => {
       const width = entry.contentRect.width;
       if (!width) return;
+      setCompactHeader(!embedded && width < 410);
       const next = width >= (embedded ? 960 : 740);
       if (next === lastWide) return;
       lastWide = next;
@@ -827,37 +830,52 @@ export default function CaseChat({
         </div>
         <div className="ca-head-tools">
           {!embedded && historyButton}
-          {!historyOpen && (
-            <button
-              type="button"
-              className="ca-icon ca-notes-trigger"
-              aria-label="技能库"
-              title="技能库"
-              disabled={skillLocked}
-              onClick={() => setSkillPanel(true)}
-            >
-              <BookOpen size={16} />
-              <span>技能</span>
-            </button>
-          )}
-          {work && !historyOpen && (
-            <button
-              type="button"
-              className="ca-icon ca-notes-trigger"
-              title="本案要点与原话检索"
-              aria-label="本案要点"
-              disabled={a.busy || editing || chat.opening || !!pending}
-              onClick={() => setNotePanel(true)}
-            >
-              <Bookmark size={16} />
-              <span>
-                要点
-                {contextBudget?.notes?.versions.length
-                  ? ' ' + contextBudget.notes.versions.length
-                  : ''}
-              </span>
-            </button>
-          )}
+          <ConversationActions compact={compactHeader && !historyOpen}>
+            {!historyOpen && (
+              <button
+                type="button"
+                className="ca-icon ca-notes-trigger"
+                aria-label="技能库"
+                title="技能库"
+                disabled={skillLocked}
+                onClick={() => setSkillPanel(true)}
+              >
+                <BookOpen size={16} />
+                <span>技能</span>
+              </button>
+            )}
+            {work && !historyOpen && (
+              <button
+                type="button"
+                className="ca-icon ca-notes-trigger"
+                title="本案要点与原话检索"
+                aria-label="本案要点"
+                disabled={a.busy || editing || chat.opening || !!pending}
+                onClick={() => setNotePanel(true)}
+              >
+                <Bookmark size={16} />
+                <span>
+                  要点
+                  {contextBudget?.notes?.versions.length
+                    ? ' ' + contextBudget.notes.versions.length
+                    : ''}
+                </span>
+              </button>
+            )}
+            {(!workspaceMenu || !navigation) && (turns.length > 0 || uncertain) && (
+              <button
+                type="button"
+                className="ca-icon"
+                title="开始新话题"
+                aria-label="开始新话题"
+                disabled={a.busy || editing || chat.opening}
+                onClick={() => void a.run(newSession)}
+              >
+                <SquarePen size={16} />
+                {(embedded || compactHeader) && <span className="ca-new-label">新对话</span>}
+              </button>
+            )}
+          </ConversationActions>
           {work && !historyOpen && (
             <button
               ref={inspectorToggle}
@@ -870,19 +888,6 @@ export default function CaseChat({
             >
               <PanelRight size={17} />
               <span>案卷</span>
-            </button>
-          )}
-          {(!workspaceMenu || !navigation) && (turns.length > 0 || uncertain) && (
-            <button
-              type="button"
-              className="ca-icon"
-              title="开始新话题"
-              aria-label="开始新话题"
-              disabled={a.busy || editing || chat.opening}
-              onClick={() => void a.run(newSession)}
-            >
-              <SquarePen size={16} />
-              {embedded && <span className="ca-new-label">新对话</span>}
             </button>
           )}
           {onClose && (

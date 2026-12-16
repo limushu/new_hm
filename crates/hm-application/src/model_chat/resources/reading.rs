@@ -251,6 +251,7 @@ impl Capability for Read {
             summary.push_str(&format!("，可用 skip={} 继续查找", q.skip + 6));
         }
         Ok(Inspection {
+            local_scope: None,
             disclosure: Some(Disclosure::Excerpts),
             summary,
             rows,
