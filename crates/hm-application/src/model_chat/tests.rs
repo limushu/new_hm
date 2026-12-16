@@ -1,5 +1,6 @@
 use super::*;
 mod case_work;
+mod clarification;
 mod memory_scope;
 mod permissions;
 mod selected_files;
@@ -235,6 +236,7 @@ impl ModelDriver for Fake {
                         out.state = Finish::Waiting;
                         out.cursor = Some("expert-form".into());
                         out.interaction = Some(Interaction {
+                            clarification: false,
                             permission: None,
                             id: "er".into(),
                             prompt: "研究范围".into(),
@@ -284,6 +286,7 @@ impl ModelDriver for Fake {
                             documents: vec![],
                             suggestions: vec![],
                             interaction: Some(Interaction {
+                                clarification: false,
                                 permission: None,
                                 id: "ask".into(),
                                 prompt: "查正文吗？".into(),
@@ -319,6 +322,7 @@ impl ModelDriver for Fake {
                         documents: vec![],
                         suggestions: vec![],
                         interaction: Some(Interaction {
+                            clarification: false,
                             permission: None,
                             id: "form".into(),
                             prompt: "选择顺序".into(),
@@ -390,6 +394,24 @@ impl ModelDriver for Fake {
             let staged = source_access::script(self.id, &t.input.question);
             let answer = if let Some(action) = staged.as_deref() {
                 action
+            } else if self.id == "policy-test" && t.input.question.ends_with("请先问我核对方向")
+            {
+                assert!(t.input.question.contains("user.ask"));
+                r#"{"tool":"extension","name":"user.ask","input":{"prompt":"核对哪些项目？","options":["付款","签收","当事人"],"multiple":true}}"#
+            } else if self.id == "policy-test"
+                && t.input.question.contains("用户补充（仅供本任务参考")
+            {
+                assert!(t.decision.is_none() && t.checkpoint.is_none());
+                if t.input.question.contains("请勿再问") {
+                    r#"{"tool":"extension","name":"user.ask","input":{"prompt":" 核对哪些项目？ ","options":["甲","乙"]}}"#
+                } else if t.input.question.contains("继续核对身份") {
+                    r#"{"tool":"parties","offset":0}"#
+                } else {
+                    "不推定缺失事实"
+                }
+            } else if self.id == "policy-test" && t.input.question.contains("这个问题已答复或跳过")
+            {
+                "不推定缺失事实"
             } else if self.id == "policy-test" && t.input.question.ends_with("追加待办") {
                 r#"{"tool":"extension","name":"case.task.draft","input":{"body":"复核银行流水","due":"2026-12-18"}}"#
             } else if self.id == "policy-test" && t.input.question.ends_with("拟定核对日程") {
@@ -642,6 +664,7 @@ async fn delegated_research_resumes_choices_and_local_review_without_rerunning_t
     };
     let mut chosen = collect();
     chosen.decision = Some(Decision {
+        answer: None,
         id: "er".into(),
         selected: vec![0, 1],
     });
@@ -864,6 +887,7 @@ async fn pending_interaction_survives_restart_is_scoped_and_does_not_resubmit() 
     );
     alternate.tool_owner = input.tool_owner.clone();
     alternate.decision = Some(Decision {
+        answer: None,
         id: "expired".into(),
         selected: vec![0],
     });
@@ -871,6 +895,7 @@ async fn pending_interaction_survives_restart_is_scoped_and_does_not_resubmit() 
         matches!(app.send(alternate.clone(),&sink).await,Err(e) if e.code=="model_choice_changed")
     );
     alternate.decision = Some(Decision {
+        answer: None,
         id: "form".into(),
         selected: vec![1],
     });
@@ -1093,6 +1118,7 @@ async fn agent_resumes_inside_tool_loop_after_restart_and_archives_only_its_own_
     input.request_id = Uuid::new_v4().to_string();
     input.case_agent = false; // A restored turn uses the original read scope.
     input.decision = Some(Decision {
+        answer: None,
         id: "ask".into(),
         selected: vec![0],
     });

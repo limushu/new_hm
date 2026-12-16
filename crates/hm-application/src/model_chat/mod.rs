@@ -105,6 +105,7 @@ impl ModelChat {
         let mut s = Self::default();
         skills::register(&mut s.extensions);
         case_work::register(&mut s.extensions);
+        s.extensions.install(agent::clarification::AskUser);
         for driver in drivers {
             assert!(
                 s.drivers.insert(driver.id(), driver).is_none(),
@@ -270,12 +271,7 @@ impl ModelChat {
                 return Err(err("sync_account_changed"));
             }
             if let Some(choice) = &incoming.decision {
-                let valid = job
-                    .view
-                    .interaction
-                    .as_ref()
-                    .is_some_and(|i| i.id == choice.id && i.accepts(&choice.selected));
-                if !valid {
+                if !job.accepts_decision(choice) {
                     return Err(err("model_choice_changed"));
                 }
             }
@@ -757,6 +753,13 @@ impl ModelChat {
                 .into_owned()
                 .question
         });
+        if cap.history == HistoryMode::Messages {
+            // Preserve the user's answers in the same model's history. The
+            // displayed question and cross-service handoff remain unchanged.
+            if let Some(run) = &job.agent {
+                run.append_answers(&mut incoming.input.question);
+            }
+        }
         let mut steps = job.agent.map(|r| r.steps).unwrap_or_default();
         steps.extend(job.view.choices.iter().map(|choice| agent::Step {
             work: None,

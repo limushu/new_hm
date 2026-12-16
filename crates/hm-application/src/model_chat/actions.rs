@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Effect {
     Read,
+    Ask,
     Propose,
     Write,
     Deliver,
@@ -99,7 +100,7 @@ impl Policy {
         }
     }
     pub fn model_callable(self) -> bool {
-        matches!(self.effect, Effect::Read | Effect::Propose)
+        matches!(self.effect, Effect::Read | Effect::Ask | Effect::Propose)
     }
 }
 pub(crate) const WORD: Policy = Policy::v1("word.apply", Effect::Write);

@@ -754,3 +754,52 @@ test('待办草稿支持修改后确认，工作记录可拒绝，失败时保�
   await page.keyboard.press('Escape');
   await expect(details).toBeHidden();
 });
+
+test('主动澄清可多选、补充或跳过，始终接续原任务', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1110, height: 670 });
+  await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const chat = page.getByRole('region', { name: '智合普通对话' });
+  await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
+  const submit = chat.getByRole('button', { name: '继续办理' });
+  const note = chat.getByLabel('补充回答');
+  for (const id of ['choose', 'note', 'skip']) {
+    await page.evaluate(
+      (id) =>
+        Reflect.set(window, 'offerChoice', {
+          id,
+          clarification: true,
+          multiple: true,
+          prompt: '先核对哪部分？',
+          options: id === 'choose' ? ['签收', '对账', '付款'] : [],
+        }),
+      id,
+    );
+    await chat.locator('textarea').last().fill('请先向我确认');
+    await chat.getByRole('button', { name: '发送给智合' }).click();
+    await expect(submit).toBeDisabled();
+    await expect(chat.getByText('补充给智合 · 仅作答，不授予操作权限')).toBeVisible();
+    if (id === 'choose') {
+      await chat.getByRole('checkbox', { name: '付款' }).check();
+      await chat.getByRole('checkbox', { name: '签收' }).check();
+      await note.fill('限六月');
+      await page.screenshot({ path: testInfo.outputPath('ask.png') });
+    } else {
+      await note.fill('只看发票');
+    }
+    if (id === 'skip') await chat.getByRole('button', { name: '跳过', exact: true }).click();
+    else await submit.click();
+    await expect(note).toHaveCount(0);
+    await expect(chat.locator('.ca-answer').last()).toHaveText('稍后完成的原答复');
+  }
+  const calls = await page.evaluate(() =>
+    (Reflect.get(window, 'researchCalls') as { name: string; args: any }[])
+      .filter((c) => c.name === 'model_send')
+      .map((c) => c.args),
+  );
+  expect(calls).toHaveLength(6);
+  for (const n of [1, 3, 5]) expect(calls[n].collectRequestId).toBe(calls[n - 1].requestId);
+  expect(calls[1].decision).toEqual({ id: 'choose', selected: [0, 2], answer: { note: '限六月' } });
+  expect(calls[3].decision).toEqual({ id: 'note', selected: [], answer: { note: '只看发票' } });
+  expect(calls[5].decision).toEqual({ id: 'skip', selected: [], answer: { skip: true } });
+});

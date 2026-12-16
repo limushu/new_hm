@@ -373,6 +373,7 @@ impl Conversation {
         ))
         .map_err(|_| error("research_protocol_invalid"))?;
         Ok(Interaction {
+            clarification: false,
             permission: None,
             id: format!("{:x}", Sha256::digest(data)),
             prompt: r.prompt.clone(),
@@ -507,6 +508,7 @@ mod tests {
             .interaction
             .unwrap();
         let decision = Decision {
+            answer: None,
             id: question.id,
             selected: vec![0, 1],
         };

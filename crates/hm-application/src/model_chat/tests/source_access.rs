@@ -76,6 +76,7 @@ fn resume(
     input.conversation_id = pending.conversation_id.clone();
     input.collect_request_id = Some(request.into());
     input.decision = Some(Decision {
+        answer: None,
         id: pending.interaction.as_ref().unwrap().id.clone(),
         selected: selected.into(),
     });

@@ -115,6 +115,7 @@ export type ReadLease = {
 };
 export type ReadPermissions = { action: 'list' } | { action: 'revoke'; id: string };
 export type Interaction = {
+  clarification?: boolean;
   permission?: {
     purpose?: string;
     preview?: string[];
@@ -134,7 +135,11 @@ export type Interaction = {
   multiple: boolean;
   groups?: { prompt: string; start: number; count: number; multiple: boolean }[];
 };
-export type Decision = { id: string; selected: number[] };
+export type Decision = {
+  id: string;
+  selected: number[];
+  answer?: { note?: string; skip?: boolean };
+};
 export type AgentStep = {
   work?: import('../domain/types').WorkProposal;
   skill?: SkillDraft;
@@ -311,6 +316,7 @@ export type ToolInfo = {
   title: string;
   grant: string;
   proposal: boolean;
+  question?: boolean;
   available: boolean;
   requestable?: boolean;
 };

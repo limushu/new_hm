@@ -153,6 +153,7 @@ async fn user_saves_a_model_draft_then_another_session_requests_only_the_current
         collect.conversation_id = pending.conversation_id;
         collect.collect_request_id = Some(original);
         collect.decision = Some(Decision {
+            answer: None,
             id: card.id,
             selected: vec![0],
         });
@@ -284,6 +285,7 @@ async fn installed_source_uses_the_same_permission_path_without_case_reader() {
         reply.collect_request_id = Some(request);
         reply.conversation_id = pending.conversation_id;
         reply.decision = Some(Decision {
+            answer: None,
             id: form.id,
             selected: vec![index],
         });

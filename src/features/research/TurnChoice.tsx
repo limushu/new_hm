@@ -5,6 +5,7 @@ import type { Decision, Interaction } from '../../services/modelChat';
 
 export default function TurnChoice({
   choice,
+  receiver,
   busy,
   submitting,
   stopping,
@@ -13,6 +14,7 @@ export default function TurnChoice({
   manage,
 }: {
   choice: Interaction;
+  receiver?: string;
   busy: boolean;
   submitting: boolean;
   stopping: boolean;
@@ -21,6 +23,8 @@ export default function TurnChoice({
   respond: (decision: Decision) => void;
 }) {
   const [selected, setSelected] = useState<number[]>([]);
+  const [note, setNote] = useState('');
+  const clarify = choice.clarification && !choice.permission;
   const [remember, setRemember] = useState(false);
   const [page, setPage] = useState(0);
   const groupId = useId();
@@ -169,6 +173,11 @@ export default function TurnChoice({
     <section className="ca-turn-choice" aria-labelledby={groupId} aria-busy={submitting}>
       <div className="ca-choice-content">
         <header className="ca-choice-heading">
+          {clarify && (
+            <div className="ca-choice-meta">
+              <span>补充给{receiver || '当前模型'} · 仅作答，不授予操作权限</span>
+            </div>
+          )}
           {(context || groups.length > 1) && (
             <div className="ca-choice-meta">
               {context && <span>{context}</span>}
@@ -183,31 +192,45 @@ export default function TurnChoice({
             <h3 key={page} ref={title} id={groupId} tabIndex={-1}>
               {prompt}
             </h3>
-            <span>{group.multiple ? '可多选' : '单选'}</span>
+            {!!group.count && <span>{group.multiple ? '可多选' : '单选'}</span>}
           </div>
         </header>
-        <div
-          className="ca-choice-list"
-          role={group.multiple ? 'group' : 'radiogroup'}
-          aria-labelledby={groupId}
-        >
-          {choice.options.slice(group.start, group.start + group.count).map((label, offset) => {
-            const index = group.start + offset;
-            const checked = selected.includes(index);
-            return (
-              <label className="ca-choice-row" key={index} data-selected={checked || undefined}>
-                <input
-                  type={group.multiple ? 'checkbox' : 'radio'}
-                  name={groupId}
-                  checked={checked}
-                  disabled={disabled}
-                  onChange={() => toggle(index)}
-                />
-                <span>{label}</span>
-              </label>
-            );
-          })}
-        </div>
+        {group.count > 0 && (
+          <div
+            className="ca-choice-list"
+            role={group.multiple ? 'group' : 'radiogroup'}
+            aria-labelledby={groupId}
+          >
+            {choice.options.slice(group.start, group.start + group.count).map((label, offset) => {
+              const index = group.start + offset;
+              const checked = selected.includes(index);
+              return (
+                <label className="ca-choice-row" key={index} data-selected={checked || undefined}>
+                  <input
+                    type={group.multiple ? 'checkbox' : 'radio'}
+                    name={groupId}
+                    checked={checked}
+                    disabled={disabled}
+                    onChange={() => toggle(index)}
+                  />
+                  <span>{label}</span>
+                </label>
+              );
+            })}
+          </div>
+        )}
+        {clarify && (
+          <textarea
+            className="ca-choice-note"
+            aria-label="补充回答"
+            value={note}
+            disabled={disabled}
+            maxLength={1000}
+            rows={2}
+            placeholder={group.count ? '也可以直接填写，或补充选项…' : '在这里补充回答…'}
+            onChange={(e) => setNote(e.target.value)}
+          />
+        )}
       </div>
       <div className="ca-choice-footer">
         <span role="status">
@@ -215,10 +238,23 @@ export default function TurnChoice({
             ? '正在提交…'
             : count
               ? `已选 ${count} 项`
-              : group.multiple
-                ? '至少选一项'
-                : '请选择一项'}
+              : clarify
+                ? note.trim()
+                  ? '已填写'
+                  : ''
+                : group.multiple
+                  ? '至少选一项'
+                  : '请选择一项'}
         </span>
+        {clarify && !submitting && (
+          <Button
+            variant="ghost"
+            disabled={disabled}
+            onClick={() => respond({ id: choice.id, selected: [], answer: { skip: true } })}
+          >
+            跳过
+          </Button>
+        )}
         {page > 0 && !submitting && (
           <Button
             variant="ghost"
@@ -237,13 +273,18 @@ export default function TurnChoice({
           <Button
             variant="primary"
             icon={last ? Check : ArrowRight}
-            disabled={disabled || !count}
+            disabled={disabled || (!count && !(clarify && note.trim()))}
             onClick={() => {
-              if (last) respond({ id: choice.id, selected: [...selected].sort((a, b) => a - b) });
+              if (last)
+                respond({
+                  id: choice.id,
+                  selected: [...selected].sort((a, b) => a - b),
+                  ...(clarify && note.trim() ? { answer: { note: note.trim() } } : {}),
+                });
               else setPage(page + 1);
             }}
           >
-            {last ? '提交选择' : '下一题'}
+            {clarify ? '继续办理' : last ? '提交选择' : '下一题'}
           </Button>
         )}
       </div>

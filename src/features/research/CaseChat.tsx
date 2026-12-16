@@ -473,9 +473,9 @@ export default function CaseChat({
     contextRevision,
   );
   useEffect(() => {
-    if (visible && stream.current && (turns.length || pending))
+    if (visible && stream.current && (turns.length || pending || chat.interaction))
       stream.current.scrollTop = stream.current.scrollHeight;
-  }, [turns.length, pending, visible]);
+  }, [turns.length, pending, visible, chat.interaction?.id]);
   useEffect(() => {
     if (draft)
       stream.current?.querySelector<HTMLElement>('.ca-draft textarea,.ca-draft input')?.focus();
@@ -604,7 +604,7 @@ export default function CaseChat({
   }
   const activeQuestion = pending || chat.waitingQuestion || chat.turnIssue?.question || '';
   const openUsage = modelActions(service.id).usage;
-  const empty = !turns.length && !activeQuestion;
+  const empty = !turns.length && !activeQuestion && !chat.interaction;
   const streamingAnswer = useDeferredValue(partial);
   const historyButton = navigation && (
     <button
@@ -1346,7 +1346,7 @@ export default function CaseChat({
                     </div>
                   </article>
                 ))}
-                {activeQuestion && (
+                {(activeQuestion || chat.interaction) && (
                   <div className="ca-live">
                     <div className="ca-question" role="group" aria-label="我的提问">
                       {activeQuestion}
@@ -1392,6 +1392,19 @@ export default function CaseChat({
                         )}
                       </div>
                       <AgentSteps steps={chat.steps} />
+                      {chat.interaction && (
+                        <TurnChoice
+                          key={chat.interaction.id}
+                          choice={chat.interaction}
+                          receiver={service.label}
+                          manage={() => setPermissionPanel(true)}
+                          busy={a.busy || status !== 'ready'}
+                          submitting={!!pending}
+                          stopping={stopping}
+                          stop={chat.stop}
+                          respond={(choice) => void a.run(() => chat.respond(choice))}
+                        />
+                      )}
                     </div>
                   </div>
                 )}
@@ -1433,18 +1446,6 @@ export default function CaseChat({
                   取消并返回草稿
                 </button>
               </div>
-            )}
-            {chat.interaction && (
-              <TurnChoice
-                key={chat.interaction.id}
-                choice={chat.interaction}
-                manage={() => setPermissionPanel(true)}
-                busy={a.busy || status !== 'ready'}
-                submitting={!!pending}
-                stopping={stopping}
-                stop={chat.stop}
-                respond={(choice) => void a.run(() => chat.respond(choice))}
-              />
             )}
             {hint && (
               <button

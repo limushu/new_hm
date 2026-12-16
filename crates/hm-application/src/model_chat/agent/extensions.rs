@@ -99,6 +99,7 @@ pub(in crate::model_chat) enum Proposal {
     Inspect { target: String, purpose: String },
     Read { target: String },
     Draft(Box<Step>),
+    Ask(super::clarification::QuestionSpec),
 }
 pub(in crate::model_chat) trait Capability: Send + Sync {
     fn policy(&self) -> Policy;
@@ -181,6 +182,7 @@ impl Registry {
         if !matches!(
             (policy.effect, &plan),
             (Effect::Propose, Proposal::Draft(_))
+                | (Effect::Ask, Proposal::Ask(_))
                 | (
                     Effect::Read,
                     Proposal::Read { .. } | Proposal::Inspect { .. }
