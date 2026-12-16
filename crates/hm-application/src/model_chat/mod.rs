@@ -134,7 +134,9 @@ impl ModelChat {
         let scope = case.unwrap_or(&nil);
         let mut tools =
             agent::catalog_for(allow_case && scope != nil, register, wechat, scope != nil);
-        let discovery = self.extensions.discover(self.history()?, owner, scope)?;
+        let discovery = self
+            .extensions
+            .discover(self.history()?, owner, scope, "")?;
         tools.extend(self.extensions.catalog(&discovery));
         Ok(tools)
     }
@@ -507,6 +509,10 @@ impl ModelChat {
             .as_ref()
             .unwrap_or(&incoming.request_id);
         // Scheduled and delegated work cannot inherit interactive note sharing.
+        let query = incoming
+            .display
+            .as_ref()
+            .map_or(incoming.input.question.as_str(), |d| &d.question);
         let notes = if existing_job.is_none()
             && incoming.case_agent
             && incoming.use_case_notes
@@ -518,10 +524,6 @@ impl ModelChat {
                 .tool_owner
                 .as_deref()
                 .ok_or_else(|| err("sync_account_changed"))?;
-            let query = incoming
-                .display
-                .as_ref()
-                .map_or(incoming.input.question.as_str(), |d| &d.question);
             self.history()?
                 .notes_snapshot(owner, &thread.scope, query)?
         } else {
@@ -535,6 +537,7 @@ impl ModelChat {
                     .as_deref()
                     .ok_or_else(|| err("sync_account_changed"))?,
                 &thread.scope.case_id,
+                query,
             )?
         } else {
             Default::default()

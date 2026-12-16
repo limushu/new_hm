@@ -549,6 +549,7 @@ impl Job {
                     }
                 } else {
                     let ctx = Context {
+                        query: "",
                         history: chat.history()?,
                         owner: self.tool_owner.as_deref().ok_or_else(invalid)?,
                         case: &self.scope.case_id,

@@ -411,9 +411,12 @@ impl ModelChat {
             bytes = bytes.saturating_add(guide.len() + 1);
         }
         let discovery = match draft.note_owner.as_deref().filter(|_| !draft.specialized) {
-            Some(owner) => self
-                .extensions
-                .discover(self.history()?, owner, &scope.case_id)?,
+            Some(owner) => self.extensions.discover(
+                self.history()?,
+                owner,
+                &scope.case_id,
+                &draft.note_query,
+            )?,
             None => Default::default(),
         };
         if let (Some(skill), Some(owner)) = (&draft.skill, &draft.note_owner) {

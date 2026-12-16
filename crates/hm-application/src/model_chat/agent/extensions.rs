@@ -16,6 +16,8 @@ pub(in crate::model_chat) struct Context<'a> {
     pub owner: &'a str,
     pub case: &'a str,
     pub available: &'a [&'a str],
+    /// Bounded local routing signal for offers. Never copied into a model catalog.
+    pub query: &'a str,
 }
 
 /// Public instructions and the private version map are pinned separately.
@@ -132,12 +134,15 @@ impl Registry {
         history: &HistoryStore,
         owner: &str,
         case: &str,
+        question: &str,
     ) -> DriverResult<Discovery> {
+        let query: String = question.trim().chars().take(256).collect();
         let ctx = Context {
             history,
             owner,
             case,
             available: &[],
+            query: &query,
         };
         let mut result = Discovery::default();
         for (name, capability) in &self.0 {
