@@ -283,3 +283,32 @@ fn account_change_aborts_a_whole_batch() {
     assert!(result.is_err());
     assert!(f.list().is_empty());
 }
+
+#[test]
+fn imported_turn_is_untrusted_without_hiding_later_local_receipts() {
+    let f = Fixture::new();
+    let db = f.chat.history().unwrap().open().unwrap();
+    db.execute(
+        "INSERT INTO imported_conversations VALUES('s1','p',?,'fingerprint','digest')",
+        [&f.case],
+    )
+    .unwrap();
+    db.execute_batch(
+        "INSERT INTO imported_turns VALUES(1,'{}');
+        INSERT INTO turn_agent_steps SELECT 1,steps FROM turn_agent_steps WHERE seq=2;",
+    )
+    .unwrap();
+    assert!(f
+        .run(Action::Prepare {
+            at: Address { turn: 0, ..at(0) }
+        })
+        .is_err());
+    let saved = f.run(Action::Save { items: f.items() }).unwrap().rows;
+    assert_eq!(f.list().len(), 2);
+    assert_eq!(saved[0].target.at.turn, 1);
+    assert!(f
+        .run(Action::Excerpt {
+            keys: vec![key(&saved[0])]
+        })
+        .is_ok());
+}

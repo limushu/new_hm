@@ -14,7 +14,7 @@ pub(in crate::model_chat) fn initialize(db: &Connection) -> rusqlite::Result<()>
 const SCOPE:&str=" FROM evidence_marks m JOIN turns t ON t.seq=m.seq
     JOIN sessions s ON s.id=t.session_id JOIN turn_agent_steps a ON a.seq=m.seq
     WHERE m.owner=?1 AND s.case_id=?2 AND t.state='complete'
-    AND NOT EXISTS(SELECT 1 FROM imported_conversations i WHERE i.session=s.id)
+    AND NOT EXISTS(SELECT 1 FROM imported_turns i WHERE i.seq=t.seq)
     AND NOT EXISTS(SELECT 1 FROM conversation_owners c WHERE c.session_id=s.id AND c.owner IS NOT ?1)";
 pub(super) fn available(history: &HistoryStore, owner: &str, case: &str) -> DriverResult<bool> {
     history
@@ -33,9 +33,12 @@ fn receipt(
     at: &Address,
 ) -> DriverResult<(i64, Vec<Step>)> {
     HistoryStore::check_owner_on(db, &at.session, Some(owner))?;
-    let (seq,raw): (i64,Option<String>)=db.query_row("SELECT t.seq, CASE WHEN t.state='complete' THEN a.steps END
+    // Imported turns retain their ordinal, but never confer an original.
+    // A later local tool read in the same conversation is independently valid.
+    let (seq,raw): (i64,Option<String>)=db.query_row("SELECT t.seq, CASE WHEN t.state='complete'
+        AND NOT EXISTS(SELECT 1 FROM imported_turns i WHERE i.seq=t.seq) THEN a.steps END
         FROM turns t JOIN sessions s ON s.id=t.session_id LEFT JOIN turn_agent_steps a ON a.seq=t.seq
-        WHERE s.id=? AND s.case_id=? AND NOT EXISTS(SELECT 1 FROM imported_conversations i WHERE i.session=s.id)
+        WHERE s.id=? AND s.case_id=?
         ORDER BY t.seq LIMIT 1 OFFSET ?",params![at.session,case,i64::try_from(at.turn).map_err(|_|invalid())?],
         |r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(storage)?.ok_or_else(stale)?;
     Ok((
