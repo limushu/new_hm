@@ -12,11 +12,13 @@ import {
   type Board,
   type BoardRoute,
   type Plan,
+  type Run,
   type Version,
 } from '../../services/workBoard';
 import { storedTurn, type AssistantTurn } from './caseAssistant';
 import { blank, example, validatePlan, WorkPlanner } from './WorkPlanner';
 import WorkRun from './WorkRun';
+import { AsideQuestion, AsideAnswer, type AsideDraft, canReadAside } from './AsideQuestion';
 import './work-board.css';
 
 export type BoardTarget = true | string | { request: string; plan: Plan };
@@ -28,11 +30,26 @@ type Props = {
   open?: (id: string) => void;
   visible: boolean;
   provider: string;
+  aside?: AsideDraft;
+  closeAside?: (sent?: string) => void;
+  quoteAside?: (value: string) => void;
 };
 const tabs = { runs: '任务记录', edit: '安排工作', saved: '团队与流程' };
 type Tab = keyof typeof tabs;
 type Editor = { plan: Plan; base?: Version };
-export default function WorkBoard({ route, turns, show, toggle, open, visible, provider }: Props) {
+export default function WorkBoard({
+  route,
+  turns,
+  show,
+  toggle,
+  open,
+  visible,
+  provider,
+  aside,
+  closeAside,
+  quoteAside,
+}: Props) {
+  const [reading, read] = useState<Run>();
   const [panel, display] = useState<Board>();
   const [tab, setTab] = useState<Tab>('runs');
   const [draft, edit] = useState<Editor>(() => ({ plan: blank() }));
@@ -59,6 +76,13 @@ export default function WorkBoard({ route, turns, show, toggle, open, visible, p
   const point = checkpoint || choices[0]?.id || '';
   const plan = draft.plan;
   const rows = panel?.runs ?? [];
+  const recent =
+    !older &&
+    rows[0]?.aside &&
+    rows[0].provider === route.provider &&
+    rows[0].connection === route.connection
+      ? rows[0]
+      : undefined;
   const jobs = rows.flatMap((r) => r.items);
   const inFlight = jobs.some(executing);
   const count = jobs.filter(active).length;
@@ -226,6 +250,11 @@ export default function WorkBoard({ route, turns, show, toggle, open, visible, p
               返回主会话
             </button>
           )}
+          {recent && canReadAside(recent) && (
+            <button type="button" onClick={() => read(recent)}>
+              查看单独答复
+            </button>
+          )}
           {!!rows.length && (
             <button
               type="button"
@@ -235,14 +264,16 @@ export default function WorkBoard({ route, turns, show, toggle, open, visible, p
               }}
             >
               <ListChecks size={15} />
-              {pending
-                ? pending + ' 项等你处理'
-                : count
-                  ? count + ' 项待办'
-                  : '任务记录 · ' +
-                    rows[0].items.filter((v) => v.phase === 'complete').length +
-                    '/' +
-                    rows[0].items.length}
+              {recent && active(recent.items[0]) && !recent.paused
+                ? '单独提问中 · 任务记录'
+                : pending
+                  ? pending + ' 项等你处理'
+                  : count
+                    ? count + ' 项待办'
+                    : '任务记录 · ' +
+                      rows[0].items.filter((v) => v.phase === 'complete').length +
+                      '/' +
+                      rows[0].items.length}
             </button>
           )}
         </div>
@@ -304,6 +335,13 @@ export default function WorkBoard({ route, turns, show, toggle, open, visible, p
                         run={run}
                         route={route}
                         summaries={panel.summaries}
+                        readAside={
+                          run.connection === route.connection &&
+                          run.provider === route.provider &&
+                          canReadAside(run)
+                            ? () => read(run)
+                            : undefined
+                        }
                         open={open}
                         copy={() => load({ plan: run.plan })}
                         current={
@@ -470,6 +508,33 @@ export default function WorkBoard({ route, turns, show, toggle, open, visible, p
             {message && <p role="status">{message}</p>}
           </div>
         </Dialog>
+      )}
+      {visible && aside && closeAside && (
+        <AsideQuestion
+          key={aside.request}
+          route={route}
+          provider={provider}
+          draft={aside}
+          close={() => closeAside()}
+          accepted={(data) => {
+            sequence.current++;
+            first.current = false;
+            display(data);
+            page(undefined);
+            change('runs');
+            closeAside(aside.question);
+          }}
+        />
+      )}
+      {visible && reading && (
+        <AsideAnswer
+          key={reading.base.id}
+          route={route}
+          provider={provider}
+          run={reading}
+          close={() => read(undefined)}
+          insert={quoteAside}
+        />
       )}
     </>
   );

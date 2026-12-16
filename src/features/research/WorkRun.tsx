@@ -41,9 +41,19 @@ type Props = {
   open?: (id: string) => void;
   change: (c: Change) => Promise<boolean>;
   copy: () => void;
+  readAside?: () => void;
   current: boolean;
 };
-export default function WorkRun({ run, route, summaries, open, change, copy, current }: Props) {
+export default function WorkRun({
+  run,
+  route,
+  summaries,
+  open,
+  change,
+  copy,
+  current,
+  readAside,
+}: Props) {
   const [notes, setNotes] = useState<Record<number, string>>({});
   const [confirm, ask] = useState(false);
   const { items, plan } = run;
@@ -60,7 +70,11 @@ export default function WorkRun({ run, route, summaries, open, change, copy, cur
           {timestamp(run.started)} · {run.model}
         </small>
         {current && <TaskClients route={route} run={run} />}
-        <Button onClick={copy}>复用安排</Button>
+        {run.aside ? (
+          <small>{run.aside.include ? '已附主问题文字' : '未附主问题'} · 无工具</small>
+        ) : (
+          <Button onClick={copy}>复用安排</Button>
+        )}
       </div>
       <div className="wb-row">
         <span>
@@ -162,7 +176,7 @@ export default function WorkRun({ run, route, summaries, open, change, copy, cur
                   {Array.from(summaries[v.request]).length === 420 ? '…' : ''}
                 </p>
               )}
-              {current && pending(v) && (
+              {!run.aside && current && pending(v) && (
                 <details>
                   <summary>改派或留言</summary>
                   <label>
@@ -202,12 +216,13 @@ export default function WorkRun({ run, route, summaries, open, change, copy, cur
                 </details>
               )}
               <div className="wb-row">
+                {readAside && <Button onClick={readAside}>查看单独答复</Button>}
                 {v.session && !executing(v) && (
                   <Button disabled={!open} onClick={() => open?.(v.session!)}>
                     {waiting(v) ? '处理原请求' : '打开分支'}
                   </Button>
                 )}
-                {current && pending(v) && (
+                {!run.aside && current && pending(v) && (
                   <Button
                     onClick={() =>
                       void change({ type: v.phase === 'held' ? 'release' : 'hold', index: i })

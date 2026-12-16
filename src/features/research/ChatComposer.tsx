@@ -88,6 +88,7 @@ type Props = {
   followup: boolean;
   pending: boolean;
   buffering?: boolean;
+  askAside?: () => void;
   enqueue?: (mode: 'queue' | 'steer', text: string) => Promise<void>;
   stopping: boolean;
   canSend: boolean;
@@ -755,6 +756,16 @@ export default function ChatComposer(p: Props) {
             >
               补充当前任务
             </button>
+            {p.askAside && (
+              <button
+                type="button"
+                disabled={p.buffering || !p.enqueue}
+                title="同时问另一个问题，主任务继续"
+                onClick={p.askAside}
+              >
+                单独问
+              </button>
+            )}
             <button
               disabled={!p.enqueue || p.buffering}
               type="button"

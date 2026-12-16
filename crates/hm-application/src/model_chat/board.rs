@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
+mod aside;
 mod control;
 pub mod links;
 mod tools;
@@ -173,6 +174,8 @@ pub(super) struct Run {
     connection: String,
     checkpoint: String,
     digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    aside: Option<aside::Aside>,
     started: i64,
     items: Vec<Item>,
     paused: bool,
@@ -221,6 +224,8 @@ pub struct Panel {
     more: bool,
     origin: Option<String>,
     summaries: HashMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    answer: Option<aside::Answer>,
 }
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
@@ -230,6 +235,18 @@ pub enum Action {
     },
     Preview {
         request: String,
+    },
+    PreviewAside {
+        request: String,
+    },
+    AskAside {
+        question: String,
+        include: bool,
+        selection: Selection,
+        model: String,
+    },
+    ReadAside {
+        base: Version,
     },
     Save {
         base: Option<Version>,

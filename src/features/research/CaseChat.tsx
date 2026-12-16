@@ -196,6 +196,7 @@ export default function CaseChat({
   }
   const [connector, setConnector] = useState<import('../../services/connectors').Proposed>();
   const [boardPanel, setBoard] = useState<BoardTarget>();
+  const [aside, setAside] = useState<{ request: string; question: string }>();
   const [filePanel, setFiles] = useState<true | FileReview>();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [permissionPanel, setPermissionPanel] = useState(false);
@@ -454,6 +455,7 @@ export default function CaseChat({
     setSettingsOpen(false);
     setFiles(undefined);
     setBoard(undefined);
+    setAside(undefined);
     setConnector(undefined);
   }, [caseId, service.id, service.profile, chat.handle, chat.activeModel]);
   useEffect(() => {
@@ -1281,6 +1283,24 @@ export default function CaseChat({
               }}
               show={boardPanel}
               toggle={setBoard}
+              aside={aside}
+              closeAside={(sent) => {
+                if (sent) setQuestion((value) => (value === sent ? '' : value));
+                setAside(undefined);
+              }}
+              quoteAside={
+                !reasking && !editing && !chat.opening && !chat.interaction
+                  ? (text) => {
+                      setQuestion((value) =>
+                        [value.trimEnd(), '以下是单独提问得到的答复，供核对。\n' + text]
+                          .filter(Boolean)
+                          .join('\n\n'),
+                      );
+                      setBoard(undefined);
+                      requestAnimationFrame(() => composerInput.current?.focus());
+                    }
+                  : undefined
+              }
               provider={service.label}
               open={
                 a.busy || editing || chat.opening || !!pending || !!reasking
@@ -2264,6 +2284,17 @@ export default function CaseChat({
                 pending={!!pending || chat.awaitingReply}
                 stopping={stopping}
                 buffering={controls.updating}
+                askAside={
+                  boardVisible &&
+                  chat.requestId &&
+                  pending &&
+                  !chat.interaction &&
+                  !reasking &&
+                  capabilities?.history === 'messages' &&
+                  capabilities.backgroundTasks
+                    ? () => setAside({ request: chat.requestId!, question })
+                    : undefined
+                }
                 enqueue={
                   chat.requestId && chat.handle && !chat.interaction && !reasking
                     ? async (mode, text) => {

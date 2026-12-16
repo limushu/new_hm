@@ -298,6 +298,7 @@ Object.assign(window, {
           {
             installed: true,
             history: id === 'zhihe-main' ? 'providerSession' : 'messages',
+            backgroundTasks: id !== 'zhihe-main',
             textFiles: id !== 'zhihe-main',
             streaming: id !== 'zhihe-main',
             originals: id === 'openai' || id === 'zhihe-main',

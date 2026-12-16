@@ -16,6 +16,7 @@ import {
   evidenceReply,
   verifyEvidence,
 } from './agent-sources.mjs';
+import { asideReply, releaseAside, verifyAside } from './agent-aside.mjs';
 import { panelReply, verifyPanels } from './agent-panels.mjs';
 import { connectorReply, verifyConnectors } from './agent-connectors.mjs';
 import { workReply, verifyWorkBoard, releaseBoard } from './agent-board.mjs';
@@ -313,6 +314,7 @@ const loopback = createServer(async (req, res) => {
       answer = '排队问题已处理，请提供对应的付款凭证。';
     }
     answer =
+      (await asideReply(last)) ??
       panelReply(last) ??
       connectorReply(last) ??
       (await workReply(last)) ??
@@ -2374,9 +2376,11 @@ try {
   await verifyWorkBoard({ chat: reopenedCase, prompts, invoke });
   await verifyConnectors({ chat: reopenedCase, prompts, invoke, id });
   await verifyPanels({ chat: reopenedCase, id, root, exe, pid, prompts, invoke });
+  await verifyAside({ chat: reopenedCase, prompts, invoke });
 } finally {
   releaseControl();
   releaseBoard();
+  releaseAside();
   finishFirstAnswer();
   blocker.close();
   if (page)

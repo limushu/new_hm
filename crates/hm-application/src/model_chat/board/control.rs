@@ -186,7 +186,13 @@ impl ModelChat {
             && cap.background_tasks
             && cap.history == super::super::HistoryMode::Messages;
         let mut model = thread.model;
-        if matches!(action, Action::Preview { .. } | Action::Start { .. }) {
+        if matches!(
+            action,
+            Action::Preview { .. }
+                | Action::Start { .. }
+                | Action::PreviewAside { .. }
+                | Action::AskAside { .. }
+        ) {
             if !supported {
                 return Err(err("automation_model_unsupported"));
             }
@@ -215,7 +221,33 @@ impl ModelChat {
         let mut before = None;
         let mut stop = vec![];
         let mut preview = None;
+        let mut answer = None;
+        let mut start = None;
         match action {
+            Action::PreviewAside { request } => {
+                preview = Some(aside::preview(&db, parent, owner, &scope, &request)?);
+            }
+            Action::ReadAside { base } => {
+                let current = work(base.id.clone());
+                let mut run = current.get(&db)?;
+                current.refresh(&db, &live, &mut run)?;
+                answer = Some(current.aside_answer(&db, &run, &base)?);
+            }
+            Action::AskAside {
+                question,
+                selection,
+                model: approved,
+                include,
+            } => {
+                let plan =
+                    aside::prepare(&db, parent, owner, &scope, &selection, question, include)?;
+                start = Some((
+                    plan,
+                    selection,
+                    Some(approved),
+                    Some(aside::Aside { include }),
+                ));
+            }
             Action::Status { before: value } => before = value,
             Action::Save { plan, base } => store::save(&db, owner, case, base, plan)?,
             Action::Remove { base } => store::remove(&db, owner, case, base)?,
@@ -225,31 +257,56 @@ impl ModelChat {
             Action::Start {
                 plan,
                 selection,
-                model: approved,
-            } => {
-                plan.validate(true)?;
-                if approved != model
-                    || store::preview(&db, parent, &scope, &selection.request)?
+                model,
+            } => start = Some((plan, selection, model, None)),
+            Action::Update { base, change } => {
+                let current = work(base.id);
+                let mut run = current.get(&db)?;
+                current.refresh(&db, &live, &mut run)?;
+                if run.base.version != base.version || !run.is_open() {
+                    return Err(stale());
+                }
+                if run.aside.is_some()
+                    && !matches!(
+                        change,
+                        Change::StopAll | Change::Stop { .. } | Change::Resume | Change::Pause
+                    )
+                {
+                    return Err(stale());
+                }
+                let wake = matches!(change, Change::Resume | Change::Release { .. });
+                stop = run.change(change)?;
+                current.save(&db, &run)?;
+                if wake && !run.paused {
+                    launch = Some(current)
+                }
+            }
+        }
+        if let Some((plan, selection, approved, aside)) = start {
+            plan.validate(true)?;
+            if approved != model
+                || (aside.is_none()
+                    && store::preview(&db, parent, &scope, &selection.request)?
                         .selection
                         .digest
-                        != selection.digest
-                {
-                    return Err(stale());
-                }
-                if Uuid::parse_str(&selection.token).is_err()
-                    || db
-                        .query_row(
-                            "SELECT EXISTS(SELECT 1 FROM work_runs WHERE id=?)",
-                            [&selection.token],
-                            |r| r.get::<_, bool>(0),
-                        )
-                        .map_err(storage)?
-                {
-                    return Err(stale());
-                }
-                let current = work(selection.token);
-                let items = plan.steps.iter().map(Item::new).collect();
-                let run = Run {
+                        != selection.digest)
+            {
+                return Err(stale());
+            }
+            if Uuid::parse_str(&selection.token).is_err()
+                || db
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM work_runs WHERE id=?)",
+                        [&selection.token],
+                        |r| r.get::<_, bool>(0),
+                    )
+                    .map_err(storage)?
+            {
+                return Err(stale());
+            }
+            let current = work(selection.token);
+            let items = plan.steps.iter().map(Item::new).collect();
+            let run = Run {
                     base: Version {
                         id: current.id.clone(),
                         version: key(),
@@ -261,27 +318,13 @@ impl ModelChat {
                     connection: connection.into(),
                     checkpoint: selection.request,
                     digest: selection.digest,
+                    aside,
                     started: db.query_row("SELECT max(?,coalesce(max(json_extract(body,'$.started')),0)+1) FROM work_runs WHERE parent=? AND owner=?",params![now(),parent,owner],|r|r.get(0)).map_err(storage)?,
                     items,
                     paused: false,
                 };
-                current.save(&db, &run)?;
-                launch = Some(current);
-            }
-            Action::Update { base, change } => {
-                let current = work(base.id);
-                let mut run = current.get(&db)?;
-                current.refresh(&db, &live, &mut run)?;
-                if run.base.version != base.version || !run.is_open() {
-                    return Err(stale());
-                }
-                let wake = matches!(change, Change::Resume | Change::Release { .. });
-                stop = run.change(change)?;
-                current.save(&db, &run)?;
-                if wake && !run.paused {
-                    launch = Some(current)
-                }
-            }
+            current.save(&db, &run)?;
+            launch = Some(current);
         }
         let (mut runs, more) = list(&db, owner, parent, before)?;
         let mut summaries = HashMap::new();
@@ -307,6 +350,7 @@ impl ModelChat {
                 saved,
                 runs,
                 preview,
+                answer,
                 model,
                 supported,
                 more,

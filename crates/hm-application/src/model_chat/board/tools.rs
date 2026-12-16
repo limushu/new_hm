@@ -72,7 +72,7 @@ impl Capability for Inspect {
             return Ok(None);
         };
         let db = ctx.history.open()?;
-        let has_runs:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM work_runs w JOIN sessions s ON w.parent=s.id WHERE w.parent=? AND w.owner=? AND s.case_id=?)",params![session,ctx.owner,ctx.case],|r|r.get(0)).map_err(storage)?;
+        let has_runs:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM work_runs w JOIN sessions s ON w.parent=s.id WHERE w.parent=? AND w.owner=? AND s.case_id=? AND json_extract(w.body,'$.aside') IS NULL)",params![session,ctx.owner,ctx.case],|r|r.get(0)).map_err(storage)?;
         if !has_runs {
             return Ok(None);
         }
@@ -102,7 +102,7 @@ impl Capability for Inspect {
         let db = scope.history.open()?;
         HistoryStore::check_owner_on(&db, parent, Some(&scope.owner))?;
         let raw:Option<String>=db.query_row("SELECT w.body FROM work_runs w JOIN sessions s ON s.id=w.parent
-            WHERE w.owner=?1 AND w.parent=?2 AND s.case_id=?3 AND (?4 IS NULL OR json_extract(w.body,'$.plan.name')=?4)
+            WHERE w.owner=?1 AND w.parent=?2 AND s.case_id=?3 AND json_extract(w.body,'$.aside') IS NULL AND (?4 IS NULL OR json_extract(w.body,'$.plan.name')=?4)
             ORDER BY json_extract(w.body,'$.started') DESC LIMIT 1",params![scope.owner,parent,scope.case,name],|r|r.get(0)).optional().map_err(storage)?;
         let mut rows = vec![];
         if let Some(raw) = raw {

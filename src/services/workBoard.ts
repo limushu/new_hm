@@ -33,6 +33,7 @@ export type Run = Saved & {
   provider: string;
   connection: string;
   checkpoint: string;
+  aside?: { include: boolean };
   started: number;
   items: Job[];
   paused: boolean;
@@ -48,6 +49,7 @@ export type Board = {
   more: boolean;
   origin: string | null;
   summaries: Record<string, string>;
+  answer?: { request: string; text: string; more: boolean };
 };
 export type Change =
   | { type: 'pause' | 'resume' | 'stopAll' }
@@ -56,7 +58,9 @@ export type Change =
   | { type: 'message'; index: number; body: string };
 export type Action =
   | { type: 'status'; before?: number }
-  | { type: 'preview'; request: string }
+  | { type: 'preview' | 'previewAside'; request: string }
+  | { type: 'askAside'; selection: Selection; model: string; question: string; include: boolean }
+  | { type: 'readAside'; base: Version }
   | { type: 'save'; base?: Version; plan: Plan }
   | { type: 'remove'; base: Version }
   | { type: 'start'; plan: Plan; selection: Selection; model: string }

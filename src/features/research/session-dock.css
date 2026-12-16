@@ -108,6 +108,14 @@
   justify-content: flex-end;
   flex-wrap: wrap;
 }
+@container assistant-desk (max-width: 360px) {
+  .ca-buffer-actions {
+    gap: 2px;
+  }
+  .case-assistant .ca-buffer-actions button {
+    padding-inline: 5px;
+  }
+}
 .case-assistant .ca-buffer-actions button:last-child {
   color: var(--accent-text);
   background: var(--accent-faint);

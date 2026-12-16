@@ -36,7 +36,21 @@ impl ModelDriver for Gated {
             let text = &input.input.question;
             self.inputs.lock().unwrap().push(text.clone());
             let mut state = Finish::Complete;
-            let answer = if text.contains("用户补充（仅供本任务参考") {
+            let answer = if text.contains("这次单独问的是") {
+                assert!(input.input.files.is_empty() && input.past.is_empty());
+                assert!(
+                    !text.contains("附件副本317")
+                        && !text.contains("补充内容888")
+                        && !text.contains("后续消息109")
+                );
+                assert!(text.contains("照片会保存在哪里"));
+                assert_eq!(input.model, Some("local-policy-model"));
+                "请区分临时预览与归档。单问末句624"
+            } else if text.contains("等待核对清单915") {
+                self.both.add_permits(1);
+                self.slow.acquire().await.unwrap().forget();
+                "清单核对最终结果617"
+            } else if text.contains("用户补充（仅供本任务参考") {
                 "已完成问询"
             } else if text.contains("用户补充：") {
                 assert!(input.input.files.is_empty() && input.past.is_empty());
@@ -546,4 +560,91 @@ async fn paired_clients_receive_only_one_run_and_cannot_replay_or_expand_rights(
         .is_err());
     assert!(!f.app.companions_active().unwrap());
     assert!(request(json!({"type":"watch","token":token})).is_err());
+}
+
+#[tokio::test]
+async fn side_question_is_independent_of_running_turn_and_bound_to_exact_snapshot() {
+    for include in [false, true] {
+        let f = Fixture::new().await;
+        let mut task = req(
+            "board-test",
+            Some(f.parent.clone()),
+            "等待核对清单915 补充内容888",
+        );
+        task.interactive = true;
+        task.display = Some(history::DisplayQuestion {
+            question: "等待核对清单915".into(),
+            refs: vec!["附件副本317".into()],
+        });
+        task.tool_owner = Some("local".into());
+        let request = task.request_id.clone();
+        let side = async {
+            f.driver.both.acquire().await.unwrap().forget();
+            let preview = json!({"type":"previewAside","request":request});
+            let state = f.action(preview.clone()).await.unwrap().0;
+            assert_eq!(state["preview"]["body"], "等待核对清单915");
+            let ask = json!({"type":"askAside","question":"照片会保存在哪里","include":include,"model":state["model"],"selection":state["preview"]["selection"]});
+            for (key, value) in [
+                ("question", json!("")),
+                ("model", json!("changed")),
+                ("question", json!("x".repeat(1601))),
+            ] {
+                let mut wrong = ask.clone();
+                wrong[key] = value;
+                assert!(f.action(wrong).await.is_err());
+            }
+            let mut wrong = ask.clone();
+            wrong["selection"]["digest"] = json!("changed");
+            assert!(f.action(wrong).await.is_err());
+            let (status, w) = f.action(ask.clone()).await.unwrap();
+            assert_eq!(status["runs"][0]["aside"]["include"], include);
+            assert!(f.action(ask.clone()).await.is_err());
+            assert!(f.action(json!({"type":"update","base":status["runs"][0]["base"],"change":{"type":"message","index":0,"body":"变更原话"}})).await.is_err());
+            let w = w.unwrap();
+            if !include {
+                f.drive(&w).await;
+                assert_eq!(f.status().await["items"][0]["phase"], "complete");
+                // The parent is still collecting its first exchange.
+                assert!(f.action(preview.clone()).await.is_ok());
+                assert!(f.action(ask.clone()).await.is_err());
+            }
+            f.driver.slow.add_permits(1);
+            (w, ask, preview)
+        };
+        let (result, (w, ask, preview)) =
+            tokio::time::timeout(std::time::Duration::from_secs(12), async {
+                tokio::join!(f.app.send_with_reader(task, &sink, Some(&f.reader)), side)
+            })
+            .await
+            .unwrap();
+        let result = result.unwrap();
+        assert_eq!(result.answer, "清单核对最终结果617");
+        assert_eq!(result.conversation_id.as_ref(), Some(&f.parent));
+        assert!(f.action(preview).await.is_err());
+        assert!(f.action(ask).await.is_err());
+        // The parent may have been committed between enqueue and claim.
+        f.drive(&w).await;
+        f.drive(&w).await;
+        let row = f.status().await;
+        assert_eq!(row["items"][0]["phase"], "complete");
+        assert_ne!(row["items"][0]["session"], f.parent);
+        let read = json!({"type":"readAside","base":row["base"]});
+        let reply = f.action(read.clone()).await.unwrap().0["answer"].clone();
+        assert_eq!(reply["request"], row["items"][0]["request"]);
+        assert_eq!(reply["text"], "请区分临时预览与归档。单问末句624");
+        let mut wrong = read;
+        wrong["base"]["version"] = json!("stale");
+        assert!(f.action(wrong).await.is_err());
+        let inputs = f.driver.inputs.lock().unwrap();
+        let questions = inputs
+            .iter()
+            .filter(|v| v.contains("这次单独问的是"))
+            .collect::<Vec<_>>();
+        assert_eq!(questions.len(), 1);
+        assert_eq!(questions[0].contains("等待核对清单915"), include);
+        assert_eq!(
+            inputs.iter().filter(|v| v.contains("补充内容888")).count(),
+            1
+        );
+    }
 }

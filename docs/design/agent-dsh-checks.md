@@ -105,9 +105,12 @@
 | 在多层文件夹中定位现场照片 | 用户按当前待选行查看图片，能看到位置、字节数和已看同件的提示，可翻阅图片。授予名称不授予图片读取 | `agent/permissions/photos.rs` 校验账号、会话和当前待确认项，`sources/photos.rs` 做体积和长宽检查，`platforms/windows/sources.rs` 打开已核对的文件。`tests/native/agent-sources.mjs` 读取实际 PNG、比较同件、拦截替换和核对出站内容 |
 | 从命令打开当前工具清单 | 使用相同工作设置、模型、会话与当前草稿发现扩展，区分仅拟计划和被停用的工具 | `ModelChat::discover_draft` 与 `ToolDirectory.tsx`，Windows 受控服务验证停用工具的目录状态与实际请求，`tests/ui/agent-commands.spec.ts` 验证窄屏、全角斜杠、输入法、草稿和无发送 |
 | 本机组件处理原话 | 在本案安装「提取金额线索」并启用。比较调用前后模型请求。升级时改变名称、版本及插槽，核对撤销授权、拒绝旧回执和当前会话入口更新 | `panels` 管理版本和授权，`panels/wasm.rs` 运行限额模块，`LocalPanels.tsx` 渲染。`tests/native/agent-panels.mjs` 实测 Windows，`tests/ui/agent-panels.spec.ts` 验证窄屏、长文字和失效回执 |
+| 主任务中途单独问 | 可选只附主问题的可见文字，两边各自处理和取消。主任务先完成时，取件需核对最后保存的同一轮。同一条单问不重发，工具和待办不共享 | 公共层 `board/aside.rs`、`board/runner.rs`、`board/control.rs`，桌面复用 `model_board`，`AsideQuestion.tsx` 和 `WorkBoard.tsx`。`tests/work_runs.rs` 验证两个完成顺序，`tests/native/agent-aside.mjs` 复核实际出站内容、答复和停止 |
 | 两处资料互相矛盾 | 两个来源的片段分别授权，未取得的内容不能推定。核对金额更正和相反证据的出处 | Windows 用案卷清单和获准读取的外部说明函验证原文编号、版本和待补事项。用户更正 18 万元中的 3 万元属另案，本机按整数分试算本案暂计 15 万元。`agent/evidence.rs`、`EvidenceComparisonCard.tsx` 和 `tests/native/agent-sources.mjs`。关系和理由需要人工判断 |
 
 ## 已知限制
+
+- 单独提问限能同时执行后台任务并保留消息记录的连接，当前主任务需有可核对的请求。每个主请求同时一条，每次 1,600 字。可附不超过 12 KiB 的主问题原话。单问不执行工具，不继承主任务的附件、历史、目标或授权。答复面板最多显示 16,000 字，完整内容保留在对应分支。
 
 - [本机文字组件](agent-local-panels.md)采用受限 WebAssembly，只支持宿主提供的输入框、回答操作和纯文本结果。用户确认版本后在当前窗口刷新。没有直接兼容 Cordis、任意网页脚本、共享纹理、开发服务器热重载或进程级隔离。Windows 使用测试组件和回环模型，未验证其他平台。
 

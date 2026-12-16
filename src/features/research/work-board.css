@@ -143,6 +143,24 @@
   resize: vertical;
   min-height: 64px;
 }
+.workspace-dialog.wb-side-dialog {
+  width: min(586px, calc(100vw - 24px));
+}
+.wb .wb-side-check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.wb .wb-side-check input {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+.wb-side-dialog .wb pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .wb-stage,
 .wb-run {
   padding: 12px;
