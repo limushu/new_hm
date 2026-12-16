@@ -63,7 +63,7 @@ try {
   const source = join(root, 'proof.md');
 
   const subject =
-    '---\nname: verify-proof\ndescription: 核对证据\nallowed-tools: sample.execute\n---\n按证据来源归类。末尾复核123\n';
+    '---\nname: verify-proof\ndescription: 核对证据\nallowed-tools: sample.execute\ndisable-model-invocation: true\n---\n按证据来源归类。末尾复核123\n';
   writeFileSync(source, subject);
   async function withPicker(action, args, title, file) {
     const launched = invoke(action, args);
@@ -122,6 +122,9 @@ try {
     source: read.source,
   });
   assert.equal(saved.enabled, false);
+  assert.equal(saved.draft.manualOnly, true);
+  const index = () => invoke('assistant_skill_index', { caseId });
+  assert.deepEqual(await index(), []);
   assert.equal(saved.source.digest, read.source.digest);
   const { id, revision } = saved;
   assert.equal(
@@ -134,6 +137,12 @@ try {
     false,
   );
   assert.equal(readFileSync(source, 'utf8'), subject);
+  await skills({ action: 'activate', base: { id, revision }, enabled: true });
+  const menu = await index();
+  assert.equal(menu.length, 1);
+  assert.equal(menu[0].manualOnly, true);
+  assert.equal(menu[0].id, id);
+  assert(!JSON.stringify(menu).includes('末尾复核123'));
   console.log(
     'PASS Windows document picker, source review, disabled import, saved version and cancelled export.',
   );

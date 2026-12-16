@@ -473,6 +473,21 @@ Object.assign(window, {
         calls.push({ name, args });
         return name === 'pick_skill_file' ? (Reflect.get(window, 'skillFile') ?? null) : true;
       }
+      if (name === 'assistant_skill_index') {
+        calls.push({ name, args });
+        return skills
+          .slice(0, 1)
+          .filter((v) => v.enabled)
+          .map(({ id, revision, version, personal, draft }) => ({
+            id,
+            revision,
+            version,
+            personal,
+            manualOnly: draft.manualOnly,
+            name: draft.name,
+            description: draft.description,
+          }));
+      }
       if (name === 'assistant_skills') {
         const req = args.request as SkillRequest;
         calls.push({ name, args });
@@ -526,6 +541,21 @@ Object.assign(window, {
                     { before: '收到货款', after: '核对金额和凭证' },
                   ],
                 },
+              },
+            ],
+          };
+        }
+        if (Reflect.get(window, 'skillScenario') && payload.skill) {
+          return {
+            state: 'complete',
+            answer: '第二段',
+            conversationId: 'fixture-api',
+            steps: [
+              {
+                label: '加载技能',
+                detail: '逐项核对 · 第 2 版',
+                source: null,
+                skillUse: { base: payload.skill, version: 2, via: 'selected' },
               },
             ],
           };

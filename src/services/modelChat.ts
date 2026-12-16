@@ -68,6 +68,7 @@ export type ContextBudget = {
   }[];
 };
 export type SkillDraft = {
+  manualOnly?: boolean;
   name: string;
   description: string;
   instructions: string;
@@ -76,6 +77,11 @@ export type SkillDraft = {
   dependencies: string[];
 };
 export type SkillBase = { id: string; revision: string };
+export type SkillChoice = SkillBase &
+  Pick<SkillDraft, 'name' | 'description' | 'manualOnly'> & {
+    personal: boolean;
+    version: number;
+  };
 export type SkillSource = { digest: string; license: string; compatibility: string };
 export type SkillPreview = {
   draft: SkillDraft;
@@ -165,7 +171,9 @@ export type WorkPlan = {
   proposed?: boolean;
   items: { text: string; state: 'pending' | 'in_progress' | 'blocked' | 'completed' }[];
 };
+export type SkillUse = { base: SkillBase; version: number; via: 'selected' | 'approved' };
 export type AgentStep = {
+  skillUse?: SkillUse;
   plan?: WorkPlan;
   history?: RecallExcerpt[];
   work?: import('../domain/types').WorkProposal;
@@ -371,6 +379,7 @@ export const modelChat = {
     nativeInvoke<SkillPreview | null>('pick_skill_file', { caseId }),
   exportSkillFile: (caseId: string, base: SkillBase) =>
     nativeInvoke<boolean>('export_skill_file', { caseId, base }),
+  skillIndex: (caseId: string) => nativeInvoke<SkillChoice[]>('assistant_skill_index', { caseId }),
   skills: (caseId: string, request: SkillRequest) =>
     nativeInvoke<SkillEntry[]>('assistant_skills', { caseId, request }),
   switchModel: (edit: SwitchModel) => nativeInvoke<void>('model_switch', { edit }),

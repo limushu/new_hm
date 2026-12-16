@@ -1047,6 +1047,14 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.ca-picker-title > span {
+  margin-inline-start: auto;
+}
+.ca-picker [role='option'] span .ca-method-note {
+  display: block;
+  max-width: 100%;
+  margin-top: 2px;
+}
 .ca-picker small,
 .ca-picker p {
   color: var(--muted);

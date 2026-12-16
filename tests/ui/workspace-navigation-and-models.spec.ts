@@ -738,7 +738,7 @@ test('新来源先授权检索再预览多选，问题和未选名称不混入�
   expect(sends[2].args.decision).toEqual({ id: 'choose-sources', selected: [1, 3] });
   expect(JSON.stringify(sends[2])).not.toContain('隐私记录');
 });
-test('助手起草、审核、保存、引用指定版本和停用技能都由用户控制', async ({ page }) => {
+test('助手起草、审核、保存、引用指定版本和停用技能都由用户控制', async ({ page }, info) => {
   await page.setViewportSize({ width: 420, height: 740 });
   await page.goto('/tests/ui/fixtures/research.html?newUser');
   await page.evaluate(() => {
@@ -761,6 +761,7 @@ test('助手起草、审核、保存、引用指定版本和停用技能都由�
   await save.click();
   await dialog.getByRole('button', { name: '编辑技能 逐项核对' }).click();
   await dialog.getByLabel('交付标准').fill('列出原文和出处');
+  await dialog.getByLabel('仅手动使用').check();
   await dialog.getByLabel(/已检查并移除/).check();
   await dialog.getByRole('button', { name: '保存新版本' }).click();
   await expect(dialog).toContainText('第 2 版');
@@ -771,6 +772,26 @@ test('助手起草、审核、保存、引用指定版本和停用技能都由�
   await dialog.getByRole('button', { name: '使用', exact: true }).click();
   await expect(follow).toHaveValue('请核对');
   await expect(chat).toContainText('逐项核对 · v2');
+  await chat.getByRole('button', { name: '移除逐项核对 · v2' }).click();
+  const methods = chat.getByRole('listbox', { name: '技能与命令' });
+  await follow.fill('https://example.org/核对');
+  await expect(methods).toHaveCount(0);
+  await follow.fill('/逐项');
+  const choice = methods.getByRole('option', { name: /逐项核对/ });
+  await expect(choice).toContainText('个人 · v2 · 手动');
+  await page.screenshot({ path: info.outputPath('methods.png') });
+  await follow.press('Escape');
+  await expect(methods).toHaveCount(0);
+  await follow.fill('请核对');
+  await follow.press('Home');
+  await follow.press('Space');
+  await follow.press('Home');
+  await follow.press('/');
+  await expect(choice).toBeVisible();
+  await follow.press('Tab');
+  await expect(follow).toHaveValue('请核对');
+  await expect(chat).toContainText('逐项核对 · v2');
+  await expect(methods).toHaveCount(0);
   await send.click();
   await expect(chat).toContainText('第二段');
   const request = await page.evaluate(
@@ -781,6 +802,12 @@ test('助手起草、审核、保存、引用指定版本和停用技能都由�
   );
   expect(request.skill).toEqual({ id: 'skill-a', revision: 'revision-2' });
   expect(JSON.stringify(request)).not.toContain('先检查来源');
+  await follow.fill('新草稿');
+  await chat.locator('.ca-agent-steps summary').last().click();
+  const repeatMethod = chat.getByRole('button', { name: '再次选用' });
+  await repeatMethod.click();
+  await expect(chat.getByRole('button', { name: '移除逐项核对 · v2' })).toBeVisible();
+  await expect(follow).toHaveValue('新草稿');
   await chat.getByRole('button', { name: '技能库' }).click();
   await dialog.getByRole('button', { name: '停用' }).click();
   await expect(dialog.getByRole('button', { name: '使用', exact: true })).toBeDisabled();
@@ -788,6 +815,18 @@ test('助手起草、审核、保存、引用指定版本和停用技能都由�
   await dialog.getByRole('button', { name: '删除技能' }).click();
   await dialog.getByRole('button', { name: '确认删除' }).click();
   await expect(dialog).toContainText('还没有保存技能');
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+  await repeatMethod.click();
+  await expect(chat.getByText(/该版技能已更改或不可用/)).toBeVisible();
+  await expect(follow).toHaveValue('新草稿');
+  await expect(chat.getByRole('button', { name: '移除逐项核对 · v2' })).toHaveCount(0);
+  await follow.fill('/逐项');
+  await expect(methods).toContainText('没有匹配的技能');
+  await expect(choice).toHaveCount(0);
+  await follow.press('Escape');
+  await follow.fill('/计划');
+  await methods.getByRole('option', { name: /仅拟计划/ }).click();
+  await expect(follow).toHaveValue('/plan ');
 });
 
 test('模型配置从本案进入对应服务，切换供应商保持草稿并用已存密钥选模型', async ({ page }, info) => {
@@ -1004,7 +1043,7 @@ test('需求地图分别展示本轮办案验收、已发布版本和候选需�
     expect(active.has(id)).toBe(true);
   expect(active.has('SKILL-02')).toBe(true);
   expect(backlog.has('SKILL-03')).toBe(true);
-  await expect(guide.getByRole('heading', { name: 'Windows 1.10.35' })).toBeVisible();
+  await expect(guide.getByRole('heading', { name: 'Windows 1.10.36' })).toBeVisible();
   expect([...active].filter((id) => backlog.has(id))).toEqual([]);
   await expect(guide.getByRole('heading', { name: 'Windows 1.10.31' })).toBeVisible();
   await expect(guide.getByRole('heading', { name: 'Windows 1.10.30' })).toBeVisible();

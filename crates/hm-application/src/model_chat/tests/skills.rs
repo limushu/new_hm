@@ -11,6 +11,7 @@ pub(super) fn method(steps: &str) -> Draft {
         description: "对照两份资料".into(),
         inputs: "两份资料".into(),
         instructions: steps.into(),
+        manual_only: false,
         outcome: "列明出处".into(),
         dependencies: vec![],
     }
@@ -169,6 +170,14 @@ async fn user_saves_a_model_draft_then_another_session_requests_only_the_current
         assert!(!prompts[0].contains("步骤机密7921"));
         assert_eq!(prompts[1].contains("步骤机密7921"), !revoked);
         assert_eq!(result.steps[0].label == "加载技能", !revoked);
+        assert_eq!(result.steps[0].skill_use.is_some(), !revoked);
+        if let Some(used) = &result.steps[0].skill_use {
+            assert!(matches!(
+                used.via,
+                crate::model_chat::skills::Invocation::Approved
+            ));
+            assert_eq!(used.base, record.base);
+        }
     }
 }
 
@@ -181,6 +190,7 @@ async fn selected_method_is_bound_to_scope_revision_and_current_foreground_turn(
     let db = app.history().unwrap();
     let independent = Uuid::nil().to_string();
     let mut draft = method("明确选择的步骤912");
+    draft.manual_only = true;
     draft.dependencies = vec![
         "case.read".into(),
         "missing.sample".into(),
@@ -190,6 +200,13 @@ async fn selected_method_is_bound_to_scope_revision_and_current_foreground_turn(
         .skills("actor", CASE, save(None, true, draft))
         .unwrap()
         .remove(0);
+    let choices = db.user_skill_index("actor", &independent).unwrap();
+    assert_eq!(choices.len(), 1);
+    assert!(db.skill_index("actor", &independent).unwrap().is_empty());
+    assert!(db.user_skill_index("other", CASE).unwrap().is_empty());
+    assert!(db.skill_body("actor", &independent, &choices[0]).is_err());
+    let picker = serde_json::to_string(&choices).unwrap();
+    assert!(!picker.contains("明确选择的步骤912") && picker.contains("manualOnly"));
     let make = || {
         let mut input = ask(&app, &independent, "请执行已选的步骤");
         input.skill = Some(record.base.clone());
@@ -210,6 +227,12 @@ async fn selected_method_is_bound_to_scope_revision_and_current_foreground_turn(
     assert!(model.questions.lock().unwrap()[0].contains("明确选择的步骤912"));
     let history = db.turns(&answer.conversation_id.unwrap()).unwrap();
     assert_eq!(history[0].question, "请执行已选的步骤");
+    let used = history[0].steps[0].skill_use.as_ref().unwrap();
+    assert_eq!(used.base, record.base);
+    assert!(matches!(
+        used.via,
+        crate::model_chat::skills::Invocation::Selected
+    ));
     db.skills(
         "actor",
         &independent,

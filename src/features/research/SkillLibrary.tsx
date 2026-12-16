@@ -17,6 +17,7 @@ import { errorMessage } from '../../services/errors';
 import {
   modelChat,
   type SkillDraft,
+  type SkillChoice,
   type SkillEntry,
   type SkillRequest,
   type SkillPreview,
@@ -58,7 +59,7 @@ export default function SkillLibrary({
   initial?: SkillDraft;
   close: () => void;
   changed: (entries: SkillEntry[]) => void;
-  useSkill: (entry: SkillEntry) => void;
+  useSkill: (entry: SkillChoice) => void;
   ask: () => void;
 }) {
   const independent = caseId === generalChatId;
@@ -223,7 +224,7 @@ export default function SkillLibrary({
     else close();
   }
   function field(
-    key: Exclude<keyof SkillDraft, 'dependencies'>,
+    key: Exclude<keyof SkillDraft, 'dependencies' | 'manualOnly'>,
     label: string,
     placeholder: string,
     max: number,
@@ -328,13 +329,27 @@ export default function SkillLibrary({
                 type="button"
                 className="skill-row"
                 key={v.version}
-                onClick={() => show({ ...form(v.draft, edit.original), source: v.source })}
+                onClick={() =>
+                  show({
+                    ...form(
+                      {
+                        ...v.draft,
+                        manualOnly: v.draft.manualOnly || edit.original?.draft.manualOnly,
+                      },
+                      edit.original,
+                    ),
+                    source: v.source,
+                  })
+                }
               >
                 <span>
                   <strong>
                     {v.draft.name} · 第 {v.version} 版
                   </strong>
-                  <small>{v.draft.description}</small>
+                  <small>
+                    {v.draft.description}
+                    {v.draft.manualOnly && ' · 仅手动使用'}
+                  </small>
                   <small>
                     {v.digest.slice(0, 12)}
                     {v.source && ' · 导入源 ' + v.source.digest.slice(0, 12)}
@@ -411,7 +426,17 @@ export default function SkillLibrary({
                     key={item.id}
                     disabled={busy}
                     variant="ghost"
-                    onClick={() => show({ ...edit, personal: item.personal, original: item })}
+                    onClick={() =>
+                      show({
+                        ...edit,
+                        draft: {
+                          ...edit.draft,
+                          manualOnly: edit.draft.manualOnly || item.draft.manualOnly,
+                        },
+                        personal: item.personal,
+                        original: item,
+                      })
+                    }
                   >
                     更新{item.personal ? '个人' : '本案'} · 第 {item.version} 版 ·{' '}
                     {item.digest.slice(0, 8)}
@@ -492,9 +517,22 @@ export default function SkillLibrary({
                 />
                 启用技能
               </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={!!edit.draft.manualOnly}
+                  onChange={(e) => {
+                    setConfirmed(false);
+                    setEdit({ ...edit, draft: { ...edit.draft, manualOnly: e.target.checked } });
+                  }}
+                />
+                仅手动使用
+              </label>
               <small>
-                保存在此设备的{edit.personal ? '个人技能库' : '当前案件'}
-                。启用后，会向所选模型提供名称和用途。读取步骤需要你选用或批准。技能不授予工具权限。
+                {edit.draft.manualOnly
+                  ? '不加入模型的技能目录。启用后，在输入框键入 / 或从技能库选用。'
+                  : '启用后，模型可看到技能名称和用途。你选用或批准后，模型才能读取步骤。'}
+                工具权限另行申请。
               </small>
               {review && (
                 <label>
@@ -568,6 +606,7 @@ export default function SkillLibrary({
                     <small>{item.draft.description}</small>
                     <small>
                       {item.personal ? '个人' : '本案'} · 第 {item.version} 版
+                      {item.draft.manualOnly && ' · 仅手动使用'}
                       {item.enabled ? '' : ' · 已停用'}
                     </small>
                   </span>
@@ -586,7 +625,16 @@ export default function SkillLibrary({
                   <Button
                     icon={ArrowUpRight}
                     disabled={busy || !item.enabled}
-                    onClick={() => useSkill(item)}
+                    onClick={() =>
+                      useSkill({
+                        ...base(item),
+                        name: item.draft.name,
+                        description: item.draft.description,
+                        personal: item.personal,
+                        version: item.version,
+                        manualOnly: item.draft.manualOnly,
+                      })
+                    }
                   >
                     使用
                   </Button>

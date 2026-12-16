@@ -26,6 +26,8 @@ struct Header {
     // This field is display-only. Never translate it to a grant or a command.
     #[serde(default)]
     allowed_tools: String,
+    #[serde(default)]
+    disable_model_invocation: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -96,6 +98,7 @@ fn decode(raw: &[u8]) -> DriverResult<Preview> {
             title
         },
         description: header.description.trim().to_owned(),
+        manual_only: header.disable_model_invocation,
         inputs: custom("anjian-inputs"),
         outcome: custom("anjian-outcome"),
         instructions: instructions
@@ -178,6 +181,9 @@ fn encode(entry: &Entry) -> DriverResult<String> {
         quoted(&name)?,
         quoted(&body.description)?
     );
+    if body.manual_only {
+        text.push_str("disable-model-invocation: true\n");
+    }
     if let Some(source) = &entry.source {
         for (key, value) in [
             ("license", &source.license),
@@ -287,7 +293,7 @@ mod tests {
         let db = HistoryStore::new(temp.path().join("history.db"));
         let case = uuid::Uuid::new_v4().to_string();
         let other = uuid::Uuid::new_v4().to_string();
-        let raw = "\u{feff}---\r\nname: proof-check\r\ndescription: >-\r\n  检查证据来源\r\nlicense: MIT\r\ncompatibility: Anjian\r\nmetadata:\r\n  author: Author\r\nallowed-tools: delete read.send\r\n---\r\n# 核对\r\n\r\n不要推测末段事实\r\n";
+        let raw = "\u{feff}---\r\nname: proof-check\r\ndescription: >-\r\n  检查证据来源\r\nlicense: MIT\r\ncompatibility: Anjian\r\nmetadata:\r\n  author: Author\r\nallowed-tools: delete read.send\r\ndisable-model-invocation: true\r\n---\r\n# 核对\r\n\r\n不要推测末段事实\r\n";
         let preview = load(raw).unwrap().unwrap();
         assert_eq!(preview.draft.description, "检查证据来源");
         assert_eq!(preview.original_name, "proof-check");
@@ -343,6 +349,7 @@ mod tests {
         let bytes = driver.saved.lock().unwrap();
         let checked = decode(&bytes).unwrap();
         assert_eq!(checked.draft, draft);
+        assert!(checked.draft.manual_only);
         assert_eq!(checked.source.license, "MIT");
         assert_eq!(checked.source.compatibility, "Anjian");
         let text = std::str::from_utf8(&bytes).unwrap();
@@ -375,7 +382,7 @@ mod tests {
             "---\nname: test\n---\nbody",
             "---\nname: one\nname: two\ndescription: abc\n---\nx",
             "---\nname: test\ndescription: abc\nhooks: x\n---\nx",
-            "---\nname: test\ndescription: a\ndisable-model-invocation: true\n---\nx",
+            "---\nname: test\ndescription: a\ndisable-model-invocation: invalid\n---\nx",
             "---\nname: test\ndescription: a\nmetadata:\n  a: &one foo\n  b: *one\n---\nx",
             "---\nname: test\ndescription: a\n---\nq\u{202e}exe",
             "---\nname: test\ndescription: a\n---\n",

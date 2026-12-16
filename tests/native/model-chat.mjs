@@ -1283,6 +1283,21 @@ try {
   console.log(
     'PASS: registered actions proposed on the active case, edited and confirmed task, withheld reviewed content, rejected record.',
   );
+  const [method] = await invoke('assistant_skills', {
+    caseId: id,
+    request: {
+      action: 'save',
+      personal: false,
+      enabled: true,
+      draft: {
+        name: '单次验证方法',
+        description: '对照来源的专用方法2365',
+        manualOnly: true,
+        instructions: '方法正文仅此一轮8794',
+      },
+    },
+  });
+  assert(method.draft.manualOnly);
   const beforeClarify = prompts.length;
   await activeChat.getByLabel('继续追问').fill('验收本地澄清');
   await activeChat.getByRole('button', { name: '发送给自定义模型服务' }).click();
@@ -1336,6 +1351,29 @@ try {
   console.log(
     'PASS: proposed steps, chose one into composer without sending, resumed explicitly and checked progress.',
   );
+  const beforeMethod = prompts.length;
+  const ordinary = JSON.stringify(prompts.slice(beforeClarify));
+  for (const secret of ['单次验证方法', '专用方法2365', '方法正文仅此一轮8794'])
+    assert(!ordinary.includes(secret));
+  await composer.fill('/单次验证');
+  await activeChat.getByRole('option', { name: /单次验证方法/ }).click();
+  await expect(composer).toHaveValue('');
+  await expect(activeChat.getByRole('button', { name: /预览单次验证方法/ })).toBeVisible();
+  assert.equal(prompts.length, beforeMethod);
+  await composer.fill('验收手动选用');
+  await activeChat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await expect(activeChat.locator('.ca-answer').last()).toHaveText('青竹');
+  assert.equal(prompts.length, beforeMethod + 1);
+  const explicit = JSON.stringify(prompts.at(-1));
+  assert(explicit.includes('方法正文仅此一轮8794'));
+  assert(!explicit.includes(method.id) && !explicit.includes(method.revision));
+  console.log(
+    'PASS: a manual method was absent from discovery and selected by slash in the existing session. Selection did not send or expose private identifiers.',
+  );
+  await activeChat.locator('.ca-agent-steps summary').last().click();
+  await activeChat.getByRole('button', { name: '再次选用' }).click();
+  await activeChat.getByRole('button', { name: /移除单次验证方法/ }).click();
+  assert.equal(prompts.length, beforeMethod + 1);
   const beforePage = prompts.length;
   if ((await filesToggle.getAttribute('aria-expanded')) === 'false') await filesToggle.click();
   await activeChat.locator('.inspector-tabs').getByRole('button', { name: /材料/ }).click();
@@ -1351,6 +1389,7 @@ try {
     { timeout: 20000 },
   );
   assert.equal(prompts.length, beforePage + 2);
+  assert(!JSON.stringify(prompts.slice(beforePage)).includes('方法正文仅此一轮8794'));
   await activeChat.locator('.ca-agent-steps summary').last().click();
   await activeChat
     .getByRole('button', { name: /页码核验.pdf · 第 3 页/ })
@@ -1370,11 +1409,18 @@ try {
     'PASS: oversized PDF selected, page disclosure authorized once, page 3 cited and rendered from verified bytes.',
   );
   await page.getByRole('tab', { name: '脉络', exact: true }).click();
-  await page
-    .locator('.chronicle-entry-title')
-    .filter({ hasText: originalName })
-    .first()
-    .click({ timeout: 8000 });
+  await expect(page.locator('.chronicle-timeline')).toBeVisible();
+  const entry = page.locator('.chronicle-entry-title').filter({ hasText: originalName }).first();
+  const more = page.getByRole('button', { name: /^查看更早记录/ });
+  while ((await entry.count()) === 0 && (await more.isVisible())) {
+    const visible = await page.locator('.chronicle-entry-title').count();
+    await more.click();
+    await expect
+      .poll(() => page.locator('.chronicle-entry-title').count())
+      .toBeGreaterThan(visible);
+    console.log('Reached an earlier page of the case timeline.');
+  }
+  await entry.click({ timeout: 8000 });
   const details = page.getByRole('dialog', { name: '对象详情', exact: true });
   await expect(details.locator('.text-document-preview')).toContainText('已复核。');
   await details.getByRole('button', { name: '打开 Word 文档' }).click();
@@ -1424,6 +1470,15 @@ try {
   assert.equal(byQuestion('验收安排核对日程').receipts.event, '已添加到本案日程');
   assert.ok(
     byQuestion('验收本地澄清').steps.some((s) => s.detail.includes('付款、签收、仅限验收批次')),
+  );
+  assert(
+    byQuestion('验收手动选用').steps.some(
+      (s) =>
+        s.label === '加载技能' &&
+        s.detail.includes('单次验证方法') &&
+        s.skillUse?.base?.id === method.id &&
+        s.skillUse.via === 'selected',
+    ),
   );
   const recall = byQuestion('验收查对话中的范围').steps.flatMap((s) => s.history ?? []);
   assert.equal(recall.length, 1);

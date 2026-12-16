@@ -100,6 +100,8 @@ pub struct Step {
     pub work: Option<super::case_work::Draft>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skill: Option<super::skills::Draft>,
+    #[serde(default, rename = "skillUse", skip_serializing_if = "Option::is_none")]
+    pub skill_use: Option<super::skills::SkillUse>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<MessageDraft>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
