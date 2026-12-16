@@ -47,6 +47,7 @@ import {
   proposeWork,
   starters,
   generalChatId,
+  planning,
   storedTurn,
   type AssistantNavigation,
   type CaseWork,
@@ -74,6 +75,7 @@ import ToolPermissions from './ToolPermissions';
 import ChatHistory from './ChatHistory';
 import CaseWorkspaceNav from './CaseWorkspaceNav';
 import AgentSteps from './AgentSteps';
+import WorkPlan from './WorkPlan';
 import ReviewProposal from './ReviewProposal';
 import { archiveChatDocument, describeTransfer, useChatDocuments } from './chatDocuments';
 import { errorMessage } from '../../services/errors';
@@ -456,21 +458,23 @@ export default function CaseChat({
     fillComposer(prior.question);
   }
   const turnNumber = (index: number) => turns.slice(0, index).filter(storedTurn).length;
-  const hint = !pending && !uncertain && productHint(question);
+  const planOnly = planning(question);
+  const hint = !planOnly && !pending && !uncertain && productHint(question);
   const contextBudget = useContextBudget(
     caseId,
     service,
     chat.handle,
-    caseAgent,
+    !planOnly && caseAgent,
     question,
     refs,
     turns.length,
     !!pending || chat.opening || !visible,
-    workspaceRead,
-    canMessage ? wechatIntent(question) : undefined,
+    !planOnly && workspaceRead,
+    !planOnly && canMessage ? wechatIntent(question) : undefined,
     !!researchProvider ||
       refs.some((r) => r.key === 'file:' + reviewId || r.key === 'file:' + editId),
     contextRevision,
+    planOnly,
   );
   useEffect(() => {
     if (visible && stream.current && (turns.length || pending || chat.interaction))
@@ -1013,6 +1017,13 @@ export default function CaseChat({
                       <div className="ca-answer-bubble">
                         <AssistantAnswer text={t.answer} />
                       </div>
+                      <WorkPlan
+                        plan={t.steps?.filter((step) => step.plan).at(-1)?.plan}
+                        disabled={skillLocked || !!reasking || planOnly}
+                        fill={(text) =>
+                          fillComposer([question.trimEnd(), text].filter(Boolean).join('\n\n'))
+                        }
+                      />
                       <AgentSteps
                         steps={t.steps}
                         openHistory={work ? (excerpt) => setNotePanel({ excerpt }) : undefined}
@@ -1393,6 +1404,10 @@ export default function CaseChat({
                           </div>
                         )}
                       </div>
+                      <WorkPlan
+                        plan={chat.latestPlan}
+                        phase={chat.interaction ? '等待确认' : chat.paused ? '已暂停' : '办理中'}
+                      />
                       <AgentSteps steps={chat.steps} />
                       {chat.interaction && (
                         <TurnChoice
@@ -1595,7 +1610,8 @@ export default function CaseChat({
                   !!question.trim()
                 }
                 send={() => {
-                  if (!workspaceRead && asksForCaseRegister(question)) setConfirmRegister(true);
+                  if (!planOnly && !workspaceRead && asksForCaseRegister(question))
+                    setConfirmRegister(true);
                   else void a.run(send);
                 }}
                 stop={chat.stop}

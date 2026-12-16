@@ -94,17 +94,13 @@ impl Run {
             return Err(err("agent_message_size"));
         }
         let step = Step {
-            history: Vec::new(),
-            work: None,
-            skill: None,
             label: "准备微信消息".into(),
             detail: "收件人：本人微信".into(),
-            source: None,
-            edit: None,
             message: Some(MessageDraft {
                 id: uuid::Uuid::new_v4().to_string(),
                 text,
             }),
+            ..Default::default()
         };
         self.steps.push(step.clone());
         Ok(step)

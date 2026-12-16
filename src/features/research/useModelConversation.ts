@@ -13,6 +13,8 @@ import { wechatIntent } from './chatToolIntent';
 import { archiveChatDocument } from './chatDocuments';
 import {
   recentChat,
+  planning,
+  planGoal,
   storedTurn,
   forgetChat,
   rememberChat,
@@ -108,6 +110,7 @@ export function useModelConversation({
       if (!values.length && !job) throw Error('这段对话在本机没有记录。');
       setHandle(id);
       setTurns(values);
+      setSteps([]);
       setToCollect(job ?? undefined);
       setUncertain(!!job);
       rememberChat(scope, id, values, job ?? undefined);
@@ -254,9 +257,19 @@ export function useModelConversation({
     const text = original?.text ?? suggestion ?? question.trim();
     if (!text || opening || status !== 'ready' || (!original && uncertain) || active.current)
       return;
+    const planOnly = !original && planning(text);
+    if (planOnly && !planGoal(text).trim()) throw Error('请写下想让助手规划的目标。');
+    if (planOnly && (refs.length || researchProvider))
+      throw Error('仅拟计划使用当前对话，请先移除引用或关闭专项研究。');
     let annotate = reviewTarget;
     let edit = editTarget;
-    if (!original && caseId !== '00000000-0000-0000-0000-000000000000' && !edit && !annotate) {
+    if (
+      !original &&
+      !planOnly &&
+      caseId !== '00000000-0000-0000-0000-000000000000' &&
+      !edit &&
+      !annotate
+    ) {
       const commenting =
         /(?:添加|加上|插入|挂上?|写入|打上|标上|逐段加|加)(?:[一二三四五六七八九十\d]*条)?(?:Word\s*)?批注|(?:在|给).{0,18}(?:原件|原文档|原文|文档).{0,8}批注|以.{0,5}批注形式.{0,8}(?:落盘|写入)/i.test(
           text,
@@ -336,9 +349,10 @@ export function useModelConversation({
           ...(localFiles.length ? { localFiles } : {}),
           ...(!original && annotate ? { annotateMaterial: annotate } : {}),
           ...(!original && edit ? { editMaterial: edit } : {}),
-          ...(caseAgent ? { caseAgent: true } : {}),
-          ...(allowRegister ? { workspaceRead: true } : {}),
-          wechat: canMessage ? wechatIntent(text) : undefined,
+          ...(planOnly ? { planOnly: true } : {}),
+          ...(!planOnly && caseAgent ? { caseAgent: true } : {}),
+          ...(!planOnly && allowRegister ? { workspaceRead: true } : {}),
+          wechat: !planOnly && canMessage ? wechatIntent(text) : undefined,
           ...(!original && researchProvider ? { researchProvider, researchFirst: true } : {}),
           provider: service.id,
           connection: service.profile,
@@ -364,6 +378,7 @@ export function useModelConversation({
             setHandle(event.text);
             keepReceipt();
           } else if (event.type === 'step') {
+            if (event.text.plan) receipt = { ...receipt, plan: event.text.plan };
             setSteps((prior) => [...prior, event.text]);
           } else {
             received += event.text;
@@ -387,7 +402,12 @@ export function useModelConversation({
       }
       if (r.state === 'waiting' && r.interaction && r.conversationId) {
         setSteps(r.steps ?? []);
-        receipt = { ...receipt, conversationId: r.conversationId, interaction: r.interaction };
+        receipt = {
+          ...receipt,
+          conversationId: r.conversationId,
+          interaction: r.interaction,
+          plan: r.steps?.filter((s) => s.plan).at(-1)?.plan ?? receipt.plan,
+        };
         setHandle(r.conversationId);
         keepReceipt();
         setUncertain(true);
@@ -527,6 +547,7 @@ export function useModelConversation({
       setError('此会话已是最新，可以继续提问。');
       return;
     }
+    setSteps([]);
     setToCollect(job);
     setUncertain(true);
     rememberChat(scope, handle, turns, job);
@@ -546,6 +567,7 @@ export function useModelConversation({
   }
   return {
     steps,
+    latestPlan: steps.filter((s) => s.plan).at(-1)?.plan ?? toCollect?.plan,
     activeModel,
     windowTokens,
     status,

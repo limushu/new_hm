@@ -69,6 +69,7 @@ impl ModelChat {
             local_files: vec![],
             skill: None,
             interactive: false,
+            plan_only: false,
             tool_owner: Some(owner.to_owned()),
             workspace_read: spec.workspace_read,
             wechat: super::WechatIntent::None,

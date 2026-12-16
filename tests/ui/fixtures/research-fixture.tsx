@@ -353,18 +353,21 @@ Object.assign(window, {
         const display = request.display as { question: string; refs: string[] };
         const work = Reflect.get(window, 'workProposal');
         const recall = Reflect.get(window, 'historyExcerpts');
-        const steps = recall
-          ? [
-              {
-                label: '搜索本案历史问答',
-                detail: '已同意提供 · 1 段',
-                source: null,
-                history: recall,
-              },
-            ]
-          : work
-            ? [{ label: '拟建', detail: '请核对', source: null, work }]
-            : undefined;
+        const plan = Reflect.get(window, 'workPlan');
+        const steps = plan
+          ? [{ label: '更新会话办理计划', detail: '检查计划', source: null, plan }]
+          : recall
+            ? [
+                {
+                  label: '搜索本案历史问答',
+                  detail: '已同意提供 · 1 段',
+                  source: null,
+                  history: recall,
+                },
+              ]
+            : work
+              ? [{ label: '拟建', detail: '请核对', source: null, work }]
+              : undefined;
         savedTurns.push({
           ...display,
           answer,

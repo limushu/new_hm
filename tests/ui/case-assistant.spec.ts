@@ -842,3 +842,77 @@ test('历史查原话和助手查看已选片段都不切换会话或丢失草�
   await expect(panel.getByText('预付款 5 万，尚待核实。')).toBeVisible();
   await expect(panel.getByRole('button', { name: '记为本案要点' })).toBeVisible();
 });
+
+test('仅拟计划由用户勾选下一步，保留草稿并按原会话继续', async ({ page }) => {
+  await page.goto('/tests/ui/fixtures/research.html');
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const chat = page.getByRole('region', { name: '智合普通对话' });
+  await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
+  const prompt = chat.getByLabel('普通对话问题');
+  await prompt.fill('整理买卖合同争议，添加批注并发到微信');
+  const selectPlan = async () => {
+    await chat.getByRole('button', { name: '引用本案信息' }).click();
+    await chat.getByRole('button', { name: '仅拟计划', exact: true }).click();
+    await expect(prompt).toHaveValue('/plan 整理买卖合同争议，添加批注并发到微信');
+  };
+  await selectPlan();
+  await chat.getByRole('button', { name: '退出仅拟计划' }).click();
+  await expect(prompt).toHaveValue('整理买卖合同争议，添加批注并发到微信');
+  await selectPlan();
+  await page.evaluate(() => {
+    Reflect.set(window, 'mainFixtureAnswer', '已拟好计划。');
+    Reflect.set(window, 'workPlan', {
+      proposed: true,
+      items: [
+        { text: '核对签收单上的日期和签字', state: 'pending' },
+        { text: '列出付款依据', state: 'pending' },
+        { text: '起草争议摘要', state: 'pending' },
+      ],
+    });
+  });
+  const send = chat.getByRole('button', { name: '发送给智合' });
+  await send.click();
+  const plan = chat.locator('.ca-plan');
+  await expect(plan).toContainText('尚未执行');
+  const calls = () =>
+    page.evaluate(() =>
+      Reflect.get(window, 'researchCalls')
+        .filter((r: { name: string }) => r.name === 'model_send')
+        .map((r: { args: unknown }) => r.args),
+    );
+  const requests = await calls();
+  expect(requests).toHaveLength(1);
+  expect(requests[0].planOnly).toBe(true);
+  for (const flag of ['wechat', 'editMaterial', 'annotateMaterial', 'workspaceRead', 'caseAgent'])
+    expect(requests[0][flag]).toBeUndefined();
+  const input = chat.getByLabel('继续追问');
+  await input.fill('先看第二批次');
+  await page.setViewportSize({ width: 405, height: 820 });
+  await expect
+    .poll(() => plan.evaluate((el) => el.scrollWidth - el.clientWidth))
+    .toBeLessThanOrEqual(1);
+  await plan.getByRole('checkbox', { name: /列出付款依据/ }).uncheck();
+  await plan.getByRole('button', { name: '填入输入框 · 2 项' }).click();
+  await expect(input).toHaveValue(
+    /^先看第二批次[\s\S]+1\. 核对签收单上的日期和签字\n2\. 起草争议摘要/,
+  );
+  await expect(input).not.toHaveValue(/列出付款依据|添加批注|微信/);
+  expect(await calls()).toHaveLength(1);
+  await page.evaluate(() =>
+    Reflect.set(window, 'workPlan', {
+      items: [
+        { text: '已核对签收单上的日期和签字', state: 'completed' },
+        { text: '起草争议摘要', state: 'blocked' },
+      ],
+    }),
+  );
+  await input.fill('仅核对日期和签字');
+  await send.click();
+  await expect(plan).toHaveCount(2);
+  const next = (await calls())[1];
+  expect(next.planOnly).toBeUndefined();
+  expect(next.conversationId).toEqual('fixture-main');
+  await plan.last().locator('summary').click();
+  await expect(plan.last()).toContainText('待补充');
+  await expect(plan.last().getByRole('checkbox')).toHaveCount(1);
+});

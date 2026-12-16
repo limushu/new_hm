@@ -113,6 +113,9 @@ export default function AgentSteps({
                 {step.source?.quote && <blockquote>{step.source.quote}</blockquote>}
               </>
             )}
+            {step.plan && (
+              <blockquote>{step.plan.items.map((item) => item.text).join(' → ')}</blockquote>
+            )}
             {step.history?.map((hit) => (
               <blockquote key={hit.reference}>
                 {openHistory ? (

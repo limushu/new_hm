@@ -176,6 +176,7 @@ async fn draft_is_inert_until_review_and_bound_to_this_exact_turn_across_restart
         let preview = app
             .context_budget(
                 context::ContextDraft {
+                    plan_only: false,
                     note_owner: Some("actor".into()),
                     note_query: String::new(),
                     local_files: vec![],

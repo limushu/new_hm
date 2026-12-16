@@ -59,17 +59,13 @@ impl Capability for Author {
             serde_json::from_value(input.clone()).map_err(|_| err("agent_skill_invalid"))?;
         draft.validate()?;
         Ok(Proposal::Draft(Box::new(Step {
-            history: Vec::new(),
-            work: None,
             label: self.title().into(),
             detail: format!(
                 "已拟好「{}」。请检查适用范围和步骤，确认后保存到技能库。",
                 draft.name
             ),
             skill: Some(draft),
-            message: None,
-            edit: None,
-            source: None,
+            ..Default::default()
         })))
     }
 }
@@ -298,8 +294,6 @@ impl Entry {
     }
     fn receipt(&self, available: &[&str]) -> Step {
         Step {
-            history: Vec::new(),
-            work: None,
             label: "加载技能".into(),
             detail: format!(
                 "{} · 第 {} 版 · {}{}",
@@ -308,10 +302,7 @@ impl Entry {
                 &self.digest[..12],
                 self.missing(available)
             ),
-            source: None,
-            skill: None,
-            edit: None,
-            message: None,
+            ..Default::default()
         }
     }
 }

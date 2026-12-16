@@ -350,6 +350,8 @@ pub(super) fn plan(mode: HistoryMode, past: &[Past], tools: &[Past], draft: Size
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContextDraft {
+    #[serde(default)]
+    pub plan_only: bool,
     #[serde(skip)]
     pub note_owner: Option<String>,
     #[serde(default)]
@@ -386,7 +388,20 @@ impl ModelChat {
             provider: draft.provider,
             connection: draft.connection,
         };
-        let mut bytes = draft.text_bytes.saturating_add(if draft.case_agent {
+        if draft.plan_only
+            && (draft.case_agent
+                || draft.workspace_read
+                || draft.wechat != super::WechatIntent::None
+                || draft.specialized
+                || draft.skill.is_some()
+                || !draft.local_files.is_empty()
+                || !draft.files.is_empty())
+        {
+            return Err(err("agent_plan_conflict"));
+        }
+        let mut bytes = draft.text_bytes.saturating_add(if draft.plan_only {
+            agent::progress::PREVIEW.len()
+        } else if draft.case_agent {
             agent::PROMPT_PREFIX.len()
         } else if draft.workspace_read || draft.wechat != super::WechatIntent::None {
             agent::TOOL_QUESTION.len()
@@ -410,7 +425,11 @@ impl ModelChat {
         if let Some(guide) = agent::wechat_guidance(draft.wechat) {
             bytes = bytes.saturating_add(guide.len() + 1);
         }
-        let discovery = match draft.note_owner.as_deref().filter(|_| !draft.specialized) {
+        let discovery = match draft
+            .note_owner
+            .as_deref()
+            .filter(|_| !draft.specialized && !draft.plan_only)
+        {
             Some(owner) => self.extensions.discover(
                 self.history()?,
                 owner,
@@ -445,7 +464,7 @@ impl ModelChat {
                 .notes_snapshot(owner, &scope, &draft.note_query)?;
         }
         let status = match (
-            draft.specialized,
+            draft.specialized || draft.plan_only,
             draft.note_owner.as_deref(),
             draft.conversation_id.as_deref(),
         ) {
@@ -453,6 +472,9 @@ impl ModelChat {
             _ => String::new(),
         };
         let instructions = (!draft.specialized).then(|| {
+            if draft.plan_only {
+                return Instructions::new(String::new(), String::new());
+            }
             agent::capabilities::Scope::new(draft.case_agent, draft.workspace_read, draft.wechat)
                 .directory(
                     &self.device_features,

@@ -64,11 +64,10 @@ function GuideReceipt({ guide }: Pick<ContextBudget, 'guide'>) {
       {guide.mode === 'omitted' && (
         <p className="ca-meter-over">空间不足，未带入工具目录。需要申请新操作时，请减少引用。</p>
       )}
-      {guide.statusOmitted && <p>空间不足，未带入近期操作状态。</p>}
+      {guide.statusOmitted && <p>空间不足，未带入办理计划或近期操作状态。</p>}
       {!!guide.statusBytes && (
         <p>
-          本会话近期操作状态 {number.format(guide.statusBytes)}{' '}
-          字节，仅含操作结果，未带入审核框正文。
+          办理计划和近期操作状态 {number.format(guide.statusBytes)} 字节，未带入审核框改写的正文。
         </p>
       )}
       {guide.transferOmitted && <p>空间不足，未带入切换模型前的问答摘录。</p>}
@@ -132,6 +131,7 @@ export function useContextBudget(
   wechat?: WechatIntent,
   specialized = false,
   noteRevision = 0,
+  planOnly = false,
 ) {
   const draft = useMemo(
     () => ({
@@ -139,6 +139,7 @@ export function useContextBudget(
       provider: service.id,
       connection: service.profile,
       conversationId,
+      ...(planOnly ? { planOnly: true } : {}),
       caseAgent,
       specialized,
       workspaceRead,
@@ -155,6 +156,7 @@ export function useContextBudget(
       caseId,
       service.id,
       service.profile,
+      planOnly,
       conversationId,
       caseAgent,
       specialized,

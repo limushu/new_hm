@@ -104,6 +104,7 @@ pub(in crate::model_chat) enum Proposal {
     Read { target: String },
     Draft(Box<Step>),
     Ask(super::clarification::QuestionSpec),
+    Progress(super::progress::WorkPlan),
 }
 /// Bound by the job, never by the model. Only available after inspection approval.
 pub(in crate::model_chat) struct InspectionScope {
@@ -149,6 +150,16 @@ impl Registry {
         case: &str,
         question: &str,
     ) -> DriverResult<Discovery> {
+        self.discover_for(history, owner, case, question, false)
+    }
+    pub(in crate::model_chat) fn discover_for(
+        &self,
+        history: &HistoryStore,
+        owner: &str,
+        case: &str,
+        question: &str,
+        plan_only: bool,
+    ) -> DriverResult<Discovery> {
         let query: String = question.trim().chars().take(256).collect();
         let ctx = Context {
             history,
@@ -159,6 +170,9 @@ impl Registry {
         };
         let mut result = Discovery::default();
         for (name, capability) in &self.0 {
+            if plan_only && capability.policy().effect != Effect::Progress {
+                continue;
+            }
             if let Some(mut offer) = capability.offer(&ctx)? {
                 offer.version = capability.policy().version;
                 result.0.insert(name.to_string(), offer);
@@ -201,6 +215,7 @@ impl Registry {
             (policy.effect, &plan),
             (Effect::Propose, Proposal::Draft(_))
                 | (Effect::Ask, Proposal::Ask(_))
+                | (Effect::Progress, Proposal::Progress(_))
                 | (
                     Effect::Read,
                     Proposal::Read { .. } | Proposal::Inspect { .. }

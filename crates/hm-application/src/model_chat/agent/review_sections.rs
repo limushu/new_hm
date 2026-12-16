@@ -110,14 +110,9 @@ impl Run {
         self.request = uuid::Uuid::new_v4().to_string();
         self.past.clear();
         let step = Step {
-            history: Vec::new(),
-            work: None,
-            skill: None,
-            message: None,
             label: "分段审阅原件".into(),
             detail: progress,
-            source: None,
-            edit: None,
+            ..Default::default()
         };
         self.steps.push(step.clone());
         Some(step)

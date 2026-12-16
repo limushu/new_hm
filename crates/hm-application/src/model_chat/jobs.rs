@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PendingTurn {
+    /// Computed from the last durable step only when returning a pending job.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<super::agent::progress::WorkPlan>,
     pub request_id: String,
     pub conversation_id: String,
     pub text: String,
@@ -48,6 +51,17 @@ pub(super) struct Job {
     pub scope: Scope,
     pub input: Question,
     pub checkpoint: String,
+}
+
+impl Job {
+    fn into_view(mut self) -> PendingTurn {
+        self.view.plan = self
+            .agent
+            .as_ref()
+            .and_then(|run| run.latest_plan())
+            .cloned();
+        self.view
+    }
 }
 
 impl ModelChat {
@@ -116,7 +130,7 @@ impl ModelChat {
             if job.tool_owner.as_deref().is_some_and(|v| v != owner) {
                 return Err(err("sync_account_changed"));
             }
-            return Ok(Some(job.view));
+            return Ok(Some(job.into_view()));
         }
         let driver = self.driver(provider)?;
         let access = driver.access().await?;
@@ -143,6 +157,7 @@ impl ModelChat {
             tool_owner: Some(owner.to_owned()),
             agent: None,
             view: PendingTurn {
+                plan: None,
                 request_id: request.clone(),
                 conversation_id: id.into(),
                 text: input.question.clone(),
@@ -155,7 +170,7 @@ impl ModelChat {
             checkpoint,
         };
         self.record_job(&thread, &job, true)?;
-        Ok(Some(job.view))
+        Ok(Some(job.into_view()))
     }
     pub(super) fn job(&self, scope: &Scope, session: Option<&str>) -> DriverResult<Option<Job>> {
         self.find_job(scope, session, None)
@@ -244,7 +259,7 @@ impl ModelChat {
                 return Err(err("sync_account_changed"));
             }
         }
-        Ok(Some(job.view))
+        Ok(Some(job.into_view()))
     }
 
     pub(super) fn record_job(&self, thread: &Thread, job: &Job, durable: bool) -> DriverResult<()> {
