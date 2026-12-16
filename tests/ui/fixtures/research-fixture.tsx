@@ -484,6 +484,7 @@ Object.assign(window, {
                 model: 'model-test',
                 version: 1,
                 capability: 'source.directory',
+                disclosure: preview ? 'names' : undefined,
                 operation: '检索本机目录',
                 target: '检索词「合同」',
                 purpose: '先在本机预览，勾选后才会交给模型。',

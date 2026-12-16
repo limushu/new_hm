@@ -1571,7 +1571,7 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "hm-app"
-version = "1.10.29"
+version = "1.10.30"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -1611,7 +1611,7 @@ dependencies = [
 
 [[package]]
 name = "hm-application"
-version = "1.10.29"
+version = "1.10.30"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -1631,7 +1631,7 @@ dependencies = [
 
 [[package]]
 name = "hm-core"
-version = "1.10.29"
+version = "1.10.30"
 dependencies = [
  "chrono",
  "quick-xml",
@@ -1650,7 +1650,7 @@ dependencies = [
 
 [[package]]
 name = "hm-runtime"
-version = "1.10.29"
+version = "1.10.30"
 dependencies = [
  "serde",
  "serde_json",
@@ -4415,7 +4415,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-hm-agenda"
-version = "1.10.29"
+version = "1.10.30"
 dependencies = [
  "hm-runtime",
  "serde",
@@ -4426,7 +4426,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-hm-cloudkit"
-version = "1.10.29"
+version = "1.10.30"
 dependencies = [
  "hm-runtime",
  "serde",
@@ -4439,7 +4439,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-hm-documents"
-version = "1.10.29"
+version = "1.10.30"
 dependencies = [
  "hm-runtime",
  "serde",
@@ -4451,7 +4451,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-hm-host"
-version = "1.10.29"
+version = "1.10.30"
 dependencies = [
  "hm-runtime",
  "serde",
@@ -4462,7 +4462,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-hm-identity"
-version = "1.10.29"
+version = "1.10.30"
 dependencies = [
  "hm-runtime",
  "serde",
@@ -4473,7 +4473,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-hm-recording"
-version = "1.10.29"
+version = "1.10.30"
 dependencies = [
  "hm-runtime",
  "serde",
@@ -4485,7 +4485,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-hm-speech"
-version = "1.10.29"
+version = "1.10.30"
 dependencies = [
  "hm-runtime",
  "serde",

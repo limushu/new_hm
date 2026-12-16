@@ -58,20 +58,26 @@ export default function TurnChoice({
     const { operation, target, provider, model, rememberMinutes, purpose, preview, summary } =
       choice.permission;
     const staged = !!preview?.length;
+    const names = choice.permission.disclosure === 'names';
+    const subject = names ? '名称' : choice.permission.disclosure === 'excerpts' ? '摘录' : '资料';
     return (
       <section className="ca-turn-choice" aria-labelledby={groupId} aria-busy={submitting}>
         <header className="ca-choice-heading ca-choice-content ca-permission">
           <div className="ca-choice-title">
             <ShieldCheck size={17} />
             <h3 ref={title} id={groupId} tabIndex={-1}>
-              {staged ? '选择提供给模型的资料' : operation}
+              {staged ? '选择要发送的' + subject : operation}
             </h3>
           </div>
           <span>{staged ? operation + ' · ' + target : target}</span>
           {staged ? (
             <>
               <small>
-                {summary}。仅勾选内容会交给当前模型（{provider}）{model ? ' · ' + model : ''}。
+                {summary}。{names && '读取正文时会再次询问。'}
+              </small>
+              <small>
+                仅将勾选的{names ? '名称和引用编号' : subject}发送给 {provider}
+                {model ? ' · ' + model : ''}。
               </small>
               <div className="ca-read-preview">
                 {preview.map((text, i) => (
@@ -146,7 +152,7 @@ export default function TurnChoice({
                 }
               >
                 {staged
-                  ? `提供选中项${selected.length ? ' · ' + selected.length : ''}`
+                  ? `发送${selected.length ? ' ' + selected.length + ' 项' : '所选'}${subject}`
                   : purpose
                     ? '允许并预览'
                     : remember && rememberMinutes

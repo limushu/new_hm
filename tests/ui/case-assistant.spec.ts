@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { mkdirSync, readFileSync } from 'node:fs';
-const shots = 'docs/design/current';
+import { readFileSync } from 'node:fs';
 test('用量环区分本轮文字与模型回执，中文草稿和窄屏可核对', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
@@ -373,7 +372,7 @@ test('先预览引用和动作，案件待办及记录只在确认后写入', as
   await page.getByRole('button', { name: '案件助手', exact: true }).click();
   await expect(chat.locator('.ca-answer')).toContainText('核对签收单原件');
 });
-test('助手在桌面、手机和深浅主题保持输入框可见', async ({ page }) => {
+test('助手在桌面、手机和深浅主题保持输入框可见', async ({ page }, testInfo) => {
   await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: '案件助手', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '案件助手' }),
@@ -418,9 +417,8 @@ test('助手在桌面、手机和深浅主题保持输入框可见', async ({ pa
         const el = document.querySelector('.ca-case-name');
         if (el) el.textContent = '示例 · 借款合同纠纷';
       });
-      mkdirSync(shots, { recursive: true });
       await dialog.screenshot({
-        path: shots + '/case-assistant-' + (w === 390 ? 'mobile' : 'desktop') + '.png',
+        path: testInfo.outputPath('case-assistant-' + (w === 390 ? 'mobile' : 'desktop') + '.png'),
       });
     }
   }

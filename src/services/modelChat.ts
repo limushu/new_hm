@@ -103,6 +103,7 @@ export type Interaction = {
   permission?: {
     purpose?: string;
     preview?: string[];
+    disclosure?: 'names' | 'excerpts';
     summary?: string;
     model?: string;
     rememberMinutes?: number;

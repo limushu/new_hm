@@ -89,6 +89,8 @@ pub(in crate::model_chat) struct Candidate {
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub(in crate::model_chat) struct Inspection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disclosure: Option<super::super::Disclosure>,
     pub summary: String,
     pub rows: Vec<Candidate>,
 }

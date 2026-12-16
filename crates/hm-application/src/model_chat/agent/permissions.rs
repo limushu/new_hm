@@ -112,6 +112,7 @@ impl Request {
 
     fn stage(mut self, preview: Inspection) -> Self {
         self.id = Uuid::new_v4().to_string();
+        self.view.disclosure = preview.disclosure;
         self.view.preview = preview.rows.iter().map(|row| row.text.clone()).collect();
         self.view.summary = Some(preview.summary.clone());
         self.inspection = Some(preview);
@@ -265,6 +266,7 @@ impl Run {
             view: PermissionView {
                 purpose,
                 preview: vec![],
+                disclosure: None,
                 summary: None,
                 remember_minutes: (registry::repeatable(tool)
                     && !access.external_context

@@ -3,7 +3,7 @@
 use super::{
     actions::{Effect, Policy},
     agent::extensions::{Candidate, Capability, Context, Inspection, Offer, Proposal},
-    err, ModelChat,
+    err, Disclosure, ModelChat,
 };
 use hm_runtime::platform::DriverResult;
 use serde::{Deserialize, Serialize};
@@ -186,6 +186,7 @@ impl Source {
     fn search(&self, query: &str) -> DriverResult<Inspection> {
         let Some(result) = self.0.search(query)? else {
             return Ok(Inspection {
+                disclosure: None,
                 summary: "已取消选取，未读取资料。".into(),
                 rows: vec![],
             });
@@ -240,7 +241,11 @@ impl Source {
         if skipped > 0 {
             summary.push_str(&format!("，跳过 {skipped} 项"));
         }
-        Ok(Inspection { summary, rows })
+        Ok(Inspection {
+            disclosure: Some(Disclosure::Names),
+            summary,
+            rows,
+        })
     }
     fn excerpt(&self, row: Reference, offset: usize) -> DriverResult<Inspection> {
         let text = self.0.read(&row.locator, &row.version)?;
@@ -249,6 +254,7 @@ impl Source {
         let excerpt: String = it.by_ref().take(EXCERPT_CHARS).collect();
         if excerpt.trim().is_empty() {
             return Ok(Inspection {
+                disclosure: None,
                 summary: "该位置没有可读正文。".into(),
                 rows: vec![],
             });
@@ -268,6 +274,7 @@ impl Source {
             end
         );
         Ok(Inspection {
+            disclosure: Some(Disclosure::Excerpts),
             summary: format!("第 {}–{} 字 · {coverage}", offset + 1, end),
             rows: vec![Candidate {
                 evidence: Some(super::agent::Source {

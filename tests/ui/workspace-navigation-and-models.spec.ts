@@ -702,7 +702,9 @@ test('新来源先授权检索再预览多选，问题和未选名称不混入�
   await expect(panel.locator('input')).toHaveCount(0);
   await panel.getByRole('button', { name: '允许并预览' }).click();
   await expect(panel).toContainText('列出 3 项，未读取正文');
-  const submit = panel.getByRole('button', { name: /提供选中项/ });
+  await expect(panel).toContainText('读取正文时会再次询问');
+  await expect(panel).toContainText('仅将勾选的名称和引用编号发送给 DeepSeek');
+  const submit = panel.getByRole('button', { name: /发送.*名称/ });
   await expect(submit).toBeDisabled();
   await panel.getByRole('checkbox', { name: '提供第 3 项' }).check();
   await panel.getByRole('checkbox', { name: '提供第 1 项' }).check();
@@ -928,6 +930,7 @@ test('需求地图分别展示本轮办案验收、已发布版本和候选需�
     expect(active.has(id)).toBe(true);
   expect(backlog.has('SKILL-02')).toBe(true);
   expect([...active].filter((id) => backlog.has(id))).toEqual([]);
+  await expect(guide.getByRole('heading', { name: 'Windows 1.10.30' })).toBeVisible();
   await expect(guide.getByRole('heading', { name: 'Windows 1.10.29' })).toBeVisible();
 });
 
