@@ -1219,11 +1219,22 @@ try {
   assert.equal(runs[0].session, automation.session);
   assert.equal(prompts.length, previousCount);
   const decisions = await invoke('model_history_open', { id: thread.id });
-  assert.equal(decisions.at(-4).receipts.task, '已添加到本案待办');
-  assert.equal(decisions.at(-3).receipts.record, '已拒绝，未保存');
-  assert.equal(decisions.at(-2).receipts.event, '已添加到本案日程');
-  assert.equal(decisions.at(-1).question, '验收本地澄清');
-  assert.ok(decisions.at(-1).steps.some((s) => s.detail.includes('付款、签收、仅限验收批次')));
+  const byQuestion = (question) => {
+    const matches = decisions.filter((turn) => turn.question === question);
+    assert.equal(matches.length, 1, question);
+    return matches[0];
+  };
+  assert.equal(byQuestion('验收拟建本案待办').receipts.task, '已添加到本案待办');
+  assert.equal(byQuestion('验收新增本案工作记录').receipts.record, '已拒绝，未保存');
+  assert.equal(byQuestion('验收安排核对日程').receipts.event, '已添加到本案日程');
+  assert.ok(
+    byQuestion('验收本地澄清').steps.some((s) => s.detail.includes('付款、签收、仅限验收批次')),
+  );
+  const recall = byQuestion('验收查对话中的范围').steps.flatMap((s) => s.history ?? []);
+  assert.equal(recall.length, 1);
+  assert.equal(recall[0].quote, '已明确核对范围');
+  assert.equal(recall[0].session, thread.id);
+  assert.equal(decisions[recall[0].turn].question, '验收本地澄清');
   const restored = (await invoke('model_history_list')).find((s) => s.id === thread.id);
   assert.equal(
     (
