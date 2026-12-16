@@ -251,6 +251,9 @@ impl Run {
             }
             let target = match tool {
                 Tool::Read { material, offset }
+                | Tool::Page {
+                    material, offset, ..
+                }
                 | Tool::Find {
                     material, offset, ..
                 } => {
@@ -262,7 +265,16 @@ impl Run {
                     else {
                         return Ok(Plan::Existing);
                     };
-                    if let Tool::Find { query, .. } = tool {
+                    if let Tool::Page { page, .. } = tool {
+                        if *page == 0 || !item.name.to_ascii_lowercase().ends_with(".pdf") {
+                            return Ok(Plan::Existing);
+                        }
+                        format!(
+                            "本案《{}》第 {page} 页 · 从页内第 {} 字起，最多 2400 字，仅文字层",
+                            item.name,
+                            offset.saturating_add(1)
+                        )
+                    } else if let Tool::Find { query, .. } = tool {
                         if !super::tools::valid_query(query) {
                             return Ok(Plan::Existing);
                         }

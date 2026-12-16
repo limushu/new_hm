@@ -24,7 +24,7 @@ pub fn read(store: &Store, case_id: &str, id: &str) -> DriverResult<MaterialExce
             pin: None,
         },
     )?;
-    let mut chars = body.trim().chars();
+    let mut chars = body.body().trim().chars();
     let text: String = (&mut chars).take(3000).collect();
     if text.is_empty() {
         return Err(super::err("research_attachment_empty"));

@@ -2,7 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Minus, Plus, FileText, Maximize2 } from 'lucide-react';
 import { materialSource } from '../../platform/documents';
 import type { PDFDocumentProxy, PDFDocumentLoadingTask } from 'pdfjs-dist';
-import { createPdfLoadingTask } from '../../services/pdfDocument';
+import {
+  createPdfLoadingTask,
+  verifyPdfLocation,
+  type PdfLocation,
+} from '../../services/pdfDocument';
 import { readCaseMaterialExcerpt } from '../../services/caseMaterialExcerpt';
 import { errorMessage } from '../../services/errors';
 import { command } from '../../services/repository';
@@ -15,10 +19,12 @@ import './material-content.css';
 
 export default function MaterialContent({
   item,
+  location,
   save,
   onExpand,
 }: {
   item: Material;
+  location?: PdfLocation;
   save?: SaveAction;
   onExpand?: () => void;
 }) {
@@ -83,6 +89,11 @@ export default function MaterialContent({
             await loading.destroy();
             return;
           }
+          if (location) {
+            await verifyPdfLocation(document, location);
+            if (canceled) return;
+            setPage(location.page);
+          }
           setPdf(document);
         }
       })
@@ -93,7 +104,7 @@ export default function MaterialContent({
       canceled = true;
       void loading?.destroy();
     };
-  }, [item.caseId, item.id, extension]);
+  }, [item.caseId, item.id, extension, location]);
   useEffect(() => {
     if (!pdf || !canvas.current) return;
     let canceled = false;

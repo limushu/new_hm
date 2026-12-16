@@ -285,6 +285,7 @@ impl Source {
             rows: vec![Candidate {
                 history: None,
                 evidence: Some(super::agent::Source {
+                    page: None,
                     id: row.reference,
                     origin: Some(self.0.description().id.into()),
                     name: row.title,

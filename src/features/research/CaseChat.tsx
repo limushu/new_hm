@@ -1,3 +1,4 @@
+import type { PdfLocation } from '../../services/pdfDocument';
 import {
   Fragment,
   lazy,
@@ -83,6 +84,7 @@ import type { OpenWord } from '../materials/WordWorkspace';
 import DocumentSplit from '../materials/DocumentSplit';
 import AssistantGuide from './AssistantGuide';
 import { productHint } from './caseCapabilities';
+const MaterialPreview = lazy(() => import('../materials/Preview'));
 const ObjectInspector = lazy(() => import('../cases/ObjectInspector'));
 const WordWorkspace = lazy(() => import('../materials/WordWorkspace'));
 import AssistantAnswer from './AssistantAnswer';
@@ -628,9 +630,15 @@ export default function CaseChat({
     </button>
   );
   const [snapshot, setSnapshot] = useState('');
-  function openMaterial(id: string) {
+  const [evidence, setEvidence] = useState<{ id: string; location: PdfLocation; caseId: string }>();
+  const selectedPdf =
+    evidence?.caseId === caseId
+      ? files.find((f) => f.id === evidence.id && /\.pdf$/i.test(f.name))
+      : undefined;
+  function openMaterial(id: string, location?: PdfLocation) {
     const file = files.find((f) => f.id === id);
-    if (file && /\.docx$/i.test(file.name))
+    if (file && location && /\.pdf$/i.test(file.name)) setEvidence({ id, location, caseId });
+    else if (file && /\.docx$/i.test(file.name))
       setWord({ name: file.name, source: { kind: 'caseMaterial', caseId, id } });
     else navigation?.openCase?.(caseId, 'materials', id);
   }
@@ -646,6 +654,15 @@ export default function CaseChat({
       }
       aria-label={service.label + '普通对话'}
     >
+      {selectedPdf && evidence && (
+        <Suspense fallback={null}>
+          <MaterialPreview
+            item={selectedPdf}
+            location={evidence.location}
+            onClose={() => setEvidence(undefined)}
+          />
+        </Suspense>
+      )}
       {work && inspected && (
         <Suspense fallback={null}>
           <ObjectInspector

@@ -9,6 +9,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 serde = { version = "1", features = ["derive"] }
 hm-core = { path = "../hm-core" }
 hm-runtime = { path = "../hm-runtime" }
+lopdf = { version = "0.48.0", default-features = false }
 serde_json = "1"
 serde-saphyr = { version = "3.1.0", default-features = false, features = ["deserialize"] }
 rusqlite = "0.38"

@@ -55,6 +55,13 @@ static CATALOG: LazyLock<Vec<Definition>> = LazyLock::new(|| {
             description: "阅读本轮目录返回的材料编号，offset 是 Unicode 字符偏移。",
         },
         Definition {
+            title: "按页阅读 PDF 文字层",
+            policy: Policy::v1("case.page", Effect::Read),
+            example: Tool::Page { material: "M1".into(), page: 1, offset: 0 },
+            grant: CaseRead,
+            description: "读取 PDF 物理页，页码从 1 开始，offset 按本页字符计。未识别部分须回原页核对。",
+        },
+        Definition {
             title: "检索材料正文",
             policy: Policy::v1("case.find", Effect::Read),
             example: Tool::Find { material: "M1".into(), query: "交付".into(), offset:0 },
@@ -273,12 +280,15 @@ pub(in crate::model_chat) static REFERENCE_GUIDE: LazyLock<String> = LazyLock::n
         .iter()
         .filter(|entry| {
             entry.policy.model_callable()
-                && matches!(entry.example, Tool::Read { .. } | Tool::Find { .. })
+                && matches!(
+                    entry.example,
+                    Tool::Read { .. } | Tool::Find { .. } | Tool::Page { .. }
+                )
         })
         .map(|entry| serde_json::to_string(&entry.example).expect("tool schema"))
         .collect::<Vec<_>>()
         .join("\n");
-    format!("需要正文时只输出一个 JSON 请求，由案笺核验授权。offset 从 0 按字符计。\n{examples}\n")
+    format!("需要正文时只输出一个 JSON 请求，由案笺核验授权。offset 从 0 按字符计，page 为 PDF 文件页码，从 1 开始，指定页时 offset 为页内偏移。\n{examples}\n")
 });
 
 pub(in crate::model_chat) static REGISTER_GUIDE: LazyLock<String> =
