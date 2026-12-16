@@ -25,6 +25,22 @@ impl SessionAccess<'_> {
         self.chat.history()?.turns(self.id)
     }
 
+    pub fn locate_source(
+        &self,
+        store: &Store,
+        case: &str,
+        turn: usize,
+        step: usize,
+    ) -> DriverResult<super::attachments::Location> {
+        let source = self
+            .chat
+            .history()?
+            .case_step(case, self.id, turn, step)?
+            .source
+            .ok_or_else(|| super::err("model_thread_changed"))?;
+        super::attachments::locate(store, case, &source)
+    }
+
     pub fn receipt(&self, turn: usize, kind: &str) -> DriverResult<()> {
         self.chat.history()?.receipt(self.id, turn, kind)
     }

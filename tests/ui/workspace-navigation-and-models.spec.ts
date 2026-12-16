@@ -932,6 +932,23 @@ test('大文件从侧栏和 @ 引用均留在本机按需查阅，发消息不�
   ]);
   expect(send.input.files).toEqual([]);
   expect(JSON.stringify(send)).not.toContain('虚构材料摘录');
+  await chat.getByLabel('继续追问').fill('接下来补充什么？');
+  await chat.locator('.ca-agent-steps summary').click();
+  const source = chat.getByRole('button', { name: /验收条件.docx · 第/ });
+  await source.click();
+  const excerpt = chat.getByRole('region', { name: '核对原文' });
+  await expect(excerpt).toContainText('正文第 121 行 · 第 12561 字');
+  await expect(excerpt.locator('mark')).toHaveText('验收须签字。');
+  await expect(excerpt).toContainText('款项另行结算。');
+  await source.click();
+  await page.evaluate(() => {
+    Reflect.set(window, 'sourceChanged', true);
+  });
+  await source.click();
+  await expect(chat.getByRole('alert')).toContainText('案件材料已更改');
+  await expect(excerpt).toHaveCount(0);
+  await expect(chat.locator('blockquote')).toHaveText('验收须签字。');
+  await expect(chat.getByLabel('继续追问')).toHaveValue('接下来补充什么？');
 });
 
 test('侧栏可引用、改名、取消删除及确认回收，当前草稿保持一致', async ({ page }) => {

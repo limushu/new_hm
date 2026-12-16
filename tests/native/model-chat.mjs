@@ -639,6 +639,11 @@ try {
     .getByRole('button', { name: /本机摘录.md/ })
     .last()
     .click();
+  const located = trail.getByRole('region', { name: '核对原文' });
+  await expect(located).toContainText('已核对原件版本');
+  await expect(located).toContainText('第 2401 字');
+  await expect(located.locator('mark')).toHaveText(latest.steps[2].source.quote);
+  await located.getByRole('button', { name: '打开材料' }).click();
   const caseDetails = page.getByRole('region', { name: '案件详情', exact: true });
   await expect(caseDetails.locator('.material-row.is-focused')).toContainText('本机摘录.md');
   await caseDetails.getByRole('tab', { name: '案件助手', exact: true }).click();

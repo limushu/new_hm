@@ -978,7 +978,15 @@ export default function CaseChat({
                       <div className="ca-answer-bubble">
                         <AssistantAnswer text={t.answer} />
                       </div>
-                      <AgentSteps steps={t.steps} openMaterial={work ? openMaterial : undefined} />
+                      <AgentSteps
+                        steps={t.steps}
+                        openMaterial={work ? openMaterial : undefined}
+                        address={
+                          work && chat.handle && storedTurn(t)
+                            ? { caseId, session: chat.handle, turn: turnNumber(i) }
+                            : undefined
+                        }
+                      />
                       {t.steps?.map(
                         (step, idx) =>
                           step.skill && (

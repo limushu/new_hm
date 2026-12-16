@@ -237,6 +237,25 @@ Object.assign(window, {
         ['model_prepare_reference', 'model_material_excerpt', 'model_original_file'].includes(name)
       )
         calls.push({ name, args });
+      if (name === 'model_locate_source') {
+        if (
+          args.caseId !== 'case-fixture' ||
+          args.id !== 'fixture-api' ||
+          args.turn !== 0 ||
+          args.step !== 0
+        )
+          throw { code: 'model_thread_changed' };
+        if (Reflect.get(window, 'sourceChanged')) throw { code: 'research_attachment_changed' };
+        return {
+          file: { id: 'file-a', name: '验收条件.docx', digest: 'a'.repeat(64) },
+          textOnly: false,
+          line: 121,
+          offset: 12560,
+          before: '交接记录。',
+          quote: '验收须签字。',
+          after: '款项另行结算。',
+        };
+      }
       if (name === 'model_prepare_reference') {
         if (args.caseId !== 'case-fixture' || args.id !== 'file-a') throw Error('材料不在本案');
         if (Reflect.get(window, 'longMaterial'))
@@ -573,7 +592,27 @@ Object.assign(window, {
           return { state: 'stopped', answer: '第一段。' };
         }
         channel.onmessage({ type: 'delta', text: '第二段。' });
-        return { state: 'complete', answer: '第一段。第二段。', conversationId: 'fixture-api' };
+        const steps = Reflect.get(window, 'longMaterial')
+          ? [
+              {
+                label: '检索材料正文',
+                detail: '验收条件.docx · 第 12201–13400 字',
+                source: {
+                  id: 'file-a',
+                  name: '验收条件.docx',
+                  version: 'a'.repeat(64),
+                  quote: '验收须签字。',
+                  offset: 12560,
+                },
+              },
+            ]
+          : [];
+        return {
+          state: 'complete',
+          answer: '第一段。第二段。',
+          conversationId: 'fixture-api',
+          steps,
+        };
       }
       if (name === 'research_model_status')
         return args.provider === 'deepseek' ? 'synthetic-chat' : null;

@@ -213,6 +213,7 @@ export const operationMessages: Record<string, string> = {
     '无法提取这份旧版 Word 的正文。请确认是 Word 97–2003 格式或另存为 DOCX。',
   word_review_legacy_large: '旧版 Word 的容器或正文结构过大，请先转换为 DOCX。',
   word_review_encrypted: '这份 Word 已加密。请先提供可读取的副本。',
+  agent_source_unverifiable: '这条旧记录缺少版本或位置，只能查看当时摘录。',
   agent_source_budget: '超过本机正文解析上限，原件仍保留在案卷中。',
   word_review_xml_large: '这份 Word 解压后的正文结构超过 32 MiB，请按章节拆分。',
   word_review_text_large: '这份 Word 提取后的正文超过 2 MiB，请按章节审阅。',

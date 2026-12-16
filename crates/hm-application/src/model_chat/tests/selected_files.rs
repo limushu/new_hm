@@ -83,6 +83,27 @@ async fn pinned_material_is_read_only_after_approval_and_stays_bound_across_rest
                 assert_eq!(source.version, file.digest);
                 assert_eq!(source.id, id);
                 assert!(source.offset > 36000);
+                let session = reply.conversation_id.as_deref().unwrap();
+                assert!(restart.session("other", session).is_err());
+                let access = restart.session("actor", session).unwrap();
+                let mut store = reader.lock().unwrap();
+                let found = access.locate_source(&store, CASE, 0, 0).unwrap();
+                assert_eq!(found.quote, "末尾验收第六条款");
+                assert_eq!(found.before.chars().count(), 360);
+                assert_eq!(found.offset, source.offset);
+                assert!(!found.text_only);
+                assert!(access.locate_source(&store, CASE, 1, 0).is_err());
+                assert!(access.locate_source(&store, CASE, 0, 1).is_err());
+                assert!(access
+                    .locate_source(&store, &Uuid::new_v4().to_string(), 0, 0)
+                    .is_err());
+                store.trash_item("material", &id).unwrap();
+                assert!(access.locate_source(&store, CASE, 0, 0).is_err());
+                store.restore_item("material", &id).unwrap();
+                assert!(access.locate_source(&store, CASE, 0, 0).is_ok());
+                std::fs::write(&path, contents.replace("开头", "改动")).unwrap();
+                assert!(access.locate_source(&store, CASE, 0, 0).is_err());
+                std::fs::write(&path, &contents).unwrap();
             } else {
                 assert!(reply.steps.iter().all(|s| s.source.is_none()));
             }
@@ -127,4 +148,88 @@ fn large_text_is_not_a_model_upload_or_a_head_excerpt() {
     .unwrap();
     assert!(result.text.contains("最后一行"));
     assert!(result.text.len() < 2000);
+}
+
+#[test]
+fn old_receipts_require_both_body_hash_and_exact_position() {
+    use sha2::{Digest, Sha256};
+    let dir = tempfile::tempdir().unwrap();
+    let head = "同一句\r\n🙂\r末尾";
+    let text = format!("{head}同一句\n");
+    let (store, id) = sample(dir.path(), "说明.txt", text.as_bytes());
+    let mut source = agent::Source {
+        origin: None,
+        id,
+        name: "说明.txt".into(),
+        offset: head.chars().count(),
+        quote: "同一句".into(),
+        version: format!("{:x}", Sha256::digest(text.as_bytes()))[..12].into(),
+    };
+    let locate = |s: &agent::Source| super::super::attachments::locate(&store, CASE, s);
+    let found = locate(&source).unwrap();
+    assert!(found.text_only);
+    assert_eq!(found.line, 3);
+    assert_eq!(found.before, head);
+    assert_eq!(found.after, "\n");
+    source.offset -= 1;
+    assert!(locate(&source).is_err());
+    source.offset += 1;
+    source.origin = Some("external".into());
+    assert!(locate(&source).is_err());
+    source.origin = None;
+    source.version.clear();
+    assert!(locate(&source).is_err());
+}
+
+#[test]
+fn oversized_word_with_media_keeps_the_original_and_finds_the_last_paragraph() {
+    use sha2::{Digest, Sha256};
+    use std::io::{Cursor, Write};
+    use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
+    let dir = tempfile::tempdir().unwrap();
+    let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    archive.start_file("[Content_Types].xml", stored).unwrap();
+    archive.write_all(br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="bin" ContentType="application/octet-stream"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#).unwrap();
+    archive
+        .start_file("word/media/embedded.bin", stored)
+        .unwrap();
+    for _ in 0..17 {
+        archive.write_all(&vec![0u8; 1024 * 1024]).unwrap();
+    }
+    archive.start_file("word/document.xml", stored).unwrap();
+    let intro = "摘要🙂".repeat(3000);
+    write!(archive, r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>{intro}</w:t></w:r></w:p><w:p><w:r><w:t>末页签章</w:t></w:r></w:p></w:body></w:document>"#).unwrap();
+    let original = archive.finish().unwrap().into_inner();
+    let (store, id) = sample(dir.path(), "案卷.docx", &original);
+    let app = ModelChat::new([
+        Arc::new(Fake::new("policy-test", HistoryMode::Messages)) as Arc<dyn ModelDriver>
+    ]);
+    let Reference::Local { file, characters } = app
+        .prepare_reference(&store, CASE, &id, "policy-test")
+        .unwrap()
+    else {
+        panic!("expected reference")
+    };
+    assert_eq!(file.digest, format!("{:x}", Sha256::digest(&original)));
+    assert_eq!(file.size, original.len());
+    assert!(characters >= intro.chars().count() + 4);
+    let reader = WorkspaceCell::new(store, || {});
+    let hit = agent::CaseReader::observe(
+        &reader,
+        CASE,
+        &agent::Tool::Find {
+            material: "M1".into(),
+            query: "末页签章".into(),
+            offset: 0,
+        },
+        &[agent::Material {
+            id,
+            name: file.name.clone(),
+            pin: Some(file),
+        }],
+    )
+    .unwrap();
+    assert!(hit.text.contains("末页签章"));
+    assert!(hit.text.len() < 2000);
 }

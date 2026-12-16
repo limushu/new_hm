@@ -116,6 +116,76 @@ pub(super) fn read(
     Ok((before, body))
 }
 
+/// All offsets count Unicode scalar values and use the same extracted body as read/find.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Location {
+    pub file: FileRef,
+    pub text_only: bool,
+    pub line: usize,
+    pub offset: usize,
+    pub before: String,
+    pub quote: String,
+    pub after: String,
+}
+
+pub(super) fn locate(
+    store: &Store,
+    case: &str,
+    source: &super::agent::Source,
+) -> DriverResult<Location> {
+    if source.origin.is_some()
+        || source.quote.is_empty()
+        || !matches!(source.version.len(), 12 | 64)
+    {
+        return Err(err("agent_source_unverifiable"));
+    }
+    let (file, text) = read(
+        store,
+        case,
+        &Material {
+            id: source.id.clone(),
+            name: source.name.clone(),
+            pin: None,
+        },
+    )?;
+    // Up to 1.10.30 receipts identified only the extracted text. Never
+    // promote a matching old excerpt to a verified binary document version.
+    let text_only = source.version.len() == 12;
+    let version = if text_only {
+        format!("{:x}", Sha256::digest(text.as_bytes()))[..12].to_owned()
+    } else {
+        file.digest.clone()
+    };
+    let changed = || err("research_attachment_changed");
+    if version != source.version {
+        return Err(changed());
+    }
+    let at = text
+        .char_indices()
+        .nth(source.offset)
+        .map(|(i, _)| i)
+        .ok_or_else(changed)?;
+    let tail = text[at..].strip_prefix(&source.quote).ok_or_else(changed)?;
+    let head = &text[..at];
+    let line = 1
+        + head.bytes().filter(|&b| b == b'\n').count()
+        + head
+            .match_indices('\r')
+            .filter(|(i, _)| head.as_bytes().get(i + 1) != Some(&b'\n'))
+            .count();
+    let start = head.char_indices().rev().nth(359).map_or(0, |(i, _)| i);
+    Ok(Location {
+        file,
+        text_only,
+        line,
+        offset: source.offset,
+        before: head[start..].into(),
+        quote: source.quote.clone(),
+        after: tail.chars().take(360).collect(),
+    })
+}
+
 pub(super) fn pdf(file: &mut File) -> DriverResult<()> {
     let mut header = [0; 5];
     file.seek(SeekFrom::Start(0))

@@ -357,6 +357,7 @@ pub fn run() {
             subsystems::model_chat::model_recover_next,
             subsystems::model_chat::case_assistant_tool,
             subsystems::model_chat::model_history_open,
+            subsystems::model_chat::model_locate_source,
             subsystems::model_chat::model_history_receipt,
             subsystems::model_chat::archive_chat_document,
             subsystems::model_chat::apply_chat_word_edit,

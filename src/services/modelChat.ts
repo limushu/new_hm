@@ -303,7 +303,19 @@ export type ToolInfo = {
   available: boolean;
   requestable?: boolean;
 };
+export type PassageAddress = TurnAddress & { caseId: string; step: number };
+export type Passage = {
+  file: FileRef;
+  textOnly: boolean;
+  line: number;
+  offset: number;
+  before: string;
+  quote: string;
+  after: string;
+};
 export const modelChat = {
+  locate: ({ session, ...address }: PassageAddress) =>
+    nativeInvoke<Passage>('model_locate_source', { id: session, ...address }),
   permissions: (request: ReadPermissions) =>
     nativeInvoke<ReadLease[]>('assistant_read_permissions', { request }),
   skills: (caseId: string, request: SkillRequest) =>

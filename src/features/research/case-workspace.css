@@ -139,6 +139,40 @@
   color: var(--accent-text);
   text-align: left;
 }
+.ca-agent-steps li button span {
+  overflow-wrap: anywhere;
+}
+.ca-agent-steps li button svg {
+  flex-shrink: 0;
+}
+.ca-agent-steps li button[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+.ca-passage {
+  margin: 6px 0 10px;
+  padding: 10px 14px 6px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+}
+.ca-passage p {
+  color: var(--text);
+  white-space: pre-wrap;
+  font-size: var(--text-sm);
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+  margin-block: 6px;
+}
+.ca-passage mark {
+  background: color-mix(in srgb, var(--accent-text) 14%, transparent);
+  color: inherit;
+  text-decoration: underline var(--accent-text);
+  text-underline-offset: 3px;
+}
+.ca-passage-error {
+  margin-block: 5px;
+  color: var(--text);
+}
 .ca-agent-steps blockquote {
   margin: 5px 0;
   padding-left: 10px;

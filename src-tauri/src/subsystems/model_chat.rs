@@ -95,6 +95,22 @@ pub fn model_pending_turn(
         || super::sync::workspace_owner(window.app_handle()),
     )
 }
+#[tauri::command(async)]
+pub fn model_locate_source(
+    window: WebviewWindow,
+    case_id: String,
+    id: String,
+    turn: usize,
+    step: usize,
+) -> DriverResult<attachments::Location> {
+    local(&window)?;
+    let model = window.state::<ModelChat>();
+    let app = window.state::<crate::AppState>();
+    let session = model.session(&super::sync::workspace_owner(window.app_handle())?, &id)?;
+    let store = app.0.lock()?;
+    session.locate_source(&store, &case_id, turn, step)
+}
+
 #[tauri::command]
 pub async fn model_recover_next(
     window: WebviewWindow,

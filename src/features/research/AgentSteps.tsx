@@ -1,11 +1,87 @@
-import { FileText, ArrowUpRight } from 'lucide-react';
-import type { AgentStep } from '../../services/modelChat';
+import { useState } from 'react';
+import { FileText, ArrowUpRight, ChevronDown } from 'lucide-react';
+import {
+  modelChat,
+  type AgentStep,
+  type Passage,
+  type PassageAddress,
+} from '../../services/modelChat';
+import { errorMessage } from '../../services/errors';
+
+function PassageLink({
+  address,
+  step,
+  openMaterial,
+}: {
+  address: PassageAddress;
+  step: AgentStep;
+  openMaterial: (id: string) => void;
+}) {
+  const [reading, setReading] = useState(false);
+  const [current, setCurrent] = useState<Passage>();
+  const [error, setError] = useState('');
+  const open = !!current || !!error;
+  async function toggle() {
+    setError('');
+    setCurrent(undefined);
+    if (open || reading) return;
+    setReading(true);
+    try {
+      const passage = await modelChat.locate(address);
+      if (
+        passage.file.id !== step.source?.id ||
+        passage.quote !== step.source.quote ||
+        passage.offset !== step.source.offset
+      )
+        throw Error('办理记录已变化，请重新打开这段对话。');
+      setCurrent(passage);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setReading(false);
+    }
+  }
+  return (
+    <>
+      <button type="button" disabled={reading} aria-expanded={open} onClick={() => void toggle()}>
+        <FileText size={14} />
+        <span>{reading ? '正在核对原件…' : step.detail}</span>
+        <ChevronDown size={14} />
+      </button>
+      {error && (
+        <p className="ca-passage-error" role="alert">
+          无法定位原文。{error} 下方保留当时的摘录。
+        </p>
+      )}
+      {current && (
+        <div className="ca-passage" role="region" aria-label="核对原文">
+          <div>
+            {current.textOnly ? '旧记录 · 仅正文摘要匹配' : '已核对原件版本'} · 正文第{' '}
+            {current.line} 行 · 第 {current.offset + 1} 字
+          </div>
+          <p>
+            {current.before}
+            <mark>{current.quote}</mark>
+            {current.after}
+          </p>
+          <button type="button" onClick={() => openMaterial(current.file.id)}>
+            打开材料
+            <ArrowUpRight size={13} />
+          </button>
+        </div>
+      )}
+      {!current && <blockquote>{step.source?.quote}</blockquote>}
+    </>
+  );
+}
 
 export default function AgentSteps({
   steps,
+  address,
   openMaterial,
 }: {
   steps?: AgentStep[];
+  address?: Omit<PassageAddress, 'step'>;
   openMaterial?: (id: string) => void;
 }) {
   if (!steps?.length) return null;
@@ -16,16 +92,24 @@ export default function AgentSteps({
         {steps.map((step, i) => (
           <li key={i}>
             <strong>{step.label}</strong>
-            {step.source && !step.source.origin && openMaterial ? (
+            {step.source && !step.source.origin && step.source.quote && address && openMaterial ? (
+              <PassageLink
+                address={{ ...address, step: i }}
+                step={step}
+                openMaterial={openMaterial}
+              />
+            ) : step.source && !step.source.origin && openMaterial ? (
               <button type="button" onClick={() => openMaterial(step.source!.id)}>
                 <FileText size={14} />
-                {step.detail}
-                <ArrowUpRight size={13} />
+                <span>{step.detail}</span>
+                <ArrowUpRight size={14} />
               </button>
             ) : (
-              <span>{step.detail}</span>
+              <>
+                <span>{step.detail}</span>
+                {step.source?.quote && <blockquote>{step.source.quote}</blockquote>}
+              </>
             )}
-            {step.source?.quote && <blockquote>{step.source.quote}</blockquote>}
           </li>
         ))}
       </ol>

@@ -272,6 +272,33 @@ impl HistoryStore {
             [session,draft],|r|r.get(0)).optional().map_err(storage)?;
         serde_json::from_str(&json.ok_or_else(|| err("agent_message_missing"))?).map_err(storage)
     }
+    /// Use the persisted step at this exact turn. An index miss or a turn
+    /// with no steps must not resolve to a later entry in the conversation.
+    pub(super) fn case_step(
+        &self,
+        case: &str,
+        session: &str,
+        turn: usize,
+        step: usize,
+    ) -> DriverResult<super::agent::Step> {
+        let data: Option<String> = self
+            .open()?
+            .query_row(
+                "SELECT a.steps FROM turns t JOIN sessions s ON s.id=t.session_id
+             LEFT JOIN turn_agent_steps a ON a.seq=t.seq
+             WHERE s.id=? AND s.case_id=? ORDER BY t.seq LIMIT 1 OFFSET ?",
+                params![session, case, i64::try_from(turn).map_err(storage)?],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(storage)?
+            .flatten();
+        let missing = || err("model_thread_changed");
+        let steps: Vec<super::agent::Step> =
+            serde_json::from_str(&data.ok_or_else(missing)?).map_err(storage)?;
+        steps.into_iter().nth(step).ok_or_else(missing)
+    }
+
     pub(super) fn turns(&self, id: &str) -> DriverResult<Vec<SavedTurn>> {
         let db = self.open()?;
         let mut query=db.prepare("SELECT question,answer,refs,state,receipts,documents,
