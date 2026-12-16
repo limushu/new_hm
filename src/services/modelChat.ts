@@ -605,6 +605,38 @@ export type ToolScope = {
   register: boolean;
   wechat?: WechatIntent;
 };
+export type WorkSettings = {
+  role: string | null;
+  rule: string;
+  steps: number | null;
+  planned: number | null;
+  retry: boolean | null;
+  disabled: string[];
+};
+export type AgentReport = {
+  model: string;
+  version: string;
+  workspace: WorkSettings;
+  local: WorkSettings;
+  roles: [string, string, string][];
+  capabilities: Capabilities;
+  tools: ToolInfo[];
+  adjustable: string[];
+  effective: {
+    label: string;
+    source: string;
+    steps: number;
+    planned: number;
+    retry: boolean;
+    disabled: string[];
+  };
+};
+export type AgentRoute = {
+  caseId: string;
+  session: string | null;
+  provider: string;
+  connection: string;
+};
 export type ToolInfo = {
   id: string;
   title: string;
@@ -645,9 +677,15 @@ export const modelChat = {
   compact: (caseId: string, session: string, command: CompactCommand) =>
     nativeInvoke<CompactPreview>('model_compact', { caseId, session, command }),
   switchModel: (edit: SwitchModel) => nativeInvoke<void>('model_switch', { edit }),
+  settings: (
+    scope: AgentRoute,
+    command:
+      | { action: 'inspect' }
+      | ({ action: 'save' } & Pick<AgentReport, 'version' | 'workspace' | 'local'>),
+  ) => nativeInvoke<AgentReport>('agent_settings', { ...scope, command }),
   tools: (scope: ToolScope) => nativeInvoke<ToolInfo[]>('model_tool_catalog', scope),
-  contextBudget: (draft: ContextDraft) =>
-    nativeInvoke<ContextBudget>('model_context_budget', { draft }),
+  contextBudget: (draft: ContextDraft, model?: string) =>
+    nativeInvoke<ContextBudget>('model_context_budget', { draft, model }),
   recoverNext: (caseId: string, provider: string, connection: string, conversationId: string) =>
     nativeInvoke<PendingTurn | null>('model_recover_next', {
       caseId,

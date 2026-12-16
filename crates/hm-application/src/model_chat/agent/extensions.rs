@@ -31,6 +31,9 @@ pub(in crate::model_chat) struct Offer {
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub(in crate::model_chat) struct Discovery(BTreeMap<String, Offer>);
 impl Discovery {
+    pub(in crate::model_chat) fn disable(&mut self, disabled: &[String]) {
+        self.0.retain(|id, _| !disabled.contains(id));
+    }
     pub(in crate::model_chat) fn available(
         &self,
         case: &str,
@@ -235,6 +238,18 @@ pub(in crate::model_chat) trait Capability: Send + Sync {
 #[derive(Default)]
 pub(in crate::model_chat) struct Registry(BTreeMap<&'static str, Arc<dyn Capability>>);
 impl Registry {
+    pub(in crate::model_chat) fn adjustable(&self) -> Vec<&'static str> {
+        self.0
+            .iter()
+            .filter(|(_, cap)| {
+                !matches!(
+                    cap.policy().effect,
+                    super::super::actions::Effect::Ask | super::super::actions::Effect::Progress
+                )
+            })
+            .map(|(&id, _)| id)
+            .collect()
+    }
     pub(in crate::model_chat) fn install(&mut self, capability: impl Capability + 'static) {
         let p = capability.policy();
         assert!(p.model_callable() && !p.name.is_empty() && !self.0.contains_key(p.name));

@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Check, ChevronDown, ListChecks, ShieldCheck, Zap } from 'lucide-react';
+import { Check, ChevronDown, ListChecks, ShieldCheck, Zap, SlidersHorizontal } from 'lucide-react';
 import { usePopover } from '../../components/usePopover';
 
 export type Mode = 'ask' | 'auto' | 'plan';
@@ -8,11 +8,13 @@ export default function AssistantMode({
   change,
   inCase,
   disabled,
+  settings,
 }: {
   mode: Mode;
   change: (v: Mode) => void;
   inCase: boolean;
   disabled: boolean;
+  settings?: () => void;
 }) {
   const [open, set] = useState(false);
   const close = useCallback(() => set(false), []);
@@ -77,6 +79,21 @@ export default function AssistantMode({
               {mode === m.id && <Check size={15} />}
             </button>
           ))}
+          {settings && (
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              onClick={() => {
+                close();
+                settings();
+              }}
+            >
+              <SlidersHorizontal size={16} />
+              <span>
+                工作设置<small>角色、工作规则、工具和执行上限</small>
+              </span>
+            </button>
+          )}
         </div>
       )}
     </div>

@@ -150,6 +150,7 @@ export function useContextBudget(
   specialized = false,
   noteRevision = 0,
   planOnly = false,
+  model?: string,
 ) {
   const draft = useMemo(
     () => ({
@@ -193,7 +194,7 @@ export function useContextBudget(
     if (paused) return;
     let live = true;
     const timer = setTimeout(() => {
-      void modelChat.contextBudget(draft).then(
+      void modelChat.contextBudget(draft, model).then(
         (budget) => {
           if (live) setResult({ draft, turnCount, budget });
         },
@@ -206,7 +207,7 @@ export function useContextBudget(
       live = false;
       clearTimeout(timer);
     };
-  }, [draft, paused, turnCount, noteRevision]);
+  }, [draft, paused, turnCount, noteRevision, model]);
   const previous = result?.draft;
   if (
     !previous ||

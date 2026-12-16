@@ -380,6 +380,7 @@ pub fn run() {
             subsystems::model_chat::configuration::model_original_file,
             subsystems::model_chat::configuration::model_prepare_reference,
             subsystems::model_chat::model_status,
+            subsystems::model_chat::agent_settings,
             subsystems::model_chat::model_connect,
             subsystems::model_chat::model_disconnect,
             subsystems::model_chat::model_reset,

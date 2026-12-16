@@ -1,0 +1,90 @@
+.workspace-dialog.ca-agent-settings {
+  width: min(540px, calc(100vw - 24px));
+}
+.ca-agent-options,
+.ca-agent-options label {
+  display: grid;
+  gap: 12px;
+  line-height: 1.55;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.ca-agent-options label {
+  gap: 5px;
+}
+.ca-agent-options small,
+.ca-agent-options p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+  display: block;
+}
+.ca-agent-options .ca-agent-scopes,
+.ca-agent-options label.ca-settings-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-flow: row wrap;
+}
+.ca-agent-options .ca-agent-scopes button {
+  padding-inline: 8px;
+}
+.ca-agent-scopes button[aria-pressed='true'] {
+  background: var(--accent-faint);
+  color: var(--accent-text);
+}
+.ca-agent-scopes button:last-child {
+  margin-left: auto;
+  color: var(--muted);
+}
+.ca-agent-options summary {
+  cursor: pointer;
+  padding: 10px 0;
+}
+.ca-agent-options details {
+  border-block: 1px solid var(--line);
+}
+.ca-agent-options .ca-settings-check {
+  min-height: 36px;
+  cursor: pointer;
+}
+.ca-agent-options .ca-settings-check input {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  accent-color: var(--accent-fill);
+}
+.ca-agent-options .ca-settings-check span {
+  flex: 1;
+  min-width: 0;
+}
+.ca-agent-options details label {
+  margin-block: 10px;
+}
+.ca-agent-options input:not([type='checkbox']),
+.ca-agent-options select,
+.ca-agent-options textarea {
+  width: 100%;
+  min-width: 0;
+  background: var(--wash);
+  color: var(--text);
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font-size: 14px;
+  box-sizing: border-box;
+}
+.ca-agent-options textarea {
+  resize: vertical;
+}
+.ca-settings-limits {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-block: 6px;
+}
+.ca-agent-options p[role='alert'] {
+  color: var(--danger);
+}

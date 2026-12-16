@@ -14,6 +14,7 @@ pub mod grants;
 pub mod history;
 mod jobs;
 pub mod memory;
+pub mod profile;
 mod relevance;
 mod scheduled;
 mod session;
@@ -558,6 +559,23 @@ impl ModelChat {
         } else {
             Default::default()
         };
+        let destination = access
+            .model
+            .as_deref()
+            .or(thread.model.as_deref())
+            .unwrap_or_default();
+        let settings = if incoming.interactive && existing_job.is_none() {
+            let owner = incoming
+                .tool_owner
+                .as_deref()
+                .ok_or_else(|| err("sync_account_changed"))?;
+            self.history()?.profile(&thread.scope, owner, destination)?
+        } else {
+            None
+        };
+        if let Some(active) = &settings {
+            discovery.disable(&active.effective.disabled);
+        }
         let mut selected_skill = match incoming.skill.as_ref() {
             Some(skill) if incoming.interactive && existing_job.is_none() => Some(
                 self.history()?.selected_skill(
@@ -593,11 +611,6 @@ impl ModelChat {
                 source.verify_reference(&incoming.case_id, file)?;
             }
         }
-        let destination = access
-            .model
-            .as_deref()
-            .or(thread.model.as_deref())
-            .unwrap_or_default();
         let ordinary = existing_job.is_none() && review.is_none() && requested_expert.is_none();
         let status = match (
             ordinary && incoming.interactive && !incoming.plan_only,
@@ -701,6 +714,10 @@ impl ModelChat {
                 run.allow_case_reads = incoming.case_agent;
                 if incoming.interactive {
                     run.enable_interactive(&incoming.input, discovery, destination);
+                    if let Some(settings) = settings {
+                        run.steps.push(settings.step());
+                        run.settings = Some(settings);
+                    }
                     if let Some(goal) = goal {
                         run.input.question.insert_str(0, &goal.round_guide(request));
                         run.input.question.insert_str(0, &goal.guidance());

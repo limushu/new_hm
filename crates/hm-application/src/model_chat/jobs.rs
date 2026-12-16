@@ -348,6 +348,9 @@ impl ModelChat {
 impl Job {
     pub(super) fn primary_input(&self, include_notes: bool) -> std::borrow::Cow<'_, Question> {
         let mut input = self.guided_question();
+        if let Some(settings) = self.active_settings() {
+            input.to_mut().question.insert_str(0, &settings.prefix);
+        }
         if include_notes {
             input.to_mut().question.insert_str(0, &self.notes.prefix);
         }

@@ -103,6 +103,8 @@ pub struct SelectionRecord {
 }
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 pub struct Step {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<super::profile::Effective>,
     /// Local only. Never send as part of the tool response or exported summary.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selection: Option<SelectionRecord>,
@@ -246,6 +248,7 @@ impl TurnRunner<'_> {
             }
             if job.checkpoint.is_empty() || job.awaiting_permission() || job.awaiting_answer() {
                 job.check_leases(self.chat, self.model)?;
+                job.verify_settings(self.chat, self.model)?;
             }
             if job.awaiting_answer() {
                 let Some(reply) = decision.take() else {
@@ -306,7 +309,13 @@ impl TurnRunner<'_> {
                 self.thread.past.as_slice()
             };
             let original = agent.map_or(&job.input, |r| &r.input);
-            let required = super::context::Size::question(original, mode);
+            let required = super::context::Size::question(original, mode).with_prefix(
+                if delegated.is_none() {
+                    job.active_settings().map_or(0, |s| s.prefix.len())
+                } else {
+                    0
+                },
+            );
             let projection = agent
                 .filter(|_| delegated.is_none() && mode == HistoryMode::Messages)
                 .map(|r| r.project_tools(required));
@@ -1018,6 +1027,8 @@ pub struct Observation {
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Run {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) settings: Option<super::profile::Active>,
     #[serde(default)]
     recovery_rounds: u8,
     #[serde(default)]
@@ -1160,6 +1171,7 @@ impl Run {
             PROMPT_PREFIX.as_str()
         };
         Self {
+            settings: None,
             goal: None,
             recovery_rounds: 0,
             plan_only: false,
@@ -1213,11 +1225,17 @@ impl Run {
                 .iter()
                 .any(|s| s.receipt.as_ref().is_some_and(|r| r.follow_up.is_some()))
         {
-            24
+            self.settings.as_ref().map_or(24, |s| s.effective.planned)
         } else {
-            MAX_STEPS
+            self.settings
+                .as_ref()
+                .map_or(MAX_STEPS, |s| s.effective.steps)
         };
-        self.steps.len() >= actions + self.plan_count().min(progress::MAX_UPDATES)
+        self.steps
+            .iter()
+            .filter(|step| step.settings.is_none())
+            .count()
+            >= actions + self.plan_count().min(progress::MAX_UPDATES)
     }
     pub fn advance(
         &mut self,

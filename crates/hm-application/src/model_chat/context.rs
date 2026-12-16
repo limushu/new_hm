@@ -403,6 +403,17 @@ impl ModelChat {
         draft: ContextDraft,
         reader: Option<&dyn agent::CaseReader>,
     ) -> DriverResult<ContextBudget> {
+        self.context_budget_for(draft, reader, "")
+    }
+
+    // The UI reports its selected model for this estimate. Dispatch always
+    // resolves the actual destination through the driver before reading rules.
+    pub fn context_budget_for(
+        &self,
+        draft: ContextDraft,
+        reader: Option<&dyn agent::CaseReader>,
+        model: &str,
+    ) -> DriverResult<ContextBudget> {
         let mode = self.driver(&draft.provider)?.capabilities().history;
         let scope = Scope {
             case_id: draft.case_id,
@@ -446,7 +457,7 @@ impl ModelChat {
         if let Some(guide) = agent::wechat_guidance(draft.wechat) {
             bytes = bytes.saturating_add(guide.len() + 1);
         }
-        let discovery = match draft
+        let mut discovery = match draft
             .note_owner
             .as_deref()
             .filter(|_| !draft.specialized && !draft.plan_only)
@@ -459,6 +470,12 @@ impl ModelChat {
             )?,
             None => Default::default(),
         };
+        if let Some(owner) = draft.note_owner.as_deref().filter(|_| !draft.specialized) {
+            if let Some(active) = self.history()?.profile(&scope, owner, model)? {
+                bytes = bytes.saturating_add(active.prefix.len());
+                discovery.disable(&active.effective.disabled);
+            }
+        }
         if let (Some(skill), Some(owner)) = (&draft.skill, &draft.note_owner) {
             let (prefix, _) = self.history()?.selected_skill(
                 owner,

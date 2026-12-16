@@ -319,6 +319,26 @@ const loopback = createServer(async (req, res) => {
       });
     }
     if (last.endsWith('检查重新连接')) answer = '重连后只收件一次';
+    if (last.endsWith('验收角色设置')) {
+      assert(
+        last.includes('角色「证据核查」') &&
+          last.includes('核对原始凭证后保留否定词') &&
+          last.includes('本案核查流水'),
+      );
+      assert(
+        !last.includes('case.task.draft') &&
+          !JSON.stringify(payload).includes('旧会话中的保密标记894'),
+      );
+      answer = '本案规则已应用。';
+    }
+    if (last.endsWith('验收恢复默认')) {
+      assert(
+        !last.includes('核对原始凭证后保留否定词') &&
+          !last.includes('本案核查流水') &&
+          last.includes('case.task.draft'),
+      );
+      answer = '已按默认规则办理。';
+    }
     if (prompts.length === 1) await firstAnswer;
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     res.end(
@@ -414,6 +434,54 @@ async function verifyMeasurements(view, item, turns) {
   await outline.getByRole('button', { name: '关闭会话目录' }).click();
   console.log(
     'PASS: native metrics match provider usage; canceled and saved via Windows picker, compared JSON bytes, cleared without deleting any conversation.',
+  );
+}
+async function verifySettings(view) {
+  const popup = view.page().getByRole('dialog', { name: '工作设置' });
+  async function open() {
+    await view.getByRole('button', { name: /工作模式 ·/ }).click();
+    await view
+      .page()
+      .getByRole('button', { name: /工作设置/ })
+      .click();
+    await expect(popup.getByLabel(/工作规则/)).toBeVisible();
+  }
+  const input = view.locator('textarea[aria-autocomplete="list"]');
+  await input.fill('验收角色设置');
+  await open();
+  await popup.getByLabel(/工作角色/).selectOption('evidence');
+  await popup.getByLabel(/工作规则/).fill('本案核查流水');
+  await popup.getByLabel('自定义执行上限').check();
+  await popup.getByLabel('普通任务', { exact: true }).fill('4');
+  await popup.getByRole('button', { name: '个人设置' }).click();
+  await popup.getByLabel(/工作规则/).fill('核对原始凭证后保留否定词');
+  await popup.getByText(/模型能力与工具/).click();
+  await popup.getByLabel(/case\.task\.draft/).uncheck();
+  const submit = popup.getByRole('button', { name: '保存设置' });
+  await submit.click();
+  await expect(popup).toHaveCount(0);
+  await expect(input).toHaveValue('验收角色设置');
+  await view.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await expect(view.locator('.ca-answer').last()).toHaveText('本案规则已应用。');
+  const row = (await invoke('model_history_list'))[0];
+  const turns = await invoke('model_history_open', { id: row.id });
+  const receipt = turns.at(-1).steps.find((s) => s.settings);
+  assert.equal(receipt.settings.steps, 4);
+  assert.equal(receipt.settings.role, 'evidence');
+  assert.deepEqual(receipt.settings.disabled, ['case.task.draft']);
+  assert(!JSON.stringify(receipt).includes('本案核查流水'));
+  await open();
+  await expect(popup).toContainText('当前生效 · 证据核查');
+  await popup.getByRole('button', { name: '重置此页' }).click();
+  await popup.getByRole('button', { name: '个人设置' }).click();
+  await popup.getByRole('button', { name: '重置此页' }).click();
+  await submit.click();
+  await expect(popup).toHaveCount(0);
+  await input.fill('验收恢复默认');
+  await view.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await expect(view.locator('.ca-answer').last()).toHaveText('已按默认规则办理。');
+  console.log(
+    'PASS: native role, scoped rule, execution cap, disabled tool and reset verified against the actual model request and SQLite receipt.',
   );
 }
 async function verifyHistoryImport(view) {
@@ -2108,6 +2176,7 @@ try {
   await verifyRounds(reopenedCase);
   await verifyLocalHistory(reopenedCase);
   await verifyHistoryImport(reopenedCase);
+  await verifySettings(reopenedCase);
 } finally {
   releaseControl();
   finishFirstAnswer();

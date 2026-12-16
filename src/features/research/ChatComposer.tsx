@@ -65,6 +65,7 @@ type Props = {
   changeMode: (value: Mode) => void;
   workspaceRead?: boolean;
   onMode?: () => void;
+  onSettings?: () => void;
   openSkills: () => void;
   openCompaction: () => void;
   selectSkill: (entry: SkillChoice) => boolean;
@@ -697,6 +698,7 @@ export default function ChatComposer(p: Props) {
           <AssistantMode
             mode={planOnly ? 'plan' : p.mode}
             change={p.changeMode}
+            settings={p.onSettings}
             inCase={!!p.caseTitle}
             disabled={p.pending || p.locked || reading || voiceActive}
           />

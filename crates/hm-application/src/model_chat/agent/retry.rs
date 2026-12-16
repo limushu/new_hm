@@ -71,7 +71,8 @@ impl TurnRunner<'_> {
             let Some(delay) = DELAYS.get(retries).copied() else {
                 return Err(failure);
             };
-            if contacted.load(Ordering::SeqCst)
+            if job.active_settings().is_some_and(|p| !p.effective.retry)
+                || contacted.load(Ordering::SeqCst)
                 || request.checkpoint.is_some()
                 || request.decision.is_some()
                 || start.elapsed() + delay > START_BUDGET
@@ -88,6 +89,7 @@ impl TurnRunner<'_> {
                 return Err(failure);
             }
             job.check_leases(self.chat, self.model)?;
+            job.verify_settings(self.chat, self.model)?;
             if job.notes.manifest.bytes > 0 {
                 let owner = job
                     .tool_owner

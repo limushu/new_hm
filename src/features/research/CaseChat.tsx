@@ -89,6 +89,7 @@ import CompositionReview from './CompositionReview';
 import ResourceLibrary, { ResourceAction } from './ResourceLibrary';
 import SkillLibrary from './SkillLibrary';
 import ToolPermissions from './ToolPermissions';
+import AgentSettings from './AgentSettings';
 import ChatHistory from './ChatHistory';
 import CaseWorkspaceNav from './CaseWorkspaceNav';
 import AgentSteps from './AgentSteps';
@@ -183,6 +184,7 @@ export default function CaseChat({
     setWorkspaceRead(false);
     setMode(next);
   }
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [permissionPanel, setPermissionPanel] = useState(false);
   const [resource, setResource] = useState<{
     intent: ResourceIntent;
@@ -435,6 +437,7 @@ export default function CaseChat({
     setCaseAgent(false);
     setWorkspaceRead(false);
     setPermissionPanel(false);
+    setSettingsOpen(false);
   }, [caseId, service.id, service.profile, chat.handle, chat.activeModel]);
   useEffect(() => {
     setMode('ask');
@@ -585,6 +588,7 @@ export default function CaseChat({
       refs.some((r) => r.key === 'file:' + reviewId || r.key === 'file:' + editId),
     contextRevision,
     planOnly,
+    chat.activeModel,
   );
   const nav = useTurnNavigation(
     stream,
@@ -963,6 +967,18 @@ export default function CaseChat({
           session={compactSession}
           close={() => setCompactSession(undefined)}
           refresh={() => refreshContext((v) => v + 1)}
+        />
+      )}
+      {settingsOpen && (
+        <AgentSettings
+          caseId={caseId}
+          session={chat.handle}
+          service={service}
+          caseTitle={work?.item.title}
+          close={() => {
+            setSettingsOpen(false);
+            refreshContext((n) => n + 1);
+          }}
         />
       )}
       {permissionPanel && (
@@ -1988,6 +2004,7 @@ export default function CaseChat({
                 caseAgent={caseAgent}
                 workspaceRead={workspaceRead}
                 onMode={() => setPermissionPanel(true)}
+                onSettings={() => setSettingsOpen(true)}
                 openSkills={() => setSkillPanel(true)}
                 openCompaction={() => {
                   if (chat.handle) setCompactSession(chat.handle);

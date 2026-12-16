@@ -74,12 +74,15 @@ pub fn case_assistant_tool(
 pub fn model_context_budget(
     window: WebviewWindow,
     mut draft: context::ContextDraft,
+    model: Option<String>,
 ) -> DriverResult<context::ContextBudget> {
     local(&window)?;
     draft.note_owner = Some(super::sync::workspace_owner(window.app_handle())?);
-    window
-        .state::<ModelChat>()
-        .context_budget(draft, Some(&window.state::<crate::AppState>().0))
+    window.state::<ModelChat>().context_budget_for(
+        draft,
+        Some(&window.state::<crate::AppState>().0),
+        model.as_deref().unwrap_or_default(),
+    )
 }
 #[tauri::command(async)]
 pub fn model_pending_turn(
@@ -587,6 +590,32 @@ pub async fn model_switch(window: WebviewWindow, edit: SwitchModel) -> DriverRes
     let owner = super::sync::workspace_owner(window.app_handle())?;
     window.state::<ModelChat>().switch_model(edit, &owner).await
 }
+#[tauri::command]
+pub async fn agent_settings(
+    window: WebviewWindow,
+    case_id: String,
+    provider: String,
+    connection: String,
+    session: Option<String>,
+    command: profile::Command,
+) -> DriverResult<profile::Report> {
+    let owner = skill_owner(&window, &case_id)?;
+    let result = window
+        .state::<ModelChat>()
+        .settings(
+            &owner,
+            &case_id,
+            &provider,
+            &connection,
+            session.as_deref(),
+            command,
+            || verify_owner(&window, &case_id, &owner),
+        )
+        .await?;
+    verify_owner(&window, &case_id, &owner)?;
+    Ok(result)
+}
+
 #[tauri::command]
 pub async fn model_status(
     window: WebviewWindow,

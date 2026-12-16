@@ -21,7 +21,7 @@
 | 07 | 按服务和轮次展示上下文用量，区分本机估计和服务回报 | 通过 | 引擎 context，UI 用量环 | `token-meter` `session-stats` |
 | 08 | 主动或自动压缩长会话，保留约定、出处及未办事项 | 通过 | compaction_flow、controls、agent-compact、Windows 原生预览和请求。消息驱动支持 /compact、自动选择和撤回，网站连接明确显示由服务端维护 | `compaction-basic` `command-compact` |
 | 09 | 大结果分段留存，支持从原偏移继续取回文本和图像 | 部分 | 已测五段长 Word 和 PDF 指定页，通用图像留存待做 | `spill-local` `spill-policy` `image-offload` |
-| 10 | 按工作区加载规则、角色及模型配置，核对规则来源与优先级 | 部分 | 案件要点和手选方法已接入，缺少独立角色配置 | `agent-instructions` `agent-preset-registry` `ui-agent-preset` |
+| 10 | 按工作区加载规则、角色及模型配置，核对规则来源与优先级 | 通过 | Windows 受控请求核对个人与本案规则顺序、证据核查角色、停用工具和重置。tests/profile.rs 另验账号、模型、案件隔离及旧授权。只加载用户保存的规则，不执行目录中自带指令 | `agent-instructions` `agent-preset-registry` `ui-agent-preset` |
 | 11 | 显式目标可在后续轮次保留、更新、暂停、结束，重启可恢复 | 通过 | 引擎 controls，桌面 /goal 和目标栏 | `goal` `command-goal` `ui-goal` |
 | 12 | 无用户输入时按目标继续办理，阻塞时交给用户，旧版本不得继续 | 通过 | tests/goal_rounds 覆盖双驱动、重启、暂停前后、等待授权、重复进展和用户插话。Windows verifyRounds 选定两轮后自动沿用进展，保留草稿。仅当前打开的会话可自动发送，重开需明确继续 | `goal-round-driver` `tool-goal` |
 | 13 | 只拟计划不执行，选定部分后再开始，随时回看计划 | 通过 | 引擎 progress，桌面计划操作 | `plan-mode` `ui-plan` |
@@ -66,7 +66,7 @@
 | 52 | 复制、引用、编辑重问、键盘和上下文快捷操作 | 通过 | agent-navigation、工作区与案件助手入口覆盖复制、选句引用、编辑再问、右键和 Ctrl+F、Alt+方向键。保留输入草稿，引用不会自动发送 | `ui-context-menu` `shortcuts` `ui-shortcuts` |
 | 53 | 上下文建议、行动卡片、用户选择后填入或执行 | 通过 | 桌面待办、日程和材料，UI 建议追问 | `action-cards` `client-ui-action-cards` `creation-recommendations` `client-ui-creation-recommendations` `entry-customization` |
 | 54 | 逐条反馈、纠正和回查反馈记录 | 通过 | tests/organize 和 Windows verifyLocalHistory 按原请求标识核对，分类、回查、修改、撤回，浏览器核对保留草稿、明确填入更正，保存本身无模型调用 | `message-feedback` `ui-message-feedback` `command-feedback` |
-| 55 | 设置、能力与运行预算有统一入口并可回退 | 部分 | 连接与工作模式可配置，运行预算缺统一入口 | `config-editor` `settings` `settings-controller` `ui-settings` `ui-settings-agent-loop` `ui-settings-general` |
+| 55 | 设置、能力与运行预算有统一入口并可回退 | 通过 | 工作模式 → 工作设置查看当前模型与工具，设置分步及普通步数、连接重试。已测取消、重置、实际拦截和窄屏深浅主题，见 agent-settings.spec.ts、tests/profile.rs 和 Windows verifySettings | `config-editor` `settings` `settings-controller` `ui-settings` `ui-settings-agent-loop` `ui-settings-general` |
 | 56 | 查看并导出可脱敏的工具、模型、权限与用量记录 | 通过 | tests/activity、agent-activity 和 Windows verifyMeasurements 核对模型用量、按权限显示工具结果，取消与保存原生 JSON，比较实际字节摘要，旧版本不得导出。未登记名称归为其他 | `session-log-deepseek` `session-log-download` `ui-settings-session-log` |
 | 57 | 导入外部聊天记录，来源保留且不继承权限 | 通过 | Windows 实测选择 DeepSeek 第 3 版 ZIP、当前分支、原件字节、重复检测、原话和来源重开。通用消息 JSON、跨账号拒绝、取消及更换原件、续问不带入旧内容见 tests/import.rs。个人账号的导出包未测试 | `deepseek-chat-import` |
 | 58 | 历史、待处理状态、回执与资料持久化，重启后可重建 | 通过 | 引擎 task_runtime、resources，桌面任务和技能恢复 | `session-projection` `session-projection-cache` `storage` `storage-domain` `storage-json` |
@@ -77,7 +77,7 @@
 
 - 引擎使用 `cargo test --locked -p hm-application --lib model_chat`。主要测试在 [model_chat/tests](../../crates/hm-application/src/model_chat/tests)。消息历史和服务端会话由不同配置的受控驱动复现。
 - 公开文库单测使用 `cargo test --locked -p hm-application --lib public_collection_returns_a_pinned_revision -- --ignored --nocapture`。只发公开查询词，验证读取指定版本。文库和测试网页不提供法律结论。
-- UI 使用 `npm run test:ui -- tests/ui/agent-controls.spec.ts tests/ui/agent-compact.spec.ts tests/ui/agent-sources.spec.ts tests/ui/case-assistant.spec.ts tests/ui/workspace-navigation-and-models.spec.ts tests/ui/zhihe-page.spec.ts`。用独立测试数据核对浏览器入口。
+- UI 使用 `npm run test:ui -- tests/ui/agent-*.spec.ts tests/ui/agent-sources.spec.ts tests/ui/case-assistant.spec.ts tests/ui/workspace-navigation-and-models.spec.ts tests/ui/zhihe-page.spec.ts`。用独立测试数据核对浏览器入口。
 - 桌面使用 `npx tauri build --debug --no-bundle --ci` 和 `node --no-warnings tests/native/model-chat.mjs target/debug/hm-app.exe --website`。测试在独立工作区打开 WebView2、SQLite、受控网页和回环流式模型。代码见 [桌面验收](../../tests/native/model-chat.mjs)。本地开发文件不对外分发。
 - 评审同时执行 `npm run check` 和 `npm run docs:check`。正式 Windows 版遵循原有标签工作流和签名检查。
 
@@ -90,6 +90,7 @@
 | 跨会话用底本起草 | 入库后替换外部文件，重启并另开会话。核实所选摘录、本案依据和成稿差异，确认后核对 Word 末段、原件字节和回执。另测原样副本 | 公共层 `resources/reading.rs`、`resources/drafting.rs` 与核心 Word 修改器。界面 `CompositionReview.tsx` |
 | 长任务和会话压缩 | 连读 18 组原文使累计长度高于请求预算，旧结果显示省略标记并保留原始运行数据。检查历史用量、撤销、缺失旧字段、跨账号拒绝、变更后原确认失效 | 公共层 `agent/pruning.rs`、`compaction.rs` 和 `context.rs`，桌面 `model_compact`，会话 `CompactConversation.tsx` 和 `ContextMeter.tsx` |
 | 目录查阅与资料披露 | 文件名检索和指定正文定位分开审批。勾选本轮按需阅读时，仅已选可读取文件可继续。翻页、筛选与办理记录中的选取路径均留在本机 | 公共层 `sources/mod.rs`、`passage.rs`、`agent/permissions.rs`。Windows 目录枚举和原件版本校验在 `platforms/windows/sources.rs`，选择器在桌面驱动。界面 `DisclosureList.tsx` |
+| 工作区规则与办案角色 | 规则保存在本机，只适用于保存时的账号、连接和模型。个人、本案、当轮指示按顺序提高优先级，停用工具取两页并集。每次执行校验连接与授权。定时任务和单独委托不自动继承规则 | 公共层 `profile.rs`、`agent.rs`、`context.rs`，能力取自驱动契约，桌面 `agent_settings`，界面 `AgentSettings.tsx` |
 | 从个人导出包恢复问答 | 只导入已选会话的完整文本对。预览校验后重新读取原件，按账号和案件去重。导入内容默认不进入模型上下文、模型切换摘录或自动查找，手选引用另行处理 | 公共层 `history/import.rs` 和 `history/import/format.rs`，选择器由 DocumentDriver 提供。界面 `ImportHistory.tsx` |
 | 两处资料互相矛盾 | 两个来源的片段分别授权，未取得的内容不能推定。核对金额更正和相反证据的出处 | 目前验证了分来源批准和文件引用，完整跨来源对照待验收 |
 
