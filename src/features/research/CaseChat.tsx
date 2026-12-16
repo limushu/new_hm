@@ -217,7 +217,7 @@ export default function CaseChat({
   );
   const [inspected, setInspected] = useState<ResourceRef>();
   const [word, setWord] = useState<OpenWord | null>(null);
-  const [guide, setGuide] = useState<string>();
+  const [guide, setGuide] = useState<string | { tools: true }>();
   const documentState = useChatDocuments();
   const workspaceMenu = !word && !embedded && workspaceExpanded;
   const workspaceToggle = useRef<HTMLButtonElement>(null);
@@ -2202,7 +2202,21 @@ export default function CaseChat({
                 workspaceRead={workspaceRead}
                 onMode={() => setPermissionPanel(true)}
                 onSettings={() => setSettingsOpen(true)}
-                openSkills={() => setSkillPanel(true)}
+                pages={{
+                  skills: () => setSkillPanel(true),
+                  tools: () => setGuide({ tools: true }),
+                  help: () => setGuide(''),
+                  settings:
+                    status === 'ready' && !reasking ? () => setSettingsOpen(true) : undefined,
+                  permissions: () => setPermissionPanel(true),
+                  evidence: work ? () => setLedger(true) : undefined,
+                  notes: work ? () => setNotePanel(true) : undefined,
+                  tasks: boardVisible ? () => setBoard(true) : undefined,
+                  files:
+                    chat.handle && supports(manifest, 'session-files')
+                      ? () => setFiles(true)
+                      : undefined,
+                }}
                 openCompaction={() => {
                   if (chat.handle) setCompactSession(chat.handle);
                 }}
@@ -2367,8 +2381,32 @@ export default function CaseChat({
             caseRead: caseAgent,
             register: workspaceRead,
             wechat: canMessage ? wechatIntent(question) : undefined,
+            draft:
+              status === 'ready'
+                ? {
+                    provider: service.id,
+                    connection: service.profile,
+                    model: chat.activeModel ?? '',
+                    session: chat.handle,
+                    question,
+                    planOnly,
+                  }
+                : undefined,
           }}
-          initialQuery={guide}
+          initialQuery={typeof guide === 'string' ? guide : ''}
+          initialTools={typeof guide !== 'string'}
+          permissions={() => {
+            setGuide(undefined);
+            setPermissionPanel(true);
+          }}
+          settings={
+            status === 'ready' && !pending && !reasking && !chat.interaction
+              ? () => {
+                  setGuide(undefined);
+                  setSettingsOpen(true);
+                }
+              : undefined
+          }
           close={() => setGuide(undefined)}
         />
       )}

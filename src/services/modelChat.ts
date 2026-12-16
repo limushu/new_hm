@@ -662,6 +662,7 @@ export type SwitchModel = {
   confirmTransfer: boolean;
 };
 export type ToolScope = {
+  draft?: Omit<AgentRoute, 'caseId'> & { model: string; question: string; planOnly: boolean };
   caseId?: string;
   caseRead: boolean;
   register: boolean;
@@ -700,6 +701,7 @@ export type AgentRoute = {
   connection: string;
 };
 export type ToolInfo = {
+  blocked?: 'settings' | 'plan';
   publicSearch?: boolean;
   id: string;
   title: string;

@@ -78,6 +78,50 @@ async fn preferences_follow_principal_and_destination_across_restart_and_do_not_
     let settings = apply(save(&start, policy(), narrow())).await.unwrap();
     assert_eq!(settings.effective.role, Role::Evidence);
     assert_eq!(settings.effective.disabled, ["case.task.draft"]);
+    let catalog = |owner: &str, model: &str, plan_only| {
+        let tools = first
+            .draft_catalog(
+                owner,
+                CASE,
+                true,
+                false,
+                WechatIntent::None,
+                CatalogDraft {
+                    session: None,
+                    provider: "policy-test".into(),
+                    connection: "p".into(),
+                    model: model.into(),
+                    plan_only,
+                    question: "核对流水".into(),
+                },
+            )
+            .unwrap();
+        let rows = serde_json::to_value(tools).unwrap();
+        let row = |id: &str| {
+            rows.as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["id"] == id)
+                .unwrap()
+                .clone()
+        };
+        (row("case.task.draft"), row("case.read"), row("plan.update"))
+    };
+    let (off, read, _) = catalog("actor", "local-policy-model", false);
+    assert_eq!(off["blocked"], "settings");
+    assert_eq!(off["available"], false);
+    assert_eq!(read["available"], true);
+    assert_eq!(
+        catalog("other", "local-policy-model", false).0["available"],
+        true
+    );
+    assert_eq!(catalog("actor", "other-model", false).0["available"], true);
+    let (_, read, progress) = catalog("actor", "local-policy-model", true);
+    assert_eq!(read["blocked"], "plan");
+    assert_eq!(read["available"], false);
+    assert_eq!(read["requestable"], false);
+    assert_eq!(progress["available"], true);
+    assert!(driver.seen.lock().unwrap().is_empty());
     assert!(
         matches!(apply(save(&start,Settings::default(),Settings::default())).await,Err(e) if e.code=="agent_settings_changed")
     );

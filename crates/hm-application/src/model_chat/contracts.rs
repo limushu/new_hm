@@ -83,6 +83,20 @@ pub enum WechatIntent {
     Draft,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CatalogDraft {
+    pub provider: String,
+    pub connection: String,
+    #[serde(default)]
+    pub model: String,
+    pub session: Option<String>,
+    #[serde(default)]
+    pub question: String,
+    #[serde(default)]
+    pub plan_only: bool,
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Input {

@@ -1,20 +1,24 @@
 import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 
 for (const width of [320, 1366]) {
   test('本机检索按范围筛选、翻页并保留真实选择 · ' + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 768 });
     await page.goto('/tests/ui/fixtures/research.html?newUser');
-    await page.evaluate((dark) => {
-      Reflect.set(window, 'stagedScenario', 'large');
-      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-      const native = Reflect.get(window, '__TAURI_INTERNALS__');
-      const invoke = native.invoke;
-      native.invoke = async (name: string, args: { address: { row: number } }) => {
-        if (name !== 'model_directory_photo') return invoke(name, args);
-        if (args.address.row === 53) throw { code: 'agent_source_changed' };
-        return (await fetch('/src-tauri/icons/128x128.png')).arrayBuffer();
-      };
-    }, width === 320);
+    await page.evaluate(
+      ({ dark, png }) => {
+        Reflect.set(window, 'stagedScenario', 'large');
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        const native = Reflect.get(window, '__TAURI_INTERNALS__');
+        const invoke = native.invoke;
+        native.invoke = async (name: string, args: { address: { row: number } }) => {
+          if (name !== 'model_directory_photo') return invoke(name, args);
+          if (args.address.row === 53) throw { code: 'agent_source_changed' };
+          return Uint8Array.from(atob(png), (c) => c.charCodeAt(0)).buffer;
+        };
+      },
+      { dark: width === 320, png: readFileSync('src-tauri/icons/128x128.png').toString('base64') },
+    );
     await page.getByRole('button', { name: '案件助手', exact: true }).click();
     const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
     if (width === 320) {

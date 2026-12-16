@@ -2,11 +2,35 @@ import { useEffect, useState } from 'react';
 import { modelChat, type SkillChoice } from '../../services/modelChat';
 import { errorMessage } from '../../services/errors';
 
+const pages = [
+  ['tools', '工具', '内置工具', '能力 申请 工具目录'],
+  ['permissions', '授权', '管理授权', '许可 权限'],
+  ['settings', '设置', '工作设置', '角色 规则 模型 偏好'],
+  ['evidence', '证据', '本案证据摘录', '争点 时间线 原句'],
+  ['notes', '要点', '本案要点', '历史 原话'],
+  ['tasks', '任务', '任务与分支', '分工 成员 编排'],
+  ['files', '工作区', '会话工作区', '文件 文件夹'],
+  ['skills', '技能', '管理技能', '技能库 方法 导入 扩展 MCP'],
+  ['help', '帮助', '功能地图与使用指南', '指南 索引'],
+] as const;
+
+export type LocalPage = (typeof pages)[number][0];
+export type PageCommands = Partial<Record<LocalPage, () => void>>;
+
+export function localCommand(text: string) {
+  const token = /^[／/]([\p{L}]+)(?:\s+|$)/u.exec(text);
+  if (!token) return;
+  const key = token[1].toLowerCase();
+  const entry = pages.find(([id, alias]) => key === id || key === alias);
+  if (!entry) return;
+  return { page: entry[0], label: entry[2], rest: text.slice(token[0].length) };
+}
 export const compactCommand = /^[／/]compact(?:\s+|$)/iu;
 export type CommandMatch = { kind: 'command'; end: number; filter: string };
 export type Command = { key: string; label: string; description: string } & (
   | { action: 'skill'; entry: SkillChoice }
-  | { action: 'plan' | 'library' | 'goal' | 'compact' }
+  | { action: 'open'; page: LocalPage }
+  | { action: 'plan' | 'goal' | 'compact' }
 );
 
 // Only offer a menu for a leading token. File paths, citations, URLs, and
@@ -18,7 +42,12 @@ export function matchCommand(text: string, caret: number): CommandMatch | null {
 }
 
 type Catalog = { scope: string; rows: SkillChoice[]; error?: string };
-export function useComposerCommands(caseId: string, session: string | null, query?: string) {
+export function useComposerCommands(
+  caseId: string,
+  session: string | null,
+  query: string | undefined,
+  available: PageCommands,
+) {
   const scope = query === undefined ? '' : JSON.stringify([caseId, session]);
   const [loaded, setLoaded] = useState<Catalog>();
   useEffect(() => {
@@ -82,12 +111,18 @@ export function useComposerCommands(caseId: string, session: string | null, quer
       label: '压缩会话',
       description: '/compact',
     });
-  if ('skills技能库'.includes(filter))
-    commands.push({
-      key: 'library',
-      action: 'library',
-      label: '管理技能',
-      description: '新建、导入或编辑',
-    });
+  for (const [page, alias, label, words] of pages) {
+    if (!available[page] || !normalized([page, alias, label, words].join(' ')).includes(filter))
+      continue;
+    const item: Command = {
+      key: 'open:' + page,
+      action: 'open',
+      page,
+      label,
+      description: '/' + page,
+    };
+    if (filter === page || filter === alias) commands.unshift(item);
+    else commands.push(item);
+  }
   return { commands, loading: !catalog, error: catalog?.error };
 }

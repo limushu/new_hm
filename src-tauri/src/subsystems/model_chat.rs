@@ -749,6 +749,7 @@ pub fn model_tool_catalog(
     register: bool,
     wechat: Option<WechatIntent>,
     case_id: Option<String>,
+    draft: Option<CatalogDraft>,
 ) -> DriverResult<Vec<agent::ToolInfo>> {
     local(&window)?;
     let owner = super::sync::workspace_owner(window.app_handle())?;
@@ -757,6 +758,18 @@ pub fn model_tool_catalog(
         .filter(|id| *id != "00000000-0000-0000-0000-000000000000")
     {
         agent::CaseReader::check_case(&window.state::<crate::AppState>().0, case)?;
+    }
+    if let (Some(case), Some(draft)) = (case_id.as_deref(), draft) {
+        let result = window.state::<ModelChat>().draft_catalog(
+            &owner,
+            case,
+            case_read,
+            register,
+            wechat.unwrap_or_default(),
+            draft,
+        )?;
+        verify_owner(&window, case, &owner)?;
+        return Ok(result);
     }
     window.state::<ModelChat>().interactive_catalog(
         &owner,

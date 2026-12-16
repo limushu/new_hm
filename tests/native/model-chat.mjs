@@ -617,6 +617,29 @@ async function verifySettings(view) {
   await submit.click();
   await expect(popup).toHaveCount(0);
   await expect(input).toHaveValue('验收角色设置');
+  const beforeTools = prompts.length;
+  await input.fill('/工具 验收角色设置');
+  await input.press('Enter');
+  const tools = view.page().getByRole('dialog', { name: '功能地图与使用指南' });
+  const query = tools.getByRole('searchbox', { name: '搜索内置工具' });
+  await query.fill('case.task.draft');
+  await expect(tools.locator('section')).toContainText('已在工作设置中停用');
+  await tools.getByLabel('工具可用范围').selectOption('ask');
+  await expect(tools).toContainText('没有匹配项');
+  await query.fill('source.directory');
+  await expect(tools.locator('section')).toContainText('使用前询问');
+  await tools.locator('footer').getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(input).toHaveValue('验收角色设置');
+  await input.fill('/证据');
+  await view.getByRole('option', { name: /本案证据摘录/ }).click();
+  const evidence = view.page().getByRole('dialog', { name: '证据摘录' });
+  await expect(evidence).toContainText('本案还没有摘录');
+  await evidence.getByRole('button', { name: '关闭', exact: true }).click();
+  assert.equal(prompts.length, beforeTools);
+  console.log(
+    'PASS: local slash navigation preserves the original draft and request count, matches active per-model exclusions and opens case evidence.',
+  );
+  await input.fill('验收角色设置');
   await view.getByRole('button', { name: '发送给自定义模型服务' }).click();
   await expect(view.locator('.ca-answer').last()).toHaveText('本案规则已应用。');
   const row = (await invoke('model_history_list'))[0];

@@ -81,6 +81,9 @@ static INDEX: LazyLock<String> = LazyLock::new(|| {
                 | "appearance"
                 | "help"
                 | "history"
+                | "commands"
+                | "updates"
+                | "context"
                 | "cases"
                 | "reminders"
         ) {
@@ -197,6 +200,8 @@ mod tests {
             "people",
             "skills",
             "permissions",
+            "commands",
+            "evidence",
             "context",
             "memory",
         ] {
@@ -218,6 +223,9 @@ mod tests {
         assert!(plain.len() < 5 * 1024, "directory bytes: {}", plain.len());
         assert!(plain.contains("不可调用本机工具"));
         assert!(plain.contains("ClawBot"));
+        assert!(
+            plain.contains("/工具") && plain.contains("/证据") && plain.contains("上下文与用量")
+        );
         assert!(plain.contains("查看未完成待办"));
         let authorized = Scope {
             register: true,

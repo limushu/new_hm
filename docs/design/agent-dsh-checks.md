@@ -103,9 +103,12 @@
 | 在本机其他浏览器管理单个任务 | 两分钟单次配对码与主窗口确认分开。已授权浏览器一小时内只能查该任务状态，选择允许控制后可暂停或停止。命令按看见的状态版本核对。退出案笺清空授权，断开浏览器不改变任务 | 公共层 `board/links.rs`、`board/control.rs`，Windows `src-tauri/src/subsystems/model_chat/companion.rs` 提供回环地址和进度页。`TaskClients` 管理邀请和连接。`tests/native/agent-companion.mjs` 通过两个独立的 Edge 上下文检查进度、权限、撤销及端口关闭 |
 | 从本案以前的摘录查争点 | 人工整理已读原句。资料库副本与案卷原件区分，临时线索可标注。新话题在本机检索、再次核对后由用户选择 | `agent/evidence/ledger` 管理来源绑定、日期、意见、按版本复核和 `case.evidence.search`，原文仅存于原会话办理记录。`EvidenceBook.tsx` 提供按日期筛选排序、批量查看和插入草稿，`tests/native/agent-sources.mjs` 用 Windows 开发构建验证换话题、原件核对、草稿、逐项选择和删除标注。仅本机，删除来源会话将删除关联标注 |
 | 在多层文件夹中定位现场照片 | 用户按当前待选行查看图片，能看到位置、字节数和已看同件的提示，可翻阅图片。授予名称不授予图片读取 | `agent/permissions/photos.rs` 校验账号、会话和当前待确认项，`sources/photos.rs` 做体积和长宽检查，`platforms/windows/sources.rs` 打开已核对的文件。`tests/native/agent-sources.mjs` 读取实际 PNG、比较同件、拦截替换和核对出站内容 |
+| 从命令打开当前工具清单 | 使用相同工作设置、模型、会话与当前草稿发现扩展，区分仅拟计划和被停用的工具 | `ModelChat::discover_draft` 与 `ToolDirectory.tsx`，Windows 受控服务验证停用工具的目录状态与实际请求，`tests/ui/agent-commands.spec.ts` 验证窄屏、全角斜杠、输入法、草稿和无发送 |
 | 两处资料互相矛盾 | 两个来源的片段分别授权，未取得的内容不能推定。核对金额更正和相反证据的出处 | Windows 用案卷清单和获准读取的外部说明函验证原文编号、版本和待补事项。用户更正 18 万元中的 3 万元属另案，本机按整数分试算本案暂计 15 万元。`agent/evidence.rs`、`EvidenceComparisonCard.tsx` 和 `tests/native/agent-sources.mjs`。关系和理由需要人工判断 |
 
 ## 已知限制
+
+- 本案证据摘录在本机按账号和案件隔离。每次最多整理或复用 8 条，带入草稿前最多 16,000 字。资料库使用留存副本，临时目录和外部旧摘录不自动复用。导入轮次不能充当原件凭证，导入后本机新查阅的材料可以使用。检索按原词或日期匹配，未做语义搜索。删除来源会话会连同标注删除。
 
 - [浏览器配对与本机协议](agent-companion.md)限 Windows 本机，生成邀请后才在回环地址监听。第二客户端按状态版本长轮询，可能合并短暂状态，完整回执留在主窗口。设备名称由连接方填写，不能代替核对六位数。可停止或暂停已安排工作的后续步骤，放行、继续、查阅内容和授权仍在案笺中完成。只在本机以两个独立 Edge 窗口验证，不计入跨设备接入。
 

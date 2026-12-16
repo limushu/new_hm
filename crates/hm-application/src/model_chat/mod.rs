@@ -146,6 +146,76 @@ impl ModelChat {
             .map(|d| d.as_ref())
             .ok_or_else(|| err("model_driver_unavailable"))
     }
+    fn discover_draft(
+        &self,
+        owner: &str,
+        scope: &Scope,
+        model: &str,
+        question: &str,
+        session: Option<&str>,
+        plan_only: bool,
+    ) -> DriverResult<(agent::extensions::Discovery, Option<profile::Active>)> {
+        let history = self.history()?;
+        let mut discovery = self.extensions.discover_for(
+            history,
+            owner,
+            &scope.case_id,
+            question,
+            session,
+            plan_only,
+        )?;
+        let settings = history.profile(scope, owner, model)?;
+        if let Some(active) = &settings {
+            discovery.disable(&active.effective.disabled);
+        }
+        Ok((discovery, settings))
+    }
+
+    /// Previewing draft eligibility must not connect to the provider, open
+    /// a local path, send the question, create a session or grant access.
+    pub fn draft_catalog(
+        &self,
+        owner: &str,
+        case: &str,
+        allow_case: bool,
+        register: bool,
+        wechat: WechatIntent,
+        draft: CatalogDraft,
+    ) -> DriverResult<Vec<agent::ToolInfo>> {
+        let h = self.history()?;
+        let id = Uuid::parse_str(case).map_err(|_| err("model_thread_changed"))?;
+        if owner.trim().is_empty() {
+            return Err(err("sync_account_changed"));
+        }
+        if let Some(session) = draft.session.as_deref() {
+            h.check_session_owner(session, Some(owner))?;
+            h.case_session(case, session)?;
+        }
+        let scope = Scope {
+            case_id: case.into(),
+            provider: draft.provider,
+            connection: draft.connection,
+        };
+        let (discovery, settings) = self.discover_draft(
+            owner,
+            &scope,
+            &draft.model,
+            &draft.question,
+            draft.session.as_deref(),
+            draft.plan_only,
+        )?;
+        let mut tools =
+            agent::catalog_for(allow_case && !id.is_nil(), register, wechat, !id.is_nil());
+        tools.extend(self.extensions.catalog(&discovery));
+        let disabled = settings
+            .as_ref()
+            .map_or(&[][..], |s| s.effective.disabled.as_slice());
+        for tool in &mut tools {
+            tool.restrict(draft.plan_only, disabled);
+        }
+        Ok(tools)
+    }
+
     /// The guide and skill dependency checks use the same installed definitions
     /// as the executor. A catalog lookup never opens a resource or grants access.
     pub fn interactive_catalog(
@@ -575,38 +645,27 @@ impl ModelChat {
         } else {
             memory::Snapshot::default()
         };
-        let mut discovery = if incoming.interactive && existing_job.is_none() {
-            self.extensions.discover_for(
-                self.history()?,
-                incoming
-                    .tool_owner
-                    .as_deref()
-                    .ok_or_else(|| err("sync_account_changed"))?,
-                &thread.scope.case_id,
-                query,
-                incoming.conversation_id.as_deref(),
-                incoming.plan_only,
-            )?
-        } else {
-            Default::default()
-        };
         let destination = access
             .model
             .as_deref()
             .or(thread.model.as_deref())
             .unwrap_or_default();
-        let settings = if incoming.interactive && existing_job.is_none() {
+        let (mut discovery, settings) = if incoming.interactive && existing_job.is_none() {
             let owner = incoming
                 .tool_owner
                 .as_deref()
                 .ok_or_else(|| err("sync_account_changed"))?;
-            self.history()?.profile(&thread.scope, owner, destination)?
+            self.discover_draft(
+                owner,
+                &thread.scope,
+                destination,
+                query,
+                incoming.conversation_id.as_deref(),
+                incoming.plan_only,
+            )?
         } else {
-            None
+            (Default::default(), None)
         };
-        if let Some(active) = &settings {
-            discovery.disable(&active.effective.disabled);
-        }
         let mut selected_skill = match incoming.skill.as_ref() {
             Some(skill) if incoming.interactive && existing_job.is_none() => Some(
                 self.history()?.selected_skill(

@@ -1,0 +1,68 @@
+.ca-tool-filter {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) minmax(99px, auto);
+}
+.ca-tool-filter input,
+.ca-tool-filter select {
+  width: 100%;
+  min-width: 0;
+}
+.ca-tool-links {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.ca-tool-links strong {
+  margin-right: auto;
+  font-size: 14px;
+}
+.ca-tool-links button {
+  min-height: 36px;
+  font-size: 13px;
+  color: var(--accent-text);
+  padding: 4px 8px;
+  background: var(--surface-soft);
+  border-radius: 8px;
+  border: 1px solid var(--line);
+}
+.ca-tool-directory section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 4px 16px;
+  align-items: baseline;
+}
+.ca-tool-directory section code {
+  color: var(--muted);
+  font-size: 13px;
+}
+.ca-tool-directory section h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.ca-tool-directory section [data-state='ask'] {
+  color: var(--accent-text);
+}
+.ca-tool-directory p {
+  font-size: 13px;
+  color: var(--muted);
+}
+.ca-tool-directory p:last-child {
+  margin-top: 10px;
+}
+@media (max-width: 560px) {
+  .ca-tool-directory section {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .ca-tool-links strong {
+    width: 100%;
+  }
+  .ca-tool-filter select {
+    padding-inline: 6px;
+  }
+}

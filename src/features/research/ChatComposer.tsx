@@ -25,6 +25,8 @@ import {
   type ContextBudget,
 } from '../../services/modelChat';
 import {
+  localCommand,
+  type PageCommands,
   compactCommand,
   matchCommand,
   useComposerCommands,
@@ -71,7 +73,7 @@ type Props = {
   workspaceRead?: boolean;
   onMode?: () => void;
   onSettings?: () => void;
-  openSkills: () => void;
+  pages: PageCommands;
   openCompaction: () => void;
   selectSkill: (entry: SkillChoice) => boolean;
   commandScope: string | null;
@@ -149,7 +151,9 @@ export default function ChatComposer(p: Props) {
     p.caseId,
     p.commandScope,
     commandMenu?.filter,
+    p.pages,
   );
+  const shortcut = localCommand(p.question);
   const part = p.refs.find((r) => r.key === preview);
   type Choice = {
     key: string;
@@ -281,17 +285,33 @@ export default function ChatComposer(p: Props) {
     p.setRefs((rs) => rs.filter((r) => r.key !== key));
     setPreview('');
   }
+  function openPage(page: keyof PageCommands, rest: string) {
+    const open = p.pages[page];
+    if (!open) {
+      setIssue('此处不能打开该功能，请检查案件、会话与设备支持。');
+      return;
+    }
+    if (p.pending || voiceActive || reading || p.locked) return;
+    close();
+    setIssue('');
+    p.setQuestion(rest);
+    open();
+  }
+  function submit() {
+    if (shortcut) openPage(shortcut.page, shortcut.rest);
+    else p.send();
+  }
   async function choose(c: (typeof choices)[number]) {
     if (reading || voiceActive || p.locked || p.pending || !usable(c)) return;
     if (commandMenu && c.command) {
       const command = c.command;
       const rest = p.question.slice(commandMenu.end).trimStart();
+      if (command.action === 'open') return openPage(command.page, rest);
       if (command.action === 'skill' && !p.selectSkill(command.entry)) return;
       close();
       if (command.action === 'plan') p.changeMode('plan');
       p.setQuestion(command.action === 'goal' ? '/goal ' + rest : rest);
       if (command.action === 'compact') p.openCompaction();
-      else if (command.action === 'library') p.openSkills();
       else requestAnimationFrame(() => area.current?.focus());
       return;
     }
@@ -371,7 +391,7 @@ export default function ChatComposer(p: Props) {
             />
           ) : commandMenu ? (
             <div className="ca-picker-title">
-              <Sparkles size={14} /> 技能与命令<span>选择后再发送</span>
+              <Sparkles size={14} /> 技能与命令<span>选择不会发送</span>
             </div>
           ) : (
             <div className="ca-picker-title">
@@ -398,7 +418,7 @@ export default function ChatComposer(p: Props) {
               className="ca-local-pick"
               onClick={() => {
                 close();
-                p.openSkills();
+                p.pages.skills?.();
               }}
             >
               <Sparkles size={15} /> 选用或管理技能
@@ -462,7 +482,7 @@ export default function ChatComposer(p: Props) {
             {!choices.length && !loading && !error && (
               <p>
                 {commandMenu
-                  ? '没有匹配的技能。按 Esc 关闭或在技能库中启用。'
+                  ? '没有匹配的技能或命令。按 Esc 关闭或在技能库中启用。'
                   : general
                     ? (p.cases?.length ?? 0)
                       ? '没有找到这个案件，试试案号或其他关键词。'
@@ -664,6 +684,11 @@ export default function ChatComposer(p: Props) {
           if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
             if (masked !== undefined) return;
+            if (shortcut && (p.pending || !menu || !choices.length || !!loading)) {
+              if (p.pending) setIssue('请等待当前请求结束，再打开' + shortcut.label + '。');
+              else submit();
+              return;
+            }
             if (compactCommand.test(p.question)) {
               close();
               if (p.pending) setIssue('当前任务结束后可以压缩会话。');
@@ -677,7 +702,7 @@ export default function ChatComposer(p: Props) {
             }
             if (menu) {
               if (!loading && choices[active]) void choose(choices[active]);
-            } else if (p.canSend && !voiceActive) p.send();
+            } else if (p.canSend && !voiceActive) submit();
           }
         }}
       />
@@ -695,11 +720,14 @@ export default function ChatComposer(p: Props) {
           </button>
         </div>
       )}
-      {p.pending && compactCommand.test(p.question) && (
-        <small role="status">当前任务结束后可以压缩会话。</small>
+      {p.pending && (shortcut || compactCommand.test(p.question)) && (
+        <small role="status">
+          当前任务结束后可以{shortcut ? '打开' + shortcut.label : '压缩会话'}。
+        </small>
       )}
       {masked === undefined &&
         p.pending &&
+        !shortcut &&
         !compactCommand.test(p.question) &&
         !!p.question.trim() && (
           <div className="ca-buffer-actions">
@@ -813,19 +841,23 @@ export default function ChatComposer(p: Props) {
           <button
             className="ca-send"
             type="button"
-            aria-label={p.pending ? '停止接收' : '发送给' + p.service}
-            title={p.pending ? '停止接收' : '发送'}
+            aria-label={
+              p.pending ? '停止接收' : shortcut ? '打开' + shortcut.label : '发送给' + p.service
+            }
+            title={p.pending ? '停止接收' : shortcut ? '打开' + shortcut.label : '发送'}
             disabled={
               p.pending
                 ? p.stopping
                 : masked !== undefined || !p.canSend || reading || voiceActive || !!menu
             }
-            onClick={p.pending ? p.stop : p.send}
+            onClick={p.pending ? p.stop : submit}
           >
             {p.pending ? (
               <Square size={13} fill="currentColor" strokeWidth={1.5} />
             ) : reading ? (
               <LoaderCircle size={16} />
+            ) : shortcut ? (
+              <BookOpen size={17} />
             ) : (
               <ArrowUp size={19} />
             )}

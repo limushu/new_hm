@@ -186,9 +186,22 @@ pub struct ToolInfo {
     progress: bool,
     available: bool,
     requestable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    blocked: Option<&'static str>,
 }
 
 impl ToolInfo {
+    pub(in crate::model_chat) fn restrict(&mut self, plan_only: bool, disabled: &[String]) {
+        if disabled.iter().any(|id| id == self.id) {
+            self.blocked = Some("settings");
+        } else if plan_only && !self.progress {
+            self.blocked = Some("plan");
+        }
+        if self.blocked.is_some() {
+            self.available = false;
+            self.requestable = false;
+        }
+    }
     pub(super) fn extension(
         policy: Policy,
         title: &'static str,
@@ -197,6 +210,7 @@ impl ToolInfo {
     ) -> Self {
         let proposal = policy.effect == Effect::Propose;
         Self {
+            blocked: None,
             id: policy.name,
             public_search,
             title,
@@ -232,6 +246,7 @@ pub fn catalog_for(
         .iter()
         .filter(|entry| entry.policy.model_callable())
         .map(|entry| ToolInfo {
+            blocked: None,
             id: entry.policy.name,
             public_search: false,
             title: entry.title,
