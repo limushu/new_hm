@@ -460,7 +460,13 @@ test('独立对话通过案号进入案件，保留问题并接着引用文件',
   await chat.getByRole('option', { name: /验收条件.docx/ }).click();
   await expect(chat.getByRole('button', { name: '预览验收条件.docx' })).toBeVisible();
   await expect(chat.getByRole('button', { name: '返回独立对话' })).toBeVisible();
-  expect(await page.evaluate(() => Reflect.get(window, 'researchCalls'))).toEqual([]);
+  // Selecting a reference prepares its route locally, without a send or an archive.
+  expect(await page.evaluate(() => Reflect.get(window, 'researchCalls'))).toEqual([
+    {
+      name: 'model_prepare_reference',
+      args: { caseId: 'case-fixture', id: 'file-a', provider: 'zhihe-main' },
+    },
+  ]);
 });
 test('案情栏可查看案号、预览和引用资料，窄屏可收起继续输入', async ({ page }) => {
   await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
