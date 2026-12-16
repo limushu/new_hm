@@ -39,6 +39,10 @@ async fn premature_completion_and_skipped_prerequisites_return_to_the_original_g
             .await
             .unwrap();
         assert_eq!(first.state, Finish::Waiting);
+        assert!(
+            matches!(app.compact("actor",CASE,first.conversation_id.as_deref().unwrap(),crate::model_chat::compaction::Command::Preview),
+            Err(e) if e.code=="model_turn_pending")
+        );
         assert_eq!(reader.0.load(Ordering::SeqCst), 0);
         assert!(first.steps.iter().all(|s| s.skill.is_none()));
         drop(app);
@@ -72,6 +76,105 @@ async fn premature_completion_and_skipped_prerequisites_return_to_the_original_g
             .unwrap()
             .is_empty());
     }
+}
+
+#[tokio::test]
+async fn older_tool_results_are_reduced_only_under_pressure_and_current_text_is_intact() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = scripted(
+        HistoryMode::Messages,
+        &[
+            r#"{"tool":"extension","name":"plan.update","input":{"items":[{"text":"按页查阅","state":"in_progress"},{"text":"核对末段","state":"pending"}]}}"#,
+        ],
+    );
+    for offset in 100..118 {
+        model
+            .replies
+            .lock()
+            .unwrap()
+            .push_back(serde_json::json!({"tool":"parties","offset":offset}).to_string());
+    }
+    model
+        .replies
+        .lock()
+        .unwrap()
+        .push_back("已核对末段".to_string());
+    let make = || {
+        ModelChat::new([model.clone() as Arc<dyn ModelDriver>])
+            .with_history(dir.path().join("run.db"))
+    };
+    let reader = Reader(AtomicUsize::new(0));
+    let original = "分别核对各段。不要把不同案件的款项相加。";
+    let start = ask(&make(), CASE, original);
+    let request = start.request_id.clone();
+    let mut result = make()
+        .send_with_reader(start, &sink, Some(&reader))
+        .await
+        .unwrap();
+    for _ in 0..18 {
+        assert_eq!(result.state, Finish::Waiting);
+        let app = make();
+        result = app
+            .send_with_reader(
+                resume(&app, CASE, &request, &result, &[0]),
+                &sink,
+                Some(&reader),
+            )
+            .await
+            .unwrap();
+    }
+    assert_eq!(result.answer, "已核对末段");
+    let qs = model.questions.lock().unwrap();
+    assert!(qs.last().unwrap().contains("第117条中段"));
+    assert!(qs.last().unwrap().contains("第117条末句✓"));
+    let past = model.prior.lock().unwrap();
+    let before = serde_json::to_string(&past[6]).unwrap();
+    assert!(before.contains("第100条中段") && !before.contains("中间省略"));
+    let final_history = past.last().unwrap();
+    assert!(final_history[0].input.question.contains(original));
+    let after = serde_json::to_string(final_history).unwrap();
+    assert!(
+        after.contains("第100条首句")
+            && after.contains("第100条末句✓")
+            && after.contains("中间省略")
+    );
+    assert!(!after.contains("第100条中段"));
+    assert!(after.contains("第116条中段"));
+    let scope = Scope {
+        case_id: CASE.into(),
+        provider: "policy-test".into(),
+        connection: "p".into(),
+    };
+    let app = make();
+    let thread = app
+        .history()
+        .unwrap()
+        .checkpoint(result.conversation_id.as_deref().unwrap(), &scope)
+        .unwrap()
+        .unwrap();
+    let last = thread.last_steps.last().unwrap();
+    assert!(last.input_bytes <= context::API_TEXT_BYTES);
+    assert!(last.reduction.as_ref().unwrap().saved_bytes > 50_000);
+    assert!(last.reduction.as_ref().unwrap().steps.contains(&2));
+    drop(past);
+    drop(qs);
+    model.replies.lock().unwrap().push_back("继续".into());
+    let mut input = ask(&app, CASE, "后续复核");
+    input.conversation_id = result.conversation_id.clone();
+    app.send_with_reader(input, &sink, Some(&reader))
+        .await
+        .unwrap();
+    let preview = app
+        .compact(
+            "actor",
+            CASE,
+            result.conversation_id.as_deref().unwrap(),
+            crate::model_chat::compaction::Command::Preview,
+        )
+        .unwrap();
+    assert!(preview.text.contains("计划中待核对 核对末段"));
+    assert!(!preview.text.contains("第117条"));
+    assert_eq!(reader.0.load(Ordering::Relaxed), 18);
 }
 
 #[tokio::test]

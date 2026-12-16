@@ -84,6 +84,34 @@ export async function verifyDirectory(chat, freshPrompt, root, exe, pid, prompts
   const sent = JSON.stringify(prompts.slice(initial));
   for (const secret of ['proof-files', '无关会谈', '现场影像', '不得提供此会谈'])
     assert(!sent.includes(secret), secret);
+  const follow = chat.getByLabel('继续追问');
+  for (const task of ['整理已核对内容', '只列待确认事项']) {
+    await follow.fill(task);
+    await chat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+    await expect(follow).toBeEnabled();
+    await expect(chat.locator('.ca-answer')).toHaveCount(task === '整理已核对内容' ? 3 : 4);
+  }
+  const previous = prompts.length;
+  await follow.fill('/compact 暂留的问题');
+  await follow.press('Enter');
+  const dialog = chat.page().getByRole('dialog', { name: '压缩会话', exact: true });
+  await expect(dialog).toContainText('引用位置');
+  await expect(dialog).not.toContainText('proof-files');
+  await dialog.getByRole('button', { name: '使用这份摘录' }).click();
+  await expect(follow).toHaveValue('暂留的问题');
+  assert.equal(prompts.length, previous);
+  await chat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await expect(chat.locator('.ca-answer')).toHaveCount(5);
+  const projected = prompts.at(-1).at(-1).content;
+  assert(
+    projected.includes('早期会话摘录') &&
+      projected.includes('引用位置') &&
+      projected.endsWith('暂留的问题'),
+  );
+  assert(!JSON.stringify(prompts.slice(initial)).includes('proof-files'));
+  console.log(
+    'PASS: compact preview kept source positions in the real request without local paths, extra calls or lost composer text.',
+  );
   console.log(
     'PASS: Windows canceled and reopened the folder picker, searched 62 entries, shared one file, verified negative wording and retained the local scope only on this device.',
   );

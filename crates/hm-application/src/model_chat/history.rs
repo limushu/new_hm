@@ -128,7 +128,14 @@ impl HistoryStore {
         let db = self.open()?;
         let value:Option<String>=db.query_row("SELECT checkpoint FROM sessions WHERE id=? AND case_id=? AND provider=? AND connection=?",params![id,scope.case_id,scope.provider,scope.connection],|r|r.get(0)).optional().map_err(storage)?;
         let Some(value) = value else { return Ok(None) };
-        let mut thread: Thread = serde_json::from_str(&value).map_err(storage)?;
+        Self::decode_checkpoint(&db, id, &value).map(Some)
+    }
+    pub(super) fn decode_checkpoint(
+        db: &Connection,
+        id: &str,
+        value: &str,
+    ) -> DriverResult<Thread> {
+        let mut thread: Thread = serde_json::from_str(value).map_err(storage)?;
         if thread.earlier_turns.is_none() && thread.past.len() == super::context::HISTORY_TURNS {
             let count: i64 = db
                 .query_row(
@@ -143,7 +150,8 @@ impl HistoryStore {
                     .saturating_sub(thread.past.len()),
             );
         }
-        Ok(Some(thread))
+        thread.restore_briefs();
+        Ok(thread)
     }
     pub(super) fn append(
         &self,

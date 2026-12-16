@@ -204,5 +204,9 @@ impl Run {
             text.push_str("\n当轮用户补充（不含授权）\n");
             text.push_str(&self.answers.join("\n"));
         }
+        for direction in self.steps.iter().filter_map(|s| s.direction.as_deref()) {
+            text.push_str("\n当轮用户更正（后续要求优先，不含授权）\n");
+            text.push_str(direction);
+        }
     }
 }

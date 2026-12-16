@@ -123,6 +123,22 @@ Object.assign(window, {
       }
       if (name === 'model_history_open') return savedTurns.slice();
       if (name === 'model_pending_turn') return null;
+      if (name === 'model_compact') {
+        const { action } = args.command as { action: string };
+        calls.push({ name, args });
+        if (action !== 'preview') Reflect.set(window, 'activeCompaction', action === 'apply');
+        return {
+          revision: 'v2',
+          active: !!Reflect.get(window, 'activeCompaction'),
+          supported: true,
+          through: 5,
+          remaining: 2,
+          bytes: 820,
+          originalBytes: 6814,
+          text: '第 1 轮 · 用户 只核对本案的 15 万\n第 4 轮 · 用户更正 3 万元属于另案\n引用位置 第 2 步第 3 页第 27 字',
+          coverage: { turns: [1, 2, 4, 5], missing: 1, bytes: 820, manual: true },
+        };
+      }
       if (name === 'model_control') {
         const cmd = args.command as ControlCommand;
         if (cmd.action === 'set_goal')

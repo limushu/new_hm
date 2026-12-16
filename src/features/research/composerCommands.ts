@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { modelChat, type SkillChoice } from '../../services/modelChat';
 import { errorMessage } from '../../services/errors';
 
+export const compactCommand = /^[／/]compact(?:\s+|$)/iu;
 export type CommandMatch = { kind: 'command'; end: number; filter: string };
 export type Command = { key: string; label: string; description: string } & (
   | { action: 'skill'; entry: SkillChoice }
-  | { action: 'plan' | 'library' | 'goal' }
+  | { action: 'plan' | 'library' | 'goal' | 'compact' }
 );
 
 // Only offer a menu for a leading token. File paths, citations, URLs, and
@@ -74,6 +75,13 @@ export function useComposerCommands(caseId: string, session: string | null, quer
     });
   if ('goal会话目标'.includes(filter))
     commands.push({ key: 'goal', action: 'goal', label: '设定会话目标', description: '/goal' });
+  if (session && 'compact压缩会话'.includes(filter))
+    commands.push({
+      key: 'compact',
+      action: 'compact',
+      label: '压缩会话',
+      description: '/compact',
+    });
   if ('skills技能库'.includes(filter))
     commands.push({
       key: 'library',

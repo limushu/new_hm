@@ -24,13 +24,24 @@ impl agent::CaseReader for Reader {
         _: &[agent::Material],
     ) -> DriverResult<agent::Observation> {
         match tool {
-            agent::Tool::Parties { offset: 0 } => assert_eq!(case, CASE),
+            agent::Tool::Parties {
+                offset: 0 | 100..=120,
+            } => assert_eq!(case, CASE),
             agent::Tool::CaseRegister { offset: 0 } => assert_eq!(case, Uuid::nil().to_string()),
             _ => panic!("unexpected tool"),
         }
         self.0.fetch_add(1, Ordering::SeqCst);
         Ok(agent::Observation {
-            text: "核对用机密标记392".into(),
+            text: match tool {
+                agent::Tool::Parties {
+                    offset: n @ 100..=120,
+                } => format!(
+                    "第{n}条首句{}第{n}条中段{}第{n}条末句✓",
+                    "我🌏".repeat(700),
+                    "文字".repeat(730)
+                ),
+                _ => "核对用机密标记392".into(),
+            },
             materials: vec![],
             handles: vec![],
             step: agent::Step {

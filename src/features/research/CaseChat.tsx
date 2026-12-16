@@ -44,6 +44,7 @@ import { useAction } from '../../components/useAction';
 import { useSessionControls } from './useSessionControls';
 import SessionDock from './SessionDock';
 import ConversationActions from './ConversationActions';
+import CompactConversation from './CompactConversation';
 import { useModelConversation } from './useModelConversation';
 import {
   caseContext,
@@ -74,6 +75,7 @@ import {
 import { modelActions } from '../../services/modelPresentation';
 import type { Mode } from './AssistantMode';
 import ChatComposer from './ChatComposer';
+import { compactCommand } from './composerCommands';
 import ComposerModelPicker, { type ServiceOption } from './ComposerModelPicker';
 import { useContextBudget } from './ContextMeter';
 import CaseInspector from './CaseInspector';
@@ -185,6 +187,7 @@ export default function CaseChat({
   const [skillPanel, setSkillPanel] = useState<SkillDraft | true>();
   const [notePanel, setNotePanel] = useState<NoteStart | true>();
   const [contextRevision, refreshContext] = useState(0);
+  const [compactSession, setCompactSession] = useState<string>();
   const [rejecting, setRejecting] = useState<number>();
   const [workspaceRead, setWorkspaceRead] = useState(false);
   const [confirmRegister, setConfirmRegister] = useState(false);
@@ -904,6 +907,15 @@ export default function CaseChat({
           )}
         </div>
       </header>
+      {compactSession && chat.handle === compactSession && (
+        <CompactConversation
+          key={compactSession}
+          caseId={caseId}
+          session={compactSession}
+          close={() => setCompactSession(undefined)}
+          refresh={() => refreshContext((v) => v + 1)}
+        />
+      )}
       {permissionPanel && (
         <ToolPermissions
           session={chat.handle}
@@ -1828,6 +1840,9 @@ export default function CaseChat({
                 workspaceRead={workspaceRead}
                 onMode={() => setPermissionPanel(true)}
                 openSkills={() => setSkillPanel(true)}
+                openCompaction={() => {
+                  if (chat.handle) setCompactSession(chat.handle);
+                }}
                 selectSkill={selectSkill}
                 commandScope={chat.handle}
                 refs={refs}
@@ -1855,6 +1870,13 @@ export default function CaseChat({
                   !!question.trim()
                 }
                 send={() => {
+                  if (compactCommand.test(question)) {
+                    if (chat.handle) {
+                      setQuestion(question.replace(compactCommand, ''));
+                      setCompactSession(chat.handle);
+                    } else setError('建立会话后才可以压缩早期问答。');
+                    return;
+                  }
                   if (goalText !== undefined) {
                     void a.run(sendGoal);
                     return;

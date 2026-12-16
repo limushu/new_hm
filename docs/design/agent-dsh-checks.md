@@ -17,9 +17,9 @@
 | 03 | 切换服务和模型，按能力选择消息历史或服务端会话 | 通过 | 引擎 switching，桌面模型切换 | `llm` `llm-pi-ai` `llm-deepseek` `deepseek-llm-api-extensions` |
 | 04 | 区分发送前失败和结果未知，按预算退避、取消和续收 | 部分 | 已核对网页续收，自动重试策略不完整 | `llm-retry` `timeout-policy` |
 | 05 | 重启只沿用原请求，已完成任务不重复调用 | 通过 | 桌面网页中止、定时任务恢复，消息驱动另测 | `session-checkpoint-policy` `session-data-persisted` `session-persistence-jsonl` |
-| 06 | 检测重复和无进展，裁剪冗余工具历史并说明遗漏 | 部分 | 已限制重复调用，仍缺自适应历史裁剪 | `repeat-tool-reminder` `tool-result-pruner` |
+| 06 | 检测重复和无进展，裁剪冗余工具历史并说明遗漏 | 通过 | 引擎 goal 连读 18 组长材料，source_access 重复请求，核对旧工具结果的首尾、压缩标记、最近正文和按步字节数 | `repeat-tool-reminder` `tool-result-pruner` |
 | 07 | 按服务和轮次展示上下文用量，区分本机估计和服务回报 | 通过 | 引擎 context，UI 用量环 | `token-meter` `session-stats` |
-| 08 | 主动或自动压缩长会话，保留约定、出处及未办事项 | 部分 | 已保留必要输入与近期历史，没有独立压缩操作 | `compaction-basic` `command-compact` |
+| 08 | 主动或自动压缩长会话，保留约定、出处及未办事项 | 通过 | compaction_flow、controls、agent-compact、Windows 原生预览和请求。消息驱动支持 /compact、自动选择和撤回，网站连接明确显示由服务端维护 | `compaction-basic` `command-compact` |
 | 09 | 大结果分段留存，支持从原偏移继续取回文本和图像 | 部分 | 已测五段长 Word 和 PDF 指定页，通用图像留存待做 | `spill-local` `spill-policy` `image-offload` |
 | 10 | 按工作区加载规则、角色及模型配置，核对规则来源与优先级 | 部分 | 案件要点和手选方法已接入，缺少独立角色配置 | `agent-instructions` `agent-preset-registry` `ui-agent-preset` |
 | 11 | 显式目标可在后续轮次保留、更新、暂停、结束，重启可恢复 | 通过 | 引擎 controls，桌面 /goal 和目标栏 | `goal` `command-goal` `ui-goal` |
@@ -77,7 +77,7 @@
 
 - 引擎使用 `cargo test --locked -p hm-application --lib model_chat`。主要测试在 [model_chat/tests](../../crates/hm-application/src/model_chat/tests)。消息历史和服务端会话由不同配置的受控驱动复现。
 - 公开文库单测使用 `cargo test --locked -p hm-application --lib public_collection_returns_a_pinned_revision -- --ignored --nocapture`。只发公开查询词，验证读取指定版本。文库和测试网页不提供法律结论。
-- UI 使用 `npm run test:ui -- tests/ui/agent-controls.spec.ts tests/ui/agent-sources.spec.ts tests/ui/case-assistant.spec.ts tests/ui/workspace-navigation-and-models.spec.ts tests/ui/zhihe-page.spec.ts`。用独立测试数据核对浏览器入口。
+- UI 使用 `npm run test:ui -- tests/ui/agent-controls.spec.ts tests/ui/agent-compact.spec.ts tests/ui/agent-sources.spec.ts tests/ui/case-assistant.spec.ts tests/ui/workspace-navigation-and-models.spec.ts tests/ui/zhihe-page.spec.ts`。用独立测试数据核对浏览器入口。
 - 桌面使用 `npx tauri build --debug --no-bundle --ci` 和 `node --no-warnings tests/native/model-chat.mjs target/debug/hm-app.exe --website`。测试在独立工作区打开 WebView2、SQLite、受控网页和回环流式模型。代码见 [桌面验收](../../tests/native/model-chat.mjs)。本地开发文件不对外分发。
 - 评审同时执行 `npm run check` 和 `npm run docs:check`。正式 Windows 版遵循原有标签工作流和签名检查。
 
@@ -88,11 +88,13 @@
 | 中途补充、暂停、排队及恢复 | 在原请求返回前改口，检查旧工具执行次数为零。队列更改版本后旧内容不能发送。恢复时已经提交的请求沿用原标识 | 公共层 `controls.rs`、`agent/directions.rs` 和 `jobs.rs`。桌面装配在 `src-tauri/src/subsystems/model_chat.rs`。界面 `SessionDock.tsx` |
 | 独立资料库和技能 | 空库以外的多库关联，个人和本案范围，旧资料迁移，修改、停用、重启及重复保存 | 公共层 `skills.rs`、`resources/collections.rs`、`resources/store.rs`。位置选取和原件获取经 ResourceDriver |
 | 跨会话用底本起草 | 入库后替换外部文件，重启并另开会话。核实所选摘录、本案依据和成稿差异，确认后核对 Word 末段、原件字节和回执。另测原样副本 | 公共层 `resources/reading.rs`、`resources/drafting.rs` 与核心 Word 修改器。界面 `CompositionReview.tsx` |
+| 长任务和会话压缩 | 连读 18 组原文使累计长度高于请求预算，旧结果显示省略标记并保留原始运行数据。检查历史用量、撤销、缺失旧字段、跨账号拒绝、变更后原确认失效 | 公共层 `agent/pruning.rs`、`compaction.rs` 和 `context.rs`，桌面 `model_compact`，会话 `CompactConversation.tsx` 和 `ContextMeter.tsx` |
 | 目录查阅与资料披露 | 文件名检索和指定正文定位分开审批。勾选本轮按需阅读时，仅已选可读取文件可继续。翻页、筛选与办理记录中的选取路径均留在本机 | 公共层 `sources/mod.rs`、`passage.rs`、`agent/permissions.rs`。Windows 目录枚举和原件版本校验在 `platforms/windows/sources.rs`，选择器在桌面驱动。界面 `DisclosureList.tsx` |
 | 两处资料互相矛盾 | 两个来源的片段分别授权，未取得的内容不能推定。核对金额更正和相反证据的出处 | 目前验证了分来源批准和文件引用，完整跨来源对照待验收 |
 
 ## 已知限制
 
+- 消息型连接使用本机摘录，保留早期问答的首尾、用户更正、原文位置及未完成计划。摘录不超过 12 KiB，优先级和缺失轮数可查。未覆盖的中段仍应查原话。不会另发一次请求生成摘要，也无法改写服务端维护的上下文。
 - 通用 Windows 目录查找按名称递归匹配，最多检查 25,000 个条目、24 层子目录或 10 秒。本机预览上限为 2,048 项、1 MiB 名称文本。每次确认最多 32 项、10,000 字节。未覆盖与跳过条目另行提示。DOCX、TXT、MD、CSV 可在已选文件中定位正文。照片只列名称。整理资料库走独立的原件校验与分类预算。
 - 当前排队仅接收文字。恢复会话后主动继续，未授权的附件、技能和工具不会从前一轮转入。流式服务中断时没有服务端续收凭据的请求禁止自动重投。
 - 资料库在本机按账号和案件隔离。库内正文查阅以名称、类别及库名定位，按位置续读。锚定改写支持 DOCX、UTF-8 TXT 和 Markdown。签名文档、歧义锚点或无法安全验证的格式拒绝改写。正文预览不覆盖页眉、批注、修订和所有隐藏内容。

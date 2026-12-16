@@ -96,6 +96,18 @@ function StepReceipts({ steps, onNote }: { steps: ContextBudget['lastSteps'] } &
             本机文字 {number.format(step.inputBytes + step.historyBytes)} 字节
             {step.toolTurns > 0 && `，含 ${step.toolTurns} 轮工具交互`}
           </p>
+          {step.summary && (
+            <p>
+              {step.summary.manual ? '已按设定压缩' : '已自动压缩'} · 第{' '}
+              {step.summary.turns.join('、')} 轮摘录 · {number.format(step.summary.bytes)} 字节
+            </p>
+          )}
+          {step.reduction && (
+            <p>
+              已压缩第 {step.reduction.steps.join('、')} 步的工具记录，少带入{' '}
+              {number.format(step.reduction.savedBytes)} 字节。原问题和当前结果保留。
+            </p>
+          )}
           {step.action && <span>调用工具 · {step.action}</span>}
           <GuideReceipt guide={step.guide} />
           <IncludedNotes notes={step.notes} onNote={onNote} />
@@ -359,6 +371,14 @@ export default function ContextMeter({
                 <p>
                   带入最近 {budget.includedTurns} 轮
                   {budget.omittedTurns > 0 && '，另有 ' + budget.omittedTurns + ' 轮保留在历史中'}。
+                </p>
+              )}
+              {budget.summary && (
+                <p>
+                  {budget.summary.manual ? '手动压缩' : '自动压缩'} · 另带入{' '}
+                  {budget.summary.turns.length} 轮摘录，共 {number.format(budget.summary.bytes)}{' '}
+                  字节。
+                  {budget.summary.missing > 0 && '还有 ' + budget.summary.missing + ' 轮未带入。'}
                 </p>
               )}
               {local > budget.limitBytes && (

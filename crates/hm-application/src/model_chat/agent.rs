@@ -12,6 +12,7 @@ pub(super) mod extensions;
 pub mod goal;
 mod permissions;
 pub mod progress;
+pub(super) mod pruning;
 mod registry;
 pub use registry::{catalog_for, tool_catalog, ToolInfo};
 pub(super) use registry::{PROMPT_PREFIX, REFERENCE_GUIDE, REGISTER_GUIDE, WECHAT_GUIDE};
@@ -293,9 +294,6 @@ impl TurnRunner<'_> {
                 None => self.driver,
             };
             let mode = driver.capabilities().history;
-            let tools = agent
-                .filter(|_| delegated.is_none() && mode == HistoryMode::Messages)
-                .map_or(&[][..], |r| r.past.as_slice());
             let history = if delegated.is_some() {
                 &[][..]
             } else {
@@ -303,6 +301,12 @@ impl TurnRunner<'_> {
             };
             let original = agent.map_or(&job.input, |r| &r.input);
             let required = super::context::Size::question(original, mode);
+            let projection = agent
+                .filter(|_| delegated.is_none() && mode == HistoryMode::Messages)
+                .map(|r| r.project_tools(required));
+            let tools = projection
+                .as_ref()
+                .map_or(&[][..], |(past, _)| past.as_ref());
             let mut manifest = super::memory::Manifest::default();
             if delegated.is_none() && job.notes.manifest != Default::default() {
                 // Reuse an accepted request verbatim. Before a new tool round,
@@ -352,6 +356,18 @@ impl TurnRunner<'_> {
             }) {
                 manifest.omit_all(super::memory::Reason::Request);
             }
+            // Persist the exact projection with the request. A resumed provider
+            // checkpoint must never receive a newly assembled digest.
+            if job.checkpoint.is_empty() {
+                job.projection = Default::default();
+                if delegated.is_none() && mode == HistoryMode::Messages {
+                    let size = super::context::Size::question(
+                        &job.primary_input(manifest.bytes > 0),
+                        mode,
+                    );
+                    job.projection = super::compaction::select(self.thread, mode, tools, size);
+                }
+            }
             let selected = decision.take();
             let latest = std::sync::Mutex::new(None::<super::jobs::Job>);
             let record = |point: &str, action: super::CheckpointAction| {
@@ -391,11 +407,12 @@ impl TurnRunner<'_> {
             };
             let primary = job.primary_input(manifest.bytes > 0);
             let input = delegated.and_then(|d| d.brief.as_ref()).unwrap_or(&primary);
-            let mut budget = super::context::plan(
+            let mut budget = super::compaction::budget(
                 mode,
                 history,
                 tools,
                 super::context::Size::question(input, mode),
+                &job.projection,
             );
             budget.notes = manifest;
             if delegated.is_none() {
@@ -479,6 +496,11 @@ impl TurnRunner<'_> {
                     }
                     if let Some(source) = run.steps.last().and_then(|s| s.source.as_ref()) {
                         receipt.add_reference(&source.name, &source.version);
+                    }
+                }
+                if let Some((_, reduction)) = &projection {
+                    if reduction.saved_bytes > 0 {
+                        receipt.reduction = Some(reduction.clone());
                     }
                 }
                 job.contexts.push(receipt);
@@ -996,6 +1018,8 @@ pub(super) struct Run {
     pub input: Question,
     pub steps: Vec<Step>,
     pub past: Vec<Past>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    frames: Vec<pruning::Frame>,
     calls: Vec<Tool>,
     materials: Vec<Material>,
 }
@@ -1122,6 +1146,7 @@ impl Run {
             },
             steps: vec![],
             past: vec![],
+            frames: vec![],
             calls: vec![],
             materials: vec![],
         }
@@ -1236,6 +1261,7 @@ impl Run {
         };
         self.cursor = cursor;
         self.request = uuid::Uuid::new_v4().to_string();
+        self.mark_output(&data, &observation.step);
         Ok(observation.step)
     }
 }

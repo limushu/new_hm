@@ -20,6 +20,7 @@ import { VoiceInput } from '../../components/VoiceTextArea';
 import { errorMessage } from '../../services/errors';
 import { runCaseTool, type CaseTool, type ContextBudget } from '../../services/modelChat';
 import {
+  compactCommand,
   matchCommand,
   useComposerCommands,
   type Command,
@@ -65,6 +66,7 @@ type Props = {
   workspaceRead?: boolean;
   onMode?: () => void;
   openSkills: () => void;
+  openCompaction: () => void;
   selectSkill: (entry: SkillChoice) => boolean;
   commandScope: string | null;
   refs: ContextPart[];
@@ -259,7 +261,8 @@ export default function ChatComposer(p: Props) {
       close();
       if (command.action === 'plan') p.changeMode('plan');
       p.setQuestion(command.action === 'goal' ? '/goal ' + rest : rest);
-      if (command.action === 'library') p.openSkills();
+      if (command.action === 'compact') p.openCompaction();
+      else if (command.action === 'library') p.openSkills();
       else requestAnimationFrame(() => area.current?.focus());
       return;
     }
@@ -631,6 +634,12 @@ export default function ChatComposer(p: Props) {
           }
           if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
+            if (compactCommand.test(p.question)) {
+              close();
+              if (p.pending) setIssue('当前任务结束后可以压缩会话。');
+              else if (!voiceActive) p.send();
+              return;
+            }
             if (p.pending) {
               if (p.enqueue && !p.buffering && p.question.trim())
                 void p.enqueue(e.ctrlKey || e.metaKey ? 'steer' : 'queue', p.question);
@@ -642,7 +651,10 @@ export default function ChatComposer(p: Props) {
           }
         }}
       />
-      {p.pending && !!p.question.trim() && (
+      {p.pending && compactCommand.test(p.question) && (
+        <small role="status">当前任务结束后可以压缩会话。</small>
+      )}
+      {p.pending && !compactCommand.test(p.question) && !!p.question.trim() && (
         <div className="ca-buffer-actions">
           <button
             disabled={!p.enqueue || p.buffering}

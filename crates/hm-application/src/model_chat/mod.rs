@@ -3,6 +3,7 @@ pub(crate) mod actions;
 pub mod agent;
 pub mod attachments;
 pub mod case_tools;
+pub mod compaction;
 pub mod context;
 mod contracts;
 pub mod controls;
@@ -56,6 +57,8 @@ struct Thread {
     scope: Scope,
     cursor: Option<String>,
     past: Vec<Past>,
+    #[serde(default)]
+    trail: compaction::Trail,
     #[serde(default)]
     earlier_turns: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -436,6 +439,7 @@ impl ModelChat {
                     scope: scope.clone(),
                     cursor: None,
                     past: incoming.history.clone(),
+                    trail: Default::default(),
                     earlier_turns: Some(0),
                     last_usage: None,
                     last_steps: vec![],
@@ -669,6 +673,7 @@ impl ModelChat {
             contexts: vec![],
             notes,
             continuation_guidance: false,
+            projection: Default::default(),
             guidance: String::new(),
             guide: Default::default(),
             include_notes: None,
@@ -865,6 +870,7 @@ impl ModelChat {
                 input: incoming.input,
                 answer: out.answer.clone(),
             });
+            thread.record_brief(&steps);
             if thread.past.len() > context::HISTORY_TURNS {
                 let removed = thread.past.len() - context::HISTORY_TURNS;
                 thread.earlier_turns =

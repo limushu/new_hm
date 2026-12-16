@@ -131,6 +131,25 @@ async fn steer_supersedes_unexecuted_action_and_queue_is_owned_ordered_exactly_o
         assert_eq!(turns.len(), 3);
         assert_eq!(turns[0].question, "核对逾期款项");
         assert_eq!(turns[1].question, "先查签收日期");
+        if mode == HistoryMode::Messages {
+            let past = model.prior.lock().unwrap();
+            let original = &past[2][0].input.question;
+            assert!(
+                original.contains("核对逾期款项") && original.contains("18 万中有 3 万属于另案")
+            );
+            assert!(!original.contains("已支付"));
+            let digest = app
+                .compact(
+                    "actor",
+                    CASE,
+                    &session,
+                    crate::model_chat::compaction::Command::Preview,
+                )
+                .unwrap();
+            assert!(
+                digest.text.contains("18 万中有 3 万属于另案") && digest.text.contains("用户更正")
+            );
+        }
         let qs = model.questions.lock().unwrap();
         assert_eq!(qs.len(), 4);
         assert!(qs[2].contains("会话目标") && qs[2].ends_with("先查签收日期"));

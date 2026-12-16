@@ -161,6 +161,7 @@ impl ModelChat {
                     .saturating_sub(past.len()),
             ),
             past,
+            trail: Default::default(),
             last_usage: None,
             last_steps: Vec::new(),
             touched: old.touched,

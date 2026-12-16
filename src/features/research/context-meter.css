@@ -117,6 +117,36 @@
     display: none;
   }
 }
+.workspace-dialog.ca-compact-dialog {
+  width: min(38rem, calc(100vw - 24px));
+}
+.ca-compact-summary {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  font-size: var(--text-sm);
+  line-height: 1.65;
+}
+.ca-compact-summary p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ca-compact-summary small {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.ca-compact-summary > div {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  max-height: min(41dvh, 26rem);
+  overflow: auto;
+  padding: 12px;
+  white-space: pre-wrap;
+}
+.ca-compact-summary > div p + p {
+  margin-top: 12px;
+}
 @media (max-width: 600px) {
   .ca-meter-kind {
     display: none;

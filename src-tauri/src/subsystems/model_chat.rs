@@ -176,6 +176,23 @@ pub fn assistant_skills(
 }
 
 #[tauri::command(async)]
+pub fn model_compact(
+    window: WebviewWindow,
+    case_id: String,
+    session: String,
+    command: compaction::Command,
+) -> DriverResult<compaction::Preview> {
+    let owner = skill_owner(&window, &case_id)?;
+    let result = window
+        .state::<ModelChat>()
+        .compact(&owner, &case_id, &session, command)?;
+    if skill_owner(&window, &case_id)? != owner {
+        return Err(error("sync_account_changed"));
+    }
+    Ok(result)
+}
+
+#[tauri::command(async)]
 pub fn model_control(
     window: WebviewWindow,
     case_id: String,

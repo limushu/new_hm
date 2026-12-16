@@ -1,6 +1,7 @@
 use super::*;
 mod case_work;
 mod clarification;
+mod compaction_flow;
 mod controls;
 mod goal;
 mod history_recall;
@@ -101,6 +102,7 @@ struct Fake {
     checkpoints: AtomicBool,
     seen: Mutex<Vec<(Option<String>, usize)>>,
     questions: Mutex<Vec<String>>,
+    prior: Mutex<Vec<Vec<Past>>>,
     replies: Mutex<std::collections::VecDeque<String>>,
 }
 impl Fake {
@@ -112,6 +114,7 @@ impl Fake {
             checkpoints: false.into(),
             seen: Default::default(),
             questions: Default::default(),
+            prior: Default::default(),
             replies: Default::default(),
         }
     }
@@ -210,6 +213,7 @@ impl ModelDriver for Fake {
                 .lock()
                 .unwrap()
                 .push(t.input.question.clone());
+            self.prior.lock().unwrap().push(t.past.to_vec());
             if self.checkpoints.load(Ordering::SeqCst) {
                 (t.record)(t.request_id, CheckpointAction::Progress)?;
             }
@@ -1070,6 +1074,7 @@ async fn next_request_matches_the_budget_after_restart_and_does_not_borrow_anoth
             1
         )
     );
+    assert_eq!(next.history_bytes, next.summary.as_ref().unwrap().bytes);
     assert_eq!(next.last_model.unwrap().input_tokens, 400);
     assert_eq!(next.last_steps.len(), 1);
     let first = &next.last_steps[0];

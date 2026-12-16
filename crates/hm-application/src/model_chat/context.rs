@@ -32,6 +32,12 @@ pub(super) struct Size {
     files: usize,
 }
 impl Size {
+    pub(super) fn with_prefix(self, bytes: usize) -> Self {
+        Self {
+            text: self.text.saturating_add(bytes),
+            files: self.files,
+        }
+    }
     fn add(self, other: Self) -> Self {
         Self {
             text: self.text.saturating_add(other.text),
@@ -213,6 +219,10 @@ pub struct StepContext {
     pub included_turns: usize,
     pub omitted_turns: usize,
     pub tool_turns: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reduction: Option<super::agent::pruning::Reduction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<super::compaction::Coverage>,
     pub files: Vec<Reference>,
     pub usage: Option<ModelUsage>,
 }
@@ -238,6 +248,8 @@ impl StepContext {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContextBudget {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<super::compaction::Coverage>,
     pub guide: Selection,
     pub notes: super::memory::Manifest,
     pub mode: HistoryMode,
@@ -280,6 +292,8 @@ impl ContextBudget {
                 self.omitted_turns.saturating_add(earlier)
             },
             tool_turns: past.len().saturating_sub(self.included_turns),
+            reduction: None,
+            summary: self.summary.clone(),
             files: Vec::new(),
             usage,
         };
@@ -292,7 +306,7 @@ impl ContextBudget {
         receipt
     }
     pub(super) fn check(&self) -> DriverResult<()> {
-        if self.input_bytes > self.limit_bytes {
+        if self.input_bytes.saturating_add(self.history_bytes) > self.limit_bytes {
             return Err(err("model_context_too_long"));
         }
         if self.required_file_bytes > ATTACHMENT_BYTES {
@@ -329,6 +343,7 @@ pub(super) fn plan(mode: HistoryMode, past: &[Past], tools: &[Past], draft: Size
         }
     }
     ContextBudget {
+        summary: None,
         guide: Default::default(),
         notes: Default::default(),
         mode,
@@ -500,7 +515,16 @@ impl ModelChat {
             let directory_bytes = assembly.text.len();
             size.text = size.text.saturating_add(directory_bytes);
             let manifest = size.with_notes(mode, &notes);
-            let mut budget = plan(mode, thread.map_or(&[], |t| t.past.as_slice()), &[], size);
+            let projection = thread
+                .map(|t| super::compaction::select(t, mode, &[], size))
+                .unwrap_or_default();
+            let mut budget = super::compaction::budget(
+                mode,
+                thread.map_or(&[], |t| t.past.as_slice()),
+                &[],
+                size.with_prefix(projection.text.len()),
+                &projection,
+            );
             budget.notes = manifest;
             budget.guide = assembly.selection;
             budget.specialized = draft.specialized;

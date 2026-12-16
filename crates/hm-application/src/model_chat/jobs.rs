@@ -42,6 +42,8 @@ pub(super) struct Job {
     #[serde(default)]
     pub continuation_guidance: bool,
     #[serde(default)]
+    pub projection: super::compaction::Projection,
+    #[serde(default)]
     pub notes: super::memory::Snapshot,
     #[serde(default)]
     pub tool_owner: Option<String>,
@@ -157,6 +159,7 @@ impl ModelChat {
             guide: Default::default(),
             include_notes: None,
             continuation_guidance: false,
+            projection: Default::default(),
             tool_owner: Some(owner.to_owned()),
             agent: None,
             view: PendingTurn {
@@ -347,6 +350,9 @@ impl Job {
         let mut input = self.guided_question();
         if include_notes {
             input.to_mut().question.insert_str(0, &self.notes.prefix);
+        }
+        if !self.projection.text.is_empty() {
+            input.to_mut().question.insert_str(0, &self.projection.text);
         }
         input
     }

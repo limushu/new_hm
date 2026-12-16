@@ -38,7 +38,24 @@ type GuideSelection = {
   statusBytes?: number;
   statusOmitted?: boolean;
 };
+export type SummaryCoverage = { turns: number[]; bytes: number; manual: boolean; missing: number };
+export type CompactPreview = {
+  revision: string;
+  supported: boolean;
+  active: boolean;
+  text: string;
+  through: number;
+  remaining: number;
+  bytes: number;
+  originalBytes: number;
+  coverage: SummaryCoverage;
+};
+export type CompactCommand =
+  | { action: 'preview' }
+  | { action: 'apply' | 'reset'; revision: string };
+
 export type ContextBudget = {
+  summary?: SummaryCoverage;
   guide?: GuideSelection;
   notes?: NoteManifest;
   mode: 'messages' | 'providerSession';
@@ -62,7 +79,9 @@ export type ContextBudget = {
     historyBytes: number;
     includedTurns: number;
     omittedTurns: number;
+    summary?: SummaryCoverage;
     toolTurns: number;
+    reduction?: { steps: number[]; savedBytes: number };
     files: { name: string; version: string }[];
     usage: ModelUsage | null;
   }[];
@@ -504,6 +523,8 @@ export const modelChat = {
   skillIndex: (caseId: string) => nativeInvoke<SkillChoice[]>('assistant_skill_index', { caseId }),
   skills: (caseId: string, request: SkillRequest) =>
     nativeInvoke<SkillEntry[]>('assistant_skills', { caseId, request }),
+  compact: (caseId: string, session: string, command: CompactCommand) =>
+    nativeInvoke<CompactPreview>('model_compact', { caseId, session, command }),
   switchModel: (edit: SwitchModel) => nativeInvoke<void>('model_switch', { edit }),
   tools: (scope: ToolScope) => nativeInvoke<ToolInfo[]>('model_tool_catalog', scope),
   contextBudget: (draft: ContextDraft) =>
