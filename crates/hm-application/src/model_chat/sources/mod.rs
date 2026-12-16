@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
+pub mod crossref;
+pub mod web;
 pub mod wikisource;
 
 pub const MAX_ROWS: usize = 32;
@@ -93,6 +95,9 @@ pub struct Results {
 
 pub trait SourceDriver: Send + Sync {
     fn description(&self) -> Description;
+    fn public_search(&self) -> bool {
+        false
+    }
     fn location(&self, _user_question: &str) -> Option<String> {
         None
     }
@@ -158,6 +163,9 @@ fn resolve(offer: &Offer, id: &str) -> DriverResult<Reference> {
 }
 
 impl Capability for Source {
+    fn public_search(&self) -> bool {
+        self.0.public_search()
+    }
     fn policy(&self) -> Policy {
         Policy::v1(self.0.description().id, Effect::Read)
     }
@@ -187,6 +195,9 @@ impl Capability for Source {
                     || query.contains(['/', '\\', ':'])
                 {
                     return Err(err("permission_denied"));
+                }
+                if self.0.public_search() {
+                    super::privacy::check(&query)?;
                 }
                 let q = if query.is_empty() {
                     "全部可见文件名"

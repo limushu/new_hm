@@ -52,6 +52,11 @@ struct Request {
 
 pub(super) fn inspection_error(code: &str) -> &'static str {
     match code {
+        "agent_web_address" => {
+            "仅能读取你在问题中给出的公开 HTTPS 地址。无法确认公网位置，已停止。"
+        }
+        "agent_web_redirect" => "网站要求跳转，未继续访问。请核对最终公开网址。",
+        "agent_web_empty" => "指定位置未找到正文。动态或需要登录的网页可能无法提取。",
         "agent_source_location" => "未找到指定位置。请检查磁盘和目录，或选择其他文件夹。",
         "agent_source_changed" => "来源已变化或授权已过期，请重新选取。",
         "agent_source_unavailable" => "来源暂时无法连接。未取得资料，请稍后重试。",

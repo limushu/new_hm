@@ -662,6 +662,7 @@ export type AgentRoute = {
   connection: string;
 };
 export type ToolInfo = {
+  publicSearch?: boolean;
   id: string;
   title: string;
   grant: string;

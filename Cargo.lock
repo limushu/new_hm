@@ -1793,6 +1793,7 @@ dependencies = [
  "chrono",
  "hm-core",
  "hm-runtime",
+ "html5ever",
  "lopdf",
  "quick-xml",
  "regex",

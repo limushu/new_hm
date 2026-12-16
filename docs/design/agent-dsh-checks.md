@@ -45,8 +45,8 @@
 | 31 | 从答复回到真实产物，重启可开，同一文件归档防重 | 通过 | 桌面 Word 和文件归档，UI 文档下载 | `deliverable-file-references` `present` `ui-deliverables` `open-in-app` `ui-open-in-app` |
 | 32 | 发现、批准后加载、手动限定、编辑、停用及旧版复用 | 通过 | 引擎 skills，桌面手选，UI 技能管理 | `skill` `tool-skill` `ui-skill` |
 | 33 | 导入导出带相对资源及依赖声明的方法，校验来源、版本和路径 | 部分 | 单份 SKILL.md 和独立资料库已接，缺通用资源包 | `skill-filesystem` `upstream-skills` `workspace-dependencies` |
-| 34 | 多个网络搜索提供器可发现、选择，保留结果出处 | 部分 | 仅维基文库和独立研究驱动 | `tool-web` `web` `web-search-deepseek` `web-deepseek-api` `ui-settings-web-search` |
-| 35 | 按用户指定公网地址读取网页，预览正文、时间和链接，防越权 | 未做 | 任意公开页面驱动待接 | `web-fetch-http` `ui-sidebar-browser` |
+| 34 | 多个网络搜索提供器可发现、选择，保留结果出处 | 通过 | 公开维基文库及 Crossref 实际检索，Windows 停用及恢复后的实际请求与回执比对 | `tool-web` `web` `web-search-deepseek` `web-deepseek-api` `ui-settings-web-search` |
+| 35 | 按用户指定公网地址读取网页，预览正文、时间和链接，防越权 | 通过 | Windows 真实 HTTPS 示例页预览和选择，公共测试覆盖指定地址、正文换版、重启及非公网目标 | `web-fetch-http` `ui-sidebar-browser` |
 | 36 | 限定平台和目录的命令执行、授权、停止和输出检查 | 未做 | 主程序无通用命令解释器 | `tool-bash` `tool-pwsh` `subprocess` `shell-env` `pwsh-sandbox` `bash-sandbox` `ui-settings-shell` |
 | 37 | 交互终端输入、输出和会话恢复 | 未做 | 尚无终端工作区 | `terminal-controller` `ui-sidebar-terminal` |
 | 38 | 委托隔离的子任务，指定模型和范围，取回结果 | 通过 | 桌面主模型委托专家，原文和草案分别核对 | `subagent` `subagent-spawn-in-process` `tool-subagent` `subagent-model-selection-settings` `ui-subagent` `ui-settings-subagent` |
@@ -94,9 +94,12 @@
 | 从个人导出包恢复问答 | 只导入已选会话的完整文本对。预览校验后重新读取原件，按账号和案件去重。导入内容默认不进入模型上下文、模型切换摘录或自动查找，手选引用另行处理 | 公共层 `history/import.rs` 和 `history/import/format.rs`，选择器由 DocumentDriver 提供。界面 `ImportHistory.tsx` |
 | 从长结果中找回原句与原图 | 获准的文字超过 6 KiB 时在本机随会话保存，每轮合计最多 1 MiB。超过 12 KiB 的单次结果可用本轮凭据从任意字符续读。案卷 PNG、JPEG 保留版本引用，原件需仍可用，最多 16 MiB。按字节读取，图片不随续读发给模型 | `agent/retained.rs`、`ResultViewer.tsx`。`tests/retained.rs` 复核重启、拆段、篡改和隔离。Windows `verifyRetained` 复核末段和 PNG 实际解码 |
 | 会话工作区 | 授权保存在进程内并绑定账号、案件和对话。审批后才能提供所选名称或正文。修改已有文件需使用本轮已读版本，替换范围须来自授权片段并且原文唯一。确认前核对快照和路径，记录前后内容，写后按字节核对。撤销生成逆向差异，仍须确认 | 公共规则和驱动契约在 `workspace/`，Windows 在 `platforms/windows/sources/workspace.rs` 固定父目录、检查真实身份，阻止重解析点、硬链接与案笺数据目录，按句柄移动或删除。界面 `WorkspaceFiles.tsx`。`tests/workspace_files.rs`、Windows 驱动及 `tests/native/agent-workspace.mjs` |
+| 公开检索和指定链接 | 公开文库与 Crossref 分别注册、可停用。检索结果名称和内容需分别预览。文献书目、登记摘要与全文分开标注。单页读取只允许用户原问题中的公开 HTTPS 域名、标准端口，禁重定向。检查解析到的全部地址并固定连接地址，不继承代理、令牌或站点会话。页面仅按不可信文本处理 | `sources/`、`AgentSettings.tsx`、`tests/web_access.rs`。Windows `verifySettings`、`verifyPublicWeb`。联网测试使用公开示例页和书目检索词。协议见 [Crossref REST API](https://www.crossref.org/documentation/retrieve-metadata/rest-api/)，特殊用途地址参考 [IANA IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry/) 和 [IANA IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry/) |
 | 两处资料互相矛盾 | 两个来源的片段分别授权，未取得的内容不能推定。核对金额更正和相反证据的出处 | Windows 用案卷清单和获准读取的外部说明函验证原文编号、版本和待补事项。用户更正 18 万元中的 3 万元属另案，本机按整数分试算本案暂计 15 万元。`agent/evidence.rs`、`EvidenceComparisonCard.tsx` 和 `tests/native/agent-sources.mjs`。关系和理由需要人工判断 |
 
 ## 已知限制
+
+- 公开检索覆盖中文维基文库和 Crossref，未接入 DeepSeek 付费搜索。指定网页为静态 HTML 或 UTF-8 文本，每次最多 2 MiB，最多识别前 8 个候选网址。需要登录、重定向、动态渲染、其他编码或必须走代理的网站可能不可读。提取不计算页面样式，不能保证排除全部隐藏内容。网页工具默认不请求其他资源。单独执行 `cargo test --locked -p hm-application --lib live_public -- --ignored --nocapture` 和 Windows 验证脚本的 `--public` 参数可复验。
 
 - 会话工作区支持既有本机文件夹内的 UTF-8 TXT、MD、Markdown、CSV 与日志，单件最多 512 KiB。每级最多检查 2,048 项。仅汇总通过会话工具执行的变更，不监控外部编辑和 Git。磁盘写入期间独占目标，写前在本机会话库保留副本。断电时可能存在未完成写入，需查看待核实记录。删除后的恢复仅还原文字字节和路径，不含原来的权限或附加数据流。没有授予命令行权限。
 

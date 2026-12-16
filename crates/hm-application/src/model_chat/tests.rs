@@ -23,6 +23,7 @@ mod skills;
 mod source_access;
 mod switching;
 mod task_runtime;
+mod web_access;
 mod word_styles;
 mod workspace_files;
 use std::sync::atomic::{AtomicBool, Ordering};

@@ -176,6 +176,8 @@ pub(super) fn tool_names() -> String {
 /// Read-only discovery for the local guide. This preview never issues a grant.
 #[derive(serde::Serialize)]
 pub struct ToolInfo {
+    #[serde(rename = "publicSearch", skip_serializing_if = "std::ops::Not::not")]
+    public_search: bool,
     id: &'static str,
     title: &'static str,
     grant: &'static str,
@@ -187,10 +189,16 @@ pub struct ToolInfo {
 }
 
 impl ToolInfo {
-    pub(super) fn extension(policy: Policy, title: &'static str, offered: bool) -> Self {
+    pub(super) fn extension(
+        policy: Policy,
+        title: &'static str,
+        offered: bool,
+        public_search: bool,
+    ) -> Self {
         let proposal = policy.effect == Effect::Propose;
         Self {
             id: policy.name,
+            public_search,
             title,
             grant: "交互会话",
             proposal,
@@ -225,6 +233,7 @@ pub fn catalog_for(
         .filter(|entry| entry.policy.model_callable())
         .map(|entry| ToolInfo {
             id: entry.policy.name,
+            public_search: false,
             title: entry.title,
             grant: entry.grant.label(),
             proposal: entry.policy.effect == Effect::Propose,

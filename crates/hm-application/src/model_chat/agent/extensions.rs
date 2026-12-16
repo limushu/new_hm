@@ -206,6 +206,9 @@ pub(in crate::model_chat) trait Capability: Send + Sync {
     fn policy(&self) -> Policy;
     fn title(&self) -> &'static str;
     fn offer(&self, ctx: &Context<'_>) -> DriverResult<Option<Offer>>;
+    fn public_search(&self) -> bool {
+        false
+    }
     fn propose(&self, input: &Value, offer: &Offer) -> DriverResult<Proposal>;
     /// A private target from the human message or a host-owned picker.
     fn local_task(&self, _offer: &Offer) -> Option<Box<dyn LocalTask>> {
@@ -314,7 +317,12 @@ impl Registry {
         self.0
             .iter()
             .map(|(name, cap)| {
-                super::ToolInfo::extension(cap.policy(), cap.title(), discovery.offered(name))
+                super::ToolInfo::extension(
+                    cap.policy(),
+                    cap.title(),
+                    discovery.offered(name),
+                    cap.public_search(),
+                )
             })
             .collect()
     }

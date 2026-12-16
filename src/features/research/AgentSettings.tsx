@@ -213,8 +213,43 @@ export default function AgentSettings({
               <option value="false">停止，不重试</option>
             </select>
           </label>
+          {report.tools.some((t) => t.publicSearch) && (
+            <details>
+              <summary>公开检索来源</summary>
+              <p>
+                勾选可供助手选择的检索服务。每次联网前先核对接收网站和检索词，预览后再选择发给模型的结果。
+              </p>
+              {report.tools
+                .filter((t) => t.publicSearch)
+                .map((tool) => {
+                  const locked = target === 'local' && report.workspace.disabled.includes(tool.id);
+                  return (
+                    <label className="ca-settings-check" key={tool.id}>
+                      <input
+                        type="checkbox"
+                        disabled={locked}
+                        checked={!locked && !current.disabled.includes(tool.id)}
+                        onChange={(e) =>
+                          update({
+                            disabled: e.target.checked
+                              ? current.disabled.filter((id) => id !== tool.id)
+                              : [...current.disabled, tool.id],
+                          })
+                        }
+                      />
+                      <span>
+                        {tool.title}
+                        <small>{locked ? '个人已停用' : tool.id}</small>
+                      </span>
+                    </label>
+                  );
+                })}
+            </details>
+          )}
           <details>
-            <summary>模型能力与工具 · {report.tools.length} 项</summary>
+            <summary>
+              模型能力与工具 · {report.tools.filter((t) => !t.publicSearch).length} 项
+            </summary>
             <p>
               {[
                 report.capabilities.history === 'messages' ? '本机组织上下文' : '服务端会话',
@@ -226,41 +261,43 @@ export default function AgentSettings({
             <p>
               勾选表示允许发现。能否使用还取决于当前任务、设备支持和你的授权。未选中的扩展将从本轮可用工具中移除。
             </p>
-            {report.tools.map((t) => {
-              const fixed = !report.adjustable.includes(t.id);
-              const restricted = target === 'local' && report.workspace.disabled.includes(t.id);
-              return (
-                <label className="ca-settings-check" key={t.id}>
-                  <input
-                    type="checkbox"
-                    disabled={fixed || restricted}
-                    checked={!restricted && !current.disabled.includes(t.id)}
-                    onChange={(e) =>
-                      update({
-                        disabled: e.target.checked
-                          ? current.disabled.filter((id) => id !== t.id)
-                          : [...current.disabled, t.id],
-                      })
-                    }
-                  />
-                  <span>
-                    {t.title}
-                    <small>
-                      {t.id} ·{' '}
-                      {fixed
-                        ? '内置'
-                        : restricted
-                          ? '个人已停用'
-                          : t.requestable
-                            ? '按需确认'
-                            : t.available
-                              ? '可用'
-                              : '按条件启用'}
-                    </small>
-                  </span>
-                </label>
-              );
-            })}
+            {report.tools
+              .filter((t) => !t.publicSearch)
+              .map((t) => {
+                const fixed = !report.adjustable.includes(t.id);
+                const restricted = target === 'local' && report.workspace.disabled.includes(t.id);
+                return (
+                  <label className="ca-settings-check" key={t.id}>
+                    <input
+                      type="checkbox"
+                      disabled={fixed || restricted}
+                      checked={!restricted && !current.disabled.includes(t.id)}
+                      onChange={(e) =>
+                        update({
+                          disabled: e.target.checked
+                            ? current.disabled.filter((id) => id !== t.id)
+                            : [...current.disabled, t.id],
+                        })
+                      }
+                    />
+                    <span>
+                      {t.title}
+                      <small>
+                        {t.id} ·{' '}
+                        {fixed
+                          ? '内置'
+                          : restricted
+                            ? '个人已停用'
+                            : t.requestable
+                              ? '按需确认'
+                              : t.available
+                                ? '可用'
+                                : '按条件启用'}
+                      </small>
+                    </span>
+                  </label>
+                );
+              })}
           </details>
           <p>保存时两页一并生效。重置后也要保存。修改不会授予工具权限，也不会改写已提交的请求。</p>
         </section>

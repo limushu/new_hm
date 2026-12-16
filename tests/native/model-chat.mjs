@@ -324,6 +324,16 @@ const loopback = createServer(async (req, res) => {
         next: first ? '核对实际交付日' : '询问差异原因',
       });
     }
+    if (last.endsWith('验收指定网页 https://example.com/')) {
+      assert(last.includes('source.web'));
+      answer = JSON.stringify({ tool: 'extension', name: 'source.web', input: { page: 1 } });
+    } else if (
+      last.includes('验收指定网页 https://example.com/') &&
+      last.includes('Example Domain')
+    ) {
+      assert(last.includes('读取于') && last.includes('正文摘要值'));
+      answer = '已核对公开示例页。';
+    }
     if (last.endsWith('检查重新连接')) answer = '重连后只收件一次';
     if (last.endsWith('验收角色设置')) {
       assert(
@@ -332,7 +342,9 @@ const loopback = createServer(async (req, res) => {
           last.includes('本案核查流水'),
       );
       assert(
-        !last.includes('case.task.draft') &&
+        !last.includes('source.crossref') &&
+          last.includes('source.wikisource') &&
+          !last.includes('case.task.draft') &&
           !JSON.stringify(payload).includes('旧会话中的保密标记894'),
       );
       answer = '本案规则已应用。';
@@ -341,6 +353,7 @@ const loopback = createServer(async (req, res) => {
       assert(
         !last.includes('核对原始凭证后保留否定词') &&
           !last.includes('本案核查流水') &&
+          last.includes('source.crossref') &&
           last.includes('case.task.draft'),
       );
       answer = '已按默认规则办理。';
@@ -541,6 +554,29 @@ async function verifyMaskedChat(view) {
     'PASS: recognized credentials are blocked before submission and absent in actual request, model answer, history, telemetry and archived transcript.',
   );
 }
+async function verifyPublicWeb(view) {
+  const input = view.locator('textarea[aria-autocomplete="list"]');
+  const start = prompts.length;
+  await input.fill('验收指定网页 https://example.com/');
+  await view.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  const consent = view.locator('.ca-turn-choice');
+  await expect(consent).toContainText('匿名访问');
+  assert.equal(prompts.length, start + 1);
+  await consent.getByRole('button', { name: '允许并预览' }).click();
+  await expect(consent).toContainText('Example Domain', { timeout: 26000 });
+  assert.equal(prompts.length, start + 1);
+  await consent.locator('.ca-share-row input').check();
+  await consent.getByRole('button', { name: /发送 1 项/ }).click();
+  await expect(view.locator('.ca-answer').last()).toContainText('已核对公开示例页');
+  assert.equal(prompts.length, start + 2);
+  const steps = view.locator('.ca-agent-steps').last();
+  await steps.locator(':scope > summary').click();
+  await expect(steps).toContainText('读取于');
+  await expect(steps).toContainText('Example Domain');
+  console.log(
+    'PASS: HTTPS example page requested after consent, previewed before disclosure, source, timestamp and quote recorded.',
+  );
+}
 async function verifySettings(view) {
   const popup = view.page().getByRole('dialog', { name: '工作设置' });
   async function open() {
@@ -560,6 +596,9 @@ async function verifySettings(view) {
   await popup.getByLabel('普通任务', { exact: true }).fill('4');
   await popup.getByRole('button', { name: '个人设置' }).click();
   await popup.getByLabel(/工作规则/).fill('核对原始凭证后保留否定词');
+  await popup.getByText('公开检索来源').click();
+  await expect(popup.getByLabel(/中文维基文库/)).toBeChecked();
+  await popup.getByLabel(/Crossref 文献检索/).uncheck();
   await popup.getByText(/模型能力与工具/).click();
   await popup.getByLabel(/case\.task\.draft/).uncheck();
   const submit = popup.getByRole('button', { name: '保存设置' });
@@ -573,7 +612,10 @@ async function verifySettings(view) {
   const receipt = turns.at(-1).steps.find((s) => s.settings);
   assert.equal(receipt.settings.steps, 4);
   assert.equal(receipt.settings.role, 'evidence');
-  assert.deepEqual(receipt.settings.disabled, ['case.task.draft']);
+  assert.deepEqual(receipt.settings.disabled.slice().sort(), [
+    'case.task.draft',
+    'source.crossref',
+  ]);
   assert(!JSON.stringify(receipt).includes('本案核查流水'));
   await open();
   await expect(popup).toContainText('当前生效 · 证据核查');
@@ -2286,6 +2328,7 @@ try {
   await verifyEvidence({ chat: reopenedCase, id, root, exe, pid, prompts, invoke });
   await verifyRetained(reopenedCase, id);
   await verifyWorkspace({ chat: reopenedCase, root, exe, pid, prompts });
+  if (process.argv.includes('--public')) await verifyPublicWeb(reopenedCase);
 } finally {
   releaseControl();
   finishFirstAnswer();

@@ -103,6 +103,9 @@ fn body(v: &Value, id: u64, version: u64) -> DriverResult<String> {
         .ok_or_else(unavailable)
 }
 impl SourceDriver for Wikisource {
+    fn public_search(&self) -> bool {
+        true
+    }
     fn description(&self) -> Description {
         Description {
             id: "source.wikisource",

@@ -62,7 +62,9 @@ pub(crate) fn setup(app: &AppHandle) {
         .with_source(crate::platforms::LocalSource(
             native.local_filesystem.clone(),
         ))
-        .with_source(sources::wikisource::Wikisource);
+        .with_source(sources::wikisource::Wikisource)
+        .with_source(sources::crossref::Crossref)
+        .with_web_reader(sources::web::Https);
     app.manage(chat);
 }
 #[tauri::command(async)]
