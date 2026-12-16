@@ -1,7 +1,11 @@
 use super::*;
 mod memory_scope;
+mod permissions;
+mod skills;
+mod source_access;
 mod switching;
 mod task_runtime;
+mod word_styles;
 use std::sync::atomic::{AtomicBool, Ordering};
 const CASE: &str = "11111111-1111-4111-8111-111111111111";
 
@@ -126,7 +130,7 @@ impl ModelDriver for Fake {
                 Access {
                     status: "ready",
                     connection: Some("p".into()),
-                    model: None,
+                    model: (self.id == "policy-test").then(|| "local-policy-model".into()),
                     window_tokens: None,
                 }
             } else {
@@ -228,6 +232,7 @@ impl ModelDriver for Fake {
                         out.state = Finish::Waiting;
                         out.cursor = Some("expert-form".into());
                         out.interaction = Some(Interaction {
+                            permission: None,
                             id: "er".into(),
                             prompt: "研究范围".into(),
                             options: vec!["合同".into(), "签收".into()],
@@ -276,6 +281,7 @@ impl ModelDriver for Fake {
                             documents: vec![],
                             suggestions: vec![],
                             interaction: Some(Interaction {
+                                permission: None,
                                 id: "ask".into(),
                                 prompt: "查正文吗？".into(),
                                 options: vec!["查阅".into()],
@@ -310,6 +316,7 @@ impl ModelDriver for Fake {
                         documents: vec![],
                         suggestions: vec![],
                         interaction: Some(Interaction {
+                            permission: None,
                             id: "form".into(),
                             prompt: "选择顺序".into(),
                             options: vec!["时间".into(), "类别".into()],
@@ -335,6 +342,9 @@ impl ModelDriver for Fake {
                         "研究结果：样案来源已经列入报告。".into()
                     } else if t.input.question.contains("无法匹配的原句") {
                         r#"{"comments":[{"quote":"这一句不在样案中","comment":"核实。"}]}"#.into()
+                    } else if t.input.question.contains("调整混排") {
+                        assert!(t.input.question.contains("不要指定字体"));
+                        r#"{"changes":[{"before":"金额为18万元","after":"金额为15万元"},{"before":"收到货款","after":"核对金额与凭证"}]}"#.into()
                     } else if t.input.question.contains("替换原句") {
                         r#"{"changes":[{"before":"local archive","after":"updated archive"}]}"#
                             .into()
@@ -374,7 +384,18 @@ impl ModelDriver for Fake {
                     cursor: None,
                 });
             }
-            let answer = if self.id == "policy-test" && t.input.question.ends_with("查阅本案当事人")
+            let staged = source_access::script(self.id, &t.input.question);
+            let answer = if let Some(action) = staged.as_deref() {
+                action
+            } else if self.id == "policy-test" && t.input.question.ends_with("总结对照方法") {
+                r#"{"tool":"extension","name":"skill.draft","input":{"name":"对照方法","description":"比较差异","instructions":"步骤机密7921","outcome":"列出两份依据"}}"#
+            } else if self.id == "policy-test" && t.input.question.ends_with("比较差异") {
+                r#"{"tool":"extension","name":"skill.load","input":{"index":1}}"#
+            } else if self.id == "policy-test" && t.input.question.ends_with("检索测试来源") {
+                r#"{"tool":"extension","name":"test.source","input":{"query":"证据"}}"#
+            } else if self.id == "policy-test" && t.input.question.ends_with("查阅所有在办") {
+                r#"{"tool":"case_register","offset":0}"#
+            } else if self.id == "policy-test" && t.input.question.ends_with("查阅本案当事人")
             {
                 r#"{"tool":"parties","offset":0}"#
             } else if self.id == "policy-test" && t.input.question.ends_with("越权拟稿") {
@@ -636,7 +657,7 @@ async fn delegated_research_resumes_choices_and_local_review_without_rerunning_t
     );
     assert_eq!(expert.seen.lock().unwrap().len(), 2);
     let h = app.history().unwrap();
-    assert_eq!(h.list().unwrap()[0].provider, "planner");
+    assert_eq!(h.list_for_owner("local").unwrap()[0].provider, "planner");
     assert!(h.source(&wrong_case, &id, 0, "研究交付.docx").is_err());
     assert!(app
         .archive_document(&workspace, CASE, &id, 0, "研究交付.docx")
@@ -725,6 +746,8 @@ async fn agent_edit_is_scoped_persisted_and_only_applied_after_confirmation() {
 fn req(provider: &str, handle: Option<String>, question: &str) -> Input {
     Input {
         use_case_notes: false,
+        skill: None,
+        interactive: false,
         tool_owner: None,
         workspace_read: false,
         wechat: super::WechatIntent::None,
@@ -792,16 +815,23 @@ async fn pending_interaction_survives_restart_is_scoped_and_does_not_resubmit() 
     assert_eq!(waiting.state, Finish::Waiting);
     let app = make();
     let pending = app
-        .pending_turn(CASE.into(), "interactive".into(), "p".into(), Some(&id))
+        .pending_for_owner(
+            CASE.into(),
+            "interactive".into(),
+            "p".into(),
+            Some(&id),
+            || Ok("workspace-owner".into()),
+        )
         .unwrap()
         .unwrap();
     assert_eq!(pending.text, "我的提问");
     assert!(app
-        .pending_turn(
+        .pending_for_owner(
             uuid::Uuid::new_v4().to_string(),
             "interactive".into(),
             "p".into(),
-            Some(&id)
+            Some(&id),
+            || Ok("workspace-owner".into())
         )
         .unwrap()
         .is_none());
@@ -815,10 +845,7 @@ async fn pending_interaction_survives_restart_is_scoped_and_does_not_resubmit() 
     unrelated.conversation_id = None;
     assert!(app.send(unrelated, &sink).await.is_ok());
     alternate.collect_request_id = Some(pending.request_id.clone());
-    assert_eq!(
-        app.pending_tool_owner(&alternate).unwrap().as_deref(),
-        Some("workspace-owner")
-    );
+    assert!(app.prepare_interactive(&mut alternate).unwrap());
     alternate.tool_owner = Some("other-owner".into());
     assert!(
         matches!(app.send(alternate.clone(),&sink).await,Err(e) if e.code=="sync_account_changed")
@@ -841,7 +868,13 @@ async fn pending_interaction_survives_restart_is_scoped_and_does_not_resubmit() 
     drop(app);
     let app = make();
     let resumed = app
-        .pending_turn(CASE.into(), "interactive".into(), "p".into(), Some(&id))
+        .pending_for_owner(
+            CASE.into(),
+            "interactive".into(),
+            "p".into(),
+            Some(&id),
+            || Ok("workspace-owner".into()),
+        )
         .unwrap()
         .unwrap();
     assert!(resumed.interaction.is_none());
@@ -860,7 +893,13 @@ async fn pending_interaction_survives_restart_is_scoped_and_does_not_resubmit() 
         matches!(make().send(alternate,&sink).await,Err(e) if e.code=="model_reply_unavailable")
     );
     assert!(make()
-        .pending_turn(CASE.into(), "interactive".into(), "p".into(), Some(&id))
+        .pending_for_owner(
+            CASE.into(),
+            "interactive".into(),
+            "p".into(),
+            Some(&id),
+            || Ok("workspace-owner".into())
+        )
         .unwrap()
         .is_none());
     assert!(matches!(make().send(input,&sink).await,Err(e) if e.code=="model_request_repeated"));
@@ -892,7 +931,13 @@ async fn old_submitted_form_is_collected_without_asking_the_user_to_choose_again
     ).unwrap();
     let app = make();
     let pending = app
-        .pending_turn(CASE.into(), "interactive".into(), "p".into(), Some(&id))
+        .pending_for_owner(
+            CASE.into(),
+            "interactive".into(),
+            "p".into(),
+            Some(&id),
+            || Ok("workspace-owner".into()),
+        )
         .unwrap()
         .unwrap();
     assert!(pending.interaction.is_none());
@@ -934,6 +979,8 @@ async fn next_request_matches_the_budget_after_restart_and_does_not_borrow_anoth
         .conversation_id
         .unwrap();
     let draft = |case_id: &str| context::ContextDraft {
+        skill: None,
+        note_query: String::new(),
         note_owner: None,
         specialized: false,
         case_id: case_id.into(),
@@ -1163,6 +1210,8 @@ async fn long_conversation_keeps_recent_context_available() {
     let budget = s
         .context_budget(
             context::ContextDraft {
+                skill: None,
+                note_query: String::new(),
                 note_owner: None,
                 specialized: false,
                 case_id: CASE.into(),
@@ -1202,7 +1251,12 @@ async fn device_history_survives_restart_without_crossing_case_or_connection() {
         .unwrap();
     let restarted = make();
     assert_eq!(
-        restarted.history().unwrap().list().unwrap()[0].title,
+        restarted
+            .history()
+            .unwrap()
+            .list_for_owner("local")
+            .unwrap()[0]
+            .title,
         "question"
     );
     let saved = restarted.history().unwrap().turns(&id).unwrap();

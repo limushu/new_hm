@@ -145,9 +145,9 @@ fn edit(app: &AppHandle, a: Action) -> Result<Value, String> {
         } => {
             let draft = app
                 .state::<ModelChat>()
-                .history()
+                .session(&owner_id, &session)
                 .map_err(|e| e.code)?
-                .message_draft(&session, &id)
+                .message_draft(&id)
                 .map_err(|e| e.code)?;
             Ok(json!(send_message(
                 app,

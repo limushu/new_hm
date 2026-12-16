@@ -16,7 +16,7 @@ export default function AgentSteps({
         {steps.map((step, i) => (
           <li key={i}>
             <strong>{step.label}</strong>
-            {step.source && openMaterial ? (
+            {step.source && !step.source.origin && openMaterial ? (
               <button type="button" onClick={() => openMaterial(step.source!.id)}>
                 <FileText size={14} />
                 {step.detail}

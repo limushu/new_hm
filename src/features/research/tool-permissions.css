@@ -1,0 +1,93 @@
+.workspace-dialog.ca-permissions-dialog {
+  width: min(540px, calc(100vw - 28px));
+}
+.ca-permissions,
+.ca-permissions section,
+.ca-permission-rule {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+}
+.ca-permissions {
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  gap: 22px;
+}
+.ca-permissions p,
+.ca-permissions small {
+  margin: 0;
+  color: var(--muted);
+}
+.ca-permissions [role='alert'] {
+  color: var(--danger);
+}
+.ca-read-preview {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+.case-assistant .ca-permission .ca-share-row {
+  color: var(--text);
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: start;
+  line-height: 1.5;
+  gap: 10px;
+  padding: 9px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  cursor: pointer;
+  font-size: var(--text-sm);
+}
+.ca-share-row > span {
+  white-space: pre-wrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.case-assistant .ca-permission .ca-share-row:has(:checked) {
+  border-color: var(--accent-text);
+}
+.case-assistant .ca-share-row input[type='checkbox'],
+.case-assistant .ca-remember input[type='checkbox'] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.ca-permission-heading,
+.ca-permissions h3,
+.case-assistant .ca-remember {
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+.ca-permission-heading {
+  justify-content: space-between;
+}
+.ca-permission-rule {
+  border: 1px solid var(--line);
+  padding: 12px 14px;
+  border-radius: 12px;
+  gap: 6px;
+}
+.ca-permission-rule > button {
+  justify-self: start;
+  margin-top: 4px;
+}
+.ca-permission-rule button {
+  flex: none;
+}
+.case-assistant .ca-remember {
+  cursor: pointer;
+  padding-top: 4px;
+}
+.ca-choice-footer [role='status'] button {
+  color: var(--accent-text);
+  padding: 5px;
+}

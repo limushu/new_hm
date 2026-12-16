@@ -95,8 +95,16 @@ fn existing(store: &Store, case: &str, id: &str) -> DriverResult<bool> {
         Err(e) => Err(core_error(e)),
     }
 }
+pub struct WordSelection<'a> {
+    pub selected: &'a [usize],
+    pub author: Option<&'a str>,
+    /// Explicitly acknowledged indices from the same persisted preview.
+    pub confirmed_mixed: &'a [usize],
+}
+
 impl ModelChat {
-    pub fn apply_word_edit(
+    #[cfg(test)]
+    pub(super) fn apply_word_edit(
         &self,
         store: &Store,
         case: &str,
@@ -105,6 +113,32 @@ impl ModelChat {
         selected: &[usize],
         requested_author: Option<&str>,
     ) -> DriverResult<String> {
+        self.commit_word_selection(
+            store,
+            case,
+            id,
+            turn,
+            WordSelection {
+                selected,
+                author: requested_author,
+                confirmed_mixed: &[],
+            },
+        )
+    }
+
+    pub(super) fn commit_word_selection(
+        &self,
+        store: &Store,
+        case: &str,
+        id: &str,
+        turn: usize,
+        approval: WordSelection<'_>,
+    ) -> DriverResult<String> {
+        let WordSelection {
+            selected,
+            author: requested_author,
+            confirmed_mixed,
+        } = approval;
         use hm_core::word_comments::{comment_author, DEFAULT_COMMENT_AUTHOR};
         use sha2::{Digest, Sha256};
         let h = self.history()?;
@@ -167,8 +201,23 @@ impl ModelChat {
         if digest != step.digest {
             return Err(err("word_comment_changed"));
         }
-        let bytes = operation.apply(&current, author).map_err(core_error)?;
+        let plan = operation.plan(&current, author).map_err(core_error)?;
+        let requires: Vec<_> = plan.mixed.iter().map(|&offset| selected[offset]).collect();
+        let reviewed: Vec<_> = selected
+            .iter()
+            .copied()
+            .filter(|i| step.mixed.contains(i))
+            .collect();
+        // A previous version of the editor may have prepared different bytes.
+        // Never upgrade a pending approval into consent for that new result.
+        if requires != reviewed || confirmed_mixed != requires {
+            return Err(err("word_edit_confirm_style"));
+        }
+        let bytes = plan.bytes;
         let expected = format!("{:x}", Sha256::digest(&bytes));
+        if !is_comment && selected.len() == step.operation.len() && expected != step.result_digest {
+            return Err(err("word_edit_refresh"));
+        }
         h.word_decision(case, id, turn, step, Some((&selection, author, &expected)))?;
         let result = store
             .update_case_word(case, &step.material, &step.digest, |_| Ok(bytes))
@@ -176,7 +225,7 @@ impl ModelChat {
         h.record_word_edit(id, turn, &result)?;
         Ok(step.material.clone())
     }
-    pub async fn archive_document(
+    pub(super) async fn archive_document(
         &self,
         workspace: &WorkspaceCell,
         case: &str,
@@ -230,7 +279,7 @@ impl ModelChat {
         }
         result
     }
-    pub async fn document_bytes(
+    pub(super) async fn document_bytes(
         &self,
         case: &str,
         session: &str,
@@ -260,7 +309,7 @@ impl ModelChat {
     }
     /// An immutable snapshot belongs to the case and travels with its materials.
     /// The same session revision always resolves to the same material, including after a retry.
-    pub fn archive_transcript(
+    pub(super) fn archive_transcript(
         &self,
         store: &Store,
         case: &str,

@@ -102,16 +102,7 @@ impl ModelChat {
         {
             return Err(err("model_turn_pending"));
         }
-        if tx
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM assistant_attempts WHERE session_id=? AND owner<>?)",
-                params![edit.session, owner],
-                |r| r.get::<_, bool>(0),
-            )
-            .map_err(storage)?
-        {
-            return Err(err("sync_account_changed"));
-        }
+        super::history::HistoryStore::check_owner_on(&tx, &edit.session, Some(owner))?;
         if from == to && old.model == edit.model {
             return Ok(());
         }
@@ -187,6 +178,11 @@ impl ModelChat {
                 chrono::Utc::now().timestamp_millis(),
                 edit.session
             ],
+        )
+        .map_err(storage)?;
+        tx.execute(
+            "DELETE FROM assistant_read_leases WHERE session=?1",
+            [&edit.session],
         )
         .map_err(storage)?;
         tx.commit().map_err(storage)?;

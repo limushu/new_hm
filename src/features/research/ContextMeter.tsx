@@ -9,19 +9,54 @@ import {
 import { composeAssistantText, type ContextPart } from './caseAssistant';
 import './context-meter.css';
 
-function IncludedNotes({ notes }: { notes: ContextBudget['notes'] }) {
+type Trace = { onNote?: (version: string) => void };
+
+const noteReasons = {
+  count: '已选满 6 条',
+  size: '超过 4 KB 要点预算',
+  changed: '授权或版本有变，已撤下本组',
+  request: '本轮剩余空间不足',
+};
+
+function IncludedNotes({ notes, onNote }: { notes: ContextBudget['notes'] } & Trace) {
   if (!notes || (!notes.versions.length && !notes.omitted)) return null;
+  const link = (version: string) =>
+    onNote ? (
+      <button
+        type="button"
+        onClick={() => onNote(version)}
+        aria-label={'查看要点出处 ' + version.slice(0, 8)}
+      >
+        <code>{version.slice(0, 8)}</code>
+      </button>
+    ) : (
+      <code>{version.slice(0, 8)}</code>
+    );
   return (
-    <p>
-      本案要点 {notes.versions.length} 条 · {number.format(notes.bytes)} 字节
+    <div className="ca-meter-notes">
+      <p>
+        本案要点 {notes.versions.length} 条 · {number.format(notes.bytes)} 字节
+      </p>
       {notes.versions.map((version) => (
-        <code key={version}> {version.slice(0, 8)}</code>
+        <span key={version}>{link(version)}</span>
       ))}
-      {notes.omitted > 0 && <span> · {notes.omitted} 条未带入（预算或授权变化）</span>}
-    </p>
+      {notes.omitted > 0 && (
+        <details>
+          <summary>未带入 {notes.omitted} 条</summary>
+          {notes.exclusions?.map(({ version, reason }) => (
+            <div key={version}>
+              {link(version)} <small>{noteReasons[reason]}</small>
+            </div>
+          ))}
+          {notes.omitted > (notes.exclusions?.length ?? 0) && (
+            <small>另有 {notes.omitted - (notes.exclusions?.length ?? 0)} 条仅保留数量</small>
+          )}
+        </details>
+      )}
+    </div>
   );
 }
-function StepReceipts({ steps }: { steps: ContextBudget['lastSteps'] }) {
+function StepReceipts({ steps, onNote }: { steps: ContextBudget['lastSteps'] } & Trace) {
   if (!steps?.length) return null;
   return (
     <details className="ca-meter-steps">
@@ -41,7 +76,7 @@ function StepReceipts({ steps }: { steps: ContextBudget['lastSteps'] }) {
             {step.toolTurns > 0 && `，含 ${step.toolTurns} 轮工具交互`}
           </p>
           {step.action && <span>调用工具 · {step.action}</span>}
-          <IncludedNotes notes={step.notes} />
+          <IncludedNotes notes={step.notes} onNote={onNote} />
           {step.files.map((file, i) => (
             <p key={i}>
               {file.name} <code>{file.version}</code>
@@ -85,6 +120,11 @@ export function useContextBudget(
       specialized,
       workspaceRead,
       wechat,
+      skill: refs.find((r) => r.skill)?.skill,
+      noteQuery:
+        caseAgent && !specialized
+          ? Array.from(question.trim().slice(0, 512)).slice(0, 256).join('')
+          : undefined,
       textBytes: new TextEncoder().encode(composeAssistantText(question, refs)).length,
       files: refs.flatMap((part) => (part.file ? [part.file] : [])),
     }),
@@ -145,10 +185,11 @@ function share(used: number, limit: number) {
 }
 export default function ContextMeter({
   budget,
+  onNote,
   pending,
   windowTokens,
   hasDraft,
-}: {
+}: Trace & {
   budget?: ContextBudget;
   pending: boolean;
   hasDraft: boolean;
@@ -158,6 +199,12 @@ export default function ContextMeter({
   const close = useCallback(() => setOpen(false), []);
   const { anchor, popup } = usePopover(open, close, 310);
   const id = useId();
+  const trace = onNote
+    ? (version: string) => {
+        close();
+        onNote(version);
+      }
+    : undefined;
   const web = budget?.mode === 'providerSession';
   const model = budget?.lastModel;
   const total =
@@ -242,7 +289,7 @@ export default function ContextMeter({
                   : '服务暂未返回模型用量。'}
             </p>
           )}
-          {budget && <StepReceipts steps={budget.lastSteps} />}
+          {budget && <StepReceipts steps={budget.lastSteps} onNote={trace} />}
           {pending && <p>本轮处理中，完成后更新读数。</p>}
           {budget && (
             <section className="ca-meter-local">
@@ -262,7 +309,7 @@ export default function ContextMeter({
                 本轮输入 {number.format(budget.inputBytes)} 字节 · 带入历史{' '}
                 {number.format(budget.historyBytes)} 字节
               </p>
-              <IncludedNotes notes={budget.notes} />
+              <IncludedNotes notes={budget.notes} onNote={trace} />
               {budget.toolBytes > 0 && (
                 <p>其中工具说明与台账 {number.format(budget.toolBytes)} 字节</p>
               )}

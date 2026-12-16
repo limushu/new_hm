@@ -572,12 +572,17 @@ try {
     ['system', 'user', 'assistant', 'user', 'assistant', 'user'],
   );
   const caseAccess = reopened.getByRole('button', { name: '允许智能体查阅本案材料' });
-  if ((await caseAccess.getAttribute('aria-pressed')) === 'false') await caseAccess.click();
+  await expect(caseAccess).toHaveAttribute('aria-pressed', 'false');
+  await caseAccess.click();
+  const accessPanel = page.getByRole('dialog', { name: '工具权限' });
+  await accessPanel.getByRole('button', { name: '仅允许下一次提问' }).click();
+  await expect(caseAccess).toHaveAttribute('aria-pressed', 'true');
   await reopened.getByLabel('继续追问').fill('查阅本机摘录并核对末尾代号');
   await reopened.getByRole('button', { name: '发送给自定义模型服务' }).click();
   await expect(reopened.locator('.ca-answer').last()).toHaveText('本案材料末尾的代号是山茶七一。', {
     timeout: 20000,
   });
+  await expect(caseAccess).toHaveAttribute('aria-pressed', 'false');
   const trail = reopened.locator('.ca-agent-steps').last();
   await trail.locator('summary').click();
   await expect(trail.getByRole('button', { name: /本机摘录.md/ })).toHaveCount(2);
@@ -892,7 +897,10 @@ try {
   await page.keyboard.press('Escape');
   await activeChat.getByRole('button', { name: '开始新话题' }).click();
   const grant = activeChat.getByRole('button', { name: '允许智能体查阅本案材料' });
-  if ((await grant.getAttribute('aria-pressed')) === 'false') await grant.click();
+  await expect(grant).toHaveAttribute('aria-pressed', 'false');
+  await grant.click();
+  await accessPanel.getByRole('button', { name: '仅允许下一次提问' }).click();
+  await expect(grant).toHaveAttribute('aria-pressed', 'true');
   await activeChat.getByRole('button', { name: '本案要点', exact: true }).click();
   await noteDialog.getByRole('button', { name: '允许当前连接使用' }).click();
   await expect(noteDialog.getByRole('button', { name: '已允许 · 停用' })).toBeVisible();
@@ -923,9 +931,30 @@ try {
   await menu.getByRole('button', { name: '能力与工具' }).click();
   const guide = page.getByRole('dialog', { name: '功能地图与使用指南' });
   await guide.getByRole('button', { name: '内置工具' }).click();
-  await expect(guide.locator('.capability-directory section')).toHaveCount(8);
+  const registry = guide.locator('.capability-directory section');
+  const expectedTools = [
+    'case.materials',
+    'case.read',
+    'case.overview',
+    'case.timeline',
+    'case.parties',
+    'case.tasks',
+    'register.active',
+    'inbox.draft',
+    'skill.draft',
+    'skill.load',
+    'source.wikisource',
+    'source.directory',
+  ];
+  for (const tool of expectedTools) {
+    const entry = registry.filter({ has: page.getByText(tool, { exact: true }) });
+    await expect(entry).toHaveCount(1);
+    if (tool.startsWith('case.') || tool.startsWith('source.') || tool === 'register.active') {
+      await expect(entry).toContainText('使用前询问');
+    }
+    if (tool.endsWith('.draft')) await expect(entry).toContainText('仅拟稿');
+  }
   await expect(guide.getByText('查看案件脉络')).toBeVisible();
-  await expect(guide.locator('section').filter({ hasText: '可申请' })).toHaveCount(6);
   await page.keyboard.press('Escape');
   const thread = (await invoke('model_history_list')).find((s) => s.title === '请核对本案代号');
   assert.ok(thread);

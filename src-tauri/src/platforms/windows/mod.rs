@@ -3,6 +3,7 @@ pub mod cloud;
 pub mod identity;
 pub mod personal_wechat;
 pub mod recording;
+pub mod sources;
 pub mod speech;
 #[cfg(test)]
 mod tests;

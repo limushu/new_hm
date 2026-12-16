@@ -12,6 +12,14 @@ pub(super) enum Grant {
 }
 
 impl Grant {
+    pub(super) fn key(self) -> &'static str {
+        match self {
+            Self::CaseRead => "case-read",
+            Self::RegisterRead => "register-read",
+            Self::WechatDraft => "wechat-draft",
+        }
+    }
+
     pub(super) fn label(self) -> &'static str {
         match self {
             Self::CaseRead => "查阅本案",
@@ -21,11 +29,11 @@ impl Grant {
     }
 }
 
-struct Definition {
-    title: &'static str,
-    policy: Policy,
+pub(super) struct Definition {
+    pub(super) title: &'static str,
+    pub(super) policy: Policy,
     example: Tool,
-    grant: Grant,
+    pub(super) grant: Grant,
     description: &'static str,
 }
 
@@ -91,6 +99,53 @@ static CATALOG: LazyLock<Vec<Definition>> = LazyLock::new(|| {
     ]
 });
 
+impl Definition {
+    fn requestable(&self, scope: Scope, has_case: bool) -> bool {
+        self.policy.effect == Effect::Read
+            && !scope.allows(self.grant)
+            && (has_case || self.grant != Grant::CaseRead)
+    }
+}
+/// A material alias can denote another file on the next turn. Cross-case and
+/// external reads likewise need a fresh decision. Opt in by stable operation.
+pub(super) fn repeatable(tool: &Tool) -> bool {
+    matches!(
+        tool,
+        Tool::Tasks { .. } | Tool::Parties { .. } | Tool::Timeline | Tool::Overview
+    )
+}
+pub(super) fn requestable(
+    scope: Scope,
+    has_case: bool,
+    tool: &Tool,
+) -> Option<&'static Definition> {
+    CATALOG.iter().find(|entry| {
+        entry.requestable(scope, has_case) && discriminant(&entry.example) == discriminant(tool)
+    })
+}
+pub(super) fn requests(scope: Scope, has_case: bool) -> String {
+    request_schemas(scope, has_case, &[])
+}
+pub(super) fn request_schemas(scope: Scope, has_case: bool, excluded: &[String]) -> String {
+    CATALOG
+        .iter()
+        .filter(|entry| entry.requestable(scope, has_case))
+        .filter(|entry| {
+            !excluded
+                .iter()
+                .any(|key| key == entry.grant.key() || key == entry.grant.label())
+        })
+        .map(|entry| {
+            format!(
+                "{} {}",
+                serde_json::to_string(&entry.example).expect("tool schema"),
+                entry.title
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Names only. Describing a capability does not disclose a tool schema or grant access.
 pub(super) fn tool_names() -> String {
     CATALOG
@@ -109,12 +164,39 @@ pub struct ToolInfo {
     grant: &'static str,
     proposal: bool,
     available: bool,
+    requestable: bool,
+}
+
+impl ToolInfo {
+    pub(super) fn extension(policy: Policy, title: &'static str, offered: bool) -> Self {
+        let proposal = policy.effect == Effect::Propose;
+        Self {
+            id: policy.name,
+            title,
+            grant: "交互会话",
+            proposal,
+            available: offered && proposal,
+            requestable: offered && !proposal,
+        }
+    }
+    pub(in crate::model_chat) fn discoverable_id(&self) -> Option<&'static str> {
+        (self.available || self.requestable).then_some(self.id)
+    }
 }
 
 pub fn tool_catalog(
     case_read: bool,
     register: bool,
     wechat: super::super::WechatIntent,
+) -> Vec<ToolInfo> {
+    catalog_for(case_read, register, wechat, case_read)
+}
+
+pub fn catalog_for(
+    case_read: bool,
+    register: bool,
+    wechat: super::super::WechatIntent,
+    has_case: bool,
 ) -> Vec<ToolInfo> {
     let scope = Scope::new(case_read, register, wechat);
     CATALOG
@@ -126,6 +208,7 @@ pub fn tool_catalog(
             grant: entry.grant.label(),
             proposal: entry.policy.effect == Effect::Propose,
             available: scope.permits(&entry.example),
+            requestable: entry.requestable(scope, has_case),
         })
         .collect()
 }

@@ -215,6 +215,24 @@ async function desktopPreview(page: Page, documentContent: string | null = null)
                 };
               }
             }
+            if (Reflect.get(window, 'activeCaseChat')) {
+              if (name === 'model_status')
+                return { status: 'ready', connection: 'official-web', model: null };
+              if (name === 'model_send') {
+                return {
+                  conversationId: 'current-session',
+                  state: 'complete',
+                  answer:
+                    '根据两份材料，建议先检查签收人身份和交付日期。\n\n1. 确认交付数量。\n2. 核对付款的银行凭证。\n3. 确认另一方是否收到。',
+                  suggestions: [
+                    '补充签收凭证的来源',
+                    '如何核实付款凭证',
+                    '列出后续需要核实的事项并检查存在的分歧',
+                  ],
+                  historySaved: true,
+                };
+              }
+            }
             if (name === 'model_status' && Reflect.get(window, 'taskModels')) {
               const { provider } = args as { provider: string };
               if (provider === 'zhihe-main')
@@ -437,6 +455,128 @@ test('笔记本今天侧栏固定助手入口，最近案件在独立区域滚�
   await expect(page.getByRole('dialog', { name: '案件助手', exact: true })).toBeVisible();
 });
 
+for (const [theme, width, height] of [
+  ['light', 1366, 768],
+  ['dark', 1110, 620],
+] as const) {
+  test('案件助手重复唤醒保留草稿，追问随消息滚动，' + theme, async ({ page }, info) => {
+    await desktopPreview(page);
+    await page.setViewportSize({ width, height });
+    await page.goto('/?preview=1', { waitUntil: 'domcontentloaded' });
+    await page.evaluate((t) => {
+      Reflect.set(window, 'activeCaseChat', true);
+      document.documentElement.dataset.theme = t;
+    }, theme);
+    await page.locator('.sidebar nav').getByRole('button', { name: '案件', exact: true }).click();
+    await page.locator('.case-card').first().click();
+    const tab = page.getByRole('tab', { name: '案件助手' });
+    await tab.click();
+    const chat = page.locator('#case-conversation-panel');
+    const q = chat.getByLabel('普通对话问题');
+    await expect(q).toBeFocused();
+    await q.fill('请核对目前进展');
+    await chat.getByRole('button', { name: '历史对话' }).click();
+    await page.locator('.sidebar-bottom').getByRole('button', { name: '案件助手' }).click();
+    await expect(q).toBeFocused();
+    await expect(q).toHaveValue('请核对目前进展');
+    await page.getByRole('button', { name: /展开案件信息/ }).click();
+    await expect(page.getByLabel('案件名称', { exact: true })).toBeVisible();
+    await tab.click();
+    await expect(q).toBeFocused();
+    await q.press('Enter');
+    const stream = chat.locator('.ca-scroll');
+    await expect(stream.getByRole('group', { name: '建议追问' })).toBeVisible();
+    const logSize = await stream.boundingBox();
+    expect(logSize!.height).toBeGreaterThan(height * 0.52);
+    await expect(chat.locator('.ca-send')).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: info.outputPath('case-chat.png') });
+    await stream.getByRole('button', { name: '如何核实付款凭证' }).click();
+    const follow = chat.getByLabel('继续追问');
+    await expect(follow).toHaveValue('如何核实付款凭证');
+    await expect(follow).toBeFocused();
+    await expect(chat.locator('.ca-turn')).toHaveCount(1);
+  });
+}
+
+test('修改原件全选后仍需单独核对跨格式项目，暂不写入保留原件', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 480, height: 820 });
+  await page.goto('/tests/ui/fixtures/research.html?newUser');
+  await page.evaluate(() => {
+    Reflect.set(window, 'mixedReviewScenario', true);
+  });
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
+  const q = chat.getByLabel('普通对话问题');
+  await q.fill('@验收');
+  await chat.getByRole('option', { name: /验收条件.docx/ }).click();
+  await chat.getByRole('button', { name: '修改原件：验收条件.docx' }).click();
+  await q.fill('修改原句中的收款要求');
+  await chat.getByRole('button', { name: '发送给DeepSeek' }).click();
+  const card = chat.getByRole('region', { name: '原件修改建议' });
+  const write = card.getByRole('button', { name: /写入所选修改/ });
+  const committed = () =>
+    page.evaluate(() =>
+      Reflect.get(window, 'researchCalls').filter(
+        (v: { name: string }) => v.name === 'apply_chat_word_edit',
+      ),
+    );
+  await expect(write).toBeDisabled();
+  await card.getByRole('checkbox', { name: '采纳第 1 条修改' }).check();
+  await expect(write).toBeEnabled();
+  await card.getByRole('button', { name: '全选' }).click();
+  await expect(write).toBeDisabled();
+  await card.getByRole('button', { name: '暂不写入' }).click();
+  expect(await committed()).toEqual([]);
+  await card.getByRole('button', { name: /审核 2 条修改/ }).click();
+  const consent = card.getByRole('checkbox', { name: /第 2 条跨越不同样式/ });
+  await consent.check();
+  await expect(write).toBeEnabled();
+  await card.getByRole('button', { name: '清除选择' }).click();
+  await card.getByRole('checkbox', { name: '采纳第 2 条修改' }).check();
+  await expect(write).toBeDisabled();
+  const consentBox = await consent.boundingBox();
+  const labelBox = await card.locator('.review-style-confirm span').boundingBox();
+  expect(consentBox!.x + consentBox!.width).toBeLessThan(labelBox!.x);
+  expect(Math.abs(consentBox!.y - labelBox!.y)).toBeLessThan(8);
+  await card.screenshot({ path: testInfo.outputPath('format-review.png') });
+  await consent.check();
+  await write.click();
+  await expect(card).toContainText('1 条修改已写入原件');
+  expect(await committed()).toMatchObject([
+    { args: { selected: [1], confirmedMixed: [1], caseId: 'case-fixture' } },
+  ]);
+});
+
+test('复制提问与编辑后再问保留原轮次和未发草稿', async ({ page }) => {
+  await page.goto('/tests/ui/fixtures/research.html?newUser');
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (text: string) => Reflect.set(window, 'justCopied', text) },
+    });
+  });
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
+  await chat.getByLabel('普通对话问题').fill('确认日期\n以及数量');
+  await chat.getByRole('button', { name: '发送给DeepSeek' }).click();
+  const q = chat.getByLabel('继续追问');
+  await q.fill('草稿，稍后处理');
+  await chat.getByRole('button', { name: '复制问题' }).click();
+  expect(await page.evaluate(() => Reflect.get(window, 'justCopied'))).toBe('确认日期\n以及数量');
+  const edit = chat.getByRole('button', { name: '编辑后再问' }).first();
+  await edit.click();
+  await expect(q).toHaveValue('确认日期\n以及数量');
+  await expect(q).toBeFocused();
+  await chat.getByRole('button', { name: '取消并返回草稿' }).click();
+  await expect(q).toHaveValue('草稿，稍后处理');
+  await edit.click();
+  await q.fill('只确认日期');
+  await q.press('Enter');
+  await expect(chat.locator('.ca-turn')).toHaveCount(2);
+  await expect(chat.locator('.ca-question').first()).toContainText('以及数量');
+  await expect(chat.locator('.ca-question').last()).toContainText('只确认日期');
+  await expect(q).toHaveValue('草稿，稍后处理');
+});
+
 test('文档仍在侧边编辑时，导航可取消，也可将修改写入原材料后再离开', async ({ page }) => {
   const sample = readFileSync('tests/native/fixtures/sample-report.docx').toString('base64');
   await desktopPreview(page, sample);
@@ -497,6 +637,151 @@ for (const theme of ['light', 'dark']) {
     await chat.screenshot({ path: info.outputPath('conversation.png') });
   });
 }
+
+for (const [label, index] of [
+  ['拒绝', 1],
+  ['仅允许这一次', 0],
+  ['允许 30 分钟', 2],
+] as const) {
+  test(`本机读取申请在原会话显示范围和去向，${label}后只提交本地决定`, async ({ page }) => {
+    await page.goto('/tests/ui/fixtures/research.html?newUser');
+    await page.evaluate(() => {
+      Reflect.set(window, 'permissionScenario', true);
+    });
+    await page.getByRole('button', { name: '案件助手', exact: true }).click();
+    const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
+    await chat.getByLabel('普通对话问题').fill('请核对本案当事人');
+    await chat.getByRole('button', { name: '发送给DeepSeek' }).click();
+    const prompt = chat.locator('.ca-turn-choice');
+    await expect(prompt).toContainText('本案当事人姓名和立场');
+    await expect(prompt).toContainText('当前模型（DeepSeek）');
+    if (index === 2) {
+      await prompt.getByRole('button', { name: '管理授权' }).click();
+      const access = page.getByRole('dialog', { name: '工具权限' });
+      await expect(access).toContainText('暂无临时授权');
+      await access.getByRole('button', { name: '关闭', exact: true }).click();
+      await prompt.getByLabel(/记住 30 分钟/).check();
+    }
+    await prompt.getByRole('button', { name: label, exact: true }).click();
+    await expect(chat.locator('.ca-turn')).toHaveCount(1);
+    await expect(chat.locator('.ca-answer-bubble')).toContainText('第二段');
+    const calls = await page.evaluate(
+      () =>
+        Reflect.get(window, 'researchCalls') as { name: string; args: Record<string, unknown> }[],
+    );
+    const sends = calls.filter((c) => c.name === 'model_send');
+    expect(sends).toHaveLength(2);
+    expect(sends[1].args).toMatchObject({
+      conversationId: 'fixture-api',
+      decision: { id: 'local-approval', selected: [index] },
+    });
+    if (index === 2) {
+      await page.setViewportSize({ width: 414, height: 740 });
+      await chat.locator('.ca-mode').click();
+      const access = page.getByRole('dialog', { name: '工具权限' });
+      await expect(access).toContainText('当前会话 · DeepSeek · model-test');
+      expect(await access.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await access.getByRole('button', { name: '撤销 查看当事人及立场' }).click();
+      await expect(access).toContainText('暂无临时授权');
+    }
+  });
+}
+
+test('新来源先授权检索再预览多选，问题和未选名称不混入确认回执', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 434, height: 760 });
+  await page.goto('/tests/ui/fixtures/research.html?newUser');
+  await page.evaluate(() => {
+    Reflect.set(window, 'stagedScenario', true);
+  });
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
+  await chat.getByLabel('普通对话问题').fill('检索文件夹里的合同');
+  await chat.getByRole('button', { name: '发送给DeepSeek' }).click();
+  const panel = chat.locator('.ca-turn-choice');
+  await expect(panel).toContainText('检索词「合同」');
+  await expect(panel.locator('input')).toHaveCount(0);
+  await panel.getByRole('button', { name: '允许并预览' }).click();
+  await expect(panel).toContainText('列出 3 项，未读取正文');
+  await expect(panel).toContainText('读取正文时会再次询问');
+  await expect(panel).toContainText('仅将勾选的名称和引用编号发送给 DeepSeek');
+  const submit = panel.getByRole('button', { name: /发送.*名称/ });
+  await expect(submit).toBeDisabled();
+  await panel.getByRole('checkbox', { name: '提供第 3 项' }).check();
+  await panel.getByRole('checkbox', { name: '提供第 1 项' }).check();
+  await expect(submit).toContainText('2');
+  expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(
+    await panel
+      .locator('.ca-share-row')
+      .first()
+      .evaluate((row) => {
+        const button = row.querySelector('input')!.getBoundingClientRect();
+        const label = row.querySelector('span')!.getBoundingClientRect();
+        return button.right < label.left && Math.abs(button.y - label.y) < 8;
+      }),
+  ).toBe(true);
+  await panel.screenshot({ path: testInfo.outputPath('staged-approval.png') });
+  await submit.click();
+  await expect(chat.locator('.ca-answer-bubble')).toContainText('第二段');
+  const sends = await page.evaluate(() =>
+    Reflect.get(window, 'researchCalls').filter((c: { name: string }) => c.name === 'model_send'),
+  );
+  expect(sends).toHaveLength(3);
+  expect(sends[1].args.decision).toEqual({ id: 'find-sources', selected: [0] });
+  expect(sends[2].args.decision).toEqual({ id: 'choose-sources', selected: [1, 3] });
+  expect(JSON.stringify(sends[2])).not.toContain('隐私记录');
+});
+test('助手起草、审核、保存、引用指定版本和停用技能都由用户控制', async ({ page }) => {
+  await page.setViewportSize({ width: 420, height: 740 });
+  await page.goto('/tests/ui/fixtures/research.html?newUser');
+  await page.evaluate(() => {
+    Reflect.set(window, 'skillScenario', true);
+  });
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
+  const question = chat.getByLabel('普通对话问题');
+  await question.fill('把方法整理成技能');
+  const send = chat.getByRole('button', { name: '发送给DeepSeek' });
+  await send.click();
+  await chat.getByRole('button', { name: /审阅技能草案/ }).click();
+  const dialog = page.getByRole('dialog').last();
+  await expect(dialog.getByLabel('操作步骤')).toHaveValue('逐项比对内容再列出不同');
+  await dialog.getByLabel('操作步骤').fill('先检查来源，逐项比对内容再列出不同');
+  await dialog.getByLabel(/在其他案件/).check();
+  const save = dialog.getByRole('button', { name: '保存技能' });
+  await expect(save).toBeDisabled();
+  await dialog.getByLabel(/已检查并移除/).check();
+  await save.click();
+  await dialog.getByRole('button', { name: '编辑技能 逐项核对' }).click();
+  await dialog.getByLabel('交付标准').fill('列出原文和出处');
+  await dialog.getByLabel(/已检查并移除/).check();
+  await dialog.getByRole('button', { name: '保存新版本' }).click();
+  await expect(dialog).toContainText('第 2 版');
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+  const follow = chat.getByLabel('继续追问');
+  await follow.fill('请核对');
+  await chat.getByRole('button', { name: '技能库' }).click();
+  await dialog.getByRole('button', { name: '使用', exact: true }).click();
+  await expect(follow).toHaveValue('请核对');
+  await expect(chat).toContainText('逐项核对 · v2');
+  await send.click();
+  await expect(chat).toContainText('第二段');
+  const request = await page.evaluate(
+    () =>
+      Reflect.get(window, 'researchCalls')
+        .filter((c: { name: string }) => c.name === 'model_send')
+        .at(-1).args,
+  );
+  expect(request.skill).toEqual({ id: 'skill-a', revision: 'revision-2' });
+  expect(JSON.stringify(request)).not.toContain('先检查来源');
+  await chat.getByRole('button', { name: '技能库' }).click();
+  await dialog.getByRole('button', { name: '停用' }).click();
+  await expect(dialog.getByRole('button', { name: '使用', exact: true })).toBeDisabled();
+  await dialog.getByRole('button', { name: '编辑技能 逐项核对' }).click();
+  await dialog.getByRole('button', { name: '删除技能' }).click();
+  await dialog.getByRole('button', { name: '确认删除' }).click();
+  await expect(dialog).toContainText('还没有保存技能');
+});
 
 test('模型配置从本案进入对应服务，切换供应商保持草稿并用已存密钥选模型', async ({ page }, info) => {
   await page.setViewportSize({ width: 1100, height: 650 });
@@ -626,6 +911,27 @@ test('侧栏可引用、改名、取消删除及确认回收，当前草稿保�
   await confirm.getByRole('button', { name: '移入回收站', exact: true }).click();
   await expect(page.getByRole('button', { name: '移除改名样件.docx' })).toHaveCount(0);
   await expect(side.getByRole('button', { name: '操作材料 改名样件.docx' })).toHaveCount(0);
+});
+
+test('需求地图分别展示本轮办案验收、已发布版本和候选需求', async ({ page }) => {
+  await desktopPreview(page);
+  await page.goto('/?preview=1');
+  await page.locator('.sidebar nav').getByRole('button', { name: '设置' }).click();
+  await page.getByRole('button', { name: '功能地图与使用指南' }).click();
+  const guide = page.getByRole('dialog', { name: '功能地图与使用指南' });
+  await guide.getByRole('button', { name: '版本与计划' }).click();
+  await expect(guide.getByRole('heading', { name: '下一周期', exact: true })).toBeVisible();
+  const plan = guide.getByRole('table').filter({ hasText: '开发顺序' });
+  const candidates = guide.getByRole('table').filter({ hasText: '候选，待排期' });
+  const requirements = (text: string) => new Set(text.match(/\b[A-Z]{2,}-\d{2,}\b/g) ?? []);
+  const active = requirements(await plan.innerText());
+  const backlog = requirements(await candidates.innerText());
+  for (const id of ['ARCH-02', 'PERM-01', 'SKILL-01', 'RAG-01', 'KG-01'])
+    expect(active.has(id)).toBe(true);
+  expect(backlog.has('SKILL-02')).toBe(true);
+  expect([...active].filter((id) => backlog.has(id))).toEqual([]);
+  await expect(guide.getByRole('heading', { name: 'Windows 1.10.30' })).toBeVisible();
+  await expect(guide.getByRole('heading', { name: 'Windows 1.10.29' })).toBeVisible();
 });
 
 test('主导航管理任务和短信，铃铛直接返回，需求地图可查两项交付', async ({ page }) => {

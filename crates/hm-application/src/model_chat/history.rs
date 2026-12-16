@@ -84,10 +84,20 @@ impl HistoryStore {
         CREATE TABLE IF NOT EXISTS assistant_attempts(
             attempt_id TEXT PRIMARY KEY, request_id TEXT NOT NULL, session_id TEXT NOT NULL,
             case_id TEXT NOT NULL, provider TEXT NOT NULL, connection TEXT NOT NULL, owner TEXT);
+        CREATE INDEX IF NOT EXISTS attempts_per_request ON assistant_attempts(request_id,session_id);
+        CREATE VIEW IF NOT EXISTS session_actors AS
+            SELECT t.session_id, a.owner FROM turns t JOIN assistant_attempts a
+            ON a.request_id=t.request_id AND a.session_id=t.session_id WHERE a.owner IS NOT NULL
+            UNION ALL SELECT j.session_id, a.owner FROM assistant_jobs j JOIN assistant_attempts a
+            ON a.request_id=j.request_id AND a.session_id=j.session_id WHERE a.owner IS NOT NULL
+            UNION ALL SELECT session_id, json_extract(data,'$.tool_owner') FROM assistant_jobs
+            WHERE json_extract(data,'$.tool_owner') IS NOT NULL;
         CREATE TABLE IF NOT EXISTS word_drafts(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,digest TEXT NOT NULL,content BLOB NOT NULL,PRIMARY KEY(seq,name));
         CREATE TABLE IF NOT EXISTS output_errors(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(seq,name));
         CREATE TABLE IF NOT EXISTS output_times(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,timing TEXT NOT NULL,PRIMARY KEY(seq,name));
         CREATE TABLE IF NOT EXISTS archived_outputs(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,material_id TEXT NOT NULL,PRIMARY KEY(seq,name));").map_err(storage)?;
+        super::grants::initialize(&db).map_err(storage)?;
+        super::skills::initialize(&db).map_err(storage)?;
         super::memory::initialize(&db).map_err(storage)?;
         super::actions::initialize(&db).map_err(storage)?;
         Ok(db)
@@ -209,11 +219,37 @@ impl HistoryStore {
         .map_err(storage)?;
         tx.commit().map_err(storage)
     }
-    pub fn list(&self) -> DriverResult<Vec<Session>> {
+    /// Only committed turns and live jobs confer ownership. Failed attempts
+    /// cannot claim a session. Older unlabelled rows stay in this workspace.
+    pub(super) fn check_owner_on(
+        db: &Connection,
+        id: &str,
+        owner: Option<&str>,
+    ) -> DriverResult<()> {
+        let denied: bool = db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM session_actors WHERE session_id=? AND owner IS NOT ?)",
+                params![id, owner],
+                |r| r.get(0),
+            )
+            .map_err(storage)?;
+        if denied {
+            return Err(err("sync_account_changed"));
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_session_owner(&self, id: &str, owner: Option<&str>) -> DriverResult<()> {
+        Self::check_owner_on(&self.open()?, id, owner)
+    }
+
+    pub fn list_for_owner(&self, owner: &str) -> DriverResult<Vec<Session>> {
         let db = self.open()?;
-        let mut query=db.prepare("SELECT id,case_id,provider,connection,title,updated FROM sessions ORDER BY updated DESC,rowid DESC").map_err(storage)?;
+        let mut query=db.prepare("SELECT id,case_id,provider,connection,title,updated FROM sessions s
+            WHERE NOT EXISTS(SELECT 1 FROM session_actors a WHERE a.session_id=s.id AND a.owner IS NOT ?)
+            ORDER BY updated DESC,rowid DESC").map_err(storage)?;
         let rows = query
-            .query_map([], |r| {
+            .query_map([owner], |r| {
                 Ok(Session {
                     id: r.get(0)?,
                     case_id: r.get(1)?,
@@ -226,7 +262,7 @@ impl HistoryStore {
             .map_err(storage)?;
         rows.collect::<rusqlite::Result<_>>().map_err(storage)
     }
-    pub fn message_draft(
+    pub(super) fn message_draft(
         &self,
         session: &str,
         draft: &str,
@@ -236,7 +272,7 @@ impl HistoryStore {
             [session,draft],|r|r.get(0)).optional().map_err(storage)?;
         serde_json::from_str(&json.ok_or_else(|| err("agent_message_missing"))?).map_err(storage)
     }
-    pub fn turns(&self, id: &str) -> DriverResult<Vec<SavedTurn>> {
+    pub(super) fn turns(&self, id: &str) -> DriverResult<Vec<SavedTurn>> {
         let db = self.open()?;
         let mut query=db.prepare("SELECT question,answer,refs,state,receipts,documents,
             (SELECT json_group_object(a.name,a.material_id) FROM archived_outputs a WHERE a.seq=turns.seq),coalesce((SELECT provider FROM turn_routes WHERE seq=turns.seq),s.provider),
@@ -428,7 +464,7 @@ impl HistoryStore {
             .map_err(storage)?
             .ok_or_else(|| err("model_thread_changed"))
     }
-    pub fn word_draft(
+    pub(super) fn word_draft(
         &self,
         case: &str,
         id: &str,
@@ -438,7 +474,7 @@ impl HistoryStore {
         self.source(case, id, turn, name)?;
         self.open()?.query_row("SELECT content FROM word_drafts WHERE name=? AND seq=(SELECT seq FROM turns WHERE session_id=? ORDER BY seq LIMIT 1 OFFSET ?)", params![name,id,i64::try_from(turn).map_err(storage)?],|r|r.get(0)).optional().map_err(storage)
     }
-    pub fn save_word_draft(
+    pub(super) fn save_word_draft(
         &self,
         case: &str,
         id: &str,
@@ -478,18 +514,6 @@ impl HistoryStore {
         let count=self.open()?.execute("UPDATE turns SET receipts=json_set(receipts,'$.word_edit',?) WHERE seq=(SELECT seq FROM turns WHERE session_id=? ORDER BY seq LIMIT 1 OFFSET ?)",params![digest,id,i64::try_from(turn).map_err(storage)?]).map_err(storage)?;
         if count != 1 {
             return Err(err("model_history_unavailable"));
-        }
-        Ok(())
-    }
-    pub fn check_turn_owner(&self, owner: &str, id: &str, turn: usize) -> DriverResult<()> {
-        let expected: Option<String> = self.open()?.query_row(
-            "SELECT a.owner FROM turns t LEFT JOIN assistant_attempts a ON a.attempt_id=t.request_id
-             WHERE t.session_id=? ORDER BY t.seq LIMIT 1 OFFSET ?",
-            params![id, i64::try_from(turn).map_err(storage)?],
-            |r| r.get(0),
-        ).map_err(storage)?;
-        if expected.as_deref().is_some_and(|v| v != owner) {
-            return Err(err("sync_account_changed"));
         }
         Ok(())
     }
@@ -559,7 +583,7 @@ impl HistoryStore {
         tx.commit().map_err(storage)
     }
 
-    pub fn reject_word_edit(&self, case: &str, id: &str, turn: usize) -> DriverResult<()> {
+    pub(super) fn reject_word_edit(&self, case: &str, id: &str, turn: usize) -> DriverResult<()> {
         self.case_session(case, id)?;
         let turns = self.turns(id)?;
         let proposal = turns
@@ -568,7 +592,7 @@ impl HistoryStore {
             .ok_or_else(|| err("word_edit_anchor"))?;
         self.word_decision(case, id, turn, proposal, None)
     }
-    pub fn receipt(&self, id: &str, turn: usize, kind: &str) -> DriverResult<()> {
+    pub(super) fn receipt(&self, id: &str, turn: usize, kind: &str) -> DriverResult<()> {
         let (path, label) = match kind {
             "task" => ("$.task", "已添加到本案待办"),
             "record" => ("$.record", "已存为工作记录"),

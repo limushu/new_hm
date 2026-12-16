@@ -33,6 +33,8 @@ pub(super) struct Job {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub guidance: String,
     #[serde(default)]
+    pub continuation_guidance: bool,
+    #[serde(default)]
     pub notes: super::memory::Snapshot,
     #[serde(default)]
     pub tool_owner: Option<String>,
@@ -48,34 +50,26 @@ impl ModelChat {
     /// Bind new case turns to this workspace, including selected-only turns that
     /// may later become a note source. A suspended turn keeps its original scope.
     pub fn prepare_interactive(&self, input: &mut super::Input) -> DriverResult<bool> {
+        input.interactive = input.display.is_some()
+            && input.collect_request_id.is_none()
+            && input.annotate_material.is_none()
+            && input.edit_material.is_none()
+            && input.research_provider.is_none();
         if input.collect_request_id.is_some() {
             input.use_case_notes = false;
-            return Ok(self.pending_tool_owner(input)?.is_some());
+            return Ok(true);
         }
         let case_bound = input.case_id != uuid::Uuid::nil().to_string();
         input.use_case_notes = case_bound && input.case_agent;
-        Ok(case_bound
+        Ok(input.display.is_some()
+            || input.conversation_id.is_some()
+            || case_bound
             || input.annotate_material.is_some()
             || input.edit_material.is_some()
             || input.wechat == super::WechatIntent::Draft
             || input.workspace_read)
     }
 
-    /// Resolve the scope of a suspended, explicitly authorized workspace tool.
-    pub fn pending_tool_owner(&self, input: &super::Input) -> DriverResult<Option<String>> {
-        let Some(id) = input.collect_request_id.as_deref() else {
-            return Ok(None);
-        };
-        let scope = Scope {
-            case_id: input.case_id.clone(),
-            provider: input.provider.clone(),
-            connection: input.connection.clone(),
-        };
-        Ok(self
-            .job(&scope, input.conversation_id.as_deref())?
-            .filter(|job| job.view.request_id == id)
-            .and_then(|job| job.tool_owner))
-    }
     /// Adopt only the immediate successor of a verified local checkpoint.
     /// This is a read-only recovery for sessions created by older releases.
     pub async fn recover_next(
@@ -84,6 +78,7 @@ impl ModelChat {
         provider: &str,
         connection: &str,
         id: &str,
+        owner: &str,
     ) -> DriverResult<Option<PendingTurn>> {
         let scope = Scope {
             case_id: case.into(),
@@ -112,7 +107,11 @@ impl ModelChat {
             );
         }
         let _active = super::Running(self, &request);
+        self.history()?.check_session_owner(id, Some(owner))?;
         if let Some(job) = self.job(&scope, Some(id))? {
+            if job.tool_owner.as_deref().is_some_and(|v| v != owner) {
+                return Err(err("sync_account_changed"));
+            }
             return Ok(Some(job.view));
         }
         let driver = self.driver(provider)?;
@@ -134,7 +133,8 @@ impl ModelChat {
             contexts: vec![],
             notes: Default::default(),
             guidance: String::new(),
-            tool_owner: None,
+            continuation_guidance: false,
+            tool_owner: Some(owner.to_owned()),
             agent: None,
             view: PendingTurn {
                 request_id: request.clone(),
@@ -152,18 +152,33 @@ impl ModelChat {
         Ok(Some(job.view))
     }
     pub(super) fn job(&self, scope: &Scope, session: Option<&str>) -> DriverResult<Option<Job>> {
+        self.find_job(scope, session, None)
+    }
+
+    fn find_job(
+        &self,
+        scope: &Scope,
+        session: Option<&str>,
+        discover_for: Option<&str>,
+    ) -> DriverResult<Option<Job>> {
         if let Some(history) = &self.history {
             let db = history.open()?;
             let json: Option<String> = db.query_row(
                 "SELECT j.data FROM assistant_jobs j JOIN sessions s ON s.id=j.session_id
                  WHERE s.case_id=?1 AND s.provider=?2 AND s.connection=?3 AND (?4 IS NULL OR s.id=?4)
+                 AND (?5 IS NULL OR NOT EXISTS(SELECT 1 FROM session_actors a WHERE a.session_id=s.id AND a.owner IS NOT ?5))
                  ORDER BY s.updated DESC, s.rowid DESC LIMIT 1",
-                params![scope.case_id, scope.provider, scope.connection, session], |r| r.get(0),
+                params![scope.case_id, scope.provider, scope.connection, session, discover_for], |r| r.get(0),
             ).optional().map_err(|_| err("model_history_unavailable"))?;
             if let Some(json) = json {
                 let mut job: Job =
                     serde_json::from_str(&json).map_err(|_| err("model_history_unavailable"))?;
-                if let Some(form) = &job.view.interaction {
+                if let Some(form) = job
+                    .view
+                    .interaction
+                    .as_ref()
+                    .filter(|form| form.permission.is_none())
+                {
                     if self
                         .driver(job.active_expert().map_or(&scope.provider, |r| &r.provider))?
                         .committed_choice(&job.checkpoint)
@@ -181,28 +196,49 @@ impl ModelChat {
             .jobs
             .values()
             .find(|job| {
-                &job.scope == scope && session.is_none_or(|id| id == job.view.conversation_id)
+                &job.scope == scope
+                    && session.is_none_or(|id| id == job.view.conversation_id)
+                    && discover_for.is_none_or(|actor| {
+                        job.tool_owner
+                            .as_deref()
+                            .is_none_or(|expected| expected == actor)
+                    })
             })
             .cloned())
     }
 
-    pub fn pending_turn(
+    /// A staged result may contain material not yet shared, so validate
+    /// the signed-in owner before it reaches any renderer, even on recovery.
+    pub fn pending_for_owner(
         &self,
         case: String,
         provider: String,
         connection: String,
         session: Option<&str>,
+        owner: impl FnOnce() -> DriverResult<String>,
     ) -> DriverResult<Option<PendingTurn>> {
-        Ok(self
-            .job(
-                &Scope {
-                    case_id: case,
-                    provider,
-                    connection,
-                },
-                session,
-            )?
-            .map(|job| job.view))
+        let actor = owner()?;
+        let Some(job) = self.find_job(
+            &Scope {
+                case_id: case,
+                provider,
+                connection,
+            },
+            session,
+            session.is_none().then_some(actor.as_str()),
+        )?
+        else {
+            return Ok(None);
+        };
+        if let Some(history) = &self.history {
+            history.check_session_owner(&job.view.conversation_id, Some(&actor))?;
+        }
+        if let Some(expected) = job.tool_owner.as_deref() {
+            if expected != actor {
+                return Err(err("sync_account_changed"));
+            }
+        }
+        Ok(Some(job.view))
     }
 
     pub(super) fn record_job(&self, thread: &Thread, job: &Job, durable: bool) -> DriverResult<()> {
@@ -284,10 +320,11 @@ impl Job {
         use std::borrow::Cow;
         let input = self.agent.as_ref().map_or(&self.input, |r| &r.input);
         if self.guidance.is_empty()
-            || self
-                .agent
-                .as_ref()
-                .is_some_and(|r| r.request != self.view.request_id)
+            || (!self.continuation_guidance
+                && self
+                    .agent
+                    .as_ref()
+                    .is_some_and(|r| r.request != self.view.request_id))
         {
             return Cow::Borrowed(input);
         }

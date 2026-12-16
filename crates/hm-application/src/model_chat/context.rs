@@ -70,9 +70,7 @@ impl Size {
         if self.fit_directory(mode, &notes.prefix) {
             self.text += notes.prefix.len();
         } else {
-            manifest.omitted += manifest.versions.len();
-            manifest.versions.clear();
-            manifest.bytes = 0;
+            manifest.omit_all(super::memory::Reason::Request);
         }
         manifest
     }
@@ -236,6 +234,10 @@ pub struct ContextDraft {
     #[serde(skip)]
     pub note_owner: Option<String>,
     #[serde(default)]
+    pub note_query: String,
+    #[serde(default)]
+    pub skill: Option<super::skills::Base>,
+    #[serde(default)]
     pub specialized: bool,
     pub case_id: String,
     pub provider: String,
@@ -282,6 +284,22 @@ impl ModelChat {
         if let Some(guide) = agent::wechat_guidance(draft.wechat) {
             bytes = bytes.saturating_add(guide.len() + 1);
         }
+        let discovery = match draft.note_owner.as_deref().filter(|_| !draft.specialized) {
+            Some(owner) => self
+                .extensions
+                .discover(self.history()?, owner, &scope.case_id)?,
+            None => Default::default(),
+        };
+        if let (Some(skill), Some(owner)) = (&draft.skill, &draft.note_owner) {
+            let (prefix, _) = self.history()?.selected_skill(
+                owner,
+                &scope.case_id,
+                skill,
+                &discovery,
+                draft.wechat,
+            )?;
+            bytes = bytes.saturating_add(prefix.len());
+        }
         let mut size = Size::input(bytes, &draft.files, mode);
         let file_text_bytes = size.text.saturating_sub(bytes);
         let mut directory_bytes = 0;
@@ -294,7 +312,12 @@ impl ModelChat {
             reader
                 .ok_or_else(|| err("agent_case_required"))?
                 .check_case(&scope.case_id)?;
-            notes = size.with_notes(mode, &self.history()?.notes_snapshot(owner, &scope)?);
+            notes = size.with_notes(
+                mode,
+                &self
+                    .history()?
+                    .notes_snapshot(owner, &scope, &draft.note_query)?,
+            );
         }
         let mut directory = String::new();
         if !draft.specialized {
@@ -303,7 +326,14 @@ impl ModelChat {
                 draft.workspace_read,
                 draft.wechat,
             )
-            .instructions(&self.device_features);
+            .directory(
+                &self.device_features,
+                &discovery,
+                draft
+                    .note_owner
+                    .as_ref()
+                    .map(|_| scope.case_id != uuid::Uuid::nil().to_string()),
+            );
             if size.fit_directory(mode, &directory) {
                 directory_bytes = directory.len();
                 size.text += directory_bytes;
@@ -335,6 +365,9 @@ impl ModelChat {
         let Some(id) = draft.conversation_id else {
             return Ok(preview(None));
         };
+        if let Some(history) = &self.history {
+            history.check_session_owner(&id, draft.note_owner.as_deref())?;
+        }
         let measure = |t: &super::Thread| {
             let mut budget = preview(Some(t));
             budget.last_steps.clone_from(&t.last_steps);

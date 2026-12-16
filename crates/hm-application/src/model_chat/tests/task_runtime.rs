@@ -67,7 +67,9 @@ async fn task_and_chat_enforce_the_same_tool_policy_in_both_history_modes() {
             let preview = chat
                 .context_budget(
                     context::ContextDraft {
-                        note_owner: None,
+                        skill: None,
+                        note_query: String::new(),
+                        note_owner: Some("owner".into()),
                         specialized: false,
                         case_id: CASE.into(),
                         provider: "policy-test".into(),
@@ -193,7 +195,12 @@ async fn failed_or_aborted_attempt_is_not_reissued_after_restart() {
             );
         }
         assert_eq!(driver.seen.lock().unwrap().len(), 2);
-        assert!(open().history().unwrap().list().unwrap().is_empty());
+        assert!(open()
+            .history()
+            .unwrap()
+            .list_for_owner("owner")
+            .unwrap()
+            .is_empty());
     }
 }
 

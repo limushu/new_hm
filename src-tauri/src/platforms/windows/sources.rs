@@ -1,0 +1,354 @@
+//! Read-only directory source. The host picker alone supplies the root.
+//! Never interpret model output as a pathname or follow a directory junction.
+use hm_application::model_chat::sources::{self, Description, Hit, Results, SourceDriver};
+use hm_runtime::platform::{DriverError, DriverResult, LocalFilesystemDriver};
+use serde_json::{json, Value};
+use std::{
+    fs::{self, File, Metadata, OpenOptions},
+    io::Read,
+    os::windows::{
+        fs::{MetadataExt, OpenOptionsExt},
+        io::AsRawHandle,
+    },
+    path::{Component, Path, PathBuf, Prefix},
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use windows_sys::Win32::Storage::FileSystem::{
+    GetDriveTypeW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_HIDDEN,
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SYSTEM, FILE_FLAG_BACKUP_SEMANTICS,
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
+};
+
+pub(crate) struct LocalSource(pub Arc<dyn LocalFilesystemDriver>);
+const MAX_VISITED: usize = 25_000;
+const MAX_DEPTH: usize = 24;
+fn denied() -> DriverError {
+    DriverError::invalid_state("permission_denied")
+}
+
+fn changed() -> DriverError {
+    DriverError::invalid_state("agent_source_changed")
+}
+fn ordinary(m: &Metadata) -> bool {
+    m.file_attributes()
+        & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_REPARSE_POINT)
+        == 0
+}
+fn version(m: &Metadata) -> String {
+    format!("{}-{}-{}", m.creation_time(), m.last_write_time(), m.len())
+}
+fn extension(file: &Path) -> String {
+    file.extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}
+
+/// Deny directory rename while enumerating. Open the link itself, then reject
+/// it before enumerating it. Parents stay pinned for the entire operation.
+fn pin(path: &Path) -> DriverResult<File> {
+    let handle = OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .map_err(|_| denied())?;
+    let md = handle.metadata().map_err(|_| denied())?;
+    if !md.is_dir() || !ordinary(&md) {
+        return Err(denied());
+    }
+    Ok(handle)
+}
+
+fn local_root(root: &Path) -> DriverResult<Vec<File>> {
+    let mut components = root.components();
+    let Some(Component::Prefix(prefix)) = components.next() else {
+        return Err(denied());
+    };
+    let Prefix::Disk(letter) = prefix.kind() else {
+        return Err(denied());
+    };
+    if components.next() != Some(Component::RootDir) {
+        return Err(denied());
+    }
+    let volume = [letter as u16, b':' as u16, b'\\' as u16, 0];
+    // SAFETY: volume contains a complete, NUL-terminated local drive root.
+    if !matches!(unsafe { GetDriveTypeW(volume.as_ptr()) }, 2 | 3 | 6) {
+        return Err(denied());
+    }
+    let mut path = PathBuf::from(format!("{}:\\", letter as char));
+    let mut handles = Vec::new();
+    for part in components {
+        let Component::Normal(name) = part else {
+            return Err(denied());
+        };
+        path.push(name);
+        handles.push(pin(&path)?);
+    }
+    // Require a specific directory, not the entire volume.
+    if handles.is_empty() {
+        return Err(denied());
+    }
+    Ok(handles)
+}
+
+struct Walk<'a> {
+    query: &'a str,
+    root: &'a Path,
+    start: Instant,
+    visited: usize,
+    results: Results,
+}
+impl Walk<'_> {
+    fn visit(&mut self, dir: &Path, depth: usize) -> DriverResult<()> {
+        let entries = fs::read_dir(dir).map_err(|_| denied())?;
+        for item in entries {
+            if self.visited >= MAX_VISITED
+                || self.start.elapsed() > Duration::from_secs(10)
+                || self.results.hits.len() >= sources::MAX_ROWS
+            {
+                self.results.incomplete = true;
+                break;
+            }
+            self.visited += 1;
+            let Ok(item) = item else {
+                self.results.skipped += 1;
+                continue;
+            };
+            let path = item.path();
+            let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+                self.results.skipped += 1;
+                continue;
+            };
+            if name.starts_with('.') || name.starts_with("~$") {
+                self.results.skipped += 1;
+                continue;
+            }
+            let Ok(md) = item.metadata() else {
+                self.results.skipped += 1;
+                continue;
+            };
+            if !ordinary(&md) {
+                self.results.skipped += 1;
+                continue;
+            }
+            if md.is_dir() {
+                if depth >= MAX_DEPTH {
+                    self.results.incomplete = true;
+                    self.results.skipped += 1;
+                    continue;
+                }
+                let Ok(_guard) = pin(&path) else {
+                    self.results.skipped += 1;
+                    continue;
+                };
+                if self.visit(&path, depth + 1).is_err() {
+                    self.results.skipped += 1;
+                }
+                continue;
+            }
+            let ext = extension(&path);
+            let readable = sources::can_extract(&ext);
+            if !md.is_file()
+                || !(readable
+                    || matches!(
+                        ext.as_str(),
+                        "doc"
+                            | "dot"
+                            | "dotx"
+                            | "wps"
+                            | "pdf"
+                            | "xlsx"
+                            | "xls"
+                            | "pptx"
+                            | "ppt"
+                            | "rtf"
+                            | "odt"
+                            | "jpg"
+                            | "png"
+                            | "jpeg"
+                    ))
+            {
+                continue;
+            }
+            let lower = name.to_lowercase();
+            if !self.query.is_empty()
+                && !self
+                    .query
+                    .split_whitespace()
+                    .any(|part| lower.contains(part))
+            {
+                continue;
+            }
+            let Ok(relative) = path.strip_prefix(self.root) else {
+                continue;
+            };
+            self.results.hits.push(Hit {
+                title: format!("{} · {} 字节", relative.display(), md.len()),
+                version: version(&md),
+                locator: json!({"root":self.root,"relative":relative}),
+                readable,
+            });
+        }
+        Ok(())
+    }
+}
+
+fn search(root: &Path, query: &str) -> DriverResult<Results> {
+    let _guard = local_root(root)?;
+    let mut walk = Walk {
+        query: &query.to_lowercase(),
+        root,
+        start: Instant::now(),
+        visited: 0,
+        results: Results {
+            hits: Vec::new(),
+            skipped: 0,
+            incomplete: false,
+        },
+    };
+    walk.visit(root, 0)?;
+    walk.results.hits.sort_by(|a, b| a.title.cmp(&b.title));
+    Ok(walk.results)
+}
+
+fn read_file(locator: &Value, revision: &str) -> DriverResult<String> {
+    let root = Path::new(locator["root"].as_str().ok_or_else(changed)?);
+    let relative = Path::new(locator["relative"].as_str().ok_or_else(changed)?);
+    let mut guards = local_root(root)?;
+    let mut path = root.to_path_buf();
+    let mut parts = relative.components().peekable();
+    while let Some(part) = parts.next() {
+        let Component::Normal(name) = part else {
+            return Err(denied());
+        };
+        let name = name.to_str().ok_or_else(denied)?;
+        if name.starts_with('.') || name.starts_with("~$") || name.contains(':') {
+            return Err(denied());
+        }
+        path.push(name);
+        if parts.peek().is_some() {
+            guards.push(pin(&path)?);
+        }
+    }
+    let ext = extension(&path);
+    if !sources::can_extract(&ext) || path == root {
+        return Err(denied());
+    }
+    let file = OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(&path)
+        .map_err(|_| changed())?;
+    let md = file.metadata().map_err(|_| changed())?;
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: file owns the live handle. info is valid for the whole call.
+    let ok = unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) };
+    if ok == 0 || info.nNumberOfLinks != 1 || !md.is_file() || !ordinary(&md) {
+        return Err(denied());
+    }
+    if version(&md) != revision {
+        return Err(changed());
+    }
+    if md.len() > sources::EXTRACTION_BYTES {
+        return Err(DriverError::invalid_state("agent_source_budget"));
+    }
+    let mut bytes = Vec::new();
+    file.take(sources::EXTRACTION_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| changed())?;
+    if bytes.len() as u64 != md.len() {
+        return Err(changed());
+    }
+    sources::extract(&ext, bytes)
+}
+impl SourceDriver for LocalSource {
+    fn description(&self) -> Description {
+        Description {
+            id: "source.directory",
+            name: "检索本机目录",
+            guidance: "本机目录由用户通过系统选择。query 只填文件名关键词，多词空格分隔匹配任一，空字符串列目录。支持按编号申请 DOCX、TXT、MD、CSV 正文",
+            search_notice: "稍后由你选择一个本机文件夹。只递归查找文件名，跳过隐藏项和链接。先在本机预览相对路径和大小，勾选后才交给模型。",
+            read_notice: "在本机提取已选文件的正文，预览指定范围。只将勾选片段提供给模型，不归档或改写原件。",
+            query_required: false,
+        }
+    }
+    fn search(&self, query: &str) -> DriverResult<Option<Results>> {
+        let selected = self.0.pick_folder("选择本次只读检索的文件夹")?;
+        selected.map(|root| search(&root, query)).transpose()
+    }
+    fn read(&self, locator: &Value, version: &str) -> DriverResult<String> {
+        read_file(locator, version)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Picker(AtomicUsize, Option<PathBuf>);
+    impl LocalFilesystemDriver for Picker {
+        fn pick_files(&self, _: &str, _: bool) -> DriverResult<Option<Vec<PathBuf>>> {
+            panic!("no direct file picker")
+        }
+        fn pick_folder(&self, _: &str) -> DriverResult<Option<PathBuf>> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(self.1.clone())
+        }
+    }
+    #[test]
+    fn picker_and_scan_preserve_originals_and_filter_unavailable_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("资料 A");
+        let child = root.join("底稿");
+        fs::create_dir_all(&child).unwrap();
+        let body = "复核原文".repeat(40) + "末段✓";
+        let file = child.join("测试方法.md");
+        fs::write(&file, body.as_bytes()).unwrap();
+        fs::write(root.join(".记录.md"), "忽略").unwrap();
+        fs::write(root.join("~$记录.docx"), "临时").unwrap();
+        fs::write(root.join("无关.exe"), "不处理").unwrap();
+        fs::write(root.join("表格.xlsx"), "只列名称").unwrap();
+        let picker = Arc::new(Picker(0.into(), Some(root.clone())));
+        let driver = LocalSource(picker.clone());
+        let all = driver.search("").unwrap().unwrap();
+        assert_eq!(all.hits.len(), 2);
+        assert!(all.hits.iter().any(|h| !h.readable));
+        let found = driver.search("方法 合同").unwrap().unwrap();
+        assert_eq!(found.hits.len(), 1);
+        let row = &found.hits[0];
+        assert!(row.readable && row.title.contains("测试方法") && !row.title.contains("资料 A"));
+        assert_eq!(picker.0.load(Ordering::SeqCst), 2);
+        assert_eq!(driver.read(&row.locator, &row.version).unwrap(), body);
+        assert_eq!(fs::read(&file).unwrap(), body.as_bytes());
+        fs::write(&file, "新版本").unwrap();
+        assert!(driver.read(&row.locator, &row.version).is_err());
+        let mut attack = row.locator.clone();
+        attack["relative"] = json!("..\\其他目录\\正文.md");
+        assert!(driver.read(&attack, &row.version).is_err());
+        assert!(LocalSource(Arc::new(Picker(0.into(), None)))
+            .search("")
+            .unwrap()
+            .is_none());
+    }
+    #[test]
+    fn reject_linked_files_reparse_points_and_top_level_roots() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("允许范围");
+        fs::create_dir(&root).unwrap();
+        let outside = dir.path().join("外部.txt");
+        fs::write(&outside, "外部正文").unwrap();
+        fs::hard_link(&outside, root.join("链接.txt")).unwrap();
+        let result = search(&root, "").unwrap();
+        let hit = &result.hits[0];
+        assert!(read_file(&hit.locator, &hit.version).is_err());
+        if std::os::windows::fs::symlink_file(&outside, root.join("软链.txt")).is_ok() {
+            assert_eq!(search(&root, "").unwrap().hits.len(), 1);
+        }
+        assert!(local_root(Path::new(r"C:\")).is_err());
+        assert!(local_root(Path::new(r"\\example.invalid\share")).is_err());
+        assert!(local_root(Path::new(r"..\fake")).is_err());
+    }
+}

@@ -7,6 +7,8 @@ import '../../../src/themes.css';
 import '../../../src/components/workspace.css';
 import '../../../src/components/buttons.css';
 import { emptyWorkspace, type CaseFile, type Material } from '../../../src/domain/types';
+import type { SkillEntry, SkillRequest } from '../../../src/services/modelChat';
+let skills: SkillEntry[] = [];
 const calls: unknown[] = [];
 const savedTurns: { question: string; answer: string; refs: string[] }[] = [];
 let note: { text: string; enabled: boolean } | undefined;
@@ -119,11 +121,22 @@ Object.assign(window, {
           provider: string;
           conversationId: string | null;
           textBytes: number;
+          caseAgent: boolean;
+          noteQuery?: string;
         };
         const web = draft.provider === 'zhihe-main';
         const previous = !!draft.conversationId && !web;
         return {
           mode: web ? 'providerSession' : 'messages',
+          notes:
+            draft.caseAgent && draft.noteQuery && note?.enabled
+              ? {
+                  versions: ['12345678'],
+                  bytes: 248,
+                  omitted: 1,
+                  exclusions: [{ version: 'a912034b', reason: 'count' }],
+                }
+              : undefined,
           limitBytes: web ? 32768 : 131072,
           inputBytes: draft.textBytes + (web ? 0 : 320),
           directoryBytes: web ? 0 : 320,
@@ -351,6 +364,48 @@ Object.assign(window, {
         }
         throw Error('Unexpected personal_wechat action');
       }
+      if (name === 'assistant_read_permissions') {
+        const cmd = args.request as { action: string; id?: string };
+        calls.push({ name, args });
+        if (cmd.action === 'revoke' && cmd.id === 'lease-test')
+          Reflect.set(window, 'temporaryRead', false);
+        return Reflect.get(window, 'temporaryRead')
+          ? [
+              {
+                id: 'lease-test',
+                operation: '查看当事人及立场',
+                target: '本案当事人姓名和立场',
+                title: '待办核对',
+                model: 'model-test',
+                provider: 'DeepSeek',
+                session: 'fixture-api',
+                expires: Date.now() + 1_800_000,
+              },
+            ]
+          : [];
+      }
+      if (name === 'assistant_skills') {
+        const req = args.request as SkillRequest;
+        calls.push({ name, args });
+        if (req.action === 'save') {
+          skills = [
+            {
+              draft: req.draft,
+              id: 'skill-a',
+              revision: 'revision-' + (skills.length + 1),
+              digest: '0123456789abcde',
+              version: skills.length + 1,
+              personal: req.personal,
+              enabled: req.enabled,
+            },
+            ...skills,
+          ];
+        } else if (req.action === 'versions') return skills;
+        else if (req.action === 'activate')
+          skills[0] = { ...skills[0], enabled: req.enabled, revision: skills[0].revision + 'x' };
+        else if (req.action === 'delete') skills = [];
+        return skills.slice(0, 1);
+      }
       if (name === 'model_stop') {
         stops.get(String(args.requestId))?.();
         return true;
@@ -362,6 +417,105 @@ Object.assign(window, {
         const id = String(requestId);
         calls.push({ name, args: payload });
         channel.onmessage({ type: 'ready' });
+        if (Reflect.get(window, 'mixedReviewScenario')) {
+          return {
+            state: 'complete',
+            answer: '请核对原件与替换文字。',
+            conversationId: 'fixture-api',
+            steps: [
+              {
+                label: '原件修改建议',
+                detail: '验收条件.docx',
+                source: null,
+                edit: {
+                  material: 'file-a',
+                  digest: 'current',
+                  mixed: [1],
+                  changes: [
+                    { before: '约定日期为三月', after: '约定日期为四月' },
+                    { before: '收到货款', after: '核对金额和凭证' },
+                  ],
+                },
+              },
+            ],
+          };
+        }
+        if (Reflect.get(window, 'skillScenario') && !payload.skill) {
+          return {
+            state: 'complete',
+            answer: '请审阅技能草案',
+            steps: [
+              {
+                skill: {
+                  name: '逐项核对',
+                  description: '核对两个来源的数字',
+                  inputs: '两个来源',
+                  instructions: '逐项比对内容再列出不同',
+                  outcome: '提供出处',
+                  dependencies: [],
+                },
+                label: '起草技能',
+                detail: '草案',
+                source: null,
+              },
+            ],
+            conversationId: 'fixture-api',
+          };
+        }
+        if ((payload.decision as { selected: number[] } | undefined)?.selected[0] === 2)
+          Reflect.set(window, 'temporaryRead', true);
+        const selection = payload.decision as { id: string; selected: number[] } | undefined;
+        if (Reflect.get(window, 'stagedScenario') && selection?.id !== 'choose-sources') {
+          const preview =
+            selection?.id === 'find-sources'
+              ? ['R1 · 条款模板.docx', 'R2 · 隐私记录.docx', 'R3 · 客户提供的版本.docx']
+              : undefined;
+          return {
+            state: 'waiting',
+            answer: '',
+            conversationId: 'fixture-api',
+            interaction: {
+              id: preview ? 'choose-sources' : 'find-sources',
+              prompt: '本机检索',
+              multiple: !!preview,
+              options: preview ? ['不提供', ...preview] : ['仅允许这一次', '拒绝'],
+              permission: {
+                provider: 'DeepSeek',
+                model: 'model-test',
+                version: 1,
+                capability: 'source.directory',
+                disclosure: preview ? 'names' : undefined,
+                operation: '检索本机目录',
+                target: '检索词「合同」',
+                purpose: '先在本机预览，勾选后才会交给模型。',
+                preview,
+                summary: preview ? '列出 3 项，未读取正文' : undefined,
+              },
+            },
+          };
+        }
+        if (Reflect.get(window, 'permissionScenario') && !payload.decision) {
+          return {
+            state: 'waiting',
+            conversationId: 'fixture-api',
+            answer: '',
+            interaction: {
+              permission: {
+                operation: '查看当事人及立场',
+                target: '本案当事人姓名和立场',
+                provider: 'DeepSeek',
+                capability: 'case.parties',
+                model: 'model-test',
+                rememberMinutes: 30,
+                version: 1,
+              },
+              prompt: '查看当事人及立场',
+              id: 'local-approval',
+              options: ['仅允许这一次', '拒绝', '本会话允许 30 分钟'],
+              multiple: false,
+            },
+          };
+        }
         if (payload.wechat === 'draft') {
           return {
             state: 'complete',

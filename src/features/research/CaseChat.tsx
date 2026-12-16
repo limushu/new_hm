@@ -1,5 +1,6 @@
 import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
   Bookmark,
   ChevronLeft,
   History,
@@ -32,9 +33,7 @@ import { useAction } from '../../components/useAction';
 import { useModelConversation } from './useModelConversation';
 import {
   caseContext,
-  canReadCaseFiles,
   forgetChat,
-  rememberCaseFileAccess,
   confirmWork,
   proposeWork,
   starters,
@@ -43,6 +42,7 @@ import {
   type AssistantNavigation,
   type CaseWork,
   type ContextPart,
+  type ComposerDraft,
   type WorkDraft,
 } from './caseAssistant';
 import {
@@ -51,6 +51,7 @@ import {
   officialChat,
   type ModelStatus,
   type SwitchModel,
+  type SkillDraft,
   type Connection,
 } from '../../services/modelChat';
 import { modelActions } from '../../services/modelPresentation';
@@ -58,7 +59,9 @@ import ChatComposer from './ChatComposer';
 import ComposerModelPicker, { type ServiceOption } from './ComposerModelPicker';
 import { useContextBudget } from './ContextMeter';
 import CaseInspector from './CaseInspector';
-import CaseNotes from './CaseNotes';
+import CaseNotes, { type NoteStart } from './CaseNotes';
+import SkillLibrary from './SkillLibrary';
+import ToolPermissions from './ToolPermissions';
 import ChatHistory from './ChatHistory';
 import CaseWorkspaceNav from './CaseWorkspaceNav';
 import AgentSteps from './AgentSteps';
@@ -106,6 +109,7 @@ export default function CaseChat({
   standalone = false,
   embedded = false,
   visible = true,
+  focusRequest,
   onClose,
   onServices,
   serviceOptions,
@@ -125,6 +129,7 @@ export default function CaseChat({
   standalone?: boolean;
   embedded?: boolean;
   visible?: boolean;
+  focusRequest?: number;
   onClose?: () => void;
   onServices?: () => void;
   serviceOptions?: ServiceOption[];
@@ -137,8 +142,10 @@ export default function CaseChat({
   const website = service.login === 'website',
     openLabel = website ? '打开智合官方登录页' : '配置模型连接',
     detailsLabel = website ? '继续登录' : '查看模型连接';
-  const [caseAgent, setCaseAgent] = useState(() => !!work && canReadCaseFiles(caseId));
-  const [notePanel, setNotePanel] = useState<{ session: string; turn: number } | true>();
+  const [caseAgent, setCaseAgent] = useState(false);
+  const [permissionPanel, setPermissionPanel] = useState(false);
+  const [skillPanel, setSkillPanel] = useState<SkillDraft | true>();
+  const [notePanel, setNotePanel] = useState<NoteStart | true>();
   const [noteRevision, refreshNotes] = useState(0);
   const [rejecting, setRejecting] = useState<number>();
   const [workspaceRead, setWorkspaceRead] = useState(false);
@@ -277,6 +284,11 @@ export default function CaseChat({
     if (embedded && navigation?.browse) navigation.drafts.delete(currentDraftKey);
   }, [embedded, navigation?.browse, navigation?.drafts, currentDraftKey]);
   const [refs, setRefs] = useState<ContextPart[]>(() => savedDraft?.refs ?? []);
+  const [reasking, setReasking] = useState<{
+    index: number;
+    prior: ComposerDraft;
+    expert: string;
+  }>();
   const [draft, setDraft] = useState<(WorkDraft & { index: number }) | null>(null);
   const stream = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState<number | null>(null);
@@ -333,6 +345,8 @@ export default function CaseChat({
     onBusy,
     setError,
     beforeSend: () => {
+      setCaseAgent(false);
+      setWorkspaceRead(false);
       navigation?.drafts.delete(draftKey(caseId));
       setRefs([]);
       archive.clear();
@@ -340,6 +354,10 @@ export default function CaseChat({
     restore: setRefs,
     afterSend: () => {
       setDraft(null);
+      if (reasking) {
+        restoreComposer();
+        return;
+      }
       setReviewId(undefined);
       setEditId(undefined);
       setResearchProvider('');
@@ -360,6 +378,69 @@ export default function CaseChat({
     send,
     collect,
   } = chat;
+  useEffect(() => {
+    setCaseAgent(false);
+    setWorkspaceRead(false);
+    setPermissionPanel(false);
+  }, [caseId, service.id, service.profile, chat.handle, chat.activeModel]);
+  const skillLocked = a.busy || editing || chat.opening || !!pending || !!uncertain;
+  const lastFocus = useRef(0);
+  useEffect(() => {
+    if (
+      !embedded ||
+      !visible ||
+      !focusRequest ||
+      focusRequest === lastFocus.current ||
+      chat.opening
+    )
+      return;
+    if (historyOpen || narrowInspector) {
+      setHistoryOpen(false);
+      setNarrowInspector(false);
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      lastFocus.current = focusRequest;
+      const input = composerInput.current;
+      if (input && !input.disabled) input.focus();
+      else
+        chatSurface.current
+          ?.querySelector<HTMLButtonElement>('.ca-turn-choice button:enabled, .ca-send:enabled')
+          ?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [embedded, visible, focusRequest, chat.opening, historyOpen, narrowInspector]);
+
+  function fillComposer(value: string) {
+    setQuestion(value);
+    requestAnimationFrame(() => {
+      composerInput.current?.focus();
+      composerInput.current?.setSelectionRange(value.length, value.length);
+    });
+  }
+  function editQuestion(index: number) {
+    if (skillLocked || reasking) return;
+    setReasking({ index, prior: { question, refs, reviewId, editId }, expert: researchProvider });
+    setRefs([]);
+    setReviewId(undefined);
+    setEditId(undefined);
+    setResearchProvider('');
+    setComposerVersion((v) => v + 1);
+    setError('');
+    fillComposer(turns[index].question);
+  }
+  function restoreComposer() {
+    if (!reasking) return;
+    const { prior, expert } = reasking;
+    setReasking(undefined);
+    setRefs(prior.refs);
+    setEditId(prior.editId);
+    setReviewId(prior.reviewId);
+    setResearchProvider(expert);
+    setComposerVersion((v) => v + 1);
+    setError('');
+    fillComposer(prior.question);
+  }
   const turnNumber = (index: number) => turns.slice(0, index).filter(storedTurn).length;
   const hint = !pending && !uncertain && productHint(question);
   const contextBudget = useContextBudget(
@@ -411,6 +492,9 @@ export default function CaseChat({
     requestAnimationFrame(() => composerInput.current?.focus());
   }
   function clearEditor() {
+    setCaseAgent(false);
+    setWorkspaceRead(false);
+    setReasking(undefined);
     setReviewId(undefined);
     setEditId(undefined);
     setResearchProvider('');
@@ -456,13 +540,23 @@ export default function CaseChat({
     await modelChat.switchModel(edit);
     forgetChat(currentDraftKey);
     navigation.drafts.delete(currentDraftKey);
-    navigation.drafts.set('transfer:' + edit.session, { question, refs, reviewId, editId });
+    navigation.drafts.set('transfer:' + edit.session, {
+      question,
+      refs: refs.filter((r) => !r.skill),
+      reviewId,
+      editId,
+    });
     navigation.continueSession(edit.session, edit.targetProvider, edit.targetConnection);
   }
   async function selectRoute(provider: string, model?: string, connection?: string) {
     const target = serviceOptions?.find((o) => o.id === provider);
     if (!chat.handle || !turns.length || !navigation?.continueSession || !target?.connection) {
-      navigation?.drafts.set(currentDraftKey, { question, refs, reviewId, editId });
+      navigation?.drafts.set(currentDraftKey, {
+        question,
+        refs: refs.filter((r) => !r.skill),
+        reviewId,
+        editId,
+      });
       if (model) await chooseModel?.(provider, model);
       else onSelectService?.(provider);
       return;
@@ -581,6 +675,19 @@ export default function CaseChat({
         </div>
         <div className="ca-head-tools">
           {!embedded && historyButton}
+          {!historyOpen && (
+            <button
+              type="button"
+              className="ca-icon ca-notes-trigger"
+              aria-label="技能库"
+              title="技能库"
+              disabled={skillLocked}
+              onClick={() => setSkillPanel(true)}
+            >
+              <BookOpen size={16} />
+              <span>技能</span>
+            </button>
+          )}
           {work && !historyOpen && (
             <button
               type="button"
@@ -640,6 +747,64 @@ export default function CaseChat({
           )}
         </div>
       </header>
+      {permissionPanel && (
+        <ToolPermissions
+          session={chat.handle}
+          inCase={!!work}
+          enabled={work ? caseAgent : workspaceRead}
+          destination={[service.label, chat.activeModel].filter(Boolean).join(' · ')}
+          change={
+            skillLocked || chat.interaction ? undefined : work ? setCaseAgent : setWorkspaceRead
+          }
+          close={() => setPermissionPanel(false)}
+        />
+      )}
+      {skillPanel && (
+        <SkillLibrary
+          caseId={caseId}
+          initial={skillPanel === true ? undefined : skillPanel}
+          close={() => setSkillPanel(undefined)}
+          changed={(rows) => {
+            refreshNotes((n) => n + 1);
+            setRefs((prev) =>
+              prev.filter(
+                (r) =>
+                  !r.skill ||
+                  rows.some(
+                    (v) => v.enabled && v.id === r.skill?.id && v.revision === r.skill.revision,
+                  ),
+              ),
+            );
+          }}
+          useSkill={(item) => {
+            const rest = refs.filter((r) => !r.skill);
+            if (rest.length >= 8) {
+              setSkillPanel(undefined);
+              setError('每轮最多选择 8 项，请先移除一项。');
+              return;
+            }
+            setRefs([
+              ...rest,
+              {
+                key: 'skill:' + item.id,
+                label: item.draft.name + ' · v' + item.version,
+                skill: { id: item.id, revision: item.revision },
+                text: item.draft.description,
+              },
+            ]);
+            setSkillPanel(undefined);
+            requestAnimationFrame(() => composerInput.current?.focus());
+          }}
+          ask={() => {
+            setQuestion(
+              (question.trim() ? question.trim() + '\n' : '') +
+                '请把上面的方法整理为可复用的技能，移除具体案情和身份信息，起草后交给我审核。',
+            );
+            setSkillPanel(undefined);
+            requestAnimationFrame(() => composerInput.current?.focus());
+          }}
+        />
+      )}
       {work && notePanel && (
         <CaseNotes
           caseId={caseId}
@@ -772,15 +937,40 @@ export default function CaseChat({
                     className="ca-turn research-turn"
                     aria-label={'第 ' + (i + 1) + ' 轮'}
                   >
-                    <div className="ca-question">
-                      <span className="ca-sr">我问</span>
-                      {t.question}
-                      {t.refs.length > 0 && (
-                        <small>
-                          <FileText size={12} />
-                          {t.refs.join('、')}
-                        </small>
-                      )}
+                    <div className="ca-question-line">
+                      <div className="ca-question-tools">
+                        <button
+                          type="button"
+                          title="复制问题"
+                          aria-label={copied === -i - 1 ? '已复制问题' : '复制问题'}
+                          onClick={() =>
+                            void copyAnswer(t.question, -i - 1).catch(() =>
+                              setError('未能写入剪贴板，请选中原文复制。'),
+                            )
+                          }
+                        >
+                          {copied === -i - 1 ? <Check size={15} /> : <Copy size={15} />}
+                        </button>
+                        <button
+                          type="button"
+                          title="编辑后再问"
+                          aria-label="编辑后再问"
+                          disabled={skillLocked || !!reasking}
+                          onClick={() => editQuestion(i)}
+                        >
+                          <SquarePen size={15} />
+                        </button>
+                      </div>
+                      <div className="ca-question">
+                        <span className="ca-sr">我问</span>
+                        {t.question}
+                        {t.refs.length > 0 && (
+                          <small>
+                            <FileText size={12} />
+                            {t.refs.join('、')}
+                          </small>
+                        )}
+                      </div>
                     </div>
                     <div className="ca-reply">
                       <ReplyByline />
@@ -788,6 +978,21 @@ export default function CaseChat({
                         <AssistantAnswer text={t.answer} />
                       </div>
                       <AgentSteps steps={t.steps} openMaterial={work ? openMaterial : undefined} />
+                      {t.steps?.map(
+                        (step, idx) =>
+                          step.skill && (
+                            <button
+                              type="button"
+                              className="ca-skill-review"
+                              key={idx}
+                              disabled={skillLocked}
+                              onClick={() => setSkillPanel(step.skill)}
+                            >
+                              <BookOpen size={15} />
+                              审阅技能草案 · {step.skill.name}
+                            </button>
+                          ),
+                      )}
                       {chat.handle &&
                         storedTurn(t) &&
                         t.steps?.map(
@@ -816,7 +1021,7 @@ export default function CaseChat({
                               receipt={t.receipts?.word_selection}
                               authorReceipt={t.receipts?.word_author}
                               open={() => openMaterial(step.edit!.material)}
-                              apply={(selected, author) =>
+                              apply={(selected, author, confirmedMixed) =>
                                 void a.run(async () => {
                                   const turn = turnNumber(i);
                                   await work.save('apply_chat_word_edit', {
@@ -825,6 +1030,7 @@ export default function CaseChat({
                                     turn,
                                     selected,
                                     author,
+                                    confirmedMixed,
                                   });
                                   chat.replace(
                                     turns.map((x, j) =>
@@ -967,6 +1173,26 @@ export default function CaseChat({
                           {copied === i ? <Check size={15} /> : <Copy size={15} />}
                           <span>{copied === i ? '已复制' : '复制'}</span>
                         </button>
+                        {t.state === 'complete' && t.answer && (
+                          <button
+                            type="button"
+                            disabled={skillLocked}
+                            title="将回答整理为技能"
+                            aria-label="将回答整理为技能"
+                            onClick={() =>
+                              setSkillPanel({
+                                name: '',
+                                description: '',
+                                instructions: t.answer,
+                                inputs: '',
+                                outcome: '',
+                                dependencies: [],
+                              })
+                            }
+                          >
+                            <BookOpen size={15} />
+                          </button>
+                        )}
                         {work && chat.handle && storedTurn(t) && t.state === 'complete' && (
                           <button
                             type="button"
@@ -1072,42 +1298,56 @@ export default function CaseChat({
                     </div>
                   </div>
                 )}
+                {!pending &&
+                  !uncertain &&
+                  !reasking &&
+                  !question &&
+                  !!turns.at(-1)?.suggestions?.length && (
+                    <div
+                      className="ca-choice-options ca-suggestions"
+                      role="group"
+                      aria-label="建议追问"
+                    >
+                      <span className="ca-suggestions-label">建议追问</span>
+                      {turns.at(-1)?.suggestions?.map((text) => (
+                        <button
+                          key={text}
+                          type="button"
+                          disabled={editing || chat.opening}
+                          title="填入输入框，可编辑后发送"
+                          onClick={() => fillComposer(text)}
+                        >
+                          {text}
+                        </button>
+                      ))}
+                    </div>
+                  )}
               </div>
             )}
           </div>
           <footer className="ca-dock">
+            {reasking && !pending && !uncertain && (
+              <div className="ca-reask">
+                <span>
+                  重新提问 · 第 {reasking.index + 1} 轮
+                  {turns[reasking.index]?.refs.length ? ' · 请重新选择引用' : ''}
+                </span>
+                <button type="button" onClick={restoreComposer} disabled={editing}>
+                  取消并返回草稿
+                </button>
+              </div>
+            )}
             {chat.interaction && (
               <TurnChoice
                 key={chat.interaction.id}
                 choice={chat.interaction}
+                manage={() => setPermissionPanel(true)}
                 busy={a.busy || status !== 'ready'}
                 submitting={!!pending}
                 stopping={stopping}
                 stop={chat.stop}
                 respond={(choice) => void a.run(() => chat.respond(choice))}
               />
-            )}
-            {!pending && !uncertain && !question && !!turns.at(-1)?.suggestions?.length && (
-              <div className="ca-choice-options ca-suggestions" role="group" aria-label="建议追问">
-                <span className="ca-suggestions-label">建议追问</span>
-                {turns.at(-1)?.suggestions?.map((text) => (
-                  <button
-                    key={text}
-                    type="button"
-                    disabled={editing || chat.opening}
-                    title="填入输入框，可编辑后发送"
-                    onClick={() => {
-                      setQuestion(text);
-                      requestAnimationFrame(() => {
-                        composerInput.current?.focus();
-                        composerInput.current?.setSelectionRange(text.length, text.length);
-                      });
-                    }}
-                  >
-                    {text}
-                  </button>
-                ))}
-              </div>
             )}
             {hint && (
               <button
@@ -1187,7 +1427,9 @@ export default function CaseChat({
                     }}
                     state={statusText[status]}
                     ready={status === 'ready'}
-                    disabled={a.busy || editing || !!pending || uncertain || chat.opening}
+                    disabled={
+                      a.busy || editing || !!pending || uncertain || chat.opening || !!reasking
+                    }
                     select={(id) => void a.run(() => selectRoute(id))}
                     manage={onManageService || (() => void a.run(open))}
                     more={onServices}
@@ -1207,6 +1449,7 @@ export default function CaseChat({
                   />
                 }
                 budget={contextBudget}
+                onNote={work ? (version) => setNotePanel({ version }) : undefined}
                 windowTokens={chat.windowTokens}
                 experts={experts}
                 researchProvider={researchProvider}
@@ -1234,14 +1477,7 @@ export default function CaseChat({
                 service={service.label}
                 caseAgent={caseAgent}
                 workspaceRead={workspaceRead}
-                onMode={
-                  work
-                    ? () => {
-                        rememberCaseFileAccess(caseId, !caseAgent);
-                        setCaseAgent(!caseAgent);
-                      }
-                    : () => setWorkspaceRead(!workspaceRead)
-                }
+                onMode={() => setPermissionPanel(true)}
                 refs={refs}
                 setRefs={setRefs}
                 question={question}
@@ -1371,6 +1607,7 @@ export default function CaseChat({
       {guide !== undefined && (
         <AssistantGuide
           scope={{
+            caseId,
             caseRead: caseAgent,
             register: workspaceRead,
             wechat: canMessage ? wechatIntent(question) : undefined,

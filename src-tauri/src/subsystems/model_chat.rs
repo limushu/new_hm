@@ -44,12 +44,17 @@ pub(crate) fn setup(app: &AppHandle) {
         .state::<hm_core::StorageLocation>()
         .data_directory
         .join("assistant-history.sqlite3");
-    let manifest = app.state::<crate::platforms::NativeDrivers>().manifest();
-    app.manage(
-        ModelChat::new(drivers)
-            .with_manifest(&manifest)
-            .with_history(path),
-    );
+    let native = app.state::<crate::platforms::NativeDrivers>();
+    let chat = ModelChat::new(drivers)
+        .with_manifest(&native.manifest())
+        .with_history(path);
+    #[cfg(windows)]
+    let chat = chat
+        .with_source(crate::platforms::LocalSource(
+            native.local_filesystem.clone(),
+        ))
+        .with_source(sources::wikisource::Wikisource);
+    app.manage(chat);
 }
 #[tauri::command(async)]
 pub fn case_assistant_tool(
@@ -68,11 +73,7 @@ pub fn model_context_budget(
     mut draft: context::ContextDraft,
 ) -> DriverResult<context::ContextBudget> {
     local(&window)?;
-    if draft.case_agent && !draft.specialized {
-        draft.note_owner = Some(super::sync::workspace_owner(window.app_handle())?);
-    } else if draft.workspace_read {
-        super::sync::workspace_owner(window.app_handle())?;
-    }
+    draft.note_owner = Some(super::sync::workspace_owner(window.app_handle())?);
     window
         .state::<ModelChat>()
         .context_budget(draft, Some(&window.state::<crate::AppState>().0))
@@ -86,11 +87,12 @@ pub fn model_pending_turn(
     conversation_id: Option<String>,
 ) -> DriverResult<Option<PendingTurn>> {
     local(&window)?;
-    window.state::<ModelChat>().pending_turn(
+    window.state::<ModelChat>().pending_for_owner(
         case_id,
         provider,
         connection,
         conversation_id.as_deref(),
+        || super::sync::workspace_owner(window.app_handle()),
     )
 }
 #[tauri::command]
@@ -104,8 +106,43 @@ pub async fn model_recover_next(
     local(&window)?;
     window
         .state::<ModelChat>()
-        .recover_next(&case_id, &provider, &connection, &conversation_id)
+        .recover_next(
+            &case_id,
+            &provider,
+            &connection,
+            &conversation_id,
+            &super::sync::workspace_owner(window.app_handle())?,
+        )
         .await
+}
+#[tauri::command(async)]
+pub fn assistant_read_permissions(
+    window: WebviewWindow,
+    request: grants::Manage,
+) -> DriverResult<Vec<grants::ReadLease>> {
+    local(&window)?;
+    let owner = super::sync::workspace_owner(window.app_handle())?;
+    window
+        .state::<ModelChat>()
+        .history()?
+        .read_leases(&owner, request)
+}
+
+#[tauri::command(async)]
+pub fn assistant_skills(
+    window: WebviewWindow,
+    case_id: String,
+    request: skills::Action,
+) -> DriverResult<Vec<skills::Entry>> {
+    local(&window)?;
+    let owner = super::sync::workspace_owner(window.app_handle())?;
+    if case_id != "00000000-0000-0000-0000-000000000000" {
+        agent::CaseReader::check_case(&window.state::<crate::AppState>().0, &case_id)?;
+    }
+    window
+        .state::<ModelChat>()
+        .history()?
+        .skills(&owner, &case_id, request)
 }
 #[tauri::command(async)]
 pub fn case_chat_notes(
@@ -137,13 +174,15 @@ pub fn reject_chat_word_edit(
     local(&window)?;
     let owner = super::sync::workspace_owner(window.app_handle())?;
     let chat = window.state::<ModelChat>();
-    chat.history()?.check_turn_owner(&owner, &id, turn)?;
-    chat.history()?.reject_word_edit(&case_id, &id, turn)
+    chat.session(&owner, &id)?.reject_word_edit(&case_id, turn)
 }
 #[tauri::command(async)]
 pub fn model_history_list(window: WebviewWindow) -> DriverResult<Vec<history::Session>> {
     local(&window)?;
-    window.state::<ModelChat>().history()?.list()
+    window
+        .state::<ModelChat>()
+        .history()?
+        .list_for_owner(&super::sync::workspace_owner(window.app_handle())?)
 }
 #[tauri::command(async)]
 pub fn model_history_open(
@@ -151,7 +190,10 @@ pub fn model_history_open(
     id: String,
 ) -> DriverResult<Vec<history::SavedTurn>> {
     local(&window)?;
-    window.state::<ModelChat>().history()?.turns(&id)
+    window
+        .state::<ModelChat>()
+        .session(&super::sync::workspace_owner(window.app_handle())?, &id)?
+        .turns()
 }
 #[tauri::command]
 pub async fn archive_chat_document(
@@ -165,7 +207,8 @@ pub async fn archive_chat_document(
     let model = window.state::<ModelChat>();
     let app = window.state::<crate::AppState>();
     model
-        .archive_document(&app.0, &case_id, &id, turn, &name)
+        .session(&super::sync::workspace_owner(window.app_handle())?, &id)?
+        .archive_document(&app.0, &case_id, turn, &name)
         .await
 }
 #[tauri::command(async)]
@@ -176,22 +219,23 @@ pub fn apply_chat_word_edit(
     turn: usize,
     selected: Vec<usize>,
     author: Option<String>,
+    confirmed_mixed: Option<Vec<usize>>,
 ) -> DriverResult<String> {
     local(&window)?;
     let owner = super::sync::workspace_owner(window.app_handle())?;
-    window
-        .state::<ModelChat>()
-        .history()?
-        .check_turn_owner(&owner, &id, turn)?;
+    let chat = window.state::<ModelChat>();
+    let session = chat.session(&owner, &id)?;
     let app = window.state::<crate::AppState>();
     let store = app.0.lock()?;
-    window.state::<ModelChat>().apply_word_edit(
+    session.commit_word_selection(
         &store,
         &case_id,
-        &id,
         turn,
-        &selected,
-        author.as_deref(),
+        documents::WordSelection {
+            selected: &selected,
+            author: author.as_deref(),
+            confirmed_mixed: confirmed_mixed.as_deref().unwrap_or_default(),
+        },
     )
 }
 #[tauri::command(async)]
@@ -201,11 +245,12 @@ pub fn archive_chat_transcript(
     id: String,
 ) -> DriverResult<String> {
     local(&window)?;
+    let owner = super::sync::workspace_owner(window.app_handle())?;
+    let chat = window.state::<ModelChat>();
+    let session = chat.session(&owner, &id)?;
     let app = window.state::<crate::AppState>();
     let store = app.0.lock()?;
-    window
-        .state::<ModelChat>()
-        .archive_transcript(&store, &case_id, &id)
+    session.archive_transcript(&store, &case_id)
 }
 #[tauri::command]
 pub async fn export_chat_document(
@@ -219,13 +264,16 @@ pub async fn export_chat_document(
     use hm_runtime::Capability;
     local(&window)?;
     let model = window.state::<ModelChat>();
-    let saved = model.history()?.word_draft(&case_id, &id, turn, &name)?;
-    let bytes = match saved {
-        Some(b) => b,
-        None => model.document_bytes(&case_id, &id, turn, &name).await?,
-    };
+    let owner = super::sync::workspace_owner(window.app_handle())?;
+    let bytes = model
+        .session(&owner, &id)?
+        .document_bytes(&case_id, turn, &name)
+        .await?;
     let app = window.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
+        if super::sync::workspace_owner(&app)? != owner {
+            return Err(error("sync_account_changed"));
+        }
         let platform = app.state::<NativeDrivers>();
         platform.manifest().require(Capability::FileExport)?;
         platform
@@ -246,8 +294,8 @@ pub fn model_history_receipt(
     local(&window)?;
     window
         .state::<ModelChat>()
-        .history()?
-        .receipt(&id, turn, &kind)
+        .session(&super::sync::workspace_owner(window.app_handle())?, &id)?
+        .receipt(turn, &kind)
 }
 #[tauri::command]
 pub fn model_tool_catalog(
@@ -255,13 +303,23 @@ pub fn model_tool_catalog(
     case_read: bool,
     register: bool,
     wechat: Option<WechatIntent>,
+    case_id: Option<String>,
 ) -> DriverResult<Vec<agent::ToolInfo>> {
     local(&window)?;
-    Ok(agent::tool_catalog(
+    let owner = super::sync::workspace_owner(window.app_handle())?;
+    if let Some(case) = case_id
+        .as_deref()
+        .filter(|id| *id != "00000000-0000-0000-0000-000000000000")
+    {
+        agent::CaseReader::check_case(&window.state::<crate::AppState>().0, case)?;
+    }
+    window.state::<ModelChat>().interactive_catalog(
+        &owner,
+        case_id.as_deref(),
         case_read,
         register,
         wechat.unwrap_or_default(),
-    ))
+    )
 }
 #[tauri::command]
 pub fn model_catalog(window: WebviewWindow) -> DriverResult<Vec<(&'static str, Capabilities)>> {

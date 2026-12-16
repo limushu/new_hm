@@ -87,6 +87,11 @@ pub struct Input {
     /// Set by the host after resolving the current workspace. Never accepted from IPC.
     #[serde(skip)]
     pub tool_owner: Option<String>,
+    /// Host-issued. A background task and a provider cannot opt into user prompts.
+    #[serde(skip)]
+    pub interactive: bool,
+    #[serde(default)]
+    pub skill: Option<super::skills::Base>,
     #[serde(default)]
     pub workspace_read: bool,
     #[serde(default)]
@@ -121,6 +126,8 @@ pub struct Input {
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Interaction {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<PermissionView>,
     pub id: String,
     pub prompt: String,
     pub options: Vec<String>,
@@ -128,6 +135,36 @@ pub struct Interaction {
     pub multiple: bool,
     #[serde(default)]
     pub groups: Vec<ChoiceGroup>,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Disclosure {
+    Names,
+    Excerpts,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PermissionView {
+    /// Present only on host-created, staged reads. Choices are the exact
+    /// excerpts the user can share. No locator or driver credentials here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub preview: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disclosure: Option<Disclosure>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remember_minutes: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    pub operation: String,
+    pub target: String,
+    pub provider: String,
+    pub version: u16,
+    pub capability: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ChoiceGroup {

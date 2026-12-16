@@ -1,22 +1,13 @@
 import type { CaseFile, SaveAction, Workspace } from '../../domain/types';
 import { caseScope } from '../../domain/workspace';
-import type { FileRef, PendingTurn, SessionSummary, SessionTurn } from '../../services/modelChat';
+import type {
+  SkillBase,
+  FileRef,
+  PendingTurn,
+  SessionSummary,
+  SessionTurn,
+} from '../../services/modelChat';
 export type CaseWork = { item: CaseFile; data: Workspace; save: SaveAction };
-// The read scope is a device preference and follows the case across its sessions.
-export function canReadCaseFiles(caseId: string) {
-  try {
-    return localStorage.getItem('anjian-case-file-access/' + caseId) !== 'selected';
-  } catch {
-    return false;
-  }
-}
-export function rememberCaseFileAccess(caseId: string, enabled: boolean) {
-  try {
-    localStorage.setItem('anjian-case-file-access/' + caseId, enabled ? 'case' : 'selected');
-  } catch {
-    // The current turn still uses the choice when device storage is unavailable.
-  }
-}
 export type AssistantTurn = SessionTurn & { saved?: boolean };
 export function storedTurn(t: AssistantTurn) {
   return t.saved !== false && t.state !== 'stopped' && t.state !== 'interrupted';
@@ -48,6 +39,7 @@ export function forgetChat(caseId?: string) {
   else recent.clear();
 }
 export type ContextPart = {
+  skill?: SkillBase;
   key: string;
   label: string;
   text: string;
@@ -144,7 +136,7 @@ export function caseContext({ item, data }: Pick<CaseWork, 'item' | 'data'>): Co
   return parts.filter((p) => p.text.trim());
 }
 export function composeAssistantText(question: string, parts: readonly ContextPart[]) {
-  const excerpts = parts.filter((p) => !p.file);
+  const excerpts = parts.filter((p) => !p.file && !p.skill);
   return [
     question.trim(),
     ...excerpts.map(
@@ -154,7 +146,7 @@ export function composeAssistantText(question: string, parts: readonly ContextPa
 }
 export function messageForAssistant(question: string, parts: readonly ContextPart[]) {
   if (!question.trim()) throw Error('请先写下想讨论的问题。');
-  if (parts.some((p) => !p.file && !p.text.trim()))
+  if (parts.some((p) => !p.file && !p.skill && !p.text.trim()))
     throw Error('引用的摘录为空，请补充正文或移除。');
   return composeAssistantText(question, parts);
 }

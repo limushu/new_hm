@@ -86,6 +86,7 @@ function savedPrimary() {
 
 export default function CaseResearch({
   item: initialCase,
+  focusRequest,
   data,
   save,
   onDismiss,
@@ -97,6 +98,7 @@ export default function CaseResearch({
   visible = true,
 }: {
   item?: CaseFile;
+  focusRequest?: number;
   onDismiss?: () => void;
   embedded?: boolean;
   entry?: CaseChatEntry;
@@ -552,6 +554,7 @@ export default function CaseResearch({
             </p>
           ) : mainDraft ? (
             <CaseChat
+              focusRequest={focusRequest}
               capabilities={drivers[officialChat.id]}
               experts={experts}
               key={scopeId + (location.sessionId ?? '') + (location.revision ?? '')}
@@ -588,6 +591,7 @@ export default function CaseResearch({
                 />
               ) : (
                 <CaseChat
+                  focusRequest={focusRequest}
                   capabilities={drivers[provider]}
                   experts={experts}
                   key={

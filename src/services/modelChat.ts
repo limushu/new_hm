@@ -20,7 +20,12 @@ type ModelUsage = {
   totalTokens?: number | null;
   windowTokens: number | null;
 };
-type NoteManifest = { versions: string[]; bytes: number; omitted: number };
+type NoteManifest = {
+  versions: string[];
+  bytes: number;
+  omitted: number;
+  exclusions?: { version: string; reason: 'size' | 'count' | 'changed' | 'request' }[];
+};
 export type ContextBudget = {
   notes?: NoteManifest;
   mode: 'messages' | 'providerSession';
@@ -48,7 +53,29 @@ export type ContextBudget = {
     usage: ModelUsage | null;
   }[];
 };
+export type SkillDraft = {
+  name: string;
+  description: string;
+  instructions: string;
+  inputs: string;
+  outcome: string;
+  dependencies: string[];
+};
+export type SkillBase = { id: string; revision: string };
+export type SkillEntry = SkillBase & {
+  draft: SkillDraft;
+  personal: boolean;
+  enabled: boolean;
+  version: number;
+  digest: string;
+};
+export type SkillRequest =
+  | { action: 'list' }
+  | { action: 'save'; base?: SkillBase; personal: boolean; enabled: boolean; draft: SkillDraft }
+  | { action: 'versions' | 'delete'; base: SkillBase }
+  | { action: 'activate'; base: SkillBase; enabled: boolean };
 export type ContextDraft = {
+  skill?: SkillBase;
   caseId: string;
   provider: string;
   connection: string;
@@ -57,10 +84,35 @@ export type ContextDraft = {
   workspaceRead?: boolean;
   wechat?: WechatIntent;
   textBytes: number;
+  noteQuery?: string;
   specialized?: boolean;
   files: FileRef[];
 };
+export type ReadLease = {
+  id: string;
+  session: string;
+  title: string;
+  operation: string;
+  target: string;
+  provider: string;
+  model: string;
+  expires: number;
+};
+export type ReadPermissions = { action: 'list' } | { action: 'revoke'; id: string };
 export type Interaction = {
+  permission?: {
+    purpose?: string;
+    preview?: string[];
+    disclosure?: 'names' | 'excerpts';
+    summary?: string;
+    model?: string;
+    rememberMinutes?: number;
+    capability: string;
+    version: number;
+    operation: string;
+    target: string;
+    provider: string;
+  };
   id: string;
   prompt: string;
   options: string[];
@@ -69,14 +121,22 @@ export type Interaction = {
 };
 export type Decision = { id: string; selected: number[] };
 export type AgentStep = {
+  skill?: SkillDraft;
   message?: { id: string; text: string };
-  edit?: { material: string; digest: string } & (
+  edit?: { material: string; digest: string; mixed?: number[] } & (
     | { changes: { before: string; after: string }[]; comments?: never }
     | { comments: { quote: string; comment: string }[]; changes?: never }
   );
   label: string;
   detail: string;
-  source: { id: string; name: string; offset: number; quote: string } | null;
+  source: {
+    id: string;
+    name: string;
+    offset: number;
+    quote: string;
+    version?: string;
+    origin?: string;
+  } | null;
 };
 export type PendingTurn = {
   requestId: string;
@@ -109,6 +169,7 @@ export type Event =
   | { type: 'step'; text: AgentStep }
   | { type: 'delta'; text: string };
 export type Request = {
+  skill?: SkillBase;
   researchProvider?: string;
   researchFirst?: boolean;
   annotateMaterial?: string;
@@ -173,6 +234,7 @@ export type CaseNote = TurnAddress & {
 export type NoteRequest =
   | { action: 'list' }
   | { action: 'search'; query: string }
+  | { action: 'trace'; version: string }
   | ({ action: 'source' } & TurnAddress)
   | ({ action: 'save'; text: string; version: string | null } & TurnAddress)
   | { action: 'share'; version: string; enabled: boolean }
@@ -213,15 +275,25 @@ export type SwitchModel = {
   model?: string;
   confirmTransfer: boolean;
 };
-export type ToolScope = { caseRead: boolean; register: boolean; wechat?: WechatIntent };
+export type ToolScope = {
+  caseId?: string;
+  caseRead: boolean;
+  register: boolean;
+  wechat?: WechatIntent;
+};
 export type ToolInfo = {
   id: string;
   title: string;
   grant: string;
   proposal: boolean;
   available: boolean;
+  requestable?: boolean;
 };
 export const modelChat = {
+  permissions: (request: ReadPermissions) =>
+    nativeInvoke<ReadLease[]>('assistant_read_permissions', { request }),
+  skills: (caseId: string, request: SkillRequest) =>
+    nativeInvoke<SkillEntry[]>('assistant_skills', { caseId, request }),
   switchModel: (edit: SwitchModel) => nativeInvoke<void>('model_switch', { edit }),
   tools: (scope: ToolScope) => nativeInvoke<ToolInfo[]>('model_tool_catalog', scope),
   contextBudget: (draft: ContextDraft) =>

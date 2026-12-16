@@ -5,6 +5,7 @@
   --case-max-width: 100%;
   --case-heading-size: clamp(26px, 2.45cqw, 34px);
 }
+
 .case-page.case-redesigned .case-toolbar {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -523,4 +524,79 @@
 }
 .case-page .case-overview-content {
   font-size: var(--text-body);
+}
+
+/* Keep the live discussion in view. The title still opens the full editor. */
+.case-page.case-redesigned[data-compact] .case-toolbar {
+  grid-template-areas: 'back title actions';
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  padding-block: 9px 6px;
+}
+.case-page.case-redesigned .case-toolbar .case-properties[hidden] {
+  display: none;
+}
+.case-toolbar .case-compact-title {
+  grid-area: title;
+  min-width: 0;
+  justify-self: start;
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  background: transparent;
+  border: 0;
+  border-inline-start: 1px solid var(--line);
+  padding: 3px 8px 3px 14px;
+  font-weight: 600;
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--text);
+  text-align: start;
+}
+.case-compact-title span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.case-compact-title svg {
+  flex: none;
+  color: var(--muted);
+}
+.case-compact-title svg:first-child,
+.case-compact-title:hover svg {
+  color: var(--accent-text);
+}
+.case-page.case-redesigned[data-compact] .case-body .case-tabs {
+  margin: 0;
+}
+@media (pointer: fine) {
+  .case-page.case-redesigned[data-compact] .case-body .case-tabs > button {
+    min-height: 38px;
+    padding-block: 6px;
+    font-size: var(--text-sm);
+  }
+}
+@media (max-height: 650px) and (min-height: 470px) {
+  .case-page.case-redesigned[data-compact] .case-body,
+  .case-page[data-compact] #case-conversation-panel {
+    flex: 1 1 0;
+  }
+}
+@container case-panel (max-width:600px) {
+  .case-page.case-redesigned[data-compact] .case-toolbar {
+    gap: 5px;
+    padding-block: 5px;
+  }
+  .case-toolbar .case-compact-title {
+    padding-inline: 6px;
+    gap: 5px;
+    font-size: 15px;
+  }
+  .case-compact-title svg:first-child,
+  .case-page[data-compact] .case-back span,
+  .case-page[data-compact] .case-heading-actions .save-state {
+    display: none;
+  }
 }

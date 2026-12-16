@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { mkdirSync, readFileSync } from 'node:fs';
-const shots = 'docs/design/current';
+import { readFileSync } from 'node:fs';
 test('用量环区分本轮文字与模型回执，中文草稿和窄屏可核对', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
@@ -34,7 +33,7 @@ test('案件工作区可以恢复会话和创建新会话，窄屏导航可收�
   await expect(nav).toBeVisible();
   await expect(chat.getByRole('button', { name: '允许智能体查阅本案材料' })).toHaveAttribute(
     'aria-pressed',
-    'true',
+    'false',
   );
   await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
   await chat.getByLabel('普通对话问题').fill('核对本案材料');
@@ -52,6 +51,31 @@ test('案件工作区可以恢复会话和创建新会话，窄屏导航可收�
   await page.keyboard.press('Escape');
   await expect(nav).toHaveCount(0);
   await expect(chat.getByLabel('继续追问')).toBeVisible();
+});
+test('旧设备偏好不能给新会话授权，扩大本案查阅范围只生效一轮', async ({ page }) => {
+  await page.goto('/tests/ui/fixtures/research.html');
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const chat = page.getByRole('region', { name: '智合普通对话' });
+  await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
+  const access = chat.getByRole('button', { name: '允许智能体查阅本案材料' });
+  await expect(access).toHaveAttribute('aria-pressed', 'false');
+  await access.click();
+  const panel = page.getByRole('dialog', { name: '工具权限' });
+  await panel.getByRole('button', { name: '仅允许下一次提问' }).click();
+  await expect(access).toHaveAttribute('aria-pressed', 'true');
+  await chat.getByLabel('普通对话问题').fill('记住青竹');
+  const send = chat.getByRole('button', { name: '发送给智合' });
+  await send.click();
+  await expect(chat.locator('.research-turn')).toContainText('收到');
+  await expect(access).toHaveAttribute('aria-pressed', 'false');
+  await chat.getByLabel('继续追问').fill('哪两个字？');
+  await send.click();
+  await expect(chat.locator('.research-turn').last()).toContainText('青竹');
+  const sends = await page.evaluate(() =>
+    Reflect.get(window, 'researchCalls').filter((c: { name: string }) => c.name === 'model_send'),
+  );
+  expect(sends[0].args.caseAgent).toBe(true);
+  expect(sends[1].args.caseAgent).toBeUndefined();
 });
 test('同一会话内完成选择、继续追问并从失效的旧回执恢复', async ({ page }) => {
   await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
@@ -348,7 +372,7 @@ test('先预览引用和动作，案件待办及记录只在确认后写入', as
   await page.getByRole('button', { name: '案件助手', exact: true }).click();
   await expect(chat.locator('.ca-answer')).toContainText('核对签收单原件');
 });
-test('助手在桌面、手机和深浅主题保持输入框可见', async ({ page }) => {
+test('助手在桌面、手机和深浅主题保持输入框可见', async ({ page }, testInfo) => {
   await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: '案件助手', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '案件助手' }),
@@ -393,9 +417,8 @@ test('助手在桌面、手机和深浅主题保持输入框可见', async ({ pa
         const el = document.querySelector('.ca-case-name');
         if (el) el.textContent = '示例 · 借款合同纠纷';
       });
-      mkdirSync(shots, { recursive: true });
       await dialog.screenshot({
-        path: shots + '/case-assistant-' + (w === 390 ? 'mobile' : 'desktop') + '.png',
+        path: testInfo.outputPath('case-assistant-' + (w === 390 ? 'mobile' : 'desktop') + '.png'),
       });
     }
   }
@@ -550,6 +573,23 @@ test('本案要点可追溯原话，切换授权、更正与撤回不覆盖追�
   await panel.getByRole('button', { name: '更正' }).click();
   await panel.getByRole('textbox').fill('签收单确认 5 箱，余下 1 箱核对物流签收凭据。');
   await panel.getByRole('button', { name: '保存要点' }).click();
+  await expect(panel.getByText(/签收单确认/)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(chat.getByLabel('继续追问')).toHaveValue('保留此草稿');
+  await chat.getByRole('button', { name: '允许智能体查阅本案材料' }).click();
+  await page
+    .getByRole('dialog', { name: '工具权限' })
+    .getByRole('button', { name: '仅允许下一次提问' })
+    .click();
+  await chat.getByRole('button', { name: /模型上下文/ }).click();
+  const meter = page.getByRole('region', { name: '上下文用量明细' });
+  await meter.getByText('未带入 1 条').click();
+  await expect(meter.getByText('已选满 6 条')).toBeVisible();
+  await meter.screenshot({ path: testInfo.outputPath('context-note-trace.png') });
+  await meter.getByRole('button', { name: '查看要点出处 12345678' }).click();
+  await expect(meter).toBeHidden();
+  await expect(panel.getByText('本案要点 · 12345678')).toBeVisible();
+  await expect(panel.getByText('收到', { exact: true })).toBeVisible();
   await expect(panel.getByText(/签收单确认/)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(chat.getByLabel('继续追问')).toHaveValue('保留此草稿');
