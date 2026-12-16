@@ -13,7 +13,7 @@ export function useChatSessions() {
       try {
         const values = await modelHistory.list();
         if (check === revision) {
-          setRows(values);
+          setRows([...values].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)));
           setError('');
         }
       } catch (e) {

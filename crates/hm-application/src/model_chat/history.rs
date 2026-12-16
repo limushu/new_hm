@@ -25,6 +25,11 @@ pub(super) struct CompletedTurn<'a> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Session {
+    pub archived: bool,
+    pub pinned: bool,
+    pub revision: Option<String>,
+    #[serde(rename = "customTitle")]
+    pub custom_title: bool,
     pub id: String,
     pub case_id: String,
     pub provider: String,
@@ -67,6 +72,7 @@ pub struct HistoryStore {
 pub(super) fn storage<E>(_: E) -> hm_runtime::platform::DriverError {
     err("model_history_unavailable")
 }
+pub mod organize;
 impl HistoryStore {
     pub fn new(path: PathBuf) -> Self {
         Self { path }
@@ -100,6 +106,7 @@ impl HistoryStore {
         CREATE TABLE IF NOT EXISTS output_times(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,timing TEXT NOT NULL,PRIMARY KEY(seq,name));
         CREATE TABLE IF NOT EXISTS archived_outputs(seq INTEGER NOT NULL REFERENCES turns(seq) ON DELETE CASCADE,name TEXT NOT NULL,material_id TEXT NOT NULL,PRIMARY KEY(seq,name));").map_err(storage)?;
         super::controls::initialize(&db).map_err(storage)?;
+        organize::initialize(&db).map_err(storage)?;
         super::grants::initialize(&db).map_err(storage)?;
         super::skills::initialize(&db).map_err(storage)?;
         super::memory::initialize(&db).map_err(storage)?;
@@ -266,9 +273,11 @@ impl HistoryStore {
 
     pub fn list_for_owner(&self, owner: &str) -> DriverResult<Vec<Session>> {
         let db = self.open()?;
-        let mut query=db.prepare("SELECT id,case_id,provider,connection,title,updated FROM sessions s
-            WHERE NOT EXISTS(SELECT 1 FROM assistant_session_owners a WHERE a.session_id=s.id AND a.owner IS NOT ?)
-            ORDER BY updated DESC,rowid DESC").map_err(storage)?;
+        let mut query=db.prepare("SELECT s.id,s.case_id,s.provider,s.connection,coalesce(p.title,s.title),s.updated,
+            p.revision,coalesce(p.pinned,0),coalesce(p.archived,0),p.title IS NOT NULL FROM sessions s
+            LEFT JOIN assistant_folders p ON p.session=s.id AND p.owner=?1
+            WHERE NOT EXISTS(SELECT 1 FROM assistant_session_owners a WHERE a.session_id=s.id AND a.owner IS NOT ?1)
+            ORDER BY s.updated DESC,s.rowid DESC").map_err(storage)?;
         let rows = query
             .query_map([owner], |r| {
                 Ok(Session {
@@ -278,6 +287,10 @@ impl HistoryStore {
                     connection: r.get(3)?,
                     title: r.get(4)?,
                     updated: r.get(5)?,
+                    revision: r.get(6)?,
+                    pinned: r.get(7)?,
+                    archived: r.get(8)?,
+                    custom_title: r.get(9)?,
                 })
             })
             .map_err(storage)?;

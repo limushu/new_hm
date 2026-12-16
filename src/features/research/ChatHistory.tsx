@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ChevronLeft, MessageSquare, Search } from 'lucide-react';
+import SessionRow from './SessionRow';
+import { Archive, ChevronLeft, MessageSquare, Pin, Search } from 'lucide-react';
 import type { SessionSummary } from '../../services/modelChat';
 import { useChatSessions } from './useChatSessions';
 import { errorMessage } from '../../services/errors';
@@ -24,6 +25,7 @@ export default function ChatHistory({
   currentId?: string | null;
 }) {
   const { rows, loading, error: loadError } = useChatSessions();
+  const [archived, setArchived] = useState(false);
   const [error, setError] = useState('');
   const [query, setQuery] = useState(''),
     [onlyCase, setOnlyCase] = useState(caseId !== generalChatId);
@@ -31,6 +33,7 @@ export default function ChatHistory({
   const needle = query.trim().toLocaleLowerCase();
   const matches = rows.filter(
     (r) =>
+      !!r.archived === archived &&
       (r.caseId === generalChatId || names.has(r.caseId)) &&
       (!(caseOnly || onlyCase) || r.caseId === caseId) &&
       [r.title, names.get(r.caseId) ?? '独立对话'].some((s) =>
@@ -49,6 +52,15 @@ export default function ChatHistory({
           </button>
         )}
         <h2>{caseOnly ? '本案历史对话' : close ? '历史对话' : '本案对话'}</h2>
+        <button
+          type="button"
+          className="ca-archive-filter"
+          aria-pressed={archived}
+          onClick={() => setArchived(!archived)}
+        >
+          <Archive size={15} />
+          {archived ? '返回列表' : '已归档'}
+        </button>
       </header>
       <div className="ca-history-filters">
         <label>
@@ -89,36 +101,46 @@ export default function ChatHistory({
           </button>
         )}
         {matches.map((row) => (
-          <button
-            type="button"
-            key={row.id}
-            disabled={busy}
-            aria-current={row.id === currentId ? 'page' : undefined}
-            onClick={() => {
-              try {
-                openSession(row);
-                close?.();
-              } catch (e) {
-                setError(errorMessage(e));
-              }
-            }}
-          >
-            <MessageSquare size={16} />
-            <span>
-              <strong>{row.title}</strong>
-              <small>
-                {close && !caseOnly
-                  ? (names.get(row.caseId) ?? '独立对话')
-                  : ({
-                      'zhihe-main': '智合',
-                      deepseek: 'DeepSeek',
-                      openai: 'OpenAI',
-                      compatible: '自定义模型',
-                    }[row.provider] ?? row.provider)}
-              </small>
-            </span>
-            <time>{new Date(row.updated).toLocaleDateString()}</time>
-          </button>
+          <SessionRow key={row.id} row={row} busy={busy}>
+            <button
+              type="button"
+              title={row.title}
+              disabled={busy}
+              aria-current={row.id === currentId ? 'page' : undefined}
+              onClick={() => {
+                try {
+                  openSession(row);
+                  close?.();
+                } catch (e) {
+                  setError(errorMessage(e));
+                }
+              }}
+            >
+              {row.pinned ? <Pin size={15} aria-label="已置顶" /> : <MessageSquare size={16} />}
+              <span>
+                <strong>{row.title}</strong>
+                <small>
+                  {close && !caseOnly
+                    ? (names.get(row.caseId) ?? '独立对话')
+                    : ({
+                        'zhihe-main': '智合',
+                        deepseek: 'DeepSeek',
+                        openai: 'OpenAI',
+                        compatible: '自定义模型',
+                      }[row.provider] ?? row.provider)}
+                </small>
+              </span>
+              <time title={new Date(row.updated).toLocaleString('zh-CN')}>
+                {new Date(row.updated).toLocaleDateString('zh-CN', {
+                  ...(new Date(row.updated).getFullYear() !== new Date().getFullYear()
+                    ? { year: 'numeric' as const }
+                    : {}),
+                  month: 'numeric',
+                  day: 'numeric',
+                })}
+              </time>
+            </button>
+          </SessionRow>
         ))}
         {(error || loadError) && <p role="alert">{error || loadError}</p>}
         {!error && !loadError && !matches.length && (
@@ -127,7 +149,9 @@ export default function ChatHistory({
               ? '正在读取历史对话…'
               : query
                 ? '没有匹配的会话标题。'
-                : '本案还没有会话记录。'}
+                : archived
+                  ? '暂无归档会话。'
+                  : '本案还没有会话记录。'}
           </p>
         )}
       </div>

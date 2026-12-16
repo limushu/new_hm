@@ -119,7 +119,10 @@ export function useModelConversation({
         id =
           (await modelHistory.list()).find(
             (s) =>
-              s.caseId === caseId && s.provider === service.id && s.connection === service.profile,
+              !s.archived &&
+              s.caseId === caseId &&
+              s.provider === service.id &&
+              s.connection === service.profile,
           )?.id ?? null;
       }
       if (!id || !live) return;

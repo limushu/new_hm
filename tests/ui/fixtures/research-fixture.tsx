@@ -10,7 +10,13 @@ import '../../../src/features/cases/case-workspace.css';
 import { emptyWorkspace, type CaseFile, type Material } from '../../../src/domain/types';
 import type { Commands } from '../../../src/domain/types';
 import type { SkillEntry, SkillRequest, SessionTurn } from '../../../src/services/modelChat';
-import type { ControlCommand, SessionControls } from '../../../src/services/modelChat';
+import type {
+  ControlCommand,
+  SessionControls,
+  SessionInfo,
+  SessionAction,
+} from '../../../src/services/modelChat';
+const info: SessionInfo = { feedback: [], pinned: false, archived: false };
 const panel: SessionControls = { messages: [] };
 let skills: SkillEntry[] = [];
 const calls: unknown[] = [];
@@ -77,6 +83,27 @@ Object.assign(window, {
         };
       if (name === 'dictation_state') return { capture: 'recording', speech: null };
       if (name === 'discard_dictation') return;
+      if (name === 'model_session_action') {
+        const command = args.command as SessionAction;
+        if (command.action === 'feedback') {
+          const row = info.feedback.find((r) => r.request === command.request);
+          if (row?.revision !== command.revision) throw { code: 'agent_session_changed' };
+          info.feedback = info.feedback.filter((r) => r.request !== command.request);
+          info.feedback.push({
+            request: command.request,
+            response: command.response,
+            updated: Date.now(),
+            revision: crypto.randomUUID(),
+          });
+        } else if (command.action !== 'inspect') {
+          if (info.revision !== command.revision) throw { code: 'agent_session_changed' };
+          if (command.action === 'archive') info.archived = command.enabled;
+          if (command.action === 'pin') info.pinned = command.enabled;
+          if (command.action === 'rename') info.title = command.title;
+          info.revision = crypto.randomUUID();
+        }
+        return structuredClone(info);
+      }
       if (name === 'model_history_list')
         return savedTurns.length
           ? [
@@ -85,7 +112,11 @@ Object.assign(window, {
                 provider: 'zhihe-main',
                 connection: 'official-web',
                 caseId: 'case-fixture',
-                title: savedTurns[0].question,
+                title: info.title ?? savedTurns[0].question,
+                customTitle: !!info.title,
+                revision: info.revision,
+                archived: info.archived,
+                pinned: info.pinned,
                 updated: Date.now(),
               },
             ]

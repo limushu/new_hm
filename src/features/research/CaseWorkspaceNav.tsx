@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Folder, FolderOpen, MessageSquare, Search, SquarePen, MessagesSquare } from 'lucide-react';
+import SessionRow from './SessionRow';
+import {
+  Pin,
+  Folder,
+  FolderOpen,
+  MessageSquare,
+  Search,
+  SquarePen,
+  MessagesSquare,
+} from 'lucide-react';
 import { generalChatId, type AssistantNavigation } from './caseAssistant';
 import { useChatSessions } from './useChatSessions';
 import type { SessionSummary } from '../../services/modelChat';
@@ -34,6 +43,7 @@ export default function CaseWorkspaceNav({
   const needle = query.trim().toLocaleLowerCase();
   const byCase = new Map<string, SessionSummary[]>();
   for (const row of rows) {
+    if (row.archived) continue;
     const sessions = byCase.get(row.caseId);
     if (sessions) sessions.push(row);
     else byCase.set(row.caseId, [row]);
@@ -83,24 +93,29 @@ export default function CaseWorkspaceNav({
               </button>
               {(active || needle) &&
                 group.matches.map((r) => (
-                  <button
-                    key={r.id}
-                    className="ca-workspace-session"
-                    type="button"
-                    title={r.title}
-                    disabled={busy}
-                    aria-current={session === r.id ? 'page' : undefined}
-                    onClick={() => {
-                      try {
-                        resume(r);
-                      } catch (e) {
-                        setIssue(errorMessage(e));
-                      }
-                    }}
-                  >
-                    <MessageSquare size={13} />
-                    <span>{r.title}</span>
-                  </button>
+                  <SessionRow key={r.id} row={r} busy={busy}>
+                    <button
+                      className="ca-workspace-session"
+                      type="button"
+                      title={r.title}
+                      disabled={busy}
+                      aria-current={session === r.id ? 'page' : undefined}
+                      onClick={() => {
+                        try {
+                          resume(r);
+                        } catch (e) {
+                          setIssue(errorMessage(e));
+                        }
+                      }}
+                    >
+                      {r.pinned ? (
+                        <Pin size={13} aria-label="已置顶" />
+                      ) : (
+                        <MessageSquare size={13} />
+                      )}
+                      <span>{r.title}</span>
+                    </button>
+                  </SessionRow>
                 ))}
             </div>
           );

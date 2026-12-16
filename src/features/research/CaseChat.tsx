@@ -43,6 +43,7 @@ import AssistantMark from '../../components/AssistantMark';
 import { useAction } from '../../components/useAction';
 import { useSessionControls } from './useSessionControls';
 import SessionDock from './SessionDock';
+import { AnswerFeedback, FeedbackButton, useAnswerFeedback } from './AnswerFeedback';
 import ConversationActions from './ConversationActions';
 import CompactConversation from './CompactConversation';
 import { useModelConversation } from './useModelConversation';
@@ -434,6 +435,7 @@ export default function CaseChat({
   useEffect(() => {
     setMode('ask');
   }, [caseId, service.id, service.profile, chat.activeModel, navigation?.sessionId]);
+  const feedback = useAnswerFeedback(caseId, chat.handle, turns.some(storedTurn));
   const controls = useSessionControls({
     caseId,
     session: chat.handle,
@@ -1485,6 +1487,9 @@ export default function CaseChat({
                           {copied === i ? <Check size={15} /> : <Copy size={15} />}
                           <span>{copied === i ? '已复制' : '复制'}</span>
                         </button>
+                        {chat.handle && storedTurn(t) && t.state === 'complete' && t.requestId && (
+                          <FeedbackButton id={t.requestId} feedback={feedback} />
+                        )}
                         {t.state === 'complete' && t.answer && (
                           <button
                             type="button"
@@ -1573,6 +1578,23 @@ export default function CaseChat({
                             </>
                           )}
                       </div>
+                      {chat.handle && t.requestId && feedback.target === t.requestId && (
+                        <AnswerFeedback
+                          key={t.requestId + ':' + !!feedback.items}
+                          id={t.requestId}
+                          feedback={feedback}
+                          onQuote={
+                            !skillLocked && !reasking
+                              ? (detail) =>
+                                  fillComposer(
+                                    [question, '更正第 ' + (i + 1) + ' 轮答复：' + detail]
+                                      .filter(Boolean)
+                                      .join('\n'),
+                                  )
+                              : undefined
+                          }
+                        />
+                      )}
                       {draft?.index === i && (
                         <WorkDraftEditor
                           draft={draft}

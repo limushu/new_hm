@@ -63,14 +63,16 @@ impl HistoryStore {
         let mut stmt=db.prepare(
             "WITH hits AS (
                 SELECT t.session_id AS session,t.seq,
-                    CASE WHEN ?4 THEN s.title ELSE '' END AS title,
+                    CASE WHEN ?4 THEN coalesce(p.title,s.title) ELSE '' END AS title,
                     t.question,t.answer,n.body,n.version,
                     instr(lower(t.question), lower(?3)) AS q,
                     instr(lower(t.answer), lower(?3)) AS a
                 FROM turns t JOIN sessions s ON t.session_id=s.id
+                LEFT JOIN assistant_folders p ON p.session=s.id AND p.owner=?1
                 LEFT JOIN case_notes n ON ?4 AND n.seq=t.seq AND n.owner=?1
                 WHERE s.case_id=?2 AND t.state='complete'
-                  AND NOT EXISTS(SELECT 1 FROM session_actors WHERE session_id=s.id AND owner IS NOT ?1)
+                  AND (?4 OR coalesce(p.archived,0)=0)
+                  AND NOT EXISTS(SELECT 1 FROM assistant_session_owners WHERE session_id=s.id AND owner IS NOT ?1)
             )
             SELECT session,(SELECT count(*) FROM turns prev WHERE prev.session_id=hits.session AND prev.seq<hits.seq),
                    title,body,version,

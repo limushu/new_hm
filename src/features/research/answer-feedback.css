@@ -1,0 +1,62 @@
+.ca-response-form {
+  margin: 6px 0 10px;
+  padding: 10px;
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  font-size: 13px;
+  background: var(--surface-soft);
+  border-radius: 12px;
+}
+.ca-response-form > div {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.ca-response-form > div:last-child {
+  justify-content: flex-end;
+}
+.ca-response-form p,
+.ca-response-form small {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.case-assistant .ca-response-form :is(button, select) {
+  min-height: 34px;
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border-radius: 8px;
+  font-size: 13px;
+  padding: 5px 8px;
+}
+.case-assistant .ca-response-form button:hover {
+  background: var(--hover);
+}
+.case-assistant .ca-response-form :is(select, textarea) {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--text);
+}
+.case-assistant .ca-response-form textarea {
+  min-width: 0;
+  width: 100%;
+  resize: vertical;
+  border-radius: 8px;
+  padding: 8px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.case-assistant .ca-actions button[data-rated='true'],
+.case-assistant .ca-response-form :is(button[aria-pressed='true'], .ca-save-response:enabled) {
+  color: var(--accent-text);
+  background: var(--accent-faint);
+}

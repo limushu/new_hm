@@ -41,6 +41,9 @@ export function rememberChat(
     if (first) recent.delete(first);
   }
 }
+export function forgetRecentSession(id: string) {
+  for (const [scope, chat] of recent) if (chat.handle === id) recent.delete(scope);
+}
 export function forgetChat(caseId?: string) {
   if (caseId) recent.delete(caseId);
   else recent.clear();

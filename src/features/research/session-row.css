@@ -1,0 +1,111 @@
+.ca-session-row {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 2px;
+}
+.ca-session-row > button:first-child {
+  min-width: 0;
+}
+.case-assistant .ca-session-row .ca-session-more {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+  color: var(--muted);
+}
+.ca-session-more[aria-expanded='true'] {
+  background: var(--item-emphasis);
+}
+.ca-session-tools,
+.ca-session-tools .ca-rename-session {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 4px;
+  align-items: center;
+}
+.ca-session-tools {
+  grid-column: 1/-1;
+  margin: 2px 0 6px;
+  padding: 5px;
+  border-radius: 9px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+}
+.ca-session-tools .ca-rename-session {
+  flex: 1;
+  justify-content: flex-end;
+}
+.case-assistant .ca-session-tools input {
+  flex: 1 1 100%;
+  min-width: 0;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 7px;
+}
+.case-assistant .ca-session-tools button {
+  width: auto;
+  min-height: 32px;
+  padding: 5px;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--text);
+}
+.case-assistant .ca-session-tools .ca-save-session {
+  background: var(--accent-faint);
+  color: var(--accent-text);
+}
+.case-assistant .ca-session-tools small {
+  flex: 1 1 100%;
+  padding: 4px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.ca-history-list .ca-session-row time {
+  flex: none;
+}
+.case-assistant .ca-history .ca-history-filters label {
+  display: flex;
+  flex-flow: row nowrap;
+  gap: 8px;
+  align-items: center;
+  padding: 0 10px;
+}
+.case-assistant .ca-history .ca-history-filters input {
+  min-width: 0;
+  flex: 1;
+  padding-inline: 0;
+  height: 36px;
+}
+.case-assistant .ca-history .ca-archive-filter {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.case-assistant .ca-history .ca-archive-filter[aria-pressed='true'] {
+  background: var(--accent-faint);
+  color: var(--accent-text);
+}
+.case-assistant .ca-history .ca-session-row button > span {
+  gap: 2px;
+}
+.case-assistant .ca-history .ca-session-row button:first-child > svg {
+  flex: none;
+}
+.ca-session-tools {
+  margin-top: 4px;
+}
+@media (pointer: coarse) {
+  .case-assistant .ca-session-row .ca-session-more,
+  .case-assistant .ca-session-tools button {
+    min-height: 40px;
+    min-width: 40px;
+  }
+}

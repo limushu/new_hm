@@ -8,6 +8,7 @@ mod goal_rounds;
 mod history_recall;
 mod library_drafting;
 mod memory_scope;
+mod organize;
 mod permissions;
 mod progress;
 mod retrieval;

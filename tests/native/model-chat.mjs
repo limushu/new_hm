@@ -337,6 +337,51 @@ const bind = async (server) => {
   return server.address().port;
 };
 const port = await bind(loopback);
+async function verifyLocalHistory(view) {
+  const before = prompts.length;
+  const item = (await invoke('model_history_list'))[0];
+  const rows = await invoke('model_history_open', { id: item.id });
+  const last = view.locator('.ca-turn').last();
+  await last.getByRole('button', { name: '评价或纠正回答' }).click();
+  const form = last.getByRole('form', { name: '本条回答反馈' });
+  await form.getByRole('button', { name: '需要改进' }).click();
+  await form.getByLabel('反馈说明').fill('这份发票还有附注，待核原件。');
+  await form.getByRole('button', { name: '保存反馈' }).click();
+  await expect(form).toContainText('已保存在本机');
+  const record = await invoke('model_session_action', {
+    caseId: item.caseId,
+    session: item.id,
+    command: { action: 'inspect' },
+  });
+  assert.equal(record.feedback[0].request, rows.at(-1).requestId);
+  assert.equal(record.feedback[0].response.topic, 'facts');
+  await form.getByRole('button', { name: '关闭' }).click();
+  await view.getByRole('button', { name: '历史对话' }).click();
+  const list = view.locator('.ca-history').first();
+  const row = list
+    .locator('.ca-session-row')
+    .filter({ has: view.page().locator('[aria-current=page]') });
+  await row.getByRole('button', { name: '会话操作' }).click();
+  await row.getByRole('button', { name: '重命名' }).click();
+  await row.getByLabel('会话标题').fill('交付与开票时间核对');
+  await row.getByLabel('会话标题').press('Enter');
+  await expect(row).toContainText('交付与开票时间核对');
+  await row.getByRole('button', { name: '会话操作' }).click();
+  await row.getByRole('button', { name: '归档会话' }).click();
+  await expect(row).toHaveCount(0);
+  await list.getByRole('button', { name: '已归档', exact: true }).click();
+  await expect(row).toContainText('交付与开票时间核对');
+  await row.getByRole('button', { name: '会话操作' }).click();
+  await row.getByRole('button', { name: '恢复会话' }).click();
+  await expect(row).toHaveCount(0);
+  await list.getByRole('button', { name: '返回当前对话' }).click();
+  await expect(view.getByLabel('继续追问')).toHaveValue('原有草稿不发出');
+  assert.deepEqual(await invoke('model_history_open', { id: item.id }), rows);
+  assert.equal(prompts.length, before);
+  console.log(
+    'PASS: native feedback belongs to the correct answer. Rename and archive round trip kept original messages, drafts and model call count.',
+  );
+}
 async function verifyRounds(view) {
   const count = prompts.length;
   const input = view.locator('textarea[aria-autocomplete="list"]');
@@ -1881,6 +1926,7 @@ try {
   await verifyDirectory(reopenedCase, freshPrompt, root, exe, pid, prompts);
   await verifyReconnect(reopenedCase);
   await verifyRounds(reopenedCase);
+  await verifyLocalHistory(reopenedCase);
 } finally {
   releaseControl();
   finishFirstAnswer();

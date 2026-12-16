@@ -29,7 +29,7 @@
 | 15 | 主动提问、单选、多选、补充、跳过和恢复 | 通过 | 引擎 clarification，桌面主动澄清 | `user-questions` `tool-ask-user` `ui-user-questions` |
 | 16 | 处理中纠正任务，旧操作暂缓，同一会话继续 | 通过 | 引擎 controls，桌面阻塞首个 API 响应再补充 | `session-controller` `ui-conversation` |
 | 17 | 排队、编辑和移除，下一轮按序提交，保留输入框草稿 | 通过 | 引擎 controls，UI agent-controls，桌面队列 | `commands` `ui-commands` `ui-input-trigger` |
-| 18 | 新建、恢复、搜索、重命名、归档会话和自动标题 | 部分 | 已测新建、历史和搜索，生命周期管理待补 | `session` `ui-session` `ui-session-panel` `session-title` `session-title-llm` |
+| 18 | 新建、恢复、搜索、重命名、归档会话和自动标题 | 通过 | tests/organize、agent-sessions 与 Windows verifyLocalHistory，首问自动标题、搜索、改名与恢复原题、置顶和归档。归档后允许本机回查，默认工具检索跳过 | `session` `ui-session` `ui-session-panel` `session-title` `session-title-llm` |
 | 19 | 另一会话查原话，选择片段，保留位置并能回到原文 | 通过 | 引擎 history_recall，桌面选择摘录和回查 | `session-query-sqlite` `session-reference` `message-quotes` `ui-reference` |
 | 20 | 会话级操作、按轮次定位及轨迹导航 | 部分 | 可回看办理记录，长会话目录与跳转待补 | `tool-session-control` `session-turn-outline` `ui-trajectory` |
 | 21 | 一次性、限时授权、拒绝和撤回，批准与澄清分离 | 通过 | 引擎 permissions，桌面本案授权 | `permission` `approval` `ui-approval` `ui-permission` |
@@ -65,7 +65,7 @@
 | 51 | 多栏布局和窄屏抽屉，主题、触控、长标题可用 | 部分 | 已测宽窄和主题，窄屏操作仍需优化 | `ui-sidebar` `ui-sidebar-right` `ui-layout` `ui-dockkit` `ui-responsive` `ui-primitives` `ui-react` `ui-renderer` `ui-theme` `locale` `ui-brand-official` `resources` |
 | 52 | 复制、引用、编辑重问、键盘和上下文快捷操作 | 部分 | 已测复制重问与快捷提交，缺完整上下文菜单 | `ui-context-menu` `shortcuts` `ui-shortcuts` |
 | 53 | 上下文建议、行动卡片、用户选择后填入或执行 | 通过 | 桌面待办、日程和材料，UI 建议追问 | `action-cards` `client-ui-action-cards` `creation-recommendations` `client-ui-creation-recommendations` `entry-customization` |
-| 54 | 逐条反馈、纠正和回查反馈记录 | 部分 | 可纠正案件要点，缺逐条反馈 | `message-feedback` `ui-message-feedback` `command-feedback` |
+| 54 | 逐条反馈、纠正和回查反馈记录 | 通过 | tests/organize 和 Windows verifyLocalHistory 按原请求标识核对，分类、回查、修改、撤回，浏览器核对保留草稿、明确填入更正，保存本身无模型调用 | `message-feedback` `ui-message-feedback` `command-feedback` |
 | 55 | 设置、能力与运行预算有统一入口并可回退 | 部分 | 连接与工作模式可配置，运行预算缺统一入口 | `config-editor` `settings` `settings-controller` `ui-settings` `ui-settings-agent-loop` `ui-settings-general` |
 | 56 | 查看并导出可脱敏的工具、模型、权限与用量记录 | 部分 | 有办理记录、用量和会话文档，缺脱敏运行日志 | `session-log-deepseek` `session-log-download` `ui-settings-session-log` |
 | 57 | 导入外部聊天记录，来源保留且不继承权限 | 未做 | 只能读取本机历史 | `deepseek-chat-import` |

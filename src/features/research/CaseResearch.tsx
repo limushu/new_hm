@@ -279,6 +279,7 @@ export default function CaseResearch({
         setConfigured(c);
         const latest = sessions.find(
           (row) =>
+            !row.archived &&
             row.caseId === scopeId &&
             (row.provider === officialChat.id || chatProvider(row.provider)),
         );

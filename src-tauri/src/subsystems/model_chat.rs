@@ -315,6 +315,23 @@ pub fn reject_chat_word_edit(
     chat.session(&owner, &id)?.reject_word_edit(&case_id, turn)
 }
 #[tauri::command(async)]
+pub fn model_session_action(
+    window: WebviewWindow,
+    case_id: String,
+    session: String,
+    command: history::organize::Command,
+) -> DriverResult<history::organize::View> {
+    let owner = skill_owner(&window, &case_id)?;
+    let result = window
+        .state::<ModelChat>()
+        .history()?
+        .organize(&owner, &case_id, &session, command)?;
+    if skill_owner(&window, &case_id)? != owner {
+        return Err(error("sync_account_changed"));
+    }
+    Ok(result)
+}
+#[tauri::command(async)]
 pub fn model_history_list(window: WebviewWindow) -> DriverResult<Vec<history::Session>> {
     local(&window)?;
     window

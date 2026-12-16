@@ -396,7 +396,38 @@ export type Request = {
   input: Input;
   history: History[];
 };
+export type FeedbackTopic =
+  | 'accurate'
+  | 'useful'
+  | 'facts'
+  | 'source'
+  | 'scope'
+  | 'clarity'
+  | 'other';
+export type TurnResponse = { helpful: boolean; topic: FeedbackTopic; detail: string };
+export type TurnFeedback = {
+  request: string;
+  revision: string;
+  updated: number;
+  response: TurnResponse | null;
+};
+export type SessionInfo = {
+  title?: string | null;
+  revision?: string | null;
+  pinned: boolean;
+  archived: boolean;
+  feedback: TurnFeedback[];
+};
+export type SessionAction =
+  | { action: 'inspect' }
+  | { action: 'rename'; title: string | null; revision?: string | null }
+  | { action: 'pin' | 'archive'; enabled: boolean; revision?: string | null }
+  | { action: 'feedback'; request: string; revision?: string; response: TurnResponse | null };
 export type SessionSummary = {
+  archived?: boolean;
+  pinned?: boolean;
+  revision?: string | null;
+  customTitle?: boolean;
   id: string;
   caseId: string;
   provider: string;
@@ -460,6 +491,8 @@ export type NoteRequest =
   | { action: 'share'; version: string; enabled: boolean }
   | { action: 'forget'; version: string };
 export const modelHistory = {
+  organize: (caseId: string, session: string, command: SessionAction) =>
+    nativeInvoke<SessionInfo>('model_session_action', { caseId, session, command }),
   caseNotes: (caseId: string, service: Pick<Connection, 'id' | 'profile'>, request: NoteRequest) =>
     nativeInvoke<CaseNote[]>('case_chat_notes', {
       caseId,
