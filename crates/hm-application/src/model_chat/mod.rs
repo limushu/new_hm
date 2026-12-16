@@ -561,29 +561,29 @@ impl ModelChat {
             .as_deref()
             .or(thread.model.as_deref())
             .unwrap_or_default();
+        let instructions =
+            (existing_job.is_none() && review.is_none() && requested_expert.is_none()).then(|| {
+                agent::capabilities::Scope::new(
+                    incoming.case_agent,
+                    incoming.workspace_read,
+                    incoming.wechat,
+                )
+                .directory(
+                    &self.device_features,
+                    &discovery,
+                    incoming
+                        .interactive
+                        .then(|| thread.scope.case_id != Uuid::nil().to_string()),
+                )
+                .with_transfer(Some(&thread), cap.history)
+            });
         let mut job = existing_job.unwrap_or_else(|| jobs::Job {
             contexts: vec![],
             notes,
             continuation_guidance: false,
-            guidance: if review.is_none() && requested_expert.is_none() {
-                thread.guidance(
-                    cap.history,
-                    agent::capabilities::Scope::new(
-                        incoming.case_agent,
-                        incoming.workspace_read,
-                        incoming.wechat,
-                    )
-                    .directory(
-                        &self.device_features,
-                        &discovery,
-                        incoming
-                            .interactive
-                            .then(|| thread.scope.case_id != Uuid::nil().to_string()),
-                    ),
-                )
-            } else {
-                String::new()
-            },
+            guidance: String::new(),
+            guide: Default::default(),
+            include_notes: None,
             tool_owner: incoming.tool_owner.clone(),
             agent: agent_enabled.then(|| {
                 let instruction = incoming
@@ -644,7 +644,9 @@ impl ModelChat {
             events,
             reader,
         };
-        let result = runner.drive(&mut job, incoming.decision.as_ref(), rx).await;
+        let result = runner
+            .drive(&mut job, incoming.decision.as_ref(), rx, instructions)
+            .await;
         let out = match result {
             Ok(o) => o,
             Err(e) => {

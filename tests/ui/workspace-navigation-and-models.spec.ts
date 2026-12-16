@@ -880,6 +880,8 @@ test('在输入框切换服务保留草稿，模型窗口与正在编辑的预�
   await expect(breakdown).toContainText('窗口容量 8,000 tokens');
   await expect(breakdown).toContainText('其中功能索引 320 字节');
   await breakdown.getByText('上轮实际请求 · 1 步').click();
+  await expect(breakdown.getByText('已保留工具说明，省略产品帮助。')).toBeVisible();
+  await expect(breakdown.getByText(/未带入切换模型前的问答摘录/)).toBeVisible();
   await expect(breakdown.getByText('带入历史 0 轮，省略 0 轮')).toBeVisible();
   await expect(breakdown).toContainText('带入最近 1 轮');
   await expect(breakdown.getByRole('progressbar', { name: '本机发送预算' })).toBeVisible();

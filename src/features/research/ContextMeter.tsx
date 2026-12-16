@@ -56,6 +56,21 @@ function IncludedNotes({ notes, onNote }: { notes: ContextBudget['notes'] } & Tr
     </div>
   );
 }
+function GuideReceipt({ guide }: Pick<ContextBudget, 'guide'>) {
+  if (!guide) return null;
+  return (
+    <>
+      {guide.mode === 'tools' && <p>已保留工具说明，省略产品帮助。</p>}
+      {guide.mode === 'omitted' && (
+        <p className="ca-meter-over">空间不足，未带入工具目录。需要申请新操作时，请减少引用。</p>
+      )}
+      {guide.transferOmitted && <p>空间不足，未带入切换模型前的问答摘录。</p>}
+      {guide.transferBytes > 0 && (
+        <p>切换模型前的问答摘录 {number.format(guide.transferBytes)} 字节</p>
+      )}
+    </>
+  );
+}
 function StepReceipts({ steps, onNote }: { steps: ContextBudget['lastSteps'] } & Trace) {
   if (!steps?.length) return null;
   return (
@@ -76,6 +91,7 @@ function StepReceipts({ steps, onNote }: { steps: ContextBudget['lastSteps'] } &
             {step.toolTurns > 0 && `，含 ${step.toolTurns} 轮工具交互`}
           </p>
           {step.action && <span>调用工具 · {step.action}</span>}
+          <GuideReceipt guide={step.guide} />
           <IncludedNotes notes={step.notes} onNote={onNote} />
           {step.files.map((file, i) => (
             <p key={i}>
@@ -316,10 +332,13 @@ export default function ContextMeter({
               {budget.fileTextBytes > 0 && (
                 <p>其中文本附件 {number.format(budget.fileTextBytes)} 字节</p>
               )}
-              {!budget.specialized && (
+              <GuideReceipt guide={budget.guide} />
+              {!budget.specialized && budget.guide?.mode !== 'omitted' && (
                 <p>
                   {budget.directoryBytes > 0
-                    ? '其中功能索引 ' + number.format(budget.directoryBytes) + ' 字节'
+                    ? (budget.guide?.mode === 'tools' ? '其中工具说明 ' : '其中功能索引 ') +
+                      number.format(budget.directoryBytes - (budget.guide?.transferBytes ?? 0)) +
+                      ' 字节'
                     : '已优先保留问题和引用，省略功能索引。'}
                 </p>
               )}

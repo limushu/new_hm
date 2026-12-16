@@ -167,6 +167,7 @@ impl TurnRunner<'_> {
         job: &mut super::jobs::Job,
         mut decision: Option<&super::Decision>,
         cancel: tokio::sync::watch::Receiver<bool>,
+        mut instructions: Option<super::context::Instructions>,
     ) -> DriverResult<super::Outcome> {
         use super::{Event, Exchange, Finish, HistoryMode};
         loop {
@@ -237,7 +238,7 @@ impl TurnRunner<'_> {
                 self.thread.past.as_slice()
             };
             let original = agent.map_or(&job.input, |r| &r.input);
-            let mut required = super::context::Size::question(original, mode);
+            let required = super::context::Size::question(original, mode);
             let mut manifest = super::memory::Manifest::default();
             if delegated.is_none() && job.notes.manifest != Default::default() {
                 // Reuse an accepted request verbatim. Before a new tool round,
@@ -256,28 +257,33 @@ impl TurnRunner<'_> {
                         job.notes.manifest.omit_all(super::memory::Reason::Changed);
                     }
                 }
-                let mut with_notes = required;
-                manifest = with_notes.with_notes(mode, &job.notes);
-                if super::context::plan(mode, &[], tools, with_notes)
-                    .check()
-                    .is_ok()
-                {
-                    required = with_notes;
-                } else {
-                    manifest.omit_all(super::memory::Reason::Request);
-                }
+                manifest = job.notes.manifest.clone();
             }
-            if job.checkpoint.is_empty() {
+            let bytes = super::context::plan(mode, &[], tools, required);
+            let remaining = bytes.limit_bytes.saturating_sub(bytes.input_bytes);
+            if job.checkpoint.is_empty() && delegated.is_none() {
                 if let Some(run) = agent.filter(|r| r.request != job.view.request_id) {
-                    // Rebuild from this turn's pinned host inventory, never replay
-                    // old provider transcripts or a newly installed capability.
-                    job.guidance = run.continuation(&job.scope);
+                    // Rebuild only from this turn's pinned offer. Refused or
+                    // newly installed tools must not leak into the next step.
+                    instructions = Some(super::context::Instructions::new(
+                        run.continuation(&job.scope),
+                        String::new(),
+                    ));
                     job.continuation_guidance = true;
                 }
-                let bytes = super::context::plan(mode, &[], tools, required);
-                if bytes.input_bytes.saturating_add(job.guidance.len()) > bytes.limit_bytes {
-                    job.guidance.clear();
+                if let Some(plan) = instructions.take() {
+                    let selection = plan.assemble(remaining, job.notes.prefix.len());
+                    job.guidance = selection.text;
+                    job.guide = selection.selection;
+                    job.include_notes = Some(selection.include_notes);
                 }
+            }
+            // Submitted requests retain the exact original selection. For a
+            // legacy job, reconstruct its note decision from the stored prompt.
+            if !job.include_notes.unwrap_or_else(|| {
+                job.notes.prefix.len().saturating_add(job.guidance.len()) <= remaining
+            }) {
+                manifest.omit_all(super::memory::Reason::Request);
             }
             let selected = decision.take();
             let latest = std::sync::Mutex::new(None::<super::jobs::Job>);
@@ -325,6 +331,9 @@ impl TurnRunner<'_> {
                 super::context::Size::question(input, mode),
             );
             budget.notes = manifest;
+            if delegated.is_none() {
+                budget.guide = job.guide;
+            }
             budget.check()?;
             let kept = &history[history.len() - budget.included_turns..];
             let local_past;

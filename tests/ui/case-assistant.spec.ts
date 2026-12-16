@@ -22,6 +22,7 @@ test('用量环区分本轮文字与模型回执，中文草稿和窄屏可核�
   await chat.getByRole('button', { name: /模型上下文，本机 / }).click();
 
   await expect(panel).toContainText('超出 232 字节');
+  await expect(panel.getByText(/空间不足，未带入工具目录/)).toBeVisible();
   await input.fill('a');
   await expect(chat.getByRole('button', { name: /模型上下文，本机 / })).toBeVisible();
 });

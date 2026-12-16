@@ -26,7 +26,13 @@ type NoteManifest = {
   omitted: number;
   exclusions?: { version: string; reason: 'size' | 'count' | 'changed' | 'request' }[];
 };
+type GuideSelection = {
+  mode?: 'full' | 'tools' | 'omitted' | null;
+  transferOmitted: boolean;
+  transferBytes: number;
+};
 export type ContextBudget = {
+  guide?: GuideSelection;
   notes?: NoteManifest;
   mode: 'messages' | 'providerSession';
   limitBytes: number;
@@ -40,6 +46,7 @@ export type ContextBudget = {
   fileTextBytes: number;
   specialized: boolean;
   lastSteps: {
+    guide?: GuideSelection;
     action?: string;
     notes?: NoteManifest;
     delegated: boolean;
