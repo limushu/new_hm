@@ -31,7 +31,7 @@
 | 17 | 排队、编辑和移除，下一轮按序提交，保留输入框草稿 | 通过 | 引擎 controls，UI agent-controls，桌面队列 | `commands` `ui-commands` `ui-input-trigger` |
 | 18 | 新建、恢复、搜索、重命名、归档会话和自动标题 | 通过 | tests/organize、agent-sessions 与 Windows verifyLocalHistory，首问自动标题、搜索、改名与恢复原题、置顶和归档。归档后允许本机回查，默认工具检索跳过 | `session` `ui-session` `ui-session-panel` `session-title` `session-title-llm` |
 | 19 | 另一会话查原话，选择片段，保留位置并能回到原文 | 通过 | 引擎 history_recall，桌面选择摘录和回查 | `session-query-sqlite` `session-reference` `message-quotes` `ui-reference` |
-| 20 | 会话级操作、按轮次定位及轨迹导航 | 部分 | 可回看办理记录，长会话目录与跳转待补 | `tool-session-control` `session-turn-outline` `ui-trajectory` |
+| 20 | 会话级操作、按轮次定位及轨迹导航 | 通过 | agent-navigation 目录按问题、答复、来源和办理步骤检索，定位原步骤或反馈。用户回读时不抢动滚动条，支持回到最新及按轮跳转 | `tool-session-control` `session-turn-outline` `ui-trajectory` |
 | 21 | 一次性、限时授权、拒绝和撤回，批准与澄清分离 | 通过 | 引擎 permissions，桌面本案授权 | `permission` `approval` `ui-approval` `ui-permission` |
 | 22 | 凭据保留本机，在界面、日志、导出和上下文中保护敏感值 | 部分 | 有本机凭据驱动，通用脱敏评测待补 | `authorization` `ui-secret-mask` `credentials` |
 | 23 | 限定工作区、真实路径与读写，拦截链接逃逸和越权 | 部分 | 现有文件源已做校验，缺泛化执行沙箱 | `sandbox` `sandbox-policy` `fs-sandbox` `fs-observation-policy` |
@@ -62,8 +62,8 @@
 | 48 | 服务登录、状态、过期和退出，账号间隔离 | 通过 | 桌面受控网页登录、退出和权限清除，未用个人账号 | `ui-connector-account` `cli-account` `llm-deepseek-account` `deepseek-account` `deepseek-auth` `ui-account-notifications` `ui-settings-account` |
 | 49 | 在会话内选择服务和具体模型，保留草稿与全局默认配置 | 通过 | 桌面服务与模型切换，UI workspace-navigation-and-models | `connection` `agent-default-model` `ui-model-selection` `ui-settings-models` |
 | 50 | 流式答复、工具过程折叠、状态显示、停止和继续 | 通过 | 桌面网页、API 和 UI case-assistant | `ui-chat` `ui-session-status` `ui-tool` |
-| 51 | 多栏布局和窄屏抽屉，主题、触控、长标题可用 | 部分 | 已测宽窄和主题，窄屏操作仍需优化 | `ui-sidebar` `ui-sidebar-right` `ui-layout` `ui-dockkit` `ui-responsive` `ui-primitives` `ui-react` `ui-renderer` `ui-theme` `locale` `ui-brand-official` `resources` |
-| 52 | 复制、引用、编辑重问、键盘和上下文快捷操作 | 部分 | 已测复制重问与快捷提交，缺完整上下文菜单 | `ui-context-menu` `shortcuts` `ui-shortcuts` |
+| 51 | 多栏布局和窄屏抽屉，主题、触控、长标题可用 | 通过 | agent-controls、agent-sessions、agent-navigation 和工作区主入口覆盖双侧栏、窄屏抽屉、长标题、触控控件，已核对 320 深色、390 浅色、420 和 1366。桌面浏览器模拟宽度，移动真机待验 | `ui-sidebar` `ui-sidebar-right` `ui-layout` `ui-dockkit` `ui-responsive` `ui-primitives` `ui-react` `ui-renderer` `ui-theme` `locale` `ui-brand-official` `resources` |
+| 52 | 复制、引用、编辑重问、键盘和上下文快捷操作 | 通过 | agent-navigation、工作区与案件助手入口覆盖复制、选句引用、编辑再问、右键和 Ctrl+F、Alt+方向键。保留输入草稿，引用不会自动发送 | `ui-context-menu` `shortcuts` `ui-shortcuts` |
 | 53 | 上下文建议、行动卡片、用户选择后填入或执行 | 通过 | 桌面待办、日程和材料，UI 建议追问 | `action-cards` `client-ui-action-cards` `creation-recommendations` `client-ui-creation-recommendations` `entry-customization` |
 | 54 | 逐条反馈、纠正和回查反馈记录 | 通过 | tests/organize 和 Windows verifyLocalHistory 按原请求标识核对，分类、回查、修改、撤回，浏览器核对保留草稿、明确填入更正，保存本身无模型调用 | `message-feedback` `ui-message-feedback` `command-feedback` |
 | 55 | 设置、能力与运行预算有统一入口并可回退 | 部分 | 连接与工作模式可配置，运行预算缺统一入口 | `config-editor` `settings` `settings-controller` `ui-settings` `ui-settings-agent-loop` `ui-settings-general` |

@@ -1,0 +1,212 @@
+.ca-outline,
+.ca-turn-menu,
+.case-assistant .ca-goto-last {
+  color: var(--text);
+  background: var(--popup);
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  box-shadow: 0 8px 26px rgb(0 0 0/0.1);
+}
+.case-assistant .ca-goto-last {
+  position: absolute;
+  top: -44px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+}
+.ca-outline {
+  position: absolute;
+  z-index: 8;
+  top: 8px;
+  right: 8px;
+  width: min(350px, 100% - 16px);
+  max-height: calc(100% - 16px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  font-size: 13px;
+  overflow: auto;
+}
+.ca-outline-head,
+.ca-outline-filter,
+.ca-outline-tabs,
+.ca-outline button,
+.ca-turn-menu button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+.ca-outline button,
+.ca-turn-menu button {
+  text-align: left;
+  min-height: 34px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  padding: 6px 9px;
+  cursor: pointer;
+}
+.ca-outline button:enabled:hover,
+.ca-turn-menu button:enabled:hover,
+.ca-turn-menu button:focus-visible,
+.case-assistant .ca-goto-last:hover {
+  background: var(--item-emphasis);
+}
+.ca-turn-menu button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+.ca-outline strong {
+  font-weight: 550;
+}
+.ca-outline-head strong {
+  font-size: 15px;
+}
+.ca-outline-head button,
+.ca-outline-tabs button:last-child {
+  margin-left: auto;
+}
+.ca-outline small,
+.ca-outline p,
+.ca-outline-results summary,
+.ca-outline .ca-trace-item,
+.ca-outline .ca-outline-jump span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.ca-outline-filter {
+  background: var(--surface-soft);
+  padding: 0 10px;
+  color: var(--muted);
+  border-radius: 9px;
+  flex: none;
+}
+.case-assistant .ca-outline-filter input {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  border: 0;
+  color: var(--text);
+  background: transparent;
+  padding: 0;
+  font-size: 14px;
+}
+.case-assistant .ca-outline-filter input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.ca-outline-filter:focus-within {
+  box-shadow: 0 0 0 1px var(--accent-text);
+}
+.ca-outline-tabs {
+  gap: 1px;
+  flex-wrap: wrap;
+}
+.ca-outline-tabs button {
+  padding: 6px 8px;
+}
+.ca-outline-tabs button[aria-pressed='true'] {
+  background: var(--accent-faint);
+  color: var(--accent-text);
+}
+.ca-outline-help {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  padding: 9px;
+  background: var(--surface-soft);
+  border-radius: 8px;
+}
+.ca-outline-help kbd {
+  font: inherit;
+  color: var(--muted);
+}
+.ca-outline-results {
+  min-height: 60px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.ca-outline-results > div {
+  padding-block: 5px;
+}
+.ca-outline-results > div + div {
+  border-top: 1px solid var(--line);
+}
+.ca-outline .ca-outline-jump {
+  width: 100%;
+  gap: 4px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ca-outline-jump > :is(strong, span),
+.ca-outline .ca-trace-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ca-outline-results summary {
+  cursor: pointer;
+  padding: 8px;
+}
+.ca-outline .ca-trace-item {
+  width: 100%;
+  font-size: 12px;
+}
+.ca-trace-item svg {
+  flex: none;
+}
+.ca-outline .ca-outline-last {
+  justify-content: center;
+}
+.ca-turn-menu {
+  position: fixed;
+  inset: auto;
+  padding: 5px;
+  width: min(178px, 100vw - 12px);
+  margin: 0;
+  max-height: calc(100dvh - 16px);
+}
+.ca-turn-menu button {
+  width: 100%;
+  gap: 9px;
+  min-height: 38px;
+}
+.ca-turn:focus-visible,
+.ca-agent-steps li:focus-visible {
+  outline: 2px solid var(--line-strong);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+@container assistant-desk (max-width: 540px) {
+  .ca-actions .ca-action-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .ca-reply .ca-actions {
+    gap: 1px;
+  }
+  .case-assistant .ca-reply .ca-actions button {
+    padding-inline: 4px;
+    min-width: clamp(33px, 10.5cqi - 1px, 38px);
+  }
+}
+@media (pointer: coarse) {
+  .ca-outline button,
+  .ca-turn-menu button {
+    min-height: 40px;
+  }
+}

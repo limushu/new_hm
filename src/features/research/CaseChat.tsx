@@ -18,6 +18,8 @@ import {
   FolderDown,
   Copy,
   ArrowUpRight,
+  ArrowDown,
+  Quote,
   Check,
   CheckCheck,
   ClipboardList,
@@ -45,6 +47,8 @@ import { useSessionControls } from './useSessionControls';
 import SessionDock from './SessionDock';
 import { AnswerFeedback, FeedbackButton, useAnswerFeedback } from './AnswerFeedback';
 import ConversationActions from './ConversationActions';
+import { useTurnNavigation } from './turnNavigation';
+import { ConversationOutline, TurnMenu } from './ConversationOutline';
 import CompactConversation from './CompactConversation';
 import { useModelConversation } from './useModelConversation';
 import {
@@ -582,10 +586,39 @@ export default function CaseChat({
     contextRevision,
     planOnly,
   );
-  useEffect(() => {
-    if (visible && stream.current && (turns.length || pending || chat.interaction))
-      stream.current.scrollTop = stream.current.scrollHeight;
-  }, [turns.length, pending, visible, chat.interaction?.id]);
+  const nav = useTurnNavigation(
+    stream,
+    chat.handle,
+    turns.length + Number(!!pending || !!chat.interaction),
+    visible && !historyOpen && !narrowInspector && (!workspaceMenu || railWide) && !word,
+  );
+  const menu = nav.menu;
+  const clicked = menu && turns[menu.index];
+  const chosen =
+    menu && clicked && (menu.selection || (menu.question ? clicked.question : clicked.answer));
+  function quoteTurn(value: string, index: number, kind = '答复') {
+    const chars = Array.from(value.trim());
+    if (!chars.length) return;
+    const quote =
+      chars.slice(0, 4000).join('') + (chars.length > 4000 ? '…（仅引用前 4000 字）' : '');
+    fillComposer(
+      [
+        question,
+        '第 ' +
+          (index + 1) +
+          ' 轮' +
+          kind +
+          '摘录\n' +
+          quote
+            .split('\n')
+            .map((line) => '> ' + line)
+            .join('\n') +
+          '\n\n',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    );
+  }
   useEffect(() => {
     if (draft)
       stream.current?.querySelector<HTMLElement>('.ca-draft textarea,.ca-draft input')?.focus();
@@ -750,6 +783,7 @@ export default function CaseChat({
   return (
     <section
       ref={chatSurface}
+      onKeyDown={nav.key}
       className={
         'case-assistant' +
         (standalone ? ' ca-standalone' : '') +
@@ -836,6 +870,19 @@ export default function CaseChat({
         <div className="ca-head-tools">
           {!embedded && historyButton}
           <ConversationActions compact={compactHeader && !historyOpen}>
+            {!historyOpen && !!turns.length && (
+              <button
+                type="button"
+                className="ca-icon ca-outline-toggle"
+                aria-expanded={nav.outline}
+                aria-label="会话目录"
+                title="会话目录 · Ctrl + F"
+                onClick={() => (nav.outline ? nav.close() : nav.show())}
+              >
+                <ListTree size={16} />
+                {compactHeader && <span>目录</span>}
+              </button>
+            )}
             {!historyOpen && (
               <button
                 type="button"
@@ -1118,7 +1165,26 @@ export default function CaseChat({
               <span>{work?.item.title}</span>
             </div>
           )}
-          <div className="ca-scroll" ref={stream} aria-label="对话内容">
+          {nav.outline && (
+            <ConversationOutline
+              nav={nav}
+              turns={turns}
+              feedback={feedback.items}
+              review={feedback.setTarget}
+            />
+          )}
+          {menu && clicked && chosen && (
+            <TurnMenu
+              nav={nav}
+              disabled={skillLocked || !!reasking}
+              copy={() =>
+                void a.run(() => copyAnswer(chosen, menu.question ? -menu.index - 1 : menu.index))
+              }
+              quote={() => quoteTurn(chosen, menu.index, menu.question ? '问题' : '答复')}
+              edit={() => editQuestion(menu.index)}
+            />
+          )}
+          <div className="ca-scroll" ref={stream} tabIndex={-1} aria-label="对话内容">
             {empty ? (
               <div className="ca-welcome">
                 <span className="ca-welcome-mark">
@@ -1138,6 +1204,9 @@ export default function CaseChat({
                   <article
                     key={(chat.handle ?? '') + ':' + i}
                     className="ca-turn research-turn"
+                    tabIndex={0}
+                    data-turn={i}
+                    onContextMenu={(e) => nav.context(e, i)}
                     aria-label={'第 ' + (i + 1) + ' 轮'}
                   >
                     <div className="ca-question-line">
@@ -1461,6 +1530,11 @@ export default function CaseChat({
                           t.state !== 'interrupted' && (
                             <button
                               type="button"
+                              title={
+                                snapshot === chat.handle + ':' + turns.length
+                                  ? '对话已存入材料'
+                                  : '保存整段对话'
+                              }
                               disabled={a.busy || snapshot === chat.handle + ':' + turns.length}
                               onClick={() =>
                                 void a.run(async () => {
@@ -1473,9 +1547,11 @@ export default function CaseChat({
                               }
                             >
                               <FolderDown size={15} />
-                              {snapshot === chat.handle + ':' + turns.length
-                                ? '对话已存入材料'
-                                : '保存整段对话'}
+                              <span className="ca-action-label">
+                                {snapshot === chat.handle + ':' + turns.length
+                                  ? '对话已存入材料'
+                                  : '保存整段对话'}
+                              </span>
                             </button>
                           )}
                         <button
@@ -1485,7 +1561,18 @@ export default function CaseChat({
                           onClick={() => void a.run(() => copyAnswer(t.answer, i))}
                         >
                           {copied === i ? <Check size={15} /> : <Copy size={15} />}
-                          <span>{copied === i ? '已复制' : '复制'}</span>
+                          <span className="ca-action-label">
+                            {copied === i ? '已复制' : '复制'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          title="引用回答"
+                          aria-label="引用回答"
+                          disabled={skillLocked || !!reasking}
+                          onClick={() => quoteTurn(t.answer, i)}
+                        >
+                          <Quote size={15} />
                         </button>
                         {chat.handle && storedTurn(t) && t.state === 'complete' && t.requestId && (
                           <FeedbackButton id={t.requestId} feedback={feedback} />
@@ -1710,6 +1797,17 @@ export default function CaseChat({
             )}
           </div>
           <footer className="ca-dock">
+            {nav.away && !nav.outline && (
+              <button
+                className="ca-goto-last"
+                type="button"
+                aria-label="回到最新"
+                title="回到最新"
+                onClick={nav.latest}
+              >
+                <ArrowDown size={16} />
+              </button>
+            )}
             <SessionDock
               key={chat.handle ?? 'new'}
               control={controls}
