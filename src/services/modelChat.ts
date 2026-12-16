@@ -16,7 +16,7 @@ type ReferencePlan =
   | { kind: 'original'; file: FileRef }
   | { kind: 'local'; file: FileRef; characters: number }
   | { kind: 'excerpt'; text: string }
-  | { kind: 'pdf' };
+  | { kind: 'paged'; file: FileRef; characters: number; pages: number; missing: number };
 export type Input = { question: string; files: FileRef[] };
 export type History = Input & { answer: string };
 type ModelUsage = {
@@ -181,6 +181,7 @@ export type AgentStep = {
     id: string;
     name: string;
     offset: number;
+    page?: number;
     quote: string;
     version?: string;
     origin?: string;
@@ -354,6 +355,7 @@ export type PassageAddress = TurnAddress & { caseId: string; step: number };
 export type Passage = {
   file: FileRef;
   textOnly: boolean;
+  page?: number;
   line: number;
   offset: number;
   before: string;

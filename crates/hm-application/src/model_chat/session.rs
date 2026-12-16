@@ -32,7 +32,7 @@ impl SessionAccess<'_> {
 
     pub fn locate_source(
         &self,
-        store: &Store,
+        store: &impl super::attachments::CaseFiles,
         case: &str,
         turn: usize,
         step: usize,

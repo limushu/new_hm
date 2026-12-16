@@ -224,6 +224,12 @@ export const operationMessages: Record<string, string> = {
   word_review_legacy_large: '旧版 Word 的容器或正文结构过大，请先转换为 DOCX。',
   word_review_encrypted: '这份 Word 已加密。请先提供可读取的副本。',
   agent_source_unverifiable: '这条旧记录缺少版本或位置，只能查看当时摘录。',
+  agent_pdf_container:
+    '原件已保留。本机文字提取支持 128 MiB 以内的 PDF，可改用支持发送该原件的服务。',
+  agent_pdf_pages: '这份 PDF 超过本机单次提取的 2000 页，原件仍保留在案卷中。',
+  agent_pdf_encrypted: '这份 PDF 受密码保护，未提取正文。请提供获准解密的版本。',
+  agent_pdf_no_text: '未取得可用的 PDF 文字层。可能是扫描件或特殊编码，请核对原页或先识别文字。',
+  agent_pdf_unreadable: '无法解析此 PDF 的页面结构，原件仍保留在案卷中。',
   agent_source_budget: '超过本机正文解析上限，原件仍保留在案卷中。',
   word_review_xml_large: '这份 Word 解压后的正文结构超过 32 MiB，请按章节拆分。',
   word_review_text_large: '这份 Word 提取后的正文超过 2 MiB，请按章节审阅。',

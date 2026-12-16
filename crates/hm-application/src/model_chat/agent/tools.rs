@@ -23,8 +23,7 @@ pub trait CaseReader: Send + Sync {
 }
 impl CaseReader for WorkspaceCell {
     fn verify_reference(&self, case: &str, file: &FileRef) -> DriverResult<()> {
-        let store = self.lock()?;
-        attachments::verify(&store, case, file)
+        attachments::verify(self, case, file)
     }
     fn review_target(&self, case: &str, id: &str) -> DriverResult<(super::super::FileRef, String)> {
         let store = self.lock()?;
@@ -64,6 +63,13 @@ impl CaseReader for WorkspaceCell {
             .map_err(core_error)
     }
     fn observe(&self, case: &str, tool: &Tool, known: &[Material]) -> DriverResult<Observation> {
+        // Never hold the business workspace mutex during document extraction.
+        if matches!(
+            tool,
+            Tool::Read { .. } | Tool::Page { .. } | Tool::Find { .. }
+        ) {
+            return read_material(self, case, tool, known);
+        }
         let store = self.lock()?;
         observe(&store, case, tool, known)
     }
@@ -195,7 +201,23 @@ fn observe(
             );
             Ok(result)
         }
+        Tool::Read { .. } | Tool::Page { .. } | Tool::Find { .. } => {
+            read_material(store, case, tool, known)
+        }
+    }
+}
+
+fn read_material(
+    store: &impl attachments::CaseFiles,
+    case: &str,
+    tool: &Tool,
+    known: &[Material],
+) -> DriverResult<Observation> {
+    match tool {
         Tool::Read { material, offset }
+        | Tool::Page {
+            material, offset, ..
+        }
         | Tool::Find {
             material, offset, ..
         } => {
@@ -224,6 +246,17 @@ fn observe(
                         "已停止读取。请用户重新选择材料并核对新版本。",
                     ))
                 }
+                Err(e) if e.code.starts_with("agent_pdf_") || e.code == "agent_source_budget" => {
+                    let detail = match e.code.as_str() {
+                        "agent_pdf_encrypted" => "PDF 受密码保护，未读取正文。",
+                        "agent_pdf_no_text" => {
+                            "PDF 没有可提取的文字，可能为扫描件或特殊编码。请核实原页。"
+                        }
+                        "agent_pdf_unreadable" => "无法解析 PDF 页面，未提供内容。",
+                        _ => "超出本机可提取的大小或页数，未读取正文。",
+                    };
+                    return Ok(Observation::notice("正文暂无法读取", detail));
+                }
                 Err(e) if file.pin.is_some() => return Err(e),
                 Err(e)
                     if e.code == "research_attachment_invalid"
@@ -238,7 +271,37 @@ fn observe(
                     ))
                 }
             };
-            match tool {
+            let result = match tool {
+                Tool::Page { page, .. } => {
+                    if body.page_count() == 0 {
+                        return Ok(Observation::notice(
+                            "没有页码",
+                            "此材料请用 read 或 find 查阅。",
+                        ));
+                    }
+                    let Some(range) = body.page(*page) else {
+                        return Ok(Observation::notice(
+                            "页码无效",
+                            &format!("文件共 {} 页，页码从 1 开始。", body.page_count()),
+                        ));
+                    };
+                    if range.chars.is_empty() || *offset >= range.chars.len() {
+                        return Ok(Observation::notice(
+                            "没有可读文字",
+                            &format!(
+                                "第 {page} 页所选范围没有可读的文字层，请核对原页。{}",
+                                body.coverage()
+                            ),
+                        ));
+                    }
+                    Ok(passage(
+                        &body,
+                        range.chars.start + offset,
+                        2400,
+                        &reference,
+                        None,
+                    ))
+                }
                 Tool::Find { query, .. } if valid_query(query) => {
                     Ok(find(&body, *offset, query, &reference))
                 }
@@ -247,8 +310,16 @@ fn observe(
                     "检索词无效",
                     "请提供 1 至 160 字的关键词。",
                 )),
-            }
+            };
+            result.map(|mut observed| {
+                if body.page_count() > 0 {
+                    observed.text.push('\n');
+                    observed.text.push_str(&body.coverage());
+                }
+                observed
+            })
         }
+        _ => Err(super::err("research_arguments_invalid")),
     }
 }
 
@@ -259,7 +330,13 @@ pub(super) fn valid_query(query: &str) -> bool {
         && !query.contains(char::is_control)
 }
 
-fn find(body: &str, offset: usize, query: &str, file: &FileRef) -> Observation {
+fn find(
+    document: &attachments::DocumentText,
+    offset: usize,
+    query: &str,
+    file: &FileRef,
+) -> Observation {
+    let body = document.body();
     let at = body
         .char_indices()
         .nth(offset)
@@ -275,19 +352,24 @@ fn find(body: &str, offset: usize, query: &str, file: &FileRef) -> Observation {
         );
     };
     let hit = offset + body[at..at + relative].chars().count();
-    let start = hit.saturating_sub(360);
+    let start = hit
+        .saturating_sub(360)
+        .max(document.at(hit).map_or(0, |p| p.chars.start));
     let next = hit + query.chars().count();
-    passage(body, start, 1200, file, Some((hit, next)))
+    passage(document, start, 1200, file, Some((hit, next)))
 }
 
 fn passage(
-    body: &str,
+    document: &attachments::DocumentText,
     start: usize,
     limit: usize,
     file: &FileRef,
     hit: Option<(usize, usize)>,
 ) -> Observation {
-    let mut chars = body.chars().skip(start);
+    let page = document.next_readable(start);
+    let start = page.map_or(start, |p| start.max(p.chars.start));
+    let limit = page.map_or(limit, |p| limit.min(p.chars.end - start));
+    let mut chars = document.body().chars().skip(start);
     let excerpt: String = chars.by_ref().take(limit).collect();
     if excerpt.trim().is_empty() {
         return Observation::notice("当前位置没有正文", &file.name);
@@ -302,9 +384,27 @@ fn passage(
         label,
         &format!("{} · 第 {}–{} 字", file.name, start + 1, end),
     );
-    let next = match hit {
-        Some((_, next)) => format!("可从 next_offset={next} 继续查找下一处。"),
-        None if chars.next().is_some() => format!("还有正文，下一段 offset={end}"),
+    if let Some(p) = page {
+        result.step.detail = format!(
+            "{} · 第 {} 页 · 页内第 {}–{} 字",
+            file.name,
+            p.number,
+            start - p.chars.start + 1,
+            end - p.chars.start
+        );
+    }
+    let next = match (hit, page) {
+        (Some((_, next)), _) => format!("可从 next_offset={next} 继续查找下一处。"),
+        (None, Some(p)) if end < p.chars.end => format!(
+            "本页还有正文，read 全文 offset={end}，page 页内 offset={}",
+            end - p.chars.start
+        ),
+        (None, Some(_)) if document.next_readable(end).is_some() => {
+            format!("还有正文，read 下一段 offset={end}")
+        }
+        (None, None) if chars.next().is_some() => {
+            format!("还有正文，下一段 offset={end}")
+        }
         _ => "已到文末".into(),
     };
     result.text = format!(
@@ -312,6 +412,7 @@ fn passage(
         file.name, result.step.detail, excerpt, next
     );
     result.step.source = Some(Source {
+        page: page.map(|p| p.number),
         origin: None,
         version: file.digest.clone(),
         id: file.id.clone(),

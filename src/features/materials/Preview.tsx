@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import type { Material, SaveAction } from '../../domain/types';
 import { isAudioMaterial } from '../../platform/speech';
+import type { PdfLocation } from '../../services/pdfDocument';
 import MaterialContent from './MaterialContent';
 import './materials.css';
 const WordWorkspace = lazy(() => import('./WordWorkspace'));
@@ -25,11 +26,13 @@ export default function Preview(props: Parameters<typeof MaterialPreview>[0]) {
 }
 function MaterialPreview({
   item,
+  location,
   onClose,
   save,
   closeLabel = '关闭预览',
 }: {
   item: Material;
+  location?: PdfLocation;
   onClose: () => void;
   save?: SaveAction;
   closeLabel?: string;
@@ -61,7 +64,7 @@ function MaterialPreview({
           <X />
         </button>
       </header>
-      <MaterialContent item={item} save={save} />
+      <MaterialContent item={item} save={save} location={location} />
     </dialog>,
     document.body,
   );

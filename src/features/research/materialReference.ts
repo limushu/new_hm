@@ -1,5 +1,5 @@
 import type { Material } from '../../domain/types';
-import { readCaseMaterialExcerpt, supportsExcerpt } from '../../services/caseMaterialExcerpt';
+import { supportsExcerpt } from '../../services/caseMaterialExcerpt';
 import { modelChat } from '../../services/modelChat';
 import type { ContextPart } from './caseAssistant';
 
@@ -17,9 +17,13 @@ export async function materialReference(
   const key = 'file:' + m.id;
   const plan = await modelChat.prepareReference(caseId, m.id, provider);
   if (plan.kind === 'original') return { key, label: plan.file.name, text: '', file: plan.file };
-  if (plan.kind === 'local')
-    return { key, label: plan.file.name, text: '', local: plan.file, characters: plan.characters };
   if (plan.kind === 'excerpt') return { key, label: m.name, text: plan.text };
-  const excerpt = await readCaseMaterialExcerpt(caseId, m.id);
-  return { key, label: m.name, ...excerpt };
+  const local = {
+    key,
+    label: plan.file.name,
+    text: '',
+    local: plan.file,
+    characters: plan.characters,
+  };
+  return plan.kind === 'paged' ? { ...local, pages: plan.pages, missing: plan.missing } : local;
 }

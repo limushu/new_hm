@@ -47,6 +47,8 @@ export type ContextPart = {
   file?: FileRef;
   local?: FileRef;
   characters?: number;
+  pages?: number;
+  missing?: number;
 };
 export type ComposerDraft = {
   question: string;

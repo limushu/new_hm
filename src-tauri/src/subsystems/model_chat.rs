@@ -107,8 +107,7 @@ pub fn model_locate_source(
     let model = window.state::<ModelChat>();
     let app = window.state::<crate::AppState>();
     let session = model.session(&super::sync::workspace_owner(window.app_handle())?, &id)?;
-    let store = app.0.lock()?;
-    session.locate_source(&store, &case_id, turn, step)
+    session.locate_source(&app.0, &case_id, turn, step)
 }
 
 #[tauri::command]

@@ -12,10 +12,9 @@ pub async fn model_prepare_reference(
     super::local(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
         let state = window.state::<crate::AppState>();
-        let store = state.0.lock()?;
         window
             .state::<super::ModelChat>()
-            .prepare_reference(&store, &case_id, &id, &provider)
+            .prepare_reference(&state.0, &case_id, &id, &provider)
     })
     .await
     .map_err(|_| error("research_unavailable"))?

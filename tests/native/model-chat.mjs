@@ -53,6 +53,15 @@ const loopback = createServer(async (req, res) => {
     const last = payload.messages.at(-1).content;
     let answer = prompts.length === 1 ? '收到青竹' : '青竹';
     answer = longReview.reply(last) ?? answer;
+    if (last.endsWith('验收查阅附件第三页')) {
+      assert.ok(last.includes('页码核验.pdf') && last.includes('"tool":"page"'));
+      assert.ok(!last.includes('last-page-proof') && !last.includes('private-cover-code'));
+      answer = JSON.stringify({ tool: 'page', material: 'M1', page: 3, offset: 0 });
+    }
+    if (last.includes('last-page-proof')) {
+      assert.ok(!last.includes('private-cover-code') && last.includes('第 2 页未提取'));
+      answer = '已核对第 3 页，第二页请查看原件。';
+    }
     if (last.endsWith('验收查对话中的范围')) {
       assert.ok(last.includes('case.history.search'));
       answer = JSON.stringify({
@@ -225,6 +234,38 @@ function setHostedPolicy(install) {
   if (result.status !== 0) throw Error('Test WebView2 policy: ' + result.stderr);
 }
 let pid, browser, page;
+function proofPdf() {
+  const items = [
+    '<< /Type /Catalog /Pages 2 0 R /Metadata 10 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 5 0 R 7 0 R] /Count 3 >>',
+  ];
+  for (const text of ['private-cover-code', '', 'last-page-proof']) {
+    const stream = 'BT /F1 16 Tf 48 660 Td (' + text + ') Tj ET\n';
+    items.push(
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 9 0 R >> >> /Contents ' +
+        (items.length + 2) +
+        ' 0 R >>',
+      '<< /Length ' + stream.length + ' >>\nstream\n' + stream + 'endstream',
+    );
+  }
+  items.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  const size = 16 * 1024 * 1024;
+  items.push(
+    '<< /Type /Metadata /Subtype /XML /Length ' +
+      size +
+      ' >>\nstream\n' +
+      ' '.repeat(size) +
+      '\nendstream',
+  );
+  let data = '%PDF-1.7\n',
+    xref = 'xref\n0 11\n0000000000 65535 f \n';
+  items.forEach((o, i) => {
+    xref += String(data.length).padStart(10, '0') + ' 00000 n \n';
+    data += i + 1 + ' 0 obj\n' + o + '\nendobj\n';
+  });
+  return data + xref + 'trailer\n<< /Size 11 /Root 1 0 R >>\nstartxref\n' + data.length + '\n%%EOF';
+}
+
 function invoke(name, args = {}) {
   return page.evaluate(([n, a]) => window.__TAURI_INTERNALS__.invoke(n, a), [name, args]);
 }
@@ -363,6 +404,22 @@ try {
   assert.equal(resolve(loc.dataDirectory).toLowerCase(), join(root, 'data').toLowerCase());
   const id = 'af46b9c9-2e64-45b8-b8ea-023798e70191';
   await invoke('seed_example', { id });
+  const proof = join(root, '页码核验.pdf');
+  writeFileSync(proof, proofPdf());
+  const pdfReport = await invoke('import_material_paths', {
+    target: { caseId: id },
+    paths: [proof],
+  });
+  assert.equal(pdfReport.imported, 1);
+  const pdfFile = (await invoke('load_workspace')).materials.find((f) => f.name === '页码核验.pdf');
+  const pdfPlan = await invoke('model_prepare_reference', {
+    caseId: id,
+    id: pdfFile.id,
+    provider: 'compatible',
+  });
+  assert.equal(pdfPlan.kind, 'paged');
+  assert.equal(pdfPlan.pages, 3);
+  assert.equal(pdfPlan.missing, 1);
   const material = await invoke('create_text_document', {
     target: { caseId: id },
     name: '本机摘录.md',
@@ -1053,6 +1110,7 @@ try {
     'case.materials',
     'case.read',
     'case.find',
+    'case.page',
     'case.history.search',
     'case.task.draft',
     'case.record.draft',
@@ -1225,6 +1283,39 @@ try {
   assert.equal(prompts.length, beforePlan + 3);
   console.log(
     'PASS: proposed steps, chose one into composer without sending, resumed explicitly and checked progress.',
+  );
+  const beforePage = prompts.length;
+  if ((await filesToggle.getAttribute('aria-expanded')) === 'false') await filesToggle.click();
+  await activeChat.locator('.inspector-tabs').getByRole('button', { name: /材料/ }).click();
+  await activeChat.getByRole('button', { name: '引用页码核验.pdf', exact: true }).click();
+  await expect(activeChat.getByText('本机查阅 · 3 页 · 1 页无文字')).toBeVisible({
+    timeout: 20000,
+  });
+  await composer.fill('验收查阅附件第三页');
+  await activeChat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await activeChat.getByRole('button', { name: '仅允许这一次' }).click({ timeout: 20000 });
+  await expect(activeChat.locator('.ca-answer').last()).toHaveText(
+    '已核对第 3 页，第二页请查看原件。',
+    { timeout: 20000 },
+  );
+  assert.equal(prompts.length, beforePage + 2);
+  await activeChat.locator('.ca-agent-steps summary').last().click();
+  await activeChat
+    .getByRole('button', { name: /页码核验.pdf · 第 3 页/ })
+    .last()
+    .click();
+  const pdfTarget = activeChat.getByRole('region', { name: '核对原文' }).last();
+  await expect(pdfTarget).toContainText('last-page-proof', { timeout: 20000 });
+  await pdfTarget.getByRole('button', { name: '打开第 3 页' }).click();
+  const preview = page.getByRole('dialog', { name: '预览 页码核验.pdf' });
+  await expect(preview).toContainText('3 / 3', { timeout: 20000 });
+  await expect
+    .poll(() => preview.locator('canvas').evaluate((el) => el.height))
+    .toBeGreaterThan(150);
+  await preview.getByRole('button', { name: '关闭预览' }).click();
+  assert.equal(prompts.length, beforePage + 2);
+  console.log(
+    'PASS: oversized PDF selected, page disclosure authorized once, page 3 cited and rendered from verified bytes.',
   );
   await page.getByRole('tab', { name: '脉络', exact: true }).click();
   await page

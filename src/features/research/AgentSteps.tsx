@@ -1,3 +1,4 @@
+import type { PdfLocation } from '../../services/pdfDocument';
 import { useState } from 'react';
 import { FileText, ArrowUpRight, ChevronDown } from 'lucide-react';
 import {
@@ -16,7 +17,7 @@ function PassageLink({
 }: {
   address: PassageAddress;
   step: AgentStep;
-  openMaterial: (id: string) => void;
+  openMaterial: (id: string, location?: PdfLocation) => void;
 }) {
   const [reading, setReading] = useState(false);
   const [current, setCurrent] = useState<Passage>();
@@ -32,6 +33,8 @@ function PassageLink({
       if (
         passage.file.id !== step.source?.id ||
         passage.quote !== step.source.quote ||
+        passage.page !== step.source.page ||
+        (passage.page !== undefined && passage.file.digest !== step.source.version) ||
         passage.offset !== step.source.offset
       )
         throw Error('办理记录已变化，请重新打开这段对话。');
@@ -57,16 +60,26 @@ function PassageLink({
       {current && (
         <div className="ca-passage" role="region" aria-label="核对原文">
           <div>
-            {current.textOnly ? '旧记录 · 仅正文摘要匹配' : '已核对原件版本'} · 正文第{' '}
-            {current.line} 行 · 第 {current.offset + 1} 字
+            {current.textOnly ? '旧记录 · 仅正文摘要匹配' : '已核对原件版本'} ·{' '}
+            {current.page
+              ? `PDF 第 ${current.page} 页 · 文字层第 ${current.line} 行`
+              : `正文第 ${current.line} 行 · 第 ${current.offset + 1} 字`}
           </div>
           <p>
             {current.before}
             <mark>{current.quote}</mark>
             {current.after}
           </p>
-          <button type="button" onClick={() => openMaterial(current.file.id)}>
-            打开材料
+          <button
+            type="button"
+            onClick={() =>
+              openMaterial(
+                current.file.id,
+                current.page ? { page: current.page, digest: current.file.digest } : undefined,
+              )
+            }
+          >
+            {current.page ? `打开第 ${current.page} 页` : '打开材料'}
             <ArrowUpRight size={13} />
           </button>
         </div>
@@ -85,7 +98,7 @@ export default function AgentSteps({
   openHistory?: (hit: RecallExcerpt) => void;
   steps?: AgentStep[];
   address?: Omit<PassageAddress, 'step'>;
-  openMaterial?: (id: string) => void;
+  openMaterial?: (id: string, location?: PdfLocation) => void;
 }) {
   if (!steps?.length) return null;
   return (

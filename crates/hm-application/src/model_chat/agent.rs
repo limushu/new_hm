@@ -50,6 +50,12 @@ pub enum Tool {
         #[serde(default)]
         offset: usize,
     },
+    Page {
+        material: String,
+        page: usize,
+        #[serde(default)]
+        offset: usize,
+    },
     Find {
         material: String,
         query: String,
@@ -75,6 +81,8 @@ pub struct Source {
     /// observation handles and must never be opened as material ids.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<usize>,
     pub id: String,
     pub name: String,
     pub offset: usize,
@@ -554,6 +562,7 @@ impl TurnRunner<'_> {
                             label: label.into(),
                             detail: target.name.clone(),
                             source: Some(Source {
+                                page: None,
                                 origin: None,
                                 id: target.id.clone(),
                                 name: target.name.clone(),

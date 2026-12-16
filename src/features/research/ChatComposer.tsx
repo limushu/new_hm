@@ -367,7 +367,14 @@ export default function ChatComposer(p: Props) {
             </p>
           ) : part.local ? (
             <p>
-              本机查阅 · {part.characters?.toLocaleString('zh-CN')} 字。发送时仅提供文件名和大小。
+              本机查阅 · {part.pages ? `${part.pages} 页 · 文字层 ` : ''}
+              {part.characters?.toLocaleString('zh-CN')} 字。
+              {part.pages
+                ? part.missing
+                  ? `其中 ${part.missing} 页没有可读文字，图片和印章请核对原页。`
+                  : '图片和印章请核对原页。'
+                : ''}
+              发送时仅提供文件名和大小。
               {p.caseAgent
                 ? '已允许查卷，模型可按需查找并读取片段。'
                 : '查找或读取正文前，会向你申请授权。'}
@@ -425,7 +432,9 @@ export default function ChatComposer(p: Props) {
                     : r.skill
                       ? '技能'
                       : r.local
-                        ? '本机查阅'
+                        ? r.pages
+                          ? `本机查阅 · ${r.pages} 页${r.missing ? ` · ${r.missing} 页无文字` : ''}`
+                          : '本机查阅'
                         : r.file
                           ? '原文件'
                           : '摘录'}
