@@ -1,3 +1,4 @@
+import { copyPlainText } from '../../platform/clipboard';
 import type { PdfLocation } from '../../services/pdfDocument';
 import {
   Fragment,
@@ -313,7 +314,7 @@ export default function CaseChat({
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(copyTimer.current), []);
   async function copyAnswer(answer: string, i: number) {
-    await navigator.clipboard.writeText(answer);
+    await copyPlainText(answer);
     setCopied(i);
     clearTimeout(copyTimer.current);
     copyTimer.current = setTimeout(() => setCopied(null), 1800);

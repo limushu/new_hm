@@ -936,6 +936,14 @@ test('大文件从侧栏和 @ 引用均留在本机按需查阅，发消息不�
   await page.setViewportSize({ width: 1500, height: 850 });
   await page.addInitScript(() => {
     Reflect.set(window, 'longMaterial', true);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (text: string) => {
+          if (Reflect.get(window, 'denyCopy')) throw Error('clipboard blocked');
+          Reflect.set(window, 'citationCopied', text);
+        },
+      },
+    });
   });
   await page.goto('/tests/ui/fixtures/research.html?embedded&newUser');
   const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
@@ -986,10 +994,24 @@ test('大文件从侧栏和 @ 引用均留在本机按需查阅，发消息不�
   await expect(excerpt).toContainText('正文第 121 行 · 第 12561 字');
   await expect(excerpt.locator('mark')).toHaveText('验收须签字。');
   await expect(excerpt).toContainText('款项另行结算。');
-  await source.click();
+  const copy = excerpt.getByRole('button', { name: '复制引文', exact: true });
+  await page.evaluate(() => Reflect.set(window, 'denyCopy', true));
+  await copy.click();
+  await expect(excerpt.getByRole('alert')).toContainText('未能写入剪贴板');
+  await page.evaluate(() => Reflect.set(window, 'denyCopy', false));
+  await copy.click();
+  await expect(excerpt.getByRole('button', { name: '已复制引文' })).toBeVisible();
+  expect(await page.evaluate(() => Reflect.get(window, 'citationCopied'))).toBe(
+    '验收须签字。\n《验收条件.docx》 · 正文第 121 行 · 第 12561 字 · 原件 SHA-256 前 12 位 aaaaaaaaaaaa',
+  );
   await page.evaluate(() => {
     Reflect.set(window, 'sourceChanged', true);
+    Reflect.set(window, 'citationCopied', '不应再次写入');
   });
+  await excerpt.getByRole('button', { name: '已复制引文' }).click();
+  await expect(excerpt).toHaveCount(0);
+  expect(await page.evaluate(() => Reflect.get(window, 'citationCopied'))).toBe('不应再次写入');
+  await source.click();
   await source.click();
   await expect(chat.getByRole('alert')).toContainText('案件材料已更改');
   await expect(excerpt).toHaveCount(0);
@@ -1043,7 +1065,7 @@ test('需求地图分别展示本轮办案验收、已发布版本和候选需�
     expect(active.has(id)).toBe(true);
   expect(active.has('SKILL-02')).toBe(true);
   expect(backlog.has('SKILL-03')).toBe(true);
-  await expect(guide.getByRole('heading', { name: 'Windows 1.10.36' })).toBeVisible();
+  await expect(guide.getByRole('heading', { name: 'Windows 1.10.37' })).toBeVisible();
   expect([...active].filter((id) => backlog.has(id))).toEqual([]);
   await expect(guide.getByRole('heading', { name: 'Windows 1.10.31' })).toBeVisible();
   await expect(guide.getByRole('heading', { name: 'Windows 1.10.30' })).toBeVisible();

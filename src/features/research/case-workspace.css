@@ -163,6 +163,14 @@
   overflow-wrap: anywhere;
   margin-block: 6px;
 }
+.ca-passage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+}
+.ca-passage-actions button {
+  min-height: 32px;
+}
 .ca-passage mark {
   background: color-mix(in srgb, var(--accent-text) 14%, transparent);
   color: inherit;
