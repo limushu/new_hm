@@ -23,12 +23,17 @@ async fn draft_is_inert_until_review_and_bound_to_this_exact_turn_across_restart
         let name = "case.task.draft";
         assert!(app
             .extensions
-            .discover(app.history().unwrap(), "actor", CASE)
+            .discover(app.history().unwrap(), "actor", CASE, "")
             .unwrap()
             .offered(name));
         assert!(!app
             .extensions
-            .discover(app.history().unwrap(), "actor", &Uuid::nil().to_string())
+            .discover(
+                app.history().unwrap(),
+                "actor",
+                &Uuid::nil().to_string(),
+                ""
+            )
             .unwrap()
             .offered(name));
         let input = ask(&app, CASE, "追加待办");

@@ -188,6 +188,12 @@ export const operationMessages: Record<string, string> = {
   model_turn_ended: '此轮处理已结束。可以调整问题后继续。',
   model_turn_pending: '当前会话有一条进行中的提问，请先接收进度。',
   agent_skill_unavailable: '当前专项任务暂不支持额外技能，请先移除技能或关闭专项模式。',
+  agent_skill_format:
+    '请选用 UTF-8 的 SKILL.md 文件。开头需要用 --- 围出名称和用途，随后写操作步骤。暂不支持脚本配置、自动调用限制或复杂的文件头。',
+  agent_skill_bounds:
+    '请核对技能内容。名称最多 48 字，用途最多 160 字，步骤最多 4000 字，依赖最多 16 项。没有自动截断或保存。',
+  agent_skill_file_size: '技能说明文件超过 64 KiB。请仅选择 SKILL.md，附件和脚本不会导入。',
+  agent_skill_partial_export: '未完整写入技能说明，请检查保存位置和可用空间。',
   agent_skill_invalid: '请核对技能名称、用途、步骤和依赖。名称不能包含换行或斜杠。',
   agent_lease_changed: '读取授权已撤销、过期或接收模型已改变，请重新提问。',
   agent_skill_changed: '技能已变化、停用或不在当前范围，请重新打开技能库。',

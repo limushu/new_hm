@@ -17,6 +17,7 @@ mod scheduled;
 mod session;
 pub use session::SessionAccess;
 pub mod case_work;
+pub mod history_search;
 pub mod skills;
 pub mod sources;
 mod switching;
@@ -105,6 +106,8 @@ impl ModelChat {
         let mut s = Self::default();
         skills::register(&mut s.extensions);
         case_work::register(&mut s.extensions);
+        s.extensions.install(agent::clarification::AskUser);
+        s.extensions.install(history_search::FindHistory);
         for driver in drivers {
             assert!(
                 s.drivers.insert(driver.id(), driver).is_none(),
@@ -133,7 +136,9 @@ impl ModelChat {
         let scope = case.unwrap_or(&nil);
         let mut tools =
             agent::catalog_for(allow_case && scope != nil, register, wechat, scope != nil);
-        let discovery = self.extensions.discover(self.history()?, owner, scope)?;
+        let discovery = self
+            .extensions
+            .discover(self.history()?, owner, scope, "")?;
         tools.extend(self.extensions.catalog(&discovery));
         Ok(tools)
     }
@@ -270,12 +275,7 @@ impl ModelChat {
                 return Err(err("sync_account_changed"));
             }
             if let Some(choice) = &incoming.decision {
-                let valid = job
-                    .view
-                    .interaction
-                    .as_ref()
-                    .is_some_and(|i| i.id == choice.id && i.accepts(&choice.selected));
-                if !valid {
+                if !job.accepts_decision(choice) {
                     return Err(err("model_choice_changed"));
                 }
             }
@@ -511,6 +511,10 @@ impl ModelChat {
             .as_ref()
             .unwrap_or(&incoming.request_id);
         // Scheduled and delegated work cannot inherit interactive note sharing.
+        let query = incoming
+            .display
+            .as_ref()
+            .map_or(incoming.input.question.as_str(), |d| &d.question);
         let notes = if existing_job.is_none()
             && incoming.case_agent
             && incoming.use_case_notes
@@ -522,10 +526,6 @@ impl ModelChat {
                 .tool_owner
                 .as_deref()
                 .ok_or_else(|| err("sync_account_changed"))?;
-            let query = incoming
-                .display
-                .as_ref()
-                .map_or(incoming.input.question.as_str(), |d| &d.question);
             self.history()?
                 .notes_snapshot(owner, &thread.scope, query)?
         } else {
@@ -539,6 +539,7 @@ impl ModelChat {
                     .as_deref()
                     .ok_or_else(|| err("sync_account_changed"))?,
                 &thread.scope.case_id,
+                query,
             )?
         } else {
             Default::default()
@@ -757,8 +758,16 @@ impl ModelChat {
                 .into_owned()
                 .question
         });
+        if cap.history == HistoryMode::Messages {
+            // Preserve the user's answers in the same model's history. The
+            // displayed question and cross-service handoff remain unchanged.
+            if let Some(run) = &job.agent {
+                run.append_answers(&mut incoming.input.question);
+            }
+        }
         let mut steps = job.agent.map(|r| r.steps).unwrap_or_default();
         steps.extend(job.view.choices.iter().map(|choice| agent::Step {
+            history: Vec::new(),
             work: None,
             skill: None,
             message: None,

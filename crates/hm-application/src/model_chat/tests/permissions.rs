@@ -1,6 +1,6 @@
 use super::*;
 use std::sync::atomic::AtomicUsize;
-struct Reader(AtomicUsize);
+pub(super) struct Reader(pub(super) AtomicUsize);
 impl agent::CaseReader for Reader {
     fn check_case(&self, case: &str) -> DriverResult<()> {
         assert_eq!(case, CASE);
@@ -33,6 +33,7 @@ impl agent::CaseReader for Reader {
             text: "核对用机密标记392".into(),
             materials: vec![],
             step: agent::Step {
+                history: Vec::new(),
                 work: None,
                 skill: None,
                 label: "已查阅".into(),
@@ -106,6 +107,7 @@ async fn no_grant_prompts_before_io_and_one_decision_survives_restart_in_both_tr
                 input.collect_request_id = Some(request.clone());
                 input.conversation_id = Some(session.clone());
                 input.decision = selection.map(|n| Decision {
+                    answer: None,
                     id: card.id.clone(),
                     selected: vec![n],
                 });
@@ -205,6 +207,7 @@ async fn remember(app: &ModelChat, reader: &Reader) -> String {
     let card = waiting.interaction.unwrap();
     assert_eq!(card.options.len(), 3);
     approve.decision = Some(Decision {
+        answer: None,
         id: card.id,
         selected: vec![2],
     });

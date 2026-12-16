@@ -128,3 +128,38 @@
     flex-basis: 100%;
   }
 }
+
+.skill-library .skill-origin {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  font-size: 13px;
+}
+.skill-origin p,
+.skill-origin small {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.skill-origin summary {
+  cursor: pointer;
+  color: var(--accent-text);
+}
+.skill-origin details p {
+  max-height: 12em;
+  overflow-y: auto;
+  padding: 8px 0;
+}
+
+.skill-nav > :first-child {
+  margin-inline-end: auto;
+}
+.skill-library .skill-tools:empty {
+  display: none;
+}
+.skill-library .skill-tools > small {
+  flex: 1 1 auto;
+  text-align: end;
+}

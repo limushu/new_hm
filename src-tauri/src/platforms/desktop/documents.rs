@@ -64,17 +64,49 @@ impl DocumentDriver for DesktopDocuments {
             return Ok(None);
         };
         let path = file.into_path().map_err(DriverError::io)?;
-        // Write beside the destination, then replace it only after a complete copy.
-        let parent = path
-            .parent()
-            .ok_or_else(|| DriverError::invalid_state("export_destination_invalid"))?;
-        let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
-        let size = std::io::copy(source, &mut temporary)?;
-        temporary.flush()?;
-        temporary.as_file().sync_all()?;
-        temporary
-            .persist(&path)
-            .map_err(|e| DriverError::from(e.error))?;
-        Ok(Some(size))
+        export_to(path, source).map(Some)
+    }
+}
+
+fn export_to(path: PathBuf, source: &mut dyn Read) -> DriverResult<u64> {
+    // Write beside the destination, then replace it only after a complete copy.
+    let parent = path
+        .parent()
+        .ok_or_else(|| DriverError::invalid_state("export_destination_invalid"))?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    let size = std::io::copy(source, &mut temporary)?;
+    temporary.flush()?;
+    temporary.as_file().sync_all()?;
+    temporary
+        .persist(&path)
+        .map_err(|e| DriverError::from(e.error))?;
+    Ok(size)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn picked_document_is_replaced_only_after_full_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("SKILL.md");
+        let text = "---\nname: check\ndescription: 核实\n---\n核实来源与文末\n".as_bytes();
+        assert_eq!(
+            export_to(path.clone(), &mut &text[..]).unwrap(),
+            text.len() as u64
+        );
+        struct Interrupted;
+        impl Read for Interrupted {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("incomplete"))
+            }
+        }
+        let mut interrupted = (&b"partial"[..]).chain(Interrupted);
+        assert!(export_to(path.clone(), &mut interrupted).is_err());
+        let mut reopened = open_local(path).unwrap();
+        let mut bytes = vec![];
+        reopened.open().unwrap().read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, text);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }

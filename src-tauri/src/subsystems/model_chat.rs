@@ -150,15 +150,50 @@ pub fn assistant_skills(
     case_id: String,
     request: skills::Action,
 ) -> DriverResult<Vec<skills::Entry>> {
-    local(&window)?;
-    let owner = super::sync::workspace_owner(window.app_handle())?;
-    if case_id != "00000000-0000-0000-0000-000000000000" {
-        agent::CaseReader::check_case(&window.state::<crate::AppState>().0, &case_id)?;
-    }
+    let owner = skill_owner(&window, &case_id)?;
     window
         .state::<ModelChat>()
         .history()?
         .skills(&owner, &case_id, request)
+}
+
+fn skill_owner(window: &WebviewWindow, case_id: &str) -> DriverResult<String> {
+    local(window)?;
+    let owner = super::sync::workspace_owner(window.app_handle())?;
+    if case_id != "00000000-0000-0000-0000-000000000000" {
+        agent::CaseReader::check_case(&window.state::<crate::AppState>().0, case_id)?;
+    }
+    Ok(owner)
+}
+
+#[tauri::command(async)]
+pub fn pick_skill_file(
+    window: WebviewWindow,
+    case_id: String,
+) -> DriverResult<Option<skills::exchange::Preview>> {
+    let owner = skill_owner(&window, &case_id)?;
+    let platform = window.state::<crate::platforms::NativeDrivers>();
+    let file = skills::exchange::pick(platform.documents.as_ref())?;
+    if skill_owner(&window, &case_id)? != owner {
+        return Err(error("sync_account_changed"));
+    }
+    Ok(file)
+}
+
+#[tauri::command(async)]
+pub fn export_skill_file(
+    window: WebviewWindow,
+    case_id: String,
+    base: skills::Base,
+) -> DriverResult<bool> {
+    let owner = skill_owner(&window, &case_id)?;
+    let platform = window.state::<crate::platforms::NativeDrivers>();
+    window.state::<ModelChat>().history()?.export_skill(
+        &owner,
+        &case_id,
+        base,
+        platform.documents.as_ref(),
+    )
 }
 #[tauri::command(async)]
 pub fn case_chat_notes(

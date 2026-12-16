@@ -170,6 +170,7 @@ pub struct ToolInfo {
     title: &'static str,
     grant: &'static str,
     proposal: bool,
+    question: bool,
     available: bool,
     requestable: bool,
 }
@@ -182,8 +183,9 @@ impl ToolInfo {
             title,
             grant: "交互会话",
             proposal,
-            available: offered && proposal,
-            requestable: offered && !proposal,
+            question: policy.effect == Effect::Ask,
+            available: offered && policy.effect != Effect::Read,
+            requestable: offered && policy.effect == Effect::Read,
         }
     }
     pub(in crate::model_chat) fn discoverable_id(&self) -> Option<&'static str> {
@@ -214,6 +216,7 @@ pub fn catalog_for(
             title: entry.title,
             grant: entry.grant.label(),
             proposal: entry.policy.effect == Effect::Propose,
+            question: false,
             available: scope.permits(&entry.example),
             requestable: entry.requestable(scope, has_case),
         })

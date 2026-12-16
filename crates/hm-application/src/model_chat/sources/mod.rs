@@ -171,7 +171,12 @@ impl Capability for Source {
             purpose: purpose.into(),
         })
     }
-    fn inspect(&self, input: &Value, offer: &Offer) -> DriverResult<Inspection> {
+    fn inspect(
+        &self,
+        _: &super::agent::extensions::InspectionScope,
+        input: &Value,
+        offer: &Offer,
+    ) -> DriverResult<Inspection> {
         self.propose(input, offer)?;
         match parse(input)? {
             Operation::Search { query } => self.search(&query),
@@ -229,6 +234,7 @@ impl Source {
                 Value::Null
             };
             rows.push(Candidate {
+                history: None,
                 text,
                 locator,
                 evidence: None,
@@ -277,6 +283,7 @@ impl Source {
             disclosure: Some(Disclosure::Excerpts),
             summary: format!("第 {}–{} 字 · {coverage}", offset + 1, end),
             rows: vec![Candidate {
+                history: None,
                 evidence: Some(super::agent::Source {
                     id: row.reference,
                     origin: Some(self.0.description().id.into()),

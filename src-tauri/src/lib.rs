@@ -349,6 +349,8 @@ pub fn run() {
             subsystems::model_chat::chatgpt::chatgpt_other_account,
             subsystems::model_chat::model_context_budget,
             subsystems::model_chat::assistant_skills,
+            subsystems::model_chat::pick_skill_file,
+            subsystems::model_chat::export_skill_file,
             subsystems::model_chat::assistant_read_permissions,
             subsystems::model_chat::case_chat_notes,
             subsystems::model_chat::reject_chat_word_edit,

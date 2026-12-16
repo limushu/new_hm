@@ -5,6 +5,7 @@ mod delegation;
 pub use assistant_tools::MessageDraft;
 pub(super) use assistant_tools::{register_context, wechat_guidance, TOOL_QUESTION};
 pub(super) mod capabilities;
+pub(super) mod clarification;
 pub(super) mod extensions;
 mod permissions;
 mod registry;
@@ -82,6 +83,8 @@ pub struct Source {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Step {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub history: Vec<super::history_search::Excerpt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub work: Option<super::case_work::Draft>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -190,8 +193,18 @@ impl TurnRunner<'_> {
                     suggestions: vec![],
                 });
             }
-            if job.checkpoint.is_empty() || job.awaiting_permission() {
+            if job.checkpoint.is_empty() || job.awaiting_permission() || job.awaiting_answer() {
                 job.check_leases(self.chat, self.model)?;
+            }
+            if job.awaiting_answer() {
+                let Some(reply) = decision.take() else {
+                    return job.clarification_prompt();
+                };
+                let step = job.accept_answer(reply)?;
+                self.chat.record_job(self.thread, job, self.durable)?;
+                (self.events)(Event::Step(Box::new(step)))?;
+                (self.events)(Event::Submitted(job.view.conversation_id.clone()))?;
+                continue;
             }
             if job.awaiting_permission() {
                 let Some(choice) = decision.take() else {
@@ -419,6 +432,11 @@ impl TurnRunner<'_> {
                 job.view = recorded.view;
                 job.checkpoint = recorded.checkpoint;
             }
+            if let Some(form) = &mut out.interaction {
+                // Provider forms can never request local approval or free text.
+                form.permission = None;
+                form.clarification = false;
+            }
             let Some(run) = job.agent.as_mut() else {
                 return Ok(out);
             };
@@ -427,10 +445,6 @@ impl TurnRunner<'_> {
                 return Ok(out);
             }
             if out.state == Finish::Waiting {
-                // A remote form must never impersonate a local capability request.
-                if let Some(form) = &mut out.interaction {
-                    form.permission = None;
-                }
                 return Ok(out);
             }
             if let Some(step) = run.transition_delegation(&out, &job.input)? {
@@ -516,6 +530,7 @@ impl TurnRunner<'_> {
                                 .push_str(" 已审阅全部分段，本次列出前 32 项建议。");
                         }
                         run.steps.push(Step {
+                            history: Vec::new(),
                             work: None,
                             skill: None,
                             message: None,
@@ -614,6 +629,7 @@ impl TurnRunner<'_> {
                     return Ok(out);
                 };
                 let step = Step {
+                    history: Vec::new(),
                     work: None,
                     skill: None,
                     message: None,
@@ -675,6 +691,22 @@ impl TurnRunner<'_> {
                     &self.chat.extensions,
                     self.model,
                 )? {
+                    permissions::Plan::Ask => return job.clarification_prompt(),
+                    permissions::Plan::RepeatedQuestion => {
+                        let step = run.accept_observation(
+                            serde_json::to_string(tool).map_err(|_| err("research_protocol_invalid"))?,
+                            Observation::notice(
+                                "已跳过重复提问",
+                                "这个问题已答复或跳过，请根据已有信息继续办理。无法确定的事实请标为待核实。"
+                            ),
+                            out.cursor,
+                            &job.view.text,
+                        )?;
+                        self.chat.record_job(self.thread, job, self.durable)?;
+                        (self.events)(Event::Step(Box::new(step)))?;
+                        (self.events)(Event::Submitted(job.view.conversation_id.clone()))?;
+                        continue;
+                    }
                     permissions::Plan::Request => {
                         if let Some(id) = job.remembered(self.chat, self.model)? {
                             let step = job
@@ -772,6 +804,10 @@ pub(super) struct Run {
     workspace_read: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     interactive: Option<permissions::Access>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    clarification: Option<clarification::Pending>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    answers: Vec<String>,
     #[serde(default)]
     wechat_draft: bool,
     #[serde(default)]
@@ -899,6 +935,8 @@ impl Run {
             allow_case_reads: true,
             workspace_read: false,
             interactive: None,
+            clarification: None,
+            answers: vec![],
             wechat_draft: false,
             retried_message: false,
             review_sections: None,
@@ -1016,6 +1054,7 @@ impl Observation {
     fn notice(label: &str, detail: &str) -> Self {
         Self {
             step: Step {
+                history: Vec::new(),
                 work: None,
                 skill: None,
                 message: None,

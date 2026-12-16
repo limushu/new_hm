@@ -53,6 +53,29 @@ const loopback = createServer(async (req, res) => {
     const last = payload.messages.at(-1).content;
     let answer = prompts.length === 1 ? '收到青竹' : '青竹';
     answer = longReview.reply(last) ?? answer;
+    if (last.endsWith('验收查对话中的范围')) {
+      assert.ok(last.includes('case.history.search'));
+      answer = JSON.stringify({
+        tool: 'extension',
+        name: 'case.history.search',
+        input: { query: '已明确核对范围' },
+      });
+    }
+    if (last.includes('助手答复，待核实｜已明确核对范围')) {
+      answer = '找到了上轮答复，作为线索。';
+    }
+    if (last.endsWith('验收本地澄清')) {
+      assert.ok(last.includes('user.ask'));
+      answer = JSON.stringify({
+        tool: 'extension',
+        name: 'user.ask',
+        input: { prompt: '核对哪些证据？', options: ['付款', '发票', '签收'], multiple: true },
+      });
+    }
+    if (last.includes('用户补充（仅供本任务参考') && last.includes('验收本地澄清')) {
+      assert.ok(last.includes('付款') && last.includes('签收') && last.includes('仅限验收批次'));
+      answer = '已明确核对范围';
+    }
     if (last.endsWith('验收拟建本案待办')) {
       assert.ok(last.includes('case.task.draft'));
       answer = JSON.stringify({
@@ -995,9 +1018,11 @@ try {
   await guide.getByRole('button', { name: '内置工具' }).click();
   const registry = guide.locator('.capability-directory section');
   const expectedTools = [
+    'user.ask',
     'case.materials',
     'case.read',
     'case.find',
+    'case.history.search',
     'case.task.draft',
     'case.record.draft',
     'case.event.draft',
@@ -1117,6 +1142,38 @@ try {
   console.log(
     'PASS: registered actions proposed on the active case, edited and confirmed task, withheld reviewed content, rejected record.',
   );
+  const beforeClarify = prompts.length;
+  await activeChat.getByLabel('继续追问').fill('验收本地澄清');
+  await activeChat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  const form = activeChat.getByRole('region', { name: '核对哪些证据？' });
+  await form.getByRole('checkbox', { name: '签收' }).check();
+  await form.getByRole('checkbox', { name: '付款' }).check();
+  await form.getByLabel('补充回答').fill('仅限验收批次');
+  assert.equal(prompts.length, beforeClarify + 1);
+  await form.getByRole('button', { name: '继续办理' }).click();
+  await expect(activeChat.locator('.ca-answer').last()).toHaveText('已明确核对范围');
+  assert.equal(prompts.length, beforeClarify + 2);
+  console.log(
+    'PASS: a locally mediated clarification accepts multiple choices and a note, continuing the original case turn.',
+  );
+  const recallStart = prompts.length;
+  await activeChat.getByLabel('继续追问').fill('验收查对话中的范围');
+  await activeChat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await activeChat.getByRole('button', { name: '允许并预览' }).click();
+  const excerpts = activeChat.getByRole('region', { name: '选择要发送的摘录' });
+  await expect(excerpts).toContainText('助手答复，待核实｜已明确核对范围');
+  await excerpts.getByRole('checkbox').check();
+  assert.equal(prompts.length, recallStart + 1);
+  await excerpts.getByRole('button', { name: '发送 1 项摘录' }).click();
+  await expect(activeChat.locator('.ca-answer').last()).toHaveText('找到了上轮答复，作为线索。');
+  assert.equal(prompts.length, recallStart + 2);
+  await activeChat.locator('.ca-agent-steps summary').last().click();
+  await activeChat.getByRole('button', { name: /助手答复，待核实 · 查看原话/ }).click();
+  await expect(page.getByRole('dialog', { name: '本案要点' })).toContainText('验收本地澄清');
+  await page.keyboard.press('Escape');
+  console.log(
+    'PASS: recall found the earlier answer, required separate inspection and disclosure and reopened its original turn.',
+  );
   await page.getByRole('tab', { name: '脉络', exact: true }).click();
   await page
     .locator('.chronicle-entry-title')
@@ -1162,9 +1219,22 @@ try {
   assert.equal(runs[0].session, automation.session);
   assert.equal(prompts.length, previousCount);
   const decisions = await invoke('model_history_open', { id: thread.id });
-  assert.equal(decisions.at(-3).receipts.task, '已添加到本案待办');
-  assert.equal(decisions.at(-2).receipts.record, '已拒绝，未保存');
-  assert.equal(decisions.at(-1).receipts.event, '已添加到本案日程');
+  const byQuestion = (question) => {
+    const matches = decisions.filter((turn) => turn.question === question);
+    assert.equal(matches.length, 1, question);
+    return matches[0];
+  };
+  assert.equal(byQuestion('验收拟建本案待办').receipts.task, '已添加到本案待办');
+  assert.equal(byQuestion('验收新增本案工作记录').receipts.record, '已拒绝，未保存');
+  assert.equal(byQuestion('验收安排核对日程').receipts.event, '已添加到本案日程');
+  assert.ok(
+    byQuestion('验收本地澄清').steps.some((s) => s.detail.includes('付款、签收、仅限验收批次')),
+  );
+  const recall = byQuestion('验收查对话中的范围').steps.flatMap((s) => s.history ?? []);
+  assert.equal(recall.length, 1);
+  assert.equal(recall[0].quote, '已明确核对范围');
+  assert.equal(recall[0].session, thread.id);
+  assert.equal(decisions[recall[0].turn].question, '验收本地澄清');
   const restored = (await invoke('model_history_list')).find((s) => s.id === thread.id);
   assert.equal(
     (

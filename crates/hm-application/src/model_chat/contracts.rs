@@ -130,6 +130,9 @@ pub struct Input {
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Interaction {
+    /// Set only by a local suspended question. Never accepted from a driver.
+    #[serde(default)]
+    pub clarification: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission: Option<PermissionView>,
     pub id: String,
@@ -201,8 +204,19 @@ impl Interaction {
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Decision {
+    /// Free text and skip are available only on a matching clarification.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<UserAnswer>,
     pub id: String,
     pub selected: Vec<usize>,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserAnswer {
+    #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub skip: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum CheckpointAction {

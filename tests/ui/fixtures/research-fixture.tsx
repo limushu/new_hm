@@ -90,6 +90,7 @@ Object.assign(window, {
           : [];
       if (name === 'case_chat_notes') {
         const request = args.request as {
+          turn?: number;
           action: string;
           query?: string;
           text: string;
@@ -100,13 +101,15 @@ Object.assign(window, {
         if (request.action === 'share' && note) note.enabled = request.enabled;
         if (!note && !['source', 'search'].includes(request.action)) return [];
         return savedTurns
+          .map((t, turn) => ({ ...t, turn }))
+          .filter((t) => request.turn === undefined || t.turn === request.turn)
           .filter(
             (t) =>
               !request.query ||
               t.question.includes(request.query) ||
               t.answer.includes(request.query),
           )
-          .map((t, turn) => ({
+          .map(({ turn, ...t }) => ({
             ...t,
             session: 'fixture-main',
             turn,
@@ -349,7 +352,19 @@ Object.assign(window, {
         );
         const display = request.display as { question: string; refs: string[] };
         const work = Reflect.get(window, 'workProposal');
-        const steps = work ? [{ label: '拟建', detail: '请核对', source: null, work }] : undefined;
+        const recall = Reflect.get(window, 'historyExcerpts');
+        const steps = recall
+          ? [
+              {
+                label: '搜索本案历史问答',
+                detail: '已同意提供 · 1 段',
+                source: null,
+                history: recall,
+              },
+            ]
+          : work
+            ? [{ label: '拟建', detail: '请核对', source: null, work }]
+            : undefined;
         savedTurns.push({
           ...display,
           answer,
@@ -451,6 +466,10 @@ Object.assign(window, {
             ]
           : [];
       }
+      if (name === 'pick_skill_file' || name === 'export_skill_file') {
+        calls.push({ name, args });
+        return name === 'pick_skill_file' ? (Reflect.get(window, 'skillFile') ?? null) : true;
+      }
       if (name === 'assistant_skills') {
         const req = args.request as SkillRequest;
         calls.push({ name, args });
@@ -458,6 +477,7 @@ Object.assign(window, {
           skills = [
             {
               draft: req.draft,
+              source: req.source,
               id: 'skill-a',
               revision: 'revision-' + (skills.length + 1),
               digest: '0123456789abcde',

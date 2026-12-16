@@ -588,6 +588,8 @@
   color: var(--muted);
 }
 .case-assistant .ca-turn-choice {
+  margin-top: 8px;
+  width: min(100%, 650px);
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -601,7 +603,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 18px clamp(14px, 3%, 24px) 10px;
+  padding: 14px clamp(12px, 3%, 18px) 10px;
 }
 .ca-choice-heading {
   display: grid;
@@ -651,10 +653,29 @@
 }
 .case-assistant .ca-choice-heading h3 {
   margin: 0;
-  font-size: var(--text-heading);
+  font-size: var(--text-body);
   font-weight: 600;
   line-height: 1.45;
   outline: none;
+}
+.case-assistant .ca-choice-note {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  margin-top: 6px;
+  resize: vertical;
+  max-height: 130px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--button-radius);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+.ca-choice-note:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -2px;
 }
 .ca-choice-list {
   display: grid;

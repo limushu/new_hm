@@ -9,6 +9,7 @@ export default function ChatHistory({
   openSession,
   caseId,
   caseOnly = false,
+  searchContent,
   close,
   busy = false,
   currentId,
@@ -17,6 +18,7 @@ export default function ChatHistory({
   openSession: (row: SessionSummary) => void;
   caseId: string;
   caseOnly?: boolean;
+  searchContent?: (query: string) => void;
   close?: () => void;
   busy?: boolean;
   currentId?: string | null;
@@ -56,6 +58,16 @@ export default function ChatHistory({
             type="search"
             placeholder={close && !caseOnly ? '搜索标题或案名' : '搜索本案对话'}
             aria-label="搜索历史对话"
+            maxLength={searchContent ? 120 : undefined}
+            onKeyDown={(e) => {
+              if (
+                e.key === 'Enter' &&
+                !e.nativeEvent.isComposing &&
+                needle &&
+                (caseOnly || onlyCase)
+              )
+                searchContent?.(query.trim());
+            }}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -67,6 +79,15 @@ export default function ChatHistory({
         )}
       </div>
       <div className="ca-history-list">
+        {needle && searchContent && (caseOnly || onlyCase) && (
+          <button type="button" aria-label="搜本案原话" onClick={() => searchContent(query.trim())}>
+            <Search size={16} />
+            <span>
+              <strong>搜本案原话「{query.trim()}」</strong>
+              <small>在本机查找问题、答复和要点</small>
+            </span>
+          </button>
+        )}
         {matches.map((row) => (
           <button
             type="button"
@@ -102,7 +123,11 @@ export default function ChatHistory({
         {(error || loadError) && <p role="alert">{error || loadError}</p>}
         {!error && !loadError && !matches.length && (
           <p>
-            {loading ? '正在读取历史对话…' : query ? '没有匹配的对话。' : '本案还没有会话记录。'}
+            {loading
+              ? '正在读取历史对话…'
+              : query
+                ? '没有匹配的会话标题。'
+                : '本案还没有会话记录。'}
           </p>
         )}
       </div>

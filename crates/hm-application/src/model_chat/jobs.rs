@@ -183,7 +183,7 @@ impl ModelChat {
                     .view
                     .interaction
                     .as_ref()
-                    .filter(|form| form.permission.is_none())
+                    .filter(|form| form.permission.is_none() && !form.clarification)
                 {
                     if self
                         .driver(job.active_expert().map_or(&scope.provider, |r| &r.provider))?

@@ -350,6 +350,7 @@ async fn scheduled_choice_is_resumed_in_chat_and_projects_back_to_the_same_run()
     next.tool_owner = Some("a".into());
     next.collect_request_id = Some(claim.id.clone());
     next.decision = Some(Decision {
+        answer: None,
         id: "form".into(),
         selected: vec![1],
     });

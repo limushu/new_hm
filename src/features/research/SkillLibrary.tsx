@@ -5,6 +5,8 @@ import {
   BookOpen,
   ChevronRight,
   History,
+  FileInput,
+  FileOutput,
   Plus,
   Search,
   Sparkles,
@@ -17,6 +19,8 @@ import {
   type SkillDraft,
   type SkillEntry,
   type SkillRequest,
+  type SkillPreview,
+  type SkillSource,
 } from '../../services/modelChat';
 import { generalChatId } from './caseAssistant';
 import './skill-library.css';
@@ -34,6 +38,8 @@ function base({ id, revision }: SkillEntry) {
 }
 type Edit = {
   original?: SkillEntry;
+  preview?: SkillPreview;
+  source?: SkillSource;
   draft: SkillDraft;
   enabled: boolean;
   personal: boolean;
@@ -60,6 +66,7 @@ export default function SkillLibrary({
     return {
       draft,
       original,
+      source: original?.source,
       personal: original?.personal ?? independent,
       enabled: original?.enabled ?? true,
       dependencies: draft.dependencies.join(', '),
@@ -70,6 +77,8 @@ export default function SkillLibrary({
   const [query, setQuery] = useState('');
   const [versions, setVersions] = useState<SkillEntry[]>();
   const [confirmed, setConfirmed] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [notice, setNotice] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -92,6 +101,8 @@ export default function SkillLibrary({
   function show(next?: Edit) {
     setConfirmed(false);
     setDeleting(false);
+    setExporting(false);
+    setNotice('');
     setVersions(undefined);
     setError('');
     setEdit(next);
@@ -118,33 +129,86 @@ export default function SkillLibrary({
       setBusy(false);
     }
   }
-  function save() {
-    if (!edit) return;
+  async function pickFile() {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const preview = await modelChat.pickSkillFile(caseId);
+      if (preview)
+        show({ ...form(preview.draft), preview, source: preview.source, enabled: false });
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function exportFile(original: SkillEntry) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const saved = await modelChat.exportSkillFile(caseId, base(original));
+      if (saved) {
+        setExporting(false);
+        setNotice('已导出第 ' + original.version + ' 版技能说明');
+      }
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const editing = !!edit && !exporting && !deleting && !versions;
+  const review = !!(edit?.personal || edit?.preview);
+  const blocked =
+    busy ||
+    !editing ||
+    !edit?.draft.name.trim() ||
+    !edit.draft.description.trim() ||
+    !edit.draft.instructions.trim() ||
+    (review && !confirmed);
+  async function save(): Promise<false> {
+    if (!edit || blocked) return false;
     const draft = {
       ...edit.draft,
       name: edit.draft.name.trim(),
       description: edit.draft.description.trim(),
       dependencies: [...new Set(edit.dependencies.split(/[,，\s]+/).filter(Boolean))],
     };
-    void apply({
+    await apply({
       action: 'save',
       base: edit.original && base(edit.original),
       personal: edit.personal,
       enabled: edit.enabled,
+      source: edit.source,
       draft,
     });
+    return false;
   }
-  const title = deleting
-    ? '删除技能'
-    : versions
-      ? '版本记录'
-      : edit
-        ? edit.original
-          ? '编辑技能'
-          : initial
-            ? '审阅技能草案'
-            : '新建技能'
-        : '技能库';
+  const sameName =
+    edit?.preview &&
+    !edit.original &&
+    entries?.filter((item) => item.draft.name === edit.draft.name.trim());
+  const dependencies = new Set(edit?.dependencies.split(/[,，\s]+/).filter(Boolean));
+  const previous = edit?.original?.draft.dependencies ?? [];
+  const added = Array.from(dependencies).filter((id) => !previous.includes(id));
+  const removed = previous.filter((id) => !dependencies.has(id));
+  const title = exporting
+    ? '导出技能说明'
+    : deleting
+      ? '删除技能'
+      : versions
+        ? '版本记录'
+        : edit?.preview
+          ? '审阅导入的技能'
+          : edit
+            ? edit.original
+              ? '编辑技能'
+              : initial
+                ? '审阅技能草案'
+                : '新建技能'
+            : '技能库';
   const visible = entries?.filter((row) =>
     (row.draft.name + ' ' + row.draft.description)
       .toLowerCase()
@@ -152,7 +216,8 @@ export default function SkillLibrary({
   );
   function back() {
     if (busy) return;
-    if (deleting) setDeleting(false);
+    if (exporting) setExporting(false);
+    else if (deleting) setDeleting(false);
     else if (versions) setVersions(undefined);
     else if (edit) show();
     else close();
@@ -185,7 +250,11 @@ export default function SkillLibrary({
   return (
     <Dialog
       title={title}
-      showFooter={false}
+      key={title}
+      showFooter={editing}
+      onSubmit={editing ? save : undefined}
+      submitLabel={edit?.original ? '保存新版本' : '保存技能'}
+      submitDisabled={blocked}
       className="ca-skill-dialog"
       onClose={() => {
         if (!busy) close();
@@ -208,7 +277,31 @@ export default function SkillLibrary({
             </Button>
           </div>
         )}
-        {deleting && edit?.original ? (
+        {notice && <small role="status">{notice}</small>}
+        {exporting && edit?.original ? (
+          <>
+            <p>
+              导出已保存的「{edit.original.draft.name}」第 {edit.original.version}{' '}
+              版。未保存的改动不会导出。
+            </p>
+            <small>
+              文件包含名称、适用场景、操作步骤、参数、交付标准和依赖。请检查其中的个案信息与许可。不会附带对话记录、授权或案卷文件。
+            </small>
+            <div className="skill-tools">
+              <Button variant="ghost" onClick={back} disabled={busy}>
+                取消
+              </Button>
+              <Button
+                variant="primary"
+                icon={FileOutput}
+                disabled={busy}
+                onClick={() => void exportFile(edit.original!)}
+              >
+                另存为 SKILL.md
+              </Button>
+            </div>
+          </>
+        ) : deleting && edit?.original ? (
           <>
             <p>要删除「{edit.draft.name}」及其所有版本吗？已完成的对话和办理记录会保留。</p>
             <div className="skill-tools">
@@ -235,14 +328,17 @@ export default function SkillLibrary({
                 type="button"
                 className="skill-row"
                 key={v.version}
-                onClick={() => show(form(v.draft, edit.original))}
+                onClick={() => show({ ...form(v.draft, edit.original), source: v.source })}
               >
                 <span>
                   <strong>
                     {v.draft.name} · 第 {v.version} 版
                   </strong>
                   <small>{v.draft.description}</small>
-                  <small>{v.digest.slice(0, 12)}</small>
+                  <small>
+                    {v.digest.slice(0, 12)}
+                    {v.source && ' · 导入源 ' + v.source.digest.slice(0, 12)}
+                  </small>
                 </span>
                 <ChevronRight size={16} />
               </button>
@@ -250,13 +346,34 @@ export default function SkillLibrary({
           </>
         ) : edit ? (
           <>
-            <div className="skill-tools">
+            <div className="skill-tools skill-nav">
               <Button variant="ghost" icon={ArrowLeft} onClick={back} disabled={busy}>
                 技能库
               </Button>
-              {edit.original && (
+              {edit.original && !edit.preview && (
                 <>
-                  <Button variant="ghost" disabled={busy} onClick={() => show(form(edit.draft))}>
+                  <Button
+                    variant="ghost"
+                    icon={FileOutput}
+                    disabled={busy}
+                    onClick={() => {
+                      setExporting(true);
+                      setNotice('');
+                    }}
+                  >
+                    导出
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() =>
+                      show({
+                        ...form(edit.draft),
+                        dependencies: edit.dependencies,
+                        source: edit.source,
+                      })
+                    }
+                  >
                     另存为
                   </Button>
                   <Button
@@ -270,6 +387,56 @@ export default function SkillLibrary({
                 </>
               )}
             </div>
+            {edit.source && (
+              <div className="skill-origin">
+                <strong>SKILL.md{edit.preview ? ' · ' + edit.preview.originalName : ''}</strong>
+                <small title={edit.source.digest}>
+                  源文件 SHA-256 · {edit.source.digest.slice(0, 16)}…
+                </small>
+                {edit.source.license && <small>许可声明　{edit.source.license}</small>}
+                {edit.source.compatibility && <small>环境要求　{edit.source.compatibility}</small>}
+                {edit.preview && (
+                  <p>仅导入文字说明。未验证作者，不会安装脚本、读取配套文件或授予工具权限。</p>
+                )}
+                {edit.preview?.declaredTools && (
+                  <small>已忽略文件中的预授权声明　{edit.preview.declaredTools}</small>
+                )}
+              </div>
+            )}
+            {sameName && sameName.length > 0 && (
+              <div className="skill-origin">
+                <p>已有同名技能。直接保存会另建一项，也可以选一个版本更新。</p>
+                {sameName.map((item) => (
+                  <Button
+                    key={item.id}
+                    disabled={busy}
+                    variant="ghost"
+                    onClick={() => show({ ...edit, personal: item.personal, original: item })}
+                  >
+                    更新{item.personal ? '个人' : '本案'} · 第 {item.version} 版 ·{' '}
+                    {item.digest.slice(0, 8)}
+                  </Button>
+                ))}
+              </div>
+            )}
+            {edit.preview && edit.original && (
+              <div className="skill-origin">
+                <strong>
+                  将更新「{edit.original.draft.name}」第 {edit.original.version} 版
+                </strong>
+                <details>
+                  <summary>对照原步骤</summary>
+                  <p>{edit.original.draft.instructions}</p>
+                </details>
+                <Button
+                  disabled={busy}
+                  variant="ghost"
+                  onClick={() => show({ ...edit, original: undefined, personal: independent })}
+                >
+                  改为新建
+                </Button>
+              </div>
+            )}
             {field('name', '名称', '例如，核对两份材料', 48)}
             {field('description', '适用场景', '什么情况下应当使用这个技能？', 160)}
             {field('inputs', '所需信息', '每次使用时重新询问的参数', 512)}
@@ -292,6 +459,13 @@ export default function SkillLibrary({
                 }}
               />
             </label>
+            {edit.original && (added.length > 0 || removed.length > 0) && (
+              <div className="skill-origin">
+                {added.length > 0 && <p>新增依赖　{added.join('、')}</p>}
+                {removed.length > 0 && <p>移除依赖　{removed.join('、')}</p>}
+                <small>保存新版本不会改变授权。</small>
+              </div>
+            )}
             <div className="skill-flags">
               {!independent && (
                 <label>
@@ -311,7 +485,10 @@ export default function SkillLibrary({
                 <input
                   type="checkbox"
                   checked={edit.enabled}
-                  onChange={(e) => setEdit({ ...edit, enabled: e.target.checked })}
+                  onChange={(e) => {
+                    setConfirmed(false);
+                    setEdit({ ...edit, enabled: e.target.checked });
+                  }}
                 />
                 启用技能
               </label>
@@ -319,39 +496,25 @@ export default function SkillLibrary({
                 保存在此设备的{edit.personal ? '个人技能库' : '当前案件'}
                 。启用后，会向所选模型提供名称和用途。读取步骤需要你选用或批准。技能不授予工具权限。
               </small>
-              {edit.personal && (
+              {review && (
                 <label>
                   <input
                     type="checkbox"
                     checked={confirmed}
                     onChange={(e) => setConfirmed(e.target.checked)}
                   />
-                  已检查并移除个案信息、路径和凭据
+                  {edit.preview && '已核对来源和步骤。'}
+                  {edit.personal ? '已检查并移除个案信息、路径和凭据' : '确认在本案保存此方法'}
                 </label>
               )}
             </div>
             <div className="skill-tools">
-              {edit.original && (
+              {edit.original && !edit.preview && (
                 <Button variant="ghost" disabled={busy} onClick={() => setDeleting(true)}>
                   删除技能
                 </Button>
               )}
-              <Button variant="ghost" disabled={busy} onClick={back}>
-                取消
-              </Button>
-              <Button
-                variant="primary"
-                disabled={
-                  busy ||
-                  !edit.draft.name.trim() ||
-                  !edit.draft.description.trim() ||
-                  !edit.draft.instructions.trim() ||
-                  (edit.personal && !confirmed)
-                }
-                onClick={save}
-              >
-                {edit.original ? '保存新版本' : '保存技能'}
-              </Button>
+              {review && !confirmed && <small>请先勾选上方的核对项。</small>}
             </div>
           </>
         ) : (
@@ -366,10 +529,13 @@ export default function SkillLibrary({
                   onChange={(e) => setQuery(e.target.value)}
                 />
               </div>
-              <Button icon={Plus} onClick={() => show(form())}>
+              <Button icon={FileInput} disabled={busy} onClick={() => void pickFile()}>
+                导入
+              </Button>
+              <Button disabled={busy} icon={Plus} onClick={() => show(form())}>
                 新建
               </Button>
-              <Button icon={Sparkles} variant="primary" onClick={ask}>
+              <Button disabled={busy} icon={Sparkles} variant="primary" onClick={ask}>
                 让助手起草
               </Button>
             </div>

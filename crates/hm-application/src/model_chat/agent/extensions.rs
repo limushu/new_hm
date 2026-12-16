@@ -16,6 +16,8 @@ pub(in crate::model_chat) struct Context<'a> {
     pub owner: &'a str,
     pub case: &'a str,
     pub available: &'a [&'a str],
+    /// Bounded local routing signal for offers. Never copied into a model catalog.
+    pub query: &'a str,
 }
 
 /// Public instructions and the private version map are pinned separately.
@@ -83,6 +85,8 @@ impl Discovery {
 #[derive(Clone, Serialize, Deserialize)]
 pub(in crate::model_chat) struct Candidate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history: Option<super::super::history_search::Excerpt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence: Option<super::Source>,
     pub text: String,
     pub locator: Value,
@@ -99,13 +103,25 @@ pub(in crate::model_chat) enum Proposal {
     Inspect { target: String, purpose: String },
     Read { target: String },
     Draft(Box<Step>),
+    Ask(super::clarification::QuestionSpec),
+}
+/// Bound by the job, never by the model. Only available after inspection approval.
+pub(in crate::model_chat) struct InspectionScope {
+    pub history: HistoryStore,
+    pub owner: String,
+    pub case: String,
 }
 pub(in crate::model_chat) trait Capability: Send + Sync {
     fn policy(&self) -> Policy;
     fn title(&self) -> &'static str;
     fn offer(&self, ctx: &Context<'_>) -> DriverResult<Option<Offer>>;
     fn propose(&self, input: &Value, offer: &Offer) -> DriverResult<Proposal>;
-    fn inspect(&self, _input: &Value, _offer: &Offer) -> DriverResult<Inspection> {
+    fn inspect(
+        &self,
+        _scope: &InspectionScope,
+        _input: &Value,
+        _offer: &Offer,
+    ) -> DriverResult<Inspection> {
         Err(err("permission_denied"))
     }
     fn read(
@@ -131,12 +147,15 @@ impl Registry {
         history: &HistoryStore,
         owner: &str,
         case: &str,
+        question: &str,
     ) -> DriverResult<Discovery> {
+        let query: String = question.trim().chars().take(256).collect();
         let ctx = Context {
             history,
             owner,
             case,
             available: &[],
+            query: &query,
         };
         let mut result = Discovery::default();
         for (name, capability) in &self.0 {
@@ -181,6 +200,7 @@ impl Registry {
         if !matches!(
             (policy.effect, &plan),
             (Effect::Propose, Proposal::Draft(_))
+                | (Effect::Ask, Proposal::Ask(_))
                 | (
                     Effect::Read,
                     Proposal::Read { .. } | Proposal::Inspect { .. }
@@ -192,6 +212,7 @@ impl Registry {
     }
     pub(super) async fn inspect(
         &self,
+        scope: InspectionScope,
         discovery: &Discovery,
         name: &str,
         input: &Value,
@@ -207,7 +228,7 @@ impl Registry {
             .ok_or_else(|| err("model_choice_changed"))?;
         let offer = offer.clone();
         let input = input.clone();
-        let result = tokio::task::spawn_blocking(move || cap.inspect(&input, &offer))
+        let result = tokio::task::spawn_blocking(move || cap.inspect(&scope, &input, &offer))
             .await
             .map_err(|_| err("research_interrupted"))??;
         if result.rows.len() > 40

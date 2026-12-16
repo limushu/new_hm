@@ -110,6 +110,7 @@ impl Run {
         self.request = uuid::Uuid::new_v4().to_string();
         self.past.clear();
         let step = Step {
+            history: Vec::new(),
             work: None,
             skill: None,
             message: None,

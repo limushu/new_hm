@@ -3,6 +3,7 @@ import { FileText, ArrowUpRight, ChevronDown } from 'lucide-react';
 import {
   modelChat,
   type AgentStep,
+  type RecallExcerpt,
   type Passage,
   type PassageAddress,
 } from '../../services/modelChat';
@@ -79,7 +80,9 @@ export default function AgentSteps({
   steps,
   address,
   openMaterial,
+  openHistory,
 }: {
+  openHistory?: (hit: RecallExcerpt) => void;
   steps?: AgentStep[];
   address?: Omit<PassageAddress, 'step'>;
   openMaterial?: (id: string) => void;
@@ -110,6 +113,21 @@ export default function AgentSteps({
                 {step.source?.quote && <blockquote>{step.source.quote}</blockquote>}
               </>
             )}
+            {step.history?.map((hit) => (
+              <blockquote key={hit.reference}>
+                {openHistory ? (
+                  <button type="button" onClick={() => openHistory(hit)}>
+                    {hit.reference} · {hit.role === 'user' ? '用户陈述' : '助手答复，待核实'} ·
+                    查看原话 <ArrowUpRight size={14} />
+                  </button>
+                ) : (
+                  <span>
+                    {hit.reference} · {hit.role === 'user' ? '用户陈述' : '助手答复，待核实'}
+                  </span>
+                )}
+                <div>{hit.quote}</div>
+              </blockquote>
+            ))}
           </li>
         ))}
       </ol>

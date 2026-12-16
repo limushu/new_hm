@@ -90,6 +90,10 @@ impl Request {
                 preview.rows.len()
             ),
         );
+        result.step.history = selected
+            .iter()
+            .filter_map(|row| row.history.clone())
+            .collect();
         if let [selected] = selected.as_slice() {
             if let Some(source) = &selected.evidence {
                 result.step.source = Some(source.clone());
@@ -137,6 +141,8 @@ pub(super) enum Plan {
     Existing,
     Request,
     Draft(Box<Step>),
+    Ask,
+    RepeatedQuestion,
 }
 
 impl Run {
@@ -196,9 +202,6 @@ impl Run {
         if mode == HistoryMode::ProviderSession && cursor.is_none_or(str::is_empty) {
             return Err(err("research_protocol_invalid"));
         }
-        if self.calls.contains(tool) {
-            return Ok(Plan::Existing);
-        }
         let (policy, title, target, purpose) = if let Tool::Extension { name, input } = tool {
             if access.denied.contains(name) {
                 return Ok(Plan::Existing);
@@ -208,11 +211,24 @@ impl Run {
                 return Ok(Plan::Existing);
             };
             match proposal {
+                Proposal::Ask(question) if question.answered(&self.calls, name) => {
+                    return Ok(Plan::RepeatedQuestion);
+                }
+                _ if self.calls.contains(tool) => return Ok(Plan::Existing),
+                Proposal::Ask(question) => {
+                    self.clarification =
+                        Some(super::clarification::Pending::new(tool.clone(), question));
+                    self.cursor = cursor.map(str::to_owned);
+                    return Ok(Plan::Ask);
+                }
                 Proposal::Draft(step) => return Ok(Plan::Draft(step)),
                 Proposal::Read { target } => (policy, title, target, None),
                 Proposal::Inspect { target, purpose } => (policy, title, target, Some(purpose)),
             }
         } else {
+            if self.calls.contains(tool) {
+                return Ok(Plan::Existing);
+            }
             let Some(def) = registry::requestable(grants, has_case, tool) else {
                 return Ok(Plan::Existing);
             };
@@ -363,6 +379,7 @@ impl Job {
             documents: vec![],
             suggestions: vec![],
             interaction: Some(Interaction {
+                clarification: false,
                 permission: Some(req.view.clone()),
                 id: req.id.clone(),
                 prompt: req.view.operation.clone(),
@@ -452,7 +469,7 @@ impl Job {
                 Proposal::Inspect { target, purpose } => {
                     req.view.purpose.as_ref() == Some(&purpose) && target == req.view.target
                 }
-                Proposal::Draft(_) => false,
+                Proposal::Draft(_) | Proposal::Ask(_) => false,
             };
             if title != req.view.operation || !matches {
                 return Err(err("agent_lease_changed"));
@@ -517,7 +534,16 @@ impl Job {
                 } else if req.view.purpose.is_some() {
                     match chat
                         .extensions
-                        .inspect(&access.discovery, name, input)
+                        .inspect(
+                            super::extensions::InspectionScope {
+                                history: chat.history()?.clone(),
+                                owner: owner.to_owned(),
+                                case: self.scope.case_id.clone(),
+                            },
+                            &access.discovery,
+                            name,
+                            input,
+                        )
                         .await
                     {
                         Ok(preview) if !preview.rows.is_empty() => {
@@ -536,6 +562,7 @@ impl Job {
                     }
                 } else {
                     let ctx = Context {
+                        query: "",
                         history: chat.history()?,
                         owner: self.tool_owner.as_deref().ok_or_else(invalid)?,
                         case: &self.scope.case_id,

@@ -61,6 +61,7 @@ async fn pinned_material_is_read_only_after_approval_and_stays_bound_across_rest
                 std::fs::write(&path, "末尾验收换过的内容").unwrap();
             }
             resume.decision = Some(Decision {
+                answer: None,
                 id: card.id,
                 selected: vec![usize::from(choice == 1)],
             });

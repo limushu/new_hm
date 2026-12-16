@@ -19,8 +19,9 @@ pub(super) fn save(base: Option<Base>, personal: bool, draft: Draft) -> Action {
     Action::Save {
         base,
         personal,
-        draft,
+        draft: Box::new(draft),
         enabled: true,
+        source: None,
     }
 }
 #[test]
@@ -153,6 +154,7 @@ async fn user_saves_a_model_draft_then_another_session_requests_only_the_current
         collect.conversation_id = pending.conversation_id;
         collect.collect_request_id = Some(original);
         collect.decision = Some(Decision {
+            answer: None,
             id: card.id,
             selected: vec![0],
         });
@@ -246,6 +248,7 @@ impl Capability for TestSource {
         self.0.fetch_add(1, Ordering::SeqCst);
         Ok(agent::Observation {
             step: agent::Step {
+                history: Vec::new(),
                 work: None,
                 label: "测试读取".into(),
                 detail: "一项".into(),
@@ -284,6 +287,7 @@ async fn installed_source_uses_the_same_permission_path_without_case_reader() {
         reply.collect_request_id = Some(request);
         reply.conversation_id = pending.conversation_id;
         reply.decision = Some(Decision {
+            answer: None,
             id: form.id,
             selected: vec![index],
         });
@@ -301,5 +305,75 @@ async fn installed_source_uses_the_same_permission_path_without_case_reader() {
                 .contains("资料库标记831"),
             index == 0
         );
+    }
+}
+
+#[tokio::test]
+async fn old_matching_methods_survive_directory_budget_without_exposing_other_matters_or_bodies() {
+    for mode in [HistoryMode::Messages, HistoryMode::ProviderSession] {
+        let dir = tempfile::tempdir().unwrap();
+        let model = Arc::new(Fake::new("policy-test", mode));
+        let app = ModelChat::new([model.clone() as Arc<dyn ModelDriver>])
+            .with_history(dir.path().join("history.db"));
+        let db = app.history().unwrap();
+        let insert = |owner: &str, case: &str, personal, name: &str, purpose: &str| {
+            let mut draft = method("只在确认后提供我的具体流程778");
+            draft.name = name.into();
+            draft.description = purpose.into();
+            db.skills(owner, case, save(None, personal, draft)).unwrap();
+        };
+        insert("actor", CASE, false, "逐项核对", "比较差异");
+        insert("actor", CASE, true, "逐项核对", "比较差异");
+        insert(
+            "actor",
+            &Uuid::new_v4().to_string(),
+            false,
+            "案外隐私",
+            "比较差异",
+        );
+        insert("bob", CASE, true, "他人隐私", "比较差异");
+        for i in 0..24 {
+            insert(
+                "actor",
+                CASE,
+                true,
+                &format!("合同检查{i}"),
+                &"不相关".repeat(45),
+            );
+        }
+        let recent = app
+            .extensions
+            .discover(db, "actor", CASE, "")
+            .unwrap()
+            .guidance();
+        assert!(!recent.contains("逐项核对"));
+        let directory = app
+            .extensions
+            .discover(db, "actor", CASE, "请用逐项核对，合同检查只做初筛")
+            .unwrap()
+            .guidance();
+        assert!(directory.contains(r#"[1,"逐项核对","比较差异",1,"本案"]"#));
+        assert!(directory.contains(r#"[2,"逐项核对","比较差异",1,"个人"]"#));
+        let shared = app
+            .extensions
+            .discover(db, "actor", &Uuid::nil().to_string(), "比较差异")
+            .unwrap()
+            .guidance();
+        assert!(shared.contains(r#"[1,"逐项核对","比较差异",1,"个人"]"#));
+        assert!(!shared.contains(r#""逐项核对","比较差异",1,"本案""#));
+        let mut cases = hm_core::Store::open(&dir.path().join("work.db")).unwrap();
+        cases.seed_example(CASE).unwrap();
+        let reader = crate::workspace::WorkspaceCell::new(cases, || {});
+        let pending = app
+            .send_with_reader(ask(&app, CASE, "比较差异"), &sink, Some(&reader))
+            .await
+            .unwrap();
+        let card = pending.interaction.unwrap().permission.unwrap();
+        assert!(card.target.contains("逐项核对") && card.target.contains("本案"));
+        let sent = &model.questions.lock().unwrap()[0];
+        assert!(sent.contains("逐项核对"));
+        for hidden in ["他人隐私", "案外隐私", "具体流程778"] {
+            assert!(!sent.contains(hidden));
+        }
     }
 }
