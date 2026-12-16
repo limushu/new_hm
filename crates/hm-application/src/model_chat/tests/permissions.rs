@@ -33,14 +33,9 @@ impl agent::CaseReader for Reader {
             text: "核对用机密标记392".into(),
             materials: vec![],
             step: agent::Step {
-                history: Vec::new(),
-                work: None,
-                skill: None,
                 label: "已查阅".into(),
                 detail: "成功".into(),
-                source: None,
-                edit: None,
-                message: None,
+                ..Default::default()
             },
         })
     }
@@ -341,6 +336,7 @@ async fn a_large_request_keeps_tool_discovery_and_budget_matches_the_actual_call
         let preview = |text_bytes| {
             app.context_budget(
                 context::ContextDraft {
+                    plan_only: false,
                     local_files: vec![],
                     skill: None,
                     note_query: String::new(),

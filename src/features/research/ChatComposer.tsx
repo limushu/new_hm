@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   ArrowUp,
+  ListChecks,
   AtSign,
   BookOpenText,
   Check,
@@ -20,7 +21,7 @@ import { errorMessage } from '../../services/errors';
 import { runCaseTool, type CaseTool, type ContextBudget } from '../../services/modelChat';
 import ContextMeter from './ContextMeter';
 
-import type { AssistantNavigation, ContextPart } from './caseAssistant';
+import { planning, planGoal, type AssistantNavigation, type ContextPart } from './caseAssistant';
 
 type Props = {
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
@@ -83,6 +84,7 @@ export default function ChatComposer(p: Props) {
     p.onVoiceActivity(voiceActive);
     return () => p.onVoiceActivity(false);
   }, [voiceActive, p.onVoiceActivity]);
+  const planOnly = planning(p.question);
   const general = !p.caseTitle && !!p.onEnterCase;
   const initialMenu =
     p.browseMaterials && p.caseTitle ? { kind: 'all' as const, filter: '' } : null;
@@ -195,7 +197,7 @@ export default function ChatComposer(p: Props) {
     setIssue('');
     setPreview('');
     setActive(0);
-    setMenu(p.caseTitle || general ? matchMention(text, caret) : null);
+    setMenu(!planning(text) && (p.caseTitle || general) ? matchMention(text, caret) : null);
   }
   function remove(key: string) {
     if (p.editId && key === 'file:' + p.editId) p.onEdit(undefined);
@@ -283,6 +285,20 @@ export default function ChatComposer(p: Props) {
             <div className="ca-picker-title">
               <AtSign size={14} /> {general ? '进入案件并引用材料' : '本案文件'}
             </div>
+          )}
+          {menu.kind === 'all' && !menu.filter && (
+            <button
+              type="button"
+              className="ca-local-pick"
+              onClick={() => {
+                close();
+                p.setQuestion('/plan ' + p.question.trimStart());
+                requestAnimationFrame(() => area.current?.focus());
+              }}
+            >
+              <ListChecks size={15} />
+              仅拟计划
+            </button>
           )}
           {menu.kind === 'all' && p.pick && (
             <button
@@ -446,6 +462,27 @@ export default function ChatComposer(p: Props) {
           ))}
         </div>
       )}
+      {planOnly && (
+        <div className="ca-planning-mode" role="status">
+          <ListChecks size={15} />
+          <span>
+            {p.refs.length || p.researchProvider
+              ? '请先移除引用并关闭专项研究'
+              : '仅按对话拟计划，本轮不办理'}
+          </span>
+          <button
+            type="button"
+            disabled={p.pending || p.locked}
+            onClick={() => {
+              p.setQuestion(planGoal(p.question));
+              area.current?.focus();
+            }}
+            aria-label="退出仅拟计划"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
       <textarea
         ref={area}
         aria-label={p.followup ? '继续追问' : '普通对话问题'}
@@ -465,7 +502,7 @@ export default function ChatComposer(p: Props) {
         onChange={(e) => update(e.target.value, e.target.selectionStart)}
         onClick={(e) =>
           setMenu(
-            p.caseTitle || general
+            !planOnly && (p.caseTitle || general)
               ? matchMention(p.question, e.currentTarget.selectionStart)
               : null,
           )
@@ -491,7 +528,7 @@ export default function ChatComposer(p: Props) {
       />
       <div className="ca-composer-bar">
         <div className="ca-source-tools">
-          {(p.caseTitle || general) && (
+          {!planOnly && (p.caseTitle || general) && (
             <button
               type="button"
               className="ca-context-trigger"
@@ -509,7 +546,7 @@ export default function ChatComposer(p: Props) {
               <Plus size={19} />
             </button>
           )}
-          {p.onMode && (
+          {!planOnly && p.onMode && (
             <button
               type="button"
               className="ca-mode"
@@ -526,7 +563,7 @@ export default function ChatComposer(p: Props) {
               </span>
             </button>
           )}
-          {p.caseTitle && p.experts.length > 0 && (
+          {(!planOnly || !!p.researchProvider) && p.caseTitle && p.experts.length > 0 && (
             <div className="ca-research-tools">
               {p.experts.map((expert) => (
                 <label

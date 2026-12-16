@@ -8,6 +8,7 @@ pub(super) mod capabilities;
 pub(super) mod clarification;
 pub(super) mod extensions;
 mod permissions;
+pub mod progress;
 mod registry;
 pub use registry::{catalog_for, tool_catalog, ToolInfo};
 pub(super) use registry::{PROMPT_PREFIX, REFERENCE_GUIDE, REGISTER_GUIDE, WECHAT_GUIDE};
@@ -81,8 +82,10 @@ pub struct Source {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub version: String,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Default, Debug, Serialize, Deserialize)]
 pub struct Step {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<progress::WorkPlan>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub history: Vec<super::history_search::Excerpt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -286,10 +289,13 @@ impl TurnRunner<'_> {
                 if let Some(run) = agent.filter(|r| r.request != job.view.request_id) {
                     // Rebuild only from this turn's pinned offer. Refused or
                     // newly installed tools must not leak into the next step.
-                    instructions = Some(super::context::Instructions::new(
-                        run.continuation(&job.scope),
-                        String::new(),
-                    ));
+                    instructions = Some(
+                        super::context::Instructions::new(
+                            run.continuation(&job.scope),
+                            String::new(),
+                        )
+                        .with_status(run.current_plan()),
+                    );
                     job.continuation_guidance = true;
                 }
                 if let Some(plan) = instructions.take() {
@@ -388,6 +394,7 @@ impl TurnRunner<'_> {
             let stream = |event| gated.emit(event, self.events);
             let sink: &super::Sink = match agent {
                 None => self.events,
+                Some(run) if run.plan_only => &quiet,
                 Some(run) if run.interactive.is_some() && !run.wechat_draft => &stream,
                 _ => &quiet,
             };
@@ -445,6 +452,20 @@ impl TurnRunner<'_> {
                 return Ok(out);
             }
             if out.state == Finish::Waiting {
+                return Ok(out);
+            }
+            if run.plan_only {
+                let valid = run.finish_preview(&mut out, &self.chat.extensions);
+                if let Some(context) = job.contexts.last_mut() {
+                    context.action = Some(
+                        if valid {
+                            "plan.update@1:proposed"
+                        } else {
+                            "plan.update@1:rejected"
+                        }
+                        .into(),
+                    );
+                }
                 return Ok(out);
             }
             if let Some(step) = run.transition_delegation(&out, &job.input)? {
@@ -530,10 +551,6 @@ impl TurnRunner<'_> {
                                 .push_str(" 已审阅全部分段，本次列出前 32 项建议。");
                         }
                         run.steps.push(Step {
-                            history: Vec::new(),
-                            work: None,
-                            skill: None,
-                            message: None,
                             label: label.into(),
                             detail: target.name.clone(),
                             source: Some(Source {
@@ -551,6 +568,7 @@ impl TurnRunner<'_> {
                                 mixed: preview.mixed,
                                 operation,
                             }),
+                            ..Default::default()
                         });
                     }
                     Err(error) => {
@@ -629,14 +647,9 @@ impl TurnRunner<'_> {
                     return Ok(out);
                 };
                 let step = Step {
-                    history: Vec::new(),
-                    work: None,
-                    skill: None,
-                    message: None,
-                    edit: None,
-                    source: None,
                     label: "完成研究，准备原件审阅".into(),
                     detail: target.name.clone(),
+                    ..Default::default()
                 };
                 let submitted = run.input.question.clone();
                 if mode == HistoryMode::Messages && run.review_sections.is_none() {
@@ -692,6 +705,30 @@ impl TurnRunner<'_> {
                     self.model,
                 )? {
                     permissions::Plan::Ask => return job.clarification_prompt(),
+                    permissions::Plan::Progress(plan) => {
+                        let observation = run.progress(plan);
+                        let updated = observation.step.plan.is_some();
+                        let call = serde_json::to_string(tool)
+                            .map_err(|_| err("research_protocol_invalid"))?;
+                        let step =
+                            run.accept_observation(call, observation, out.cursor, &job.view.text)?;
+                        if let Some(context) = job.contexts.last_mut() {
+                            context.action = Some(
+                                if updated {
+                                    "plan.update@1:updated"
+                                } else {
+                                    "plan.update@1:unchanged"
+                                }
+                                .into(),
+                            );
+                        }
+                        job.checkpoint.clear();
+                        job.view.interaction = None;
+                        self.chat.record_job(self.thread, job, self.durable)?;
+                        (self.events)(Event::Step(Box::new(step)))?;
+                        (self.events)(Event::Submitted(job.view.conversation_id.clone()))?;
+                        continue;
+                    }
                     permissions::Plan::RepeatedQuestion => {
                         let step = run.accept_observation(
                             serde_json::to_string(tool).map_err(|_| err("research_protocol_invalid"))?,
@@ -800,6 +837,8 @@ pub struct Observation {
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Run {
+    #[serde(default)]
+    pub plan_only: bool,
     #[serde(default)]
     workspace_read: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -932,6 +971,7 @@ impl Run {
             PROMPT_PREFIX.as_str()
         };
         Self {
+            plan_only: false,
             allow_case_reads: true,
             workspace_read: false,
             interactive: None,
@@ -972,7 +1012,9 @@ impl Run {
         }));
     }
     pub fn at_limit(&self) -> bool {
-        self.steps.len() >= MAX_STEPS
+        // Progress snapshots do not consume a read, clarification or draft step.
+        // Duplicate plans count against the ordinary limit to prevent loops.
+        self.steps.len() >= MAX_STEPS + self.plan_count().min(progress::MAX_UPDATES)
     }
     pub fn advance(
         &mut self,
@@ -1054,14 +1096,9 @@ impl Observation {
     fn notice(label: &str, detail: &str) -> Self {
         Self {
             step: Step {
-                history: Vec::new(),
-                work: None,
-                skill: None,
-                message: None,
-                edit: None,
                 label: label.into(),
                 detail: detail.into(),
-                source: None,
+                ..Default::default()
             },
             text: detail.into(),
             materials: vec![],

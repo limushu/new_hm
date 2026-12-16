@@ -43,7 +43,14 @@ function ToolDirectory({ scope }: { scope?: ToolScope }) {
           <h3>{tool.title}</h3>
           <code>{tool.id}</code>
           <span>
-            {tool.grant} · {tool.question ? '询问用户' : tool.proposal ? '仅拟稿' : '只读'}
+            {tool.grant} ·{' '}
+            {tool.progress
+              ? '仅记录会话进度'
+              : tool.question
+                ? '询问用户'
+                : tool.proposal
+                  ? '仅拟稿'
+                  : '只读'}
             {scope &&
               (tool.available
                 ? tool.question

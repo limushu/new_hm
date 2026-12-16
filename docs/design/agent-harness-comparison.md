@@ -1,6 +1,6 @@
 # 从 DeepSeek Harness 到案笺
 
-2026 年 12 月 16 日 · 按[公开源码 5cbf6b8d61](https://github.com/deepseek-ai/deepseek-harness/tree/5cbf6b8d614020bb10f4c1343b0f26c61a40767f)逐项核对。链接指向该版本实现，不能据此断言每个发行渠道都已启用。案笺列区分 Windows 1.10.30、1.10.31 和正在验收的 1.10.32。正式交付以[版本与需求地图](case-agent-version-map.md)为准。
+2026 年 12 月 16 日 · 按[公开源码 5cbf6b8d61](https://github.com/deepseek-ai/deepseek-harness/tree/5cbf6b8d614020bb10f4c1343b0f26c61a40767f)逐项核对。链接指向该版本实现，不能据此断言每个发行渠道都已启用。案笺列区分 Windows 1.10.30 至 1.10.32 和正在验收的 1.10.33。正式交付以[版本与需求地图](case-agent-version-map.md)为准。
 
 ## 怎样判断一个能力真的接入了
 
@@ -13,6 +13,10 @@ flowchart TD
   A --> C[按步骤选择工具说明、个人方法、已核实更正、证据和最近消息]
   C --> M[可替换的模型或专业服务]
   M --> D{本次返回的建议}
+  D -->|提出计划| L[人勾选修改后发送，仍逐项检查权限]
+  L --> A
+  D -->|记录进度| T[会话中的步骤快照]
+  T --> C
   D -->|需要补充事实| Q[问人并记录答案]
   Q --> C
   D -->|调用工具| P{案笺校验范围、参数、版本和授权}
@@ -38,7 +42,7 @@ flowchart TD
 | 模型会不会说不知道工具 | [每步提示](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/core/system-prompt/src/index.ts#L113)，[解析、审核和执行](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/core/tools/src/pipeline.ts#L305) | 有功能说明的页面可能仅支持人工操作。开发版优先保留可执行协议，再带入可选帮助。所有模型用同一份登记，已增加可审阅的案件动作 | ARCH-02、ARCH-03，能发现、发起、拒绝和核对业务结果才算接通 |
 | 何时能自动执行 | [权限预设](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/interaction/permission-presets/src/index.ts#L443)，[缺少审批人](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/interaction/user-approval/src/index.ts#L2)，[审核界面](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/client/ui-approval/src/client/ApprovalCard.tsx#L55) | 已能按需申请、拒绝和撤回。卷内检索、提供给某服务、改原件和外发分别决定。自动任务找不到审批人时须留待处理 | PERM-01，授权过期、换账号、换来源和用户未回答均不越权 |
 | 主动澄清还是请求批准 | [询问工具](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/interaction/tool-ask-user/src/index.ts#L25)，[操作卡片](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/interaction/action-cards/src/index.ts#L116) | 1.10.32 的交互会话共享 user.ask，允许单选、多选、补充、跳过及重启继续。回答“看两份合同”仅改变目标，不自动授予读写权 | ARCH-01、CHAT-04，多选、自由补充、拒绝与超时分别验证 |
-| 长任务怎样看进度 | [目标状态](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/goal/goal/src/index.ts#L356)，[空闲时恢复](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/goal/goal-round-driver/src/index.ts#L274)，[计划模式](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/plan/plan-mode/src/index.ts#L88)，[任务清单](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/todo/tool-todo/src/index.ts#L41) | 案笺有办理记录和自动化运行状态，尚无可调整的长任务计划。将临时步骤与写入案卷的正式待办分开，律师可暂停或更正目标 | ARCH-01、AUTO-08，改口后旧步骤不能继续写入 |
+| 长任务怎样看进度 | [目标状态](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/goal/goal/src/index.ts#L356)，[空闲时恢复](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/goal/goal-round-driver/src/index.ts#L274)，[计划模式](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/plan/plan-mode/src/index.ts#L88)，[任务清单](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/todo/tool-todo/src/index.ts#L41) | 1.10.33 可只拟计划、选择步骤和在同一会话中更新进度。用户可以查验独立的操作回执。执行中改口、自动拆分并发任务与跨日目标续办仍有差距 | ARCH-01、AUTO-08，改口后旧步骤不能继续写入 |
 | 中断会重复办事吗 | [流式、工具和步前检查点](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/session/session-checkpoint-policy/src/index.ts#L64)，[重试](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/llm/llm-retry/src/index.ts#L73)，[重复调用提醒](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/guard/repeat-tool-reminder/src/index.ts#L98) | 已有按原标识接收的路径。开发版对已确认的本案动作保存决定，按稳定标识防重。各服务是否可恢复须独立测试，未知送达不能自动重发 | ARCH-01、ARCH-03，中断后核对真实数量及回执 |
 | 方法怎样复用 | [分层发现](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/skill/skill/src/index.ts#L535)，[按需选用](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/skill/tool-skill/src/index.ts#L62)，[插件目录](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/boot/plugin-market/src/index.ts#L222) | 个人及本案技能可起草、审阅和复用。1.10.32 支持单文件导入、依赖差异确认与旧版本复用，尚无同等的市场、资源包与依赖自动升级。导入时先展示内容与依赖，脚本或凭据不能随方法自动启用 | SKILL-01、SKILL-02、SKILL-03，换案件重用流程且不带原始材料 |
 | 能否接外部工具或其他助手 | [MCP 生命周期](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/mcp/mcp-client/src/index.ts#L63)，[子任务权限继承](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/subagent/subagent/src/child-agent.ts#L15)，[工具调用树](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/client/ui-chat/src/client/model/tool-call-tree.ts#L63) | 已有模型驱动和专业研究协作，缺通用 MCP 连接、子任务预算与逐层回溯。每个外部请求仍须经过公共策略和回执 | ARCH-02，取消父任务后不可再提交外发或写入 |

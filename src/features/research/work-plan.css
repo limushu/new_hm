@@ -1,0 +1,121 @@
+.ca-plan {
+  width: min(100%, 40rem);
+  margin-block: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+.ca-plan summary,
+.ca-plan [data-state],
+.ca-plan footer,
+.ca-planning-mode {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.ca-plan summary {
+  cursor: pointer;
+  min-height: 38px;
+  padding: 6px 12px;
+  color: var(--muted);
+  list-style: none;
+}
+.workspace-dialog .ca-plan summary::before {
+  content: none;
+}
+.ca-plan summary::-webkit-details-marker {
+  display: none;
+}
+.ca-plan summary strong {
+  font-weight: 550;
+  color: var(--text);
+  white-space: nowrap;
+}
+.ca-plan svg {
+  flex-shrink: 0;
+}
+.ca-plan summary svg:last-child {
+  margin-inline-start: auto;
+}
+.ca-plan[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.ca-plan-current {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+.ca-plan[open] .ca-plan-current {
+  display: none;
+}
+.ca-plan > div {
+  padding: 0 12px 10px;
+}
+.ca-plan [data-state] {
+  min-height: 32px;
+  padding-block: 4px;
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+.ca-plan [data-state] svg,
+.ca-plan input {
+  align-self: flex-start;
+  margin: 4px 0 0;
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+  color: var(--muted);
+  accent-color: var(--accent-text);
+}
+.ca-plan label {
+  color: var(--text);
+  cursor: pointer;
+}
+.ca-plan footer button:not(:disabled):hover {
+  background: var(--accent-soft-hover);
+}
+.ca-plan [data-state] small {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.ca-plan small {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.ca-plan [data-state='in_progress'] small,
+.ca-plan [data-state='completed'] svg {
+  color: var(--accent-text);
+}
+.ca-plan footer {
+  flex-wrap: wrap;
+  margin-top: 6px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+.ca-plan footer button,
+.ca-planning-mode button {
+  color: var(--accent-text);
+  margin-left: auto;
+  background: var(--accent-faint);
+  border: 0;
+  border-radius: 7px;
+  min-height: 30px;
+  padding: 4px 9px;
+}
+.ca-plan footer button:disabled {
+  color: var(--muted);
+  background: var(--hover);
+}
+.ca-planning-mode {
+  color: var(--accent-text);
+  font-size: var(--text-sm);
+  margin: 6px 12px 0;
+}
+.ca-planning-mode button {
+  display: grid;
+  place-items: center;
+  background: transparent;
+}

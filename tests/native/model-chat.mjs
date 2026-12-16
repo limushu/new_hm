@@ -64,6 +64,36 @@ const loopback = createServer(async (req, res) => {
     if (last.includes('助手答复，待核实｜已明确核对范围')) {
       answer = '找到了上轮答复，作为线索。';
     }
+    if (last.endsWith('/plan 验收制定取证步骤')) {
+      assert.ok(
+        last.includes('plan.update') && !last.includes('case.read') && !last.includes('user.ask'),
+      );
+      answer = JSON.stringify({
+        tool: 'extension',
+        name: 'plan.update',
+        input: {
+          items: [
+            { text: '核实交付时间', state: 'in_progress' },
+            { text: '整理付款明细', state: 'pending' },
+          ],
+        },
+      });
+    }
+    if (last.endsWith('1. 核实交付时间')) {
+      assert.ok(!last.includes('整理付款明细'));
+      answer = JSON.stringify({
+        tool: 'extension',
+        name: 'plan.update',
+        input: {
+          items: [
+            { text: '列举时间节点', state: 'in_progress' },
+            { text: '核对时间来源', state: 'pending' },
+          ],
+        },
+      });
+    }
+    if (last.includes('本轮最新办理计划') && last.includes('核对时间来源'))
+      answer = '已列出时间节点，等待补充来源。';
     if (last.endsWith('验收本地澄清')) {
       assert.ok(last.includes('user.ask'));
       answer = JSON.stringify({
@@ -1018,6 +1048,7 @@ try {
   await guide.getByRole('button', { name: '内置工具' }).click();
   const registry = guide.locator('.capability-directory section');
   const expectedTools = [
+    'plan.update',
     'user.ask',
     'case.materials',
     'case.read',
@@ -1173,6 +1204,27 @@ try {
   await page.keyboard.press('Escape');
   console.log(
     'PASS: recall found the earlier answer, required separate inspection and disclosure and reopened its original turn.',
+  );
+  const beforePlan = prompts.length;
+  const composer = activeChat.getByLabel('继续追问');
+  await composer.fill('验收制定取证步骤');
+  await activeChat.getByRole('button', { name: '引用本案信息' }).click();
+  await activeChat.getByRole('button', { name: '仅拟计划', exact: true }).click();
+  await activeChat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  const planned = activeChat.locator('.ca-plan');
+  await expect(planned).toContainText('尚未执行');
+  await planned.getByRole('checkbox', { name: /整理付款明细/ }).uncheck();
+  await planned.getByRole('button', { name: '填入输入框 · 1 项' }).click();
+  await expect(composer).toHaveValue(/1\. 核实交付时间/);
+  assert.equal(prompts.length, beforePlan + 1);
+  await activeChat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await expect(activeChat.locator('.ca-answer').last()).toHaveText(
+    '已列出时间节点，等待补充来源。',
+  );
+  await expect(planned.last()).toContainText('待继续');
+  assert.equal(prompts.length, beforePlan + 3);
+  console.log(
+    'PASS: proposed steps, chose one into composer without sending, resumed explicitly and checked progress.',
   );
   await page.getByRole('tab', { name: '脉络', exact: true }).click();
   await page

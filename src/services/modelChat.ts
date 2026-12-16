@@ -111,6 +111,7 @@ export type ContextDraft = {
   connection: string;
   conversationId: string | null;
   caseAgent: boolean;
+  planOnly?: boolean;
   workspaceRead?: boolean;
   wechat?: WechatIntent;
   textBytes: number;
@@ -160,7 +161,12 @@ export type RecallExcerpt = TurnAddress & {
   role: 'user' | 'assistant';
   quote: string;
 };
+export type WorkPlan = {
+  proposed?: boolean;
+  items: { text: string; state: 'pending' | 'in_progress' | 'blocked' | 'completed' }[];
+};
 export type AgentStep = {
+  plan?: WorkPlan;
   history?: RecallExcerpt[];
   work?: import('../domain/types').WorkProposal;
   skill?: SkillDraft;
@@ -181,6 +187,7 @@ export type AgentStep = {
   } | null;
 };
 export type PendingTurn = {
+  plan?: WorkPlan;
   requestId: string;
   conversationId: string;
   text: string;
@@ -218,6 +225,7 @@ export type Request = {
   annotateMaterial?: string;
   editMaterial?: string;
   caseAgent?: boolean;
+  planOnly?: boolean;
   workspaceRead?: boolean;
   wechat?: WechatIntent;
   display?: { question: string; refs: string[] };
@@ -338,6 +346,7 @@ export type ToolInfo = {
   grant: string;
   proposal: boolean;
   question?: boolean;
+  progress?: boolean;
   available: boolean;
   requestable?: boolean;
 };

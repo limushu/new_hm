@@ -92,6 +92,9 @@ pub struct Input {
     /// Host-issued. A background task and a provider cannot opt into user prompts.
     #[serde(skip)]
     pub interactive: bool,
+    /// Restricts a new interactive turn. Recovery uses the pinned run.
+    #[serde(default)]
+    pub plan_only: bool,
     #[serde(default)]
     pub skill: Option<super::skills::Base>,
     #[serde(default)]

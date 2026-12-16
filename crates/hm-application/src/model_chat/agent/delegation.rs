@@ -119,14 +119,9 @@ impl Run {
             };
             self.research = Some(report);
             Step {
-                history: Vec::new(),
-                work: None,
-                skill: None,
-                message: None,
                 label: "研究已返回，由主模型复核".into(),
                 detail: brief.question.clone(),
-                source: None,
-                edit: None,
+                ..Default::default()
             }
         } else {
             let raw = out.answer.trim();
@@ -152,14 +147,9 @@ impl Run {
                 files: vec![],
             });
             Step {
-                history: Vec::new(),
-                work: None,
-                skill: None,
-                message: None,
                 label: "委托远端研究".into(),
                 detail: query.into(),
-                source: None,
-                edit: None,
+                ..Default::default()
             }
         };
         self.request = uuid::Uuid::new_v4().to_string();

@@ -137,6 +137,11 @@ export function caseContext({ item, data }: Pick<CaseWork, 'item' | 'data'>): Co
   ];
   return parts.filter((p) => p.text.trim());
 }
+// The mode travels with editable drafts and re-asks across provider switches.
+// The native runtime pins the explicit flag before any operation can start.
+export const planning = (text: string) => /^\/plan(?:\s|$)/i.test(text.trimStart());
+export const planGoal = (text: string) => text.trimStart().replace(/^\/plan(?:\s+|$)/i, '');
+
 export function composeAssistantText(question: string, parts: readonly ContextPart[]) {
   const excerpts = parts.filter((p) => !p.file && !p.local && !p.skill);
   return [

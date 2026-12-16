@@ -4,6 +4,7 @@ mod clarification;
 mod history_recall;
 mod memory_scope;
 mod permissions;
+mod progress;
 mod selected_files;
 mod skills;
 mod source_access;
@@ -395,6 +396,8 @@ impl ModelDriver for Fake {
             let staged = source_access::script(self.id, &t.input.question);
             let answer = if let Some(action) = staged.as_deref() {
                 action
+            } else if self.id == "policy-test" && t.input.question.contains("计划样案") {
+                progress::reply(&t.input.question)
             } else if self.id == "policy-test" && t.input.question.ends_with("请先问我核对方向")
             {
                 assert!(t.input.question.contains("user.ask"));
@@ -787,6 +790,7 @@ fn req(provider: &str, handle: Option<String>, question: &str) -> Input {
         use_case_notes: false,
         skill: None,
         interactive: false,
+        plan_only: false,
         tool_owner: None,
         workspace_read: false,
         wechat: super::WechatIntent::None,
@@ -1020,6 +1024,7 @@ async fn next_request_matches_the_budget_after_restart_and_does_not_borrow_anoth
         .conversation_id
         .unwrap();
     let draft = |case_id: &str| context::ContextDraft {
+        plan_only: false,
         local_files: vec![],
         skill: None,
         note_query: String::new(),
@@ -1253,6 +1258,7 @@ async fn long_conversation_keeps_recent_context_available() {
     let budget = s
         .context_budget(
             context::ContextDraft {
+                plan_only: false,
                 local_files: vec![],
                 skill: None,
                 note_query: String::new(),

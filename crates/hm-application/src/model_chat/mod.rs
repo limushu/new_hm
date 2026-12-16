@@ -107,6 +107,7 @@ impl ModelChat {
         skills::register(&mut s.extensions);
         case_work::register(&mut s.extensions);
         s.extensions.install(agent::clarification::AskUser);
+        s.extensions.install(agent::progress::UpdatePlan);
         s.extensions.install(history_search::FindHistory);
         for driver in drivers {
             assert!(
@@ -532,7 +533,7 @@ impl ModelChat {
             memory::Snapshot::default()
         };
         let discovery = if incoming.interactive && existing_job.is_none() {
-            self.extensions.discover(
+            self.extensions.discover_for(
                 self.history()?,
                 incoming
                     .tool_owner
@@ -540,6 +541,7 @@ impl ModelChat {
                     .ok_or_else(|| err("sync_account_changed"))?,
                 &thread.scope.case_id,
                 query,
+                incoming.plan_only,
             )?
         } else {
             Default::default()
@@ -586,7 +588,7 @@ impl ModelChat {
             .unwrap_or_default();
         let ordinary = existing_job.is_none() && review.is_none() && requested_expert.is_none();
         let status = match (
-            ordinary && incoming.interactive,
+            ordinary && incoming.interactive && !incoming.plan_only,
             incoming.tool_owner.as_deref(),
             incoming.conversation_id.as_deref(),
         ) {
@@ -597,6 +599,10 @@ impl ModelChat {
             _ => String::new(),
         };
         let instructions = ordinary.then(|| {
+            if incoming.plan_only {
+                return context::Instructions::new(String::new(), String::new())
+                    .with_transfer(Some(&thread), cap.history);
+            }
             agent::capabilities::Scope::new(
                 incoming.case_agent,
                 incoming.workspace_read,
@@ -638,6 +644,11 @@ impl ModelChat {
                 if incoming.interactive {
                     run.enable_interactive(&incoming.input, discovery, destination);
                 }
+                if incoming.plan_only {
+                    run.plan_only = true;
+                    run.input.question.insert_str(0, agent::progress::PREVIEW);
+                    return run;
+                }
                 run.review_sections = review_sections;
                 if let Some(route) = delegated {
                     run.delegate(route, &incoming.input);
@@ -652,6 +663,7 @@ impl ModelChat {
                 run
             }),
             view: PendingTurn {
+                plan: None,
                 request_id: request.clone(),
                 conversation_id: id.clone(),
                 text: incoming
@@ -767,14 +779,9 @@ impl ModelChat {
         }
         let mut steps = job.agent.map(|r| r.steps).unwrap_or_default();
         steps.extend(job.view.choices.iter().map(|choice| agent::Step {
-            history: Vec::new(),
-            work: None,
-            skill: None,
-            message: None,
             label: "已选研究方向".into(),
             detail: format!("{} · {}", choice.prompt, choice.selected.join("、")),
-            source: None,
-            edit: None,
+            ..Default::default()
         }));
         if cap.history == HistoryMode::ProviderSession {
             thread.past.clear();
@@ -863,6 +870,26 @@ impl Drop for Changing<'_> {
     }
 }
 fn validate(input: &Input, cap: Capabilities) -> DriverResult<()> {
+    if input.plan_only
+        && (!input.interactive
+            || input.display.is_none()
+            || input.collect_request_id.is_some()
+            || input.annotate_material.is_some()
+            || input.edit_material.is_some()
+            || input.research_provider.is_some()
+            || input.research_first
+            || input.case_agent
+            || input.workspace_read
+            || input.wechat != WechatIntent::None
+            || input.skill.is_some()
+            || !input.local_files.is_empty()
+            || !input.input.files.is_empty()
+            || input.display.as_ref().is_some_and(|d| {
+                !d.refs.is_empty() || d.question.trim() != input.input.question.trim()
+            }))
+    {
+        return Err(err("agent_plan_conflict"));
+    }
     if let Some(display) = &input.display {
         if display.question.trim().is_empty()
             || display.refs.len() > 8

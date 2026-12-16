@@ -187,6 +187,7 @@ export const operationMessages: Record<string, string> = {
   model_delivery_absent: '此轮提问未在原会话中出现，可以重新发送。',
   model_turn_ended: '此轮处理已结束。可以调整问题后继续。',
   model_turn_pending: '当前会话有一条进行中的提问，请先接收进度。',
+  agent_plan_conflict: '仅拟计划时使用当前对话。请移除引用或退出计划模式后再发送。',
   agent_skill_unavailable: '当前专项任务暂不支持额外技能，请先移除技能或关闭专项模式。',
   agent_skill_format:
     '请选用 UTF-8 的 SKILL.md 文件。开头需要用 --- 围出名称和用途，随后写操作步骤。暂不支持脚本配置、自动调用限制或复杂的文件头。',

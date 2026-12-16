@@ -171,6 +171,7 @@ pub struct ToolInfo {
     grant: &'static str,
     proposal: bool,
     question: bool,
+    progress: bool,
     available: bool,
     requestable: bool,
 }
@@ -184,6 +185,7 @@ impl ToolInfo {
             grant: "交互会话",
             proposal,
             question: policy.effect == Effect::Ask,
+            progress: policy.effect == Effect::Progress,
             available: offered && policy.effect != Effect::Read,
             requestable: offered && policy.effect == Effect::Read,
         }
@@ -217,6 +219,7 @@ pub fn catalog_for(
             grant: entry.grant.label(),
             proposal: entry.policy.effect == Effect::Propose,
             question: false,
+            progress: false,
             available: scope.permits(&entry.example),
             requestable: entry.requestable(scope, has_case),
         })
