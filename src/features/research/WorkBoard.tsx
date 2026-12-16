@@ -142,13 +142,19 @@ export default function WorkBoard({ route, turns, show, toggle, open, visible, p
     void request({ type: 'status' });
   }, [show]);
   useEffect(() => {
-    if (!visible || busy || older || (!inFlight && !hasReady && !pending)) return;
+    if (
+      !visible ||
+      busy ||
+      (older && !show) ||
+      (!inFlight && !hasReady && !pending && !(count && show))
+    )
+      return;
     const timer = window.setTimeout(
-      () => void request({ type: 'status' }, true),
-      inFlight || hasReady ? 1300 : 4700,
+      () => void request({ type: 'status', before: older }, true),
+      inFlight || hasReady || show ? 1300 : 4700,
     );
     return () => window.clearTimeout(timer);
-  }, [busy, visible, panel, older, inFlight, hasReady, pending]);
+  }, [busy, visible, panel, older, inFlight, hasReady, pending, show, count]);
   async function save(copy: boolean) {
     const why = validatePlan(plan, false);
     if (why) {
@@ -296,6 +302,7 @@ export default function WorkBoard({ route, turns, show, toggle, open, visible, p
                       <WorkRun
                         key={run.base.id}
                         run={run}
+                        route={route}
                         summaries={panel.summaries}
                         open={open}
                         copy={() => load({ plan: run.plan })}

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>案笺 · 任务进度</title>
+    <link rel="stylesheet" href="/screen.css" />
+    <script src="/client.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header><span>案笺</span><span id="mode">任务进度</span></header>
+      <h1 id="heading">连接到案笺</h1>
+      <p id="notice" role="status">从案笺的“任务与分支”获取配对码。连接仅在本机使用。</p>
+      <form id="join" autocomplete="off">
+        <label
+          >浏览器名称<input
+            type="text"
+            id="device"
+            placeholder="如 办公屏幕"
+            maxlength="32"
+            required
+        /></label>
+        <label
+          >一次性配对码<input
+            type="password"
+            id="code"
+            maxlength="14"
+            required
+            autocomplete="off"
+            spellcheck="false"
+        /></label>
+        <button type="submit" class="primary">请求连接</button>
+      </form>
+      <section id="confirm" hidden>
+        <p>请在案笺主窗口核对以下六位数，再选择是否允许控制。</p>
+        <output id="check"></output>
+      </section>
+      <section id="job" hidden>
+        <progress id="ratio" value="0" max="1" aria-label="任务进度"></progress>
+        <ol id="steps" aria-label="各步状态"></ol>
+        <div id="actions" hidden>
+          <button id="pause">暂停后续</button>
+          <button id="stop">停止全部</button>
+        </div>
+        <p>到案笺中核对具体内容、处理授权或继续调度。关闭此页面不会停止任务，刷新需重新配对。</p>
+      </section>
+      <footer>
+        <button id="again" hidden>重新查看进度</button><button id="leave" hidden>断开连接</button>
+      </footer>
+      <dialog id="review">
+        <h2 id="review-title"></h2>
+        <p id="effect"></p>
+        <button id="back">取消</button>
+        <button id="submit" class="primary">确认</button>
+      </dialog>
+    </main>
+  </body>
+</html>

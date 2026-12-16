@@ -67,3 +67,24 @@ export const executing = (v: Job) => v.phase === 'running' || v.phase === 'stopp
 export const pending = (v: Job) => v.phase === 'held' || v.phase === 'queued';
 export const waiting = (v: Job) => v.phase === 'waiting' || v.phase === 'receiving';
 export const active = (v: Job) => executing(v) || pending(v) || waiting(v);
+
+export type CompanionDevice = {
+  id: string;
+  name: string | null;
+  challenge: string | null;
+  control: boolean;
+  state: 'invited' | 'waiting' | 'paired';
+  online: boolean;
+  seconds: number;
+};
+export type CompanionPanel = {
+  endpoint: string | null;
+  panel: { devices: CompanionDevice[]; total: number; code: string | null };
+};
+export type CompanionAction =
+  | { type: 'list' | 'revokeAll' | 'open' }
+  | { type: 'invite'; version: string }
+  | { type: 'approve'; id: string; challenge: string; control: boolean }
+  | { type: 'revoke'; id: string };
+export const companion = (route: BoardRoute, run: string, action: CompanionAction) =>
+  nativeInvoke<CompanionPanel | null>('model_companion', { address: { ...route, run }, action });

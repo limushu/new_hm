@@ -5,6 +5,8 @@ use std::sync::Arc;
 use tauri::{AppHandle, Manager, WebviewWindow};
 #[cfg(windows)]
 pub(crate) mod chatgpt;
+#[cfg(windows)]
+mod companion;
 mod completions;
 pub(crate) mod configuration;
 pub(crate) struct ModelCredentials(
@@ -26,6 +28,8 @@ fn local(w: &WebviewWindow) -> DriverResult<()> {
 }
 pub(crate) fn setup(app: &AppHandle) {
     use hm_application::model_chat::providers::profiles::ModelProvider::*;
+    #[cfg(windows)]
+    app.manage(companion::Server::default());
     let mut drivers: Vec<Arc<dyn ModelDriver>> = vec![Arc::new(website::Website(app.clone()))];
     #[cfg(windows)]
     {
@@ -501,6 +505,34 @@ pub async fn model_connectors(
     .await
     .map_err(|_| error("agent_connector_unavailable"))?
 }
+#[derive(serde::Serialize)]
+pub struct CompanionView {
+    endpoint: Option<String>,
+    panel: board::links::Panel,
+}
+
+#[tauri::command]
+pub async fn model_companion(
+    window: WebviewWindow,
+    address: board::links::Address,
+    action: board::links::Host,
+) -> DriverResult<Option<CompanionView>> {
+    local(&window)?;
+    #[cfg(windows)]
+    {
+        companion::host(window, address, action).await.map(Some)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = address;
+        if matches!(action, board::links::Host::List) {
+            Ok(None)
+        } else {
+            Err(error("agent_companion_unavailable"))
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn model_board(
     window: WebviewWindow,

@@ -220,3 +220,35 @@
     padding: 10px;
   }
 }
+
+.workspace-dialog.wb-clients {
+  width: min(550px, calc(100vw - 24px));
+}
+.wb-clients .wb-passcode,
+.wb-clients code {
+  overflow-wrap: anywhere;
+  background: var(--surface-soft);
+  border-radius: 8px;
+  padding: 8px 10px;
+  user-select: text;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.wb-clients .wb-passcode {
+  font-size: 19px;
+  letter-spacing: 0.06em;
+  text-align: center;
+}
+.wb-clients .wb .wb-checks {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  min-height: 36px;
+}
+.wb-clients .wb .wb-checks input {
+  width: 16px;
+  min-height: 16px;
+  height: 16px;
+  flex: none;
+}

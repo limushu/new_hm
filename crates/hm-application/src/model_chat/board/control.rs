@@ -28,6 +28,10 @@ impl Work {
                 match proof.progress {
                     Progress::Complete => Phase::Complete,
                     Progress::Length => Phase::Truncated,
+                    // Preserve the provider receipt, but never reattach a step that was stopped.
+                    Progress::Waiting | Progress::Receiving if item.phase == Phase::Stopping => {
+                        Phase::Stopped
+                    }
                     Progress::Waiting => Phase::Waiting,
                     Progress::Receiving => Phase::Receiving,
                 }
@@ -53,7 +57,7 @@ impl Work {
     }
 }
 impl Run {
-    fn change(&mut self, change: Change) -> DriverResult<Vec<String>> {
+    pub(super) fn change(&mut self, change: Change) -> DriverResult<Vec<String>> {
         let item = |items: &mut [Item], index: usize| -> DriverResult<()> {
             if !items.get(index).is_some_and(|m| m.phase.pending()) {
                 return Err(stale());
@@ -142,6 +146,23 @@ fn list(
 }
 
 impl ModelChat {
+    pub(super) fn stop_requests(
+        &self,
+        live: std::sync::MutexGuard<'_, Live>,
+        stop: Vec<String>,
+    ) -> DriverResult<()> {
+        for request in &stop {
+            if let Some(flag) = live.get(request) {
+                flag.store(true, std::sync::atomic::Ordering::SeqCst)
+            }
+        }
+        drop(live);
+        for request in stop {
+            self.cancel(&request)?;
+        }
+        Ok(())
+    }
+
     pub async fn board(
         &self,
         owner: &str,
@@ -280,15 +301,7 @@ impl ModelChat {
             params![owner,case,parent],|r|r.get(0)).optional().map_err(storage)?;
         let saved = store::plans(&db, owner, case)?;
         db.commit().map_err(storage)?;
-        for request in &stop {
-            if let Some(flag) = live.get(request) {
-                flag.store(true, std::sync::atomic::Ordering::SeqCst)
-            }
-        }
-        drop(live);
-        for request in stop {
-            self.cancel(&request)?;
-        }
+        self.stop_requests(live, stop)?;
         Ok((
             Panel {
                 saved,

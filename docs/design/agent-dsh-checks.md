@@ -57,7 +57,7 @@
 | 43 | 定时触发、查看运行记录、恢复同一会话并防止重复 | 通过 | 桌面 Windows 时钟与重启恢复 | `timer` `schedule` `time-context` `tool-schedule` `ui-schedule` |
 | 44 | MCP 服务注册、连接、资源发现、调用与撤权 | 通过 | Windows 回环 HTTP 验证服务注册、会话、事件流、翻页和资源读取，人工核对参数、调用一次、检查重放和撤销。仅无登录 HTTP 驱动，未测生产服务 | `mcp-resources` `mcp-manager` `mcp-account` |
 | 45 | 发现扩展、安装审核、更新、停用和卸载 | 通过 | 扩展清单可搜索、审核安装、更新、停用、卸载。核对版本变化撤销旧许可，320 与 1366 两种宽度实测。仅声明式 MCP 扩展，无代码包分发 | `plugin-manager` `tool-plugin-manager` `ui-plugin-manager` `plugin-inventory` `plugin-package-inventory-deepseek` `plugin-recommendations` `client-ui-plugin-recommendations` |
-| 46 | 从第二客户端使用独立协议管理任务和接收事件 | 未做 | 独立引擎只暴露本机应用接口 | `typert-gateway` `sdk-app-startup` `sdk-jsonrpc-server` `api-remotes` `webserver` `web-runtime` `web-startup` |
+| 46 | 从第二客户端使用独立协议管理任务和接收事件 | 通过 | 独立浏览器通过 /v1/task 长轮询接收指定任务的进度，主窗口逐端授权暂停和停止。Windows 两个独立 Edge 会话验证只读、控制、过期指令、单独撤权与断开。仅任务面板范围 | `typert-gateway` `sdk-app-startup` `sdk-jsonrpc-server` `api-remotes` `webserver` `web-runtime` `web-startup` |
 | 47 | 经过认证的远程设备接入、状态和撤销 | 未做 | 业务同步不计作远程运行能力 | `remote-access` `authentication-token` `remote-connection` `device-hub` `ui-device-info` |
 | 48 | 服务登录、状态、过期和退出，账号间隔离 | 通过 | 桌面受控网页登录、退出和权限清除，未用个人账号 | `ui-connector-account` `cli-account` `llm-deepseek-account` `deepseek-account` `deepseek-auth` `ui-account-notifications` `ui-settings-account` |
 | 49 | 在会话内选择服务和具体模型，保留草稿与全局默认配置 | 通过 | 桌面服务与模型切换，UI workspace-navigation-and-models | `connection` `agent-default-model` `ui-model-selection` `ui-settings-models` |
@@ -100,9 +100,12 @@
 | 分支、团队、工作流与作业管理 | 选定检查点后只能取已确认的同路由问答，按任务编号核实完成回执。成员、依赖、留言、暂缓和版本按账号和本案隔离。模型可拟分工，实际调度须经人确认 | 公共层 `model_chat/board`、`task_runtime`、`tests/work_runs`。Tauri 的 `model_board` 负责核对工作区、装配驱动和调度。`WorkBoard`、`WorkPlanner`、`WorkRun` 共用 `workBoard.ts`。浏览器 `agent-board.spec.ts` 与 Windows `agent-board.mjs` |
 | 连接扩展并控制实际外发 | 安装版本化 JSON 清单，显式连接，按账号和案件授权到资源与工具。只披露选中项，返回的文本和说明视作外部数据。读取按段核对正文。调用预览绑定服务、参数、版本、授权和一次性编号。提交前重查目录，重放或撤权时不发出工具调用 | 公共用例 `model_chat/connectors`，`inventory.rs` 维护安装版本、授权和回执，`tools.rs` 提供会话提案。Windows 装配 `StreamableHttp`，Tauri `model_connectors` 校验窗口及用户。`ExtensionCatalog`、`ExtensionDetail`、`Extensions`。`agent-connectors.spec.ts` 和 `tests/native/agent-connectors.mjs` |
 | 核对资料库或临时目录的 PDF 文字层 | 只读获准文件，物理页序保留无文字页。查词、续读、命中前后的原句定位和同一份文件的 SHA-256 在不同入口一致。资料库旧摘录回查和复制时按账号、案件、技能或库版本和原件再校验。只复制摘录及定位信息 | `attachments/pdf_text.rs`、`passage.rs`、`resources/{text,reading}.rs`、`sources/mod.rs`。Windows 目录驱动按原始字节交付，`LibraryReader`、`AgentSteps`、`sourceCitation.ts`。`tests/native/agent-bundle.mjs` 对照临时目录和技能包内同一份 PDF，剪贴板使用测试接收器 |
+| 在本机其他浏览器管理单个任务 | 两分钟单次配对码与主窗口确认分开。已授权浏览器一小时内只能查该任务状态，选择允许控制后可暂停或停止。命令按看见的状态版本核对。退出案笺清空授权，断开浏览器不改变任务 | 公共层 `board/links.rs`、`board/control.rs`，Windows `src-tauri/src/subsystems/model_chat/companion.rs` 提供回环地址和进度页。`TaskClients` 管理邀请和连接。`tests/native/agent-companion.mjs` 通过两个独立的 Edge 上下文检查进度、权限、撤销及端口关闭 |
 | 两处资料互相矛盾 | 两个来源的片段分别授权，未取得的内容不能推定。核对金额更正和相反证据的出处 | Windows 用案卷清单和获准读取的外部说明函验证原文编号、版本和待补事项。用户更正 18 万元中的 3 万元属另案，本机按整数分试算本案暂计 15 万元。`agent/evidence.rs`、`EvidenceComparisonCard.tsx` 和 `tests/native/agent-sources.mjs`。关系和理由需要人工判断 |
 
 ## 已知限制
+
+- [浏览器配对与本机协议](agent-companion.md)限 Windows 本机，生成邀请后才在回环地址监听。第二客户端按状态版本长轮询，可能合并短暂状态，完整回执留在主窗口。设备名称由连接方填写，不能代替核对六位数。可停止或暂停已安排工作的后续步骤，放行、继续、查阅内容和授权仍在案笺中完成。只在本机以两个独立 Edge 窗口验证，不计入跨设备接入。
 
 - 扩展支持本机导入声明式 MCP 清单和手填服务地址。版本为正整数，清单摘要不能证明来源。无市场分发、脚本插件、stdio、OAuth 或长期推送。按 [MCP 生命周期](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) 与 [传输](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) 实现按需连接、JSON 和事件流响应，支持 [文本资源](https://modelcontextprotocol.io/specification/2025-11-25/server/resources) 和 [工具](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) 的列表、读取或调用。仅接受无登录的公网 HTTPS 与明确的本机回环地址。目录每类最多 8 页，128 份资源、64 个工具。客户端校验顶层必填、基本类型等常见约束，复杂 JSON Schema 仍由服务端检查。Windows 验证使用受控本机 HTTP 服务，未用第三方生产服务或账号。未知回执需自行核实，不能保证服务端只执行一次。
 

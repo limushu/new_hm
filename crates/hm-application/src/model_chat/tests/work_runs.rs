@@ -425,3 +425,125 @@ async fn offer_and_budget_match_only_when_current_session_has_jobs() {
         assert_eq!(budget.input_bytes, text.len());
     }
 }
+
+#[tokio::test]
+async fn paired_clients_receive_only_one_run_and_cannot_replay_or_expand_rights() {
+    use board::links::*;
+    let f = Fixture::new().await;
+    let (run, _) = f.start(plan()).await;
+    let (other, _) = f.start(plan()).await;
+    let host = |r: &Value, a: Value| {
+        let addr = json!({"provider":"board-test","caseId":CASE,"session":f.parent,"connection":"p","run":r["base"]["id"]});
+        f.app
+            .companion_host(
+                "local",
+                serde_json::from_value(addr).unwrap(),
+                serde_json::from_value(a).unwrap(),
+            )
+            .map(|r| serde_json::to_value(r).unwrap())
+    };
+    let request = |v: Value| {
+        f.app
+            .companion_request(&serde_json::from_value(v).unwrap(), |owner, case| {
+                assert_eq!((owner, case), ("local", CASE));
+                Ok(())
+            })
+            .map(|r| serde_json::to_value(r).unwrap())
+    };
+    assert!(!f.app.companions_active().unwrap());
+    assert!(
+        serde_json::from_value::<Request>(json!({"type":"stop","token":"a","revision":"b"}))
+            .is_err()
+    );
+    assert!(
+        serde_json::from_value::<Request>(json!({"type":"watch","token":"a","run":"another"}))
+            .is_err()
+    );
+    let pair = |control: bool| {
+        let invite = host(
+            &run,
+            json!({"type":"invite","version":run["base"]["version"]}),
+        )
+        .unwrap();
+        assert!(f.app.companions_active().unwrap());
+        let exchange = json!({"type":"pair","code":invite["code"],"name":"第二客户端"});
+        let issued = request(exchange.clone()).unwrap();
+        assert!(request(exchange).is_err());
+        let token = issued["token"].clone();
+        let watch = json!({"type":"watch","token":token});
+        let pending = request(watch.clone()).unwrap();
+        assert_eq!(pending, json!({"type":"pending"}));
+        let panel = host(&run, json!({"type":"list"})).unwrap();
+        assert!(panel["code"].is_null());
+        let id = panel["devices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["state"] == "waiting")
+            .unwrap()["id"]
+            .clone();
+        let accept =
+            json!({"type":"approve","id":id,"challenge":issued["challenge"],"control":control});
+        assert!(host(&other, accept.clone()).is_err());
+        assert!(host(
+            &run,
+            json!({"type":"approve","id":id,"challenge":"","control":true})
+        )
+        .is_err());
+        host(&run, accept.clone()).unwrap();
+        assert!(host(&run, accept).is_err());
+        let event = request(watch).unwrap();
+        for private in [
+            "检查点事实",
+            "核查金额",
+            "核对凭证",
+            "board-test",
+            "第二客户端",
+            "交叉核查",
+            run["base"]["id"].as_str().unwrap(),
+            CASE,
+            &f.parent,
+        ] {
+            assert!(!event.to_string().contains(private));
+        }
+        let state = &event["snapshot"];
+        assert_eq!(state["phases"], json!(["queued", "queued", "queued"]));
+        assert_eq!(state["control"], control);
+        let version = state["revision"].clone();
+        assert_eq!(
+            request(json!({"type":"watch","token":token,"after":version})).unwrap()["type"],
+            "unchanged"
+        );
+        (token, version, id)
+    };
+    let (read, version, id) = pair(false);
+    assert!(request(json!({"type":"pause","token":read,"revision":version})).is_err());
+    let (token, revision, _) = pair(true);
+    let change = json!({"type":"pause","token":token,"revision":revision});
+    let next = request(change.clone()).unwrap();
+    assert_eq!(next["snapshot"]["paused"], true);
+    assert!(request(change).is_err());
+    let state = request(json!({"type":"watch","token":read,"after":version})).unwrap();
+    assert_eq!(state["snapshot"]["paused"], true);
+    assert!(host(&other, json!({"type":"revoke","id":id})).is_err());
+    host(&run, json!({"type":"revoke","id":id})).unwrap();
+    assert!(request(json!({"type":"watch","token":read})).is_err());
+    let stopped = request(
+        json!({"type":"stop","token":token,"revision":next["snapshot"]["revision"],"index":1}),
+    )
+    .unwrap();
+    assert_eq!(
+        stopped["snapshot"]["phases"],
+        json!(["queued", "stopped", "queued"])
+    );
+    assert_eq!(f.status().await["paused"], false);
+    assert!(f
+        .app
+        .companion_request(
+            &serde_json::from_value(json!({"type":"watch","token":token})).unwrap(),
+            |_, _| Err(super::super::err("sync_account_changed"))
+        )
+        .is_err());
+    assert!(!f.app.companions_active().unwrap());
+    assert!(request(json!({"type":"watch","token":token})).is_err());
+}

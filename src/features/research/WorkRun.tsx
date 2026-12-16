@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import Button from '../../components/Button';
+import TaskClients from './TaskClients';
 import { errorMessage } from '../../services/errors';
 import {
   active,
@@ -7,6 +8,7 @@ import {
   pending,
   waiting,
   type Change,
+  type BoardRoute,
   type Phase,
   type Run,
 } from '../../services/workBoard';
@@ -34,13 +36,14 @@ const timestamp = (t: number) =>
 
 type Props = {
   run: Run;
+  route: BoardRoute;
   summaries: Record<string, string>;
   open?: (id: string) => void;
   change: (c: Change) => Promise<boolean>;
   copy: () => void;
   current: boolean;
 };
-export default function WorkRun({ run, summaries, open, change, copy, current }: Props) {
+export default function WorkRun({ run, route, summaries, open, change, copy, current }: Props) {
   const [notes, setNotes] = useState<Record<number, string>>({});
   const [confirm, ask] = useState(false);
   const { items, plan } = run;
@@ -56,6 +59,7 @@ export default function WorkRun({ run, summaries, open, change, copy, current }:
         <small>
           {timestamp(run.started)} · {run.model}
         </small>
+        {current && <TaskClients route={route} run={run} />}
         <Button onClick={copy}>复用安排</Button>
       </div>
       <div className="wb-row">

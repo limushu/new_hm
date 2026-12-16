@@ -96,6 +96,7 @@ struct State {
 #[derive(Default)]
 pub struct ModelChat {
     board: Mutex<board::Live>,
+    companions: Mutex<board::links::Grants>,
     connectors: Option<Arc<dyn connectors::Driver>>,
     bundle: Mutex<Option<resources::bundle::Pending>>,
     workspaces: Option<Arc<workspace::Workspaces>>,

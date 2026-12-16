@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
+import { verifyCompanion } from './agent-companion.mjs';
 
 const checkpoint = '整理三份送货单X782';
 const later = '另一个话题Z552';
@@ -154,6 +155,7 @@ export async function verifyWorkBoard({ chat, invoke, prompts }) {
     'PASS: selected one of three branch excerpts, drafted unrelated editable travel flow, no worker without confirmation.',
   );
   const histories = await invoke('model_history_list');
+  await verifyCompanion({ chat, dialog, prompts });
   assert(histories.filter((s) => s.title.includes('Q817')).length >= 3);
   console.log(
     'PASS: Windows parallel runs, exact fork, live parent, hold, reassign, note, cancel one, join two receipts, reopen branch and saved flow.',
