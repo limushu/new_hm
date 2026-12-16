@@ -144,6 +144,22 @@ pub fn assistant_read_permissions(
 }
 
 #[tauri::command(async)]
+pub fn assistant_skill_index(
+    window: WebviewWindow,
+    case_id: String,
+) -> DriverResult<Vec<skills::Summary>> {
+    let owner = skill_owner(&window, &case_id)?;
+    let entries = window
+        .state::<ModelChat>()
+        .history()?
+        .user_skill_index(&owner, &case_id)?;
+    if skill_owner(&window, &case_id)? != owner {
+        return Err(error("sync_account_changed"));
+    }
+    Ok(entries)
+}
+
+#[tauri::command(async)]
 pub fn assistant_skills(
     window: WebviewWindow,
     case_id: String,

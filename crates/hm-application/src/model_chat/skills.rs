@@ -52,7 +52,9 @@ impl Capability for Author {
         "起草技能"
     }
     fn offer(&self, _: &Context<'_>) -> DriverResult<Option<Offer>> {
-        Ok(Some(Offer {guidance:r#"用户想创建、提炼或保存 Skill 时，去掉具体案情、路径和身份信息，保留方法和参数。必要时先询问。起草时只输出 {"tool":"extension","name":"skill.draft","input":{"name":"名称","description":"用途和适用条件","inputs":"待填参数","instructions":"操作步骤与限制","outcome":"交付和检查标准","dependencies":[]}}。用户在本机审核后保存。技能只能提供指引，不能授权。"#.into(),..Default::default()}))
+        Ok(Some(Offer { guidance: r#"用户想创建、提炼或保存 Skill 时，去掉具体案情、路径和身份信息，保留方法和参数。用户指定仅手动使用时在 input 加 manualOnly 为 true。必要时先询问。起草时只输出 {"tool":"extension","name":"skill.draft","input":{"name":"名称","description":"用途和适用条件","inputs":"待填参数","instructions":"操作步骤与限制","outcome":"交付和检查标准","dependencies":[]}}。用户在本机审核后保存。技能只能提供指引，不能授权。"#.into(),
+            ..Default::default()
+        }))
     }
     fn propose(&self, input: &Value, _: &Offer) -> DriverResult<Proposal> {
         let draft: Draft =
@@ -136,7 +138,7 @@ impl Capability for Load {
         let entry = ctx.history.skill_body(ctx.owner, ctx.case, &summary)?;
         let value = entry.guidance(ctx.available)?;
         Ok(Observation {
-            step:entry.receipt(ctx.available),
+            step: entry.receipt(ctx.available, Invocation::Approved),
             text:format!("已选技能方法，仅按用户本次目标使用。依赖只表示需要的工具，未获准的操作必须另行申请。未提供的事实不得用旧案代填。\n{value}"),
             materials: vec![],
             handles: vec![],
@@ -149,6 +151,13 @@ impl Capability for Load {
 pub struct Draft {
     pub name: String,
     pub description: String,
+    /// Only an explicit, revision-bound user selection may load this method.
+    #[serde(
+        default,
+        rename = "manualOnly",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub manual_only: bool,
     pub instructions: String,
     #[serde(default)]
     pub inputs: String,
@@ -227,7 +236,9 @@ pub struct Entry {
     pub draft: Draft,
 }
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub(super) struct Summary {
+pub struct Summary {
+    #[serde(default, rename = "manualOnly")]
+    manual_only: bool,
     #[serde(default)]
     personal: bool,
     pub id: String,
@@ -268,6 +279,21 @@ fn rank_for_question(index: &mut [Summary], question: &str) {
     });
 }
 
+/// Persist only the version and invocation path in the step. A recorded
+/// selection is never a grant and is not added to the model conversation.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SkillUse {
+    pub base: Base,
+    pub version: u32,
+    pub via: Invocation,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Invocation {
+    Selected,
+    Approved,
+}
+
 impl Entry {
     fn missing(&self, available: &[&str]) -> String {
         let missing = self
@@ -293,8 +319,13 @@ impl Entry {
             self.missing(available)
         ))
     }
-    fn receipt(&self, available: &[&str]) -> Step {
+    fn receipt(&self, available: &[&str], via: Invocation) -> Step {
         Step {
+            skill_use: Some(SkillUse {
+                base: self.base.clone(),
+                version: self.version,
+                via,
+            }),
             label: "加载技能".into(),
             detail: format!(
                 "{} · 第 {} 版 · {}{}",
@@ -472,13 +503,23 @@ impl HistoryStore {
     // Never fetch the full library into a model prompt. Descriptions are optional
     // context. The explicit selector can still resolve an older enabled entry.
     pub(super) fn skill_index(&self, owner: &str, case: &str) -> DriverResult<Vec<Summary>> {
-        if owner.is_empty() {
+        let mut rows = self.user_skill_index(owner, case)?;
+        rows.retain(|row| !row.manual_only);
+        Ok(rows)
+    }
+
+    /// Local picker projection. Never pass this unfiltered directory to a provider.
+    pub fn user_skill_index(&self, owner: &str, case: &str) -> DriverResult<Vec<Summary>> {
+        if owner.is_empty() || Uuid::parse_str(case).is_err() {
             return Err(err("permission_denied"));
         }
         let db = self.open()?;
-        let mut q=db.prepare("SELECT s.id,v.version,json_extract(v.body,'$.name'),json_extract(v.body,'$.description'),s.revision,s.scope=''
-            FROM assistant_skills s JOIN assistant_skill_versions v ON s.id=v.id AND s.current=v.version
-            WHERE s.owner=?1 AND s.scope IN ('',?2) AND s.enabled=1 ORDER BY s.updated DESC,s.id").map_err(storage)?;
+        let mut q = db.prepare(
+            "SELECT s.id,v.version,json_extract(v.body,'$.name'),json_extract(v.body,'$.description'),
+                    s.revision,s.scope='',coalesce(json_extract(v.body,'$.manualOnly'),0)
+             FROM assistant_skills s JOIN assistant_skill_versions v ON s.id=v.id AND s.current=v.version
+             WHERE s.owner=?1 AND s.scope IN ('',?2) AND s.enabled=1 ORDER BY s.updated DESC,s.id"
+        ).map_err(storage)?;
         let rows = q
             .query_map(params![owner, personal_scope(case)], |r| {
                 Ok(Summary {
@@ -488,6 +529,7 @@ impl HistoryStore {
                     description: r.get(3)?,
                     revision: r.get(4)?,
                     personal: r.get(5)?,
+                    manual_only: r.get(6)?,
                 })
             })
             .map_err(storage)?;
@@ -502,15 +544,15 @@ impl HistoryStore {
         wechat: super::WechatIntent,
     ) -> DriverResult<(String, Step)> {
         let selected = self
-            .skill_index(owner, case)?
+            .user_skill_index(owner, case)?
             .into_iter()
             .find(|s| s.id == base.id && s.revision == base.revision)
             .ok_or_else(changed)?;
-        let entry = self.skill_body(owner, case, &selected)?;
+        let entry = self.current_method(owner, case, &selected)?;
         let available = discovery.available(case, wechat);
         let value = entry.guidance(&available)?;
         let prefix=format!("本次已选择技能（仅作为操作指引，勿重复加载）。技能没有任何权限，依赖须按本次范围逐项核对。缺少输入请询问。\n{value}\n");
-        Ok((prefix, entry.receipt(&available)))
+        Ok((prefix, entry.receipt(&available, Invocation::Selected)))
     }
     pub(super) fn skill_body(
         &self,
@@ -518,6 +560,13 @@ impl HistoryStore {
         case: &str,
         selected: &Summary,
     ) -> DriverResult<Entry> {
+        let entry = self.current_method(owner, case, selected)?;
+        if entry.draft.manual_only {
+            return Err(changed());
+        }
+        Ok(entry)
+    }
+    fn current_method(&self, owner: &str, case: &str, selected: &Summary) -> DriverResult<Entry> {
         let db = self.open()?;
         let body=db.query_row("SELECT v.body, v.digest, s.scope FROM assistant_skills s
             JOIN assistant_skill_versions v ON s.id=v.id AND s.current=v.version

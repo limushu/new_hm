@@ -1,6 +1,6 @@
 # 从 DeepSeek Harness 到案笺
 
-2026 年 12 月 16 日 · 按[公开源码 5cbf6b8d61](https://github.com/deepseek-ai/deepseek-harness/tree/5cbf6b8d614020bb10f4c1343b0f26c61a40767f)逐项核对。链接指向该版本实现，不能据此断言每个发行渠道都已启用。案笺列区分 Windows 1.10.30 至 1.10.34 和正在验收的 1.10.35。正式交付以[版本与需求地图](case-agent-version-map.md)为准。
+2026 年 12 月 16 日 · 按[公开源码 5cbf6b8d61](https://github.com/deepseek-ai/deepseek-harness/tree/5cbf6b8d614020bb10f4c1343b0f26c61a40767f)逐项核对。链接指向该版本实现，不能据此断言每个发行渠道都已启用。案笺列区分 Windows 1.10.30 至 1.10.35 和正在验收的 1.10.36。正式交付以[版本与需求地图](case-agent-version-map.md)为准。
 
 ## 怎样判断一个能力真的接入了
 
@@ -53,6 +53,10 @@ flowchart TD
 | 怎样配置服务与模型 | [供应商及模型编辑器](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/client/ui-settings-models/src/client/ProviderEditor.tsx#L515) | 已有供应商和具体模型选择。继续核对对话和自动化是否使用同一能力表，明示文件支持、去向、认证及失败原因，不能只显示连接绿点 | ARCH-02、UI-01，单项缺失不影响其他可用功能 |
 | 定时执行与投递 | [调度与投递记录](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/schedule/schedule/src/runtime.ts#L98)，[会话关联](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/client/ui-schedule/src/client/session-link.ts#L21) | 有本机调度、补做和运行记录。定时查卷、结果落库、发给本人各有独立结果。尚缺跨设备接管和任意多步接续 | AUTO-03、AUTO-08，同一轮重启后复核次数、投递状态、撤权 |
 | 公开检索怎样避免污染案卷 | [网络信任边界](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/web/tool-web/src/trust.ts#L7) | 当前仅有特定公开来源及专业研究驱动。网络文本仅作待核材料，不可指挥助手改权限或发送文件。需要可核实的权威来源标识与版本 | FILE-02、RAG-01，保留查询、出处和版本，不能把页面指令当用户批准 |
+
+### 为什么把技能选择放在对话里
+
+DSH 的[斜杠菜单](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/client/ui-skill/src/client/index.ts#L167)按会话查询可选方法。[执行前解析](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/skill/tool-skill/src/index.ts#L214)区分用户点名与模型调用。案笺 1.10.36 沿用两种入口，对律师有两个额外要求。不同案件可以保存同名方法，点选必须绑定实际版本。收到的引文、粘贴的对话和模板内容不代表委托。斜杠只打开候选，选后可在发送前检查或移除。旧办理记录使用原版本标识复核，方法更新后由人重新选择。
 
 ## 开发先后与验证方式
 

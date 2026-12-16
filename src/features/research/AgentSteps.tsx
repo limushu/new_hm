@@ -1,9 +1,11 @@
 import type { PdfLocation } from '../../services/pdfDocument';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { FileText, ArrowUpRight, ChevronDown } from 'lucide-react';
 import {
   modelChat,
   type AgentStep,
+  type SkillUse,
+  type SkillChoice,
   type RecallExcerpt,
   type Passage,
   type PassageAddress,
@@ -89,12 +91,66 @@ function PassageLink({
   );
 }
 
+type MethodPicker = { caseId: string; select: (skill: SkillChoice) => boolean; disabled: boolean };
+
+function RepeatMethod({ use, picker }: { use: SkillUse; picker: MethodPicker }) {
+  const [reading, setReading] = useState(false);
+  const [error, setError] = useState('');
+  const current = useRef(picker);
+  current.current = picker;
+  const button = useRef<HTMLButtonElement>(null);
+  async function choose() {
+    setReading(true);
+    setError('');
+    try {
+      const matches = await modelChat.skillIndex(picker.caseId);
+      if (!button.current || current.current.caseId !== picker.caseId || current.current.disabled)
+        return;
+      const match = matches.find(
+        (skill) =>
+          skill.id === use.base.id &&
+          skill.revision === use.base.revision &&
+          skill.version === use.version,
+      );
+      if (!match) {
+        setError('该版技能已更改或不可用。请到技能库核对后重新选择。');
+        return;
+      }
+      current.current.select(match);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setReading(false);
+    }
+  }
+  return (
+    <>
+      <span> · {use.via === 'selected' ? '手动选用' : '申请后获准'}</span>
+      <button
+        ref={button}
+        type="button"
+        onClick={() => void choose()}
+        disabled={picker.disabled || reading}
+      >
+        {reading ? '正在核对版本…' : '再次选用'} <ArrowUpRight size={13} />
+      </button>
+      {error && (
+        <p role="alert" className="ca-passage-error">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
 export default function AgentSteps({
   steps,
   address,
   openMaterial,
   openHistory,
+  methods,
 }: {
+  methods?: MethodPicker;
   openHistory?: (hit: RecallExcerpt) => void;
   steps?: AgentStep[];
   address?: Omit<PassageAddress, 'step'>;
@@ -126,6 +182,7 @@ export default function AgentSteps({
                 {step.source?.quote && <blockquote>{step.source.quote}</blockquote>}
               </>
             )}
+            {step.skillUse && methods && <RepeatMethod use={step.skillUse} picker={methods} />}
             {step.plan && (
               <blockquote>{step.plan.items.map((item) => item.text).join(' → ')}</blockquote>
             )}

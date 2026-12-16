@@ -19,6 +19,13 @@ import { canCiteMaterial, materialReference, sendsOriginal } from './materialRef
 import { VoiceInput } from '../../components/VoiceTextArea';
 import { errorMessage } from '../../services/errors';
 import { runCaseTool, type CaseTool, type ContextBudget } from '../../services/modelChat';
+import {
+  matchCommand,
+  useComposerCommands,
+  type Command,
+  type CommandMatch,
+} from './composerCommands';
+import type { SkillChoice } from '../../services/modelChat';
 import ContextMeter from './ContextMeter';
 
 import { planning, planGoal, type AssistantNavigation, type ContextPart } from './caseAssistant';
@@ -54,6 +61,9 @@ type Props = {
   caseAgent?: boolean;
   workspaceRead?: boolean;
   onMode?: () => void;
+  openSkills: () => void;
+  selectSkill: (entry: SkillChoice) => boolean;
+  commandScope: string | null;
   refs: ContextPart[];
   add: (part: ContextPart) => void;
   setRefs: React.Dispatch<React.SetStateAction<ContextPart[]>>;
@@ -68,6 +78,7 @@ type Props = {
   caseTitle?: string;
 };
 type Menu =
+  | CommandMatch
   | { kind: 'mention'; start: number; end: number; filter: string }
   | { kind: 'all'; filter: string };
 function matchMention(text: string, caret: number): Menu | null {
@@ -97,11 +108,18 @@ export default function ChatComposer(p: Props) {
     scope = useRef<HTMLDivElement>(null),
     seq = useRef(0),
     list = useId();
+  const commandMenu = menu?.kind === 'command' ? menu : undefined;
+  const { commands, loading, error } = useComposerCommands(
+    p.caseId,
+    p.commandScope,
+    commandMenu?.filter,
+  );
   const part = p.refs.find((r) => r.key === preview);
   type Choice = {
     key: string;
     label: string;
     description: string;
+    command?: Command;
     material?: Material;
     info?: ContextPart;
     caseId?: string;
@@ -145,11 +163,24 @@ export default function ChatComposer(p: Props) {
         })),
       ];
   const needle = (menu?.filter ?? '').trim().toLocaleLowerCase();
-  const choices = entries.filter(
-    (c) =>
-      c.label.toLocaleLowerCase().includes(needle) ||
-      (!!c.caseId && c.description.toLocaleLowerCase().includes(needle)),
-  );
+  const choices: Choice[] = commandMenu
+    ? commands.map((command) => ({ ...command, command }))
+    : entries.filter(
+        (c) =>
+          c.label.toLocaleLowerCase().includes(needle) ||
+          (!!c.caseId && c.description.toLocaleLowerCase().includes(needle)),
+      );
+  // Keep keyboard navigation visible without moving the conversation behind it.
+  useEffect(() => {
+    if (!menu || !choices.length) return;
+    const row = document.getElementById(list + '-' + active);
+    const box = row?.closest<HTMLElement>('.ca-picker');
+    if (!row || !box) return;
+    const view = box.getBoundingClientRect();
+    const bounds = row.getBoundingClientRect();
+    if (bounds.bottom > view.bottom) box.scrollTop += bounds.bottom - view.bottom;
+    if (bounds.top < view.top) box.scrollTop -= view.top - bounds.top;
+  }, [active, menu, list, choices.length]);
   const usable = (c: Choice) => !c.material || canCiteMaterial(c.label, p.originals);
   function close() {
     seq.current++;
@@ -192,12 +223,16 @@ export default function ChatComposer(p: Props) {
       document.removeEventListener('keydown', key, true);
     };
   }, [!!menu, !!preview, p.visible]);
+  function match(text: string, caret: number) {
+    if (planning(text)) return null;
+    return matchCommand(text, caret) ?? (p.caseTitle || general ? matchMention(text, caret) : null);
+  }
   function update(text: string, caret: number) {
     p.setQuestion(text);
     setIssue('');
     setPreview('');
     setActive(0);
-    setMenu(!planning(text) && (p.caseTitle || general) ? matchMention(text, caret) : null);
+    setMenu(match(text, caret));
   }
   function remove(key: string) {
     if (p.editId && key === 'file:' + p.editId) p.onEdit(undefined);
@@ -207,6 +242,16 @@ export default function ChatComposer(p: Props) {
   }
   async function choose(c: (typeof choices)[number]) {
     if (reading || voiceActive || p.locked || p.pending || !usable(c)) return;
+    if (commandMenu && c.command) {
+      const command = c.command;
+      const rest = p.question.slice(commandMenu.end).trimStart();
+      if (command.action === 'skill' && !p.selectSkill(command.entry)) return;
+      close();
+      p.setQuestion(command.action === 'plan' ? '/plan ' + rest : rest);
+      if (command.action === 'library') p.openSkills();
+      else requestAnimationFrame(() => area.current?.focus());
+      return;
+    }
     if (c.caseId) {
       const text =
         menu?.kind === 'mention'
@@ -281,6 +326,10 @@ export default function ChatComposer(p: Props) {
                 setActive(0);
               }}
             />
+          ) : commandMenu ? (
+            <div className="ca-picker-title">
+              <Sparkles size={14} /> 技能与命令<span>选择后再发送</span>
+            </div>
           ) : (
             <div className="ca-picker-title">
               <AtSign size={14} /> {general ? '进入案件并引用材料' : '本案文件'}
@@ -300,6 +349,18 @@ export default function ChatComposer(p: Props) {
               仅拟计划
             </button>
           )}
+          {menu.kind === 'all' && !menu.filter && (
+            <button
+              type="button"
+              className="ca-local-pick"
+              onClick={() => {
+                close();
+                p.openSkills();
+              }}
+            >
+              <Sparkles size={15} /> 选用或管理技能
+            </button>
+          )}
           {menu.kind === 'all' && p.pick && (
             <button
               type="button"
@@ -313,7 +374,13 @@ export default function ChatComposer(p: Props) {
               从设备归档并引用
             </button>
           )}
-          <div role="listbox" aria-label={general ? '可引用的案件' : '本案资料'} id={list}>
+          {loading && <p role="status">正在读取技能目录…</p>}
+          {error && <p role="alert">{error}</p>}
+          <div
+            role="listbox"
+            aria-label={commandMenu ? '技能与命令' : general ? '可引用的案件' : '本案资料'}
+            id={list}
+          >
             {choices.map((c, i) => (
               <button
                 type="button"
@@ -321,24 +388,43 @@ export default function ChatComposer(p: Props) {
                 id={list + '-' + i}
                 role="option"
                 aria-selected={i === active}
-                disabled={reading || !usable(c)}
+                disabled={reading || !!loading || !usable(c)}
                 onMouseEnter={() => setActive(i)}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => void choose(c)}
               >
-                {c.caseId ? <BookOpenText size={16} /> : <FileText size={16} />}
-                <span>{c.label}</span>
+                {c.command ? (
+                  c.command.action === 'skill' ? (
+                    <Sparkles size={16} />
+                  ) : c.command.action === 'plan' ? (
+                    <ListChecks size={16} />
+                  ) : (
+                    <BookOpen size={16} />
+                  )
+                ) : c.caseId ? (
+                  <BookOpenText size={16} />
+                ) : (
+                  <FileText size={16} />
+                )}
+                <span>
+                  {c.label}
+                  {c.command?.action === 'skill' && (
+                    <small className="ca-method-note">{c.command.entry.description}</small>
+                  )}
+                </span>
                 <small>{usable(c) ? c.description : '不支持此格式'}</small>
                 {p.refs.some((r) => r.key === c.key) && <Check size={13} />}
               </button>
             ))}
-            {!choices.length && (
+            {!choices.length && !loading && !error && (
               <p>
-                {general
-                  ? (p.cases?.length ?? 0)
-                    ? '没有找到这个案件，试试案号或其他关键词。'
-                    : '还没有案件，可以先直接提问。'
-                  : '没有匹配的本案资料'}
+                {commandMenu
+                  ? '没有匹配的技能。按 Esc 关闭或在技能库中启用。'
+                  : general
+                    ? (p.cases?.length ?? 0)
+                      ? '没有找到这个案件，试试案号或其他关键词。'
+                      : '还没有案件，可以先直接提问。'
+                    : '没有匹配的本案资料'}
               </p>
             )}
           </div>
@@ -424,7 +510,7 @@ export default function ChatComposer(p: Props) {
                   setPreview(r.key);
                 }}
               >
-                <FileText size={15} />
+                {r.skill ? <Sparkles size={15} /> : <FileText size={15} />}
                 <span>{r.label}</span>
                 <small>
                   {r.key === 'file:' + p.editId || r.key === 'file:' + p.reviewId
@@ -503,21 +589,23 @@ export default function ChatComposer(p: Props) {
         value={p.question}
         placeholder={
           p.caseTitle
-            ? '问案件助手，输入 @ 引用材料…'
+            ? '问案件助手，@ 引用材料，/ 选技能…'
             : general
-              ? '提问，或输入 @ 查找案件和材料…'
-              : '有什么想讨论的？'
+              ? '提问，@ 查找案件，/ 选技能…'
+              : '提问，或输入 / 选技能…'
         }
         onChange={(e) => update(e.target.value, e.target.selectionStart)}
-        onClick={(e) =>
-          setMenu(
-            !planOnly && (p.caseTitle || general)
-              ? matchMention(p.question, e.currentTarget.selectionStart)
-              : null,
-          )
-        }
+        onClick={(e) => {
+          setActive(0);
+          setMenu(match(p.question, e.currentTarget.selectionStart));
+        }}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+          if (commandMenu && e.key === 'Tab' && !e.shiftKey && choices[active] && !loading) {
+            e.preventDefault();
+            void choose(choices[active]);
+            return;
+          }
           if (menu && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
             e.preventDefault();
             setActive((i) =>
@@ -530,7 +618,7 @@ export default function ChatComposer(p: Props) {
           if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
             if (menu) {
-              if (choices[active]) void choose(choices[active]);
+              if (!loading && choices[active]) void choose(choices[active]);
             } else if (p.canSend && !voiceActive) p.send();
           }
         }}

@@ -63,6 +63,7 @@ import {
   type ModelStatus,
   type SwitchModel,
   type SkillDraft,
+  type SkillChoice,
   type Connection,
 } from '../../services/modelChat';
 import { modelActions } from '../../services/modelPresentation';
@@ -435,6 +436,30 @@ export default function CaseChat({
       composerInput.current?.focus();
       composerInput.current?.setSelectionRange(value.length, value.length);
     });
+  }
+  function selectSkill(item: SkillChoice) {
+    if (skillLocked) return false;
+    const rest = refs.filter((r) => !r.skill);
+    setSkillPanel(undefined);
+    if (rest.length >= 8 || reviewId || editId || researchProvider || planOnly) {
+      setError(
+        rest.length >= 8
+          ? '每轮最多选择 8 项，请先移除一项。'
+          : '请先退出仅拟计划、原件操作或专项研究，再选用技能。',
+      );
+      return false;
+    }
+    setRefs([
+      ...rest,
+      {
+        key: 'skill:' + item.id,
+        label: item.name + ' · v' + item.version,
+        skill: { id: item.id, revision: item.revision },
+        text: item.description,
+      },
+    ]);
+    requestAnimationFrame(() => composerInput.current?.focus());
+    return true;
   }
   function editQuestion(index: number) {
     if (skillLocked || reasking) return;
@@ -831,25 +856,7 @@ export default function CaseChat({
               ),
             );
           }}
-          useSkill={(item) => {
-            const rest = refs.filter((r) => !r.skill);
-            if (rest.length >= 8) {
-              setSkillPanel(undefined);
-              setError('每轮最多选择 8 项，请先移除一项。');
-              return;
-            }
-            setRefs([
-              ...rest,
-              {
-                key: 'skill:' + item.id,
-                label: item.draft.name + ' · v' + item.version,
-                skill: { id: item.id, revision: item.revision },
-                text: item.draft.description,
-              },
-            ]);
-            setSkillPanel(undefined);
-            requestAnimationFrame(() => composerInput.current?.focus());
-          }}
+          useSkill={selectSkill}
           ask={() => {
             setQuestion(
               (question.trim() ? question.trim() + '\n' : '') +
@@ -1043,6 +1050,11 @@ export default function CaseChat({
                       />
                       <AgentSteps
                         steps={t.steps}
+                        methods={{
+                          caseId,
+                          select: selectSkill,
+                          disabled: skillLocked || !!chat.interaction || planOnly || !!reasking,
+                        }}
                         openHistory={work ? (excerpt) => setNotePanel({ excerpt }) : undefined}
                         openMaterial={work ? openMaterial : undefined}
                         address={
@@ -1611,6 +1623,9 @@ export default function CaseChat({
                 caseAgent={caseAgent}
                 workspaceRead={workspaceRead}
                 onMode={() => setPermissionPanel(true)}
+                openSkills={() => setSkillPanel(true)}
+                selectSkill={selectSkill}
+                commandScope={chat.handle}
                 refs={refs}
                 setRefs={setRefs}
                 question={question}
