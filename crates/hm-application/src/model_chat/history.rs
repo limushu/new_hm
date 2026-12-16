@@ -123,6 +123,7 @@ impl HistoryStore {
         super::grants::initialize(&db).map_err(storage)?;
         super::skills::initialize(&db).map_err(storage)?;
         super::memory::initialize(&db).map_err(storage)?;
+        super::agent::evidence::ledger::initialize(&db).map_err(storage)?;
         super::actions::initialize(&db).map_err(storage)?;
         Ok(db)
     }

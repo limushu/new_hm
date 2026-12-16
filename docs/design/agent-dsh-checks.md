@@ -101,6 +101,7 @@
 | 连接扩展并控制实际外发 | 安装版本化 JSON 清单，显式连接，按账号和案件授权到资源与工具。只披露选中项，返回的文本和说明视作外部数据。读取按段核对正文。调用预览绑定服务、参数、版本、授权和一次性编号。提交前重查目录，重放或撤权时不发出工具调用 | 公共用例 `model_chat/connectors`，`inventory.rs` 维护安装版本、授权和回执，`tools.rs` 提供会话提案。Windows 装配 `StreamableHttp`，Tauri `model_connectors` 校验窗口及用户。`ExtensionCatalog`、`ExtensionDetail`、`Extensions`。`agent-connectors.spec.ts` 和 `tests/native/agent-connectors.mjs` |
 | 核对资料库或临时目录的 PDF 文字层 | 只读获准文件，物理页序保留无文字页。查词、续读、命中前后的原句定位和同一份文件的 SHA-256 在不同入口一致。资料库旧摘录回查和复制时按账号、案件、技能或库版本和原件再校验。只复制摘录及定位信息 | `attachments/pdf_text.rs`、`passage.rs`、`resources/{text,reading}.rs`、`sources/mod.rs`。Windows 目录驱动按原始字节交付，`LibraryReader`、`AgentSteps`、`sourceCitation.ts`。`tests/native/agent-bundle.mjs` 对照临时目录和技能包内同一份 PDF，剪贴板使用测试接收器 |
 | 在本机其他浏览器管理单个任务 | 两分钟单次配对码与主窗口确认分开。已授权浏览器一小时内只能查该任务状态，选择允许控制后可暂停或停止。命令按看见的状态版本核对。退出案笺清空授权，断开浏览器不改变任务 | 公共层 `board/links.rs`、`board/control.rs`，Windows `src-tauri/src/subsystems/model_chat/companion.rs` 提供回环地址和进度页。`TaskClients` 管理邀请和连接。`tests/native/agent-companion.mjs` 通过两个独立的 Edge 上下文检查进度、权限、撤销及端口关闭 |
+| 从本案以前的摘录查争点 | 人工整理已读原句。资料库副本与案卷原件区分，临时线索可标注。新话题在本机检索、再次核对后由用户选择 | `agent/evidence/ledger` 管理来源绑定、日期、意见、按版本复核和 `case.evidence.search`，原文仅存于原会话办理记录。`EvidenceBook.tsx` 提供按日期筛选排序、批量查看和插入草稿，`tests/native/agent-sources.mjs` 用 Windows 开发构建验证换话题、原件核对、草稿、逐项选择和删除标注。仅本机，删除来源会话将删除关联标注 |
 | 两处资料互相矛盾 | 两个来源的片段分别授权，未取得的内容不能推定。核对金额更正和相反证据的出处 | Windows 用案卷清单和获准读取的外部说明函验证原文编号、版本和待补事项。用户更正 18 万元中的 3 万元属另案，本机按整数分试算本案暂计 15 万元。`agent/evidence.rs`、`EvidenceComparisonCard.tsx` 和 `tests/native/agent-sources.mjs`。关系和理由需要人工判断 |
 
 ## 已知限制

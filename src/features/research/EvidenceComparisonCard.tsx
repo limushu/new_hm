@@ -12,6 +12,7 @@ export default function EvidenceComparisonCard({
   address,
   openMaterial,
   note,
+  organize,
   disabled,
 }: {
   comparison: EvidenceComparison;
@@ -19,6 +20,7 @@ export default function EvidenceComparisonCard({
   steps: AgentStep[];
   address: Omit<PassageAddress, 'step'>;
   openMaterial: ComponentProps<typeof PassageLink>['openMaterial'];
+  organize: () => void;
   note: (suggestion: string) => void;
   disabled: boolean;
 }) {
@@ -79,6 +81,9 @@ export default function EvidenceComparisonCard({
       )}
       <div className="ca-evidence-tail">
         <span>待核　{gap}</span>
+        <button type="button" disabled={disabled || superseded} onClick={organize}>
+          存入证据摘录
+        </button>
         <button
           type="button"
           disabled={disabled || superseded}

@@ -19,7 +19,9 @@ export function PassageLink({
   address,
   step,
   openMaterial,
+  verified,
 }: {
+  verified?: (ok: boolean) => void;
   address: PassageAddress;
   step: AgentStep;
   openMaterial?: (id: string, location?: PdfLocation) => void;
@@ -44,6 +46,7 @@ export function PassageLink({
         throw Error('材料已变化，请重新核对原文。');
     } catch (e) {
       setCurrent(undefined);
+      verified?.(false);
       setError(errorMessage(e));
       setCopyState('ready');
       return;
@@ -67,7 +70,9 @@ export function PassageLink({
     setReading(true);
     try {
       setCurrent(await locate());
+      verified?.(true);
     } catch (e) {
+      verified?.(false);
       setError(errorMessage(e));
     } finally {
       setReading(false);
@@ -204,9 +209,11 @@ export default function AgentSteps({
   address,
   openMaterial,
   openHistory,
+  organize,
   methods,
 }: {
   methods?: MethodPicker;
+  organize?: (address: Omit<PassageAddress, 'caseId'>) => void;
   openHistory?: (hit: RecallExcerpt) => void;
   steps?: AgentStep[];
   address?: Omit<PassageAddress, 'step'>;
@@ -261,6 +268,14 @@ export default function AgentSteps({
                 <span>{step.detail}</span>
                 {step.source?.quote && <blockquote>{step.source.quote}</blockquote>}
               </>
+            )}
+            {address && step.source?.quote && organize && (
+              <button
+                type="button"
+                onClick={() => organize({ session: address.session, turn: address.turn, step: i })}
+              >
+                整理摘录
+              </button>
             )}
             {step.output && address && (
               <ResultViewer

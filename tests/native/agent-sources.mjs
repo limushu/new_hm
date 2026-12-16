@@ -8,7 +8,18 @@ const cancelQuestion = '请让我选择核对资料的范围，取消后继续�
 const question = '请在我选择的文件夹里核对送货凭证的签收情况。';
 const answer = '原文明确记载本批尚未签收。';
 const issue = '跨来源核查案款。更正，其中3万元属于另案，不能当成还款。';
+const recall = '新话题里按日期检索案款争点，我会选要给的摘录。';
 export function evidenceReply(last) {
+  if (last.endsWith(recall))
+    return JSON.stringify({
+      tool: 'extension',
+      name: 'case.evidence.search',
+      input: { query: '案款', timeline: true, offset: 0 },
+    });
+  if (last.includes(recall))
+    return last.includes('原文「银行回单汇总金额18万元') && last.includes('另查票号790')
+      ? '从已选的案款摘录看到票号仍待核实。'
+      : '没有得到选中原文。';
   if (last.endsWith(issue)) return JSON.stringify({ tool: 'materials', query: '范围清单' });
   if (!last.includes(issue)) return;
   const call = (name, input) => JSON.stringify({ tool: 'extension', name, input });
@@ -103,7 +114,86 @@ export async function verifyEvidence({ chat, id, root, exe, pid, prompts, invoke
   await expect(notes.getByRole('textbox')).toHaveValue(/未据此认定还款/);
   await notes.getByRole('button', { name: '取消' }).click();
   await expect(input).toHaveValue('本轮核对后保留的草稿');
+  const beforeBook = prompts.length;
+  const btn = (where, name) => where.getByRole('button', { name, exact: true });
+  const ledger = chat.page().getByRole('dialog', { name: '证据摘录' });
+  await btn(card, '存入证据摘录').click();
+  const local = ledger.getByRole('article', { name: '范围清单.md' });
+  const temp = ledger.getByRole('article', { name: '说明函.txt' });
+  await expect(local).toContainText('已匹配案卷原件');
+  await expect(temp).toContainText('需要重新提供原件');
+  await expect(temp.getByLabel('核查意见').locator('option[value="checked"]')).toHaveJSProperty(
+    'disabled',
+    true,
+  );
+  await local.getByLabel('争点', { exact: true }).fill('案款归属');
+  await local.getByLabel('事实日期').fill('2026-10-09');
+  await local.getByLabel('核查意见').selectOption('checked');
+  await local.getByLabel('待补事项').fill('另查票号790');
+  await temp.getByLabel('争点', { exact: true }).fill('案款归属');
+  await temp.getByLabel('待补事项').fill('内部待办852');
+  await btn(ledger, '保存摘录').click();
+  await expect(ledger).toContainText('已在本机保存 2 条');
+  await expect(local).toContainText('当时已对照原文');
+  await expect(local).toContainText('未重新核对版本');
+  await local.getByRole('checkbox').check();
+  await temp.getByRole('checkbox').check();
+  await btn(ledger, '核对版本').click();
+  await expect(ledger).toContainText('匹配原文 1 / 2 条');
+  await expect(btn(ledger, '加入草稿')).toBeDisabled();
+  await temp.getByRole('checkbox').uncheck();
+  await btn(ledger, '加入草稿').click();
+  await expect(input).toHaveValue(/^本轮核对后保留的草稿[\s\S]*2026-10-09[\s\S]*另查票号790/);
+  await expect(input).not.toHaveValue(/内部待办852/);
+  assert.equal(prompts.length, beforeBook);
   await input.fill('');
+  await btn(chat, '开始新话题').click();
+  await btn(chat, '本案要点').click();
+  await btn(notes, '证据摘录').click();
+  await ledger.getByLabel('摘录排序').selectOption('time');
+  await expect(ledger.getByRole('article').first()).toContainText('2026-10-09');
+  await ledger.getByLabel('搜索本案摘录').fill('票号790');
+  await btn(ledger, '搜索摘录').click();
+  await expect(ledger.getByRole('article')).toHaveCount(1);
+  await btn(local, '核对上下文').click();
+  await expect(local.getByRole('region', { name: '核对原文' })).toContainText('汇总金额18万元');
+  await expect(local).toContainText('已匹配案卷原件');
+  await expect(local).not.toContainText('未重新核对版本');
+  if (process.env.ANJIAN_VERIFY_SCREENSHOTS === '1')
+    await chat.page().screenshot({ path: resolve('.local/agent-evidence.png') });
+  await btn(ledger, '关闭').click();
+  assert.equal(prompts.length, beforeBook);
+  await input.fill(recall);
+  await btn(chat, '发送给自定义模型服务').click();
+  await btn(chat, '允许并预览').click();
+  await expect(form).toContainText('另查票号790');
+  await expect(form).not.toContainText('内部待办852');
+  await form.locator('.ca-share-row input').check();
+  await btn(form, '发送 1 项摘录').click();
+  await expect(chat.locator('.ca-answer').last()).toContainText('从已选的案款摘录', {
+    timeout: 12000,
+  });
+  const shared = JSON.stringify(prompts.slice(beforeBook));
+  assert(
+    !shared.includes('内部待办852') && !shared.includes('proof-files') && !shared.includes(file),
+  );
+  await btn(chat, '本案要点').click();
+  await btn(notes, '证据摘录').click();
+  await btn(temp, '移除').click();
+  await btn(temp, '确认移除').click();
+  await expect(ledger).toContainText('已移除标注');
+  await expect(temp).toHaveCount(0);
+  await btn(local, '移除').click();
+  await btn(local, '确认移除').click();
+  await expect(ledger).toContainText('本案还没有摘录');
+  await btn(ledger, '关闭').click();
+  assert.equal(
+    await invoke('read_text_document', { id: file }),
+    '银行回单汇总金额18万元，未注明案号。',
+  );
+  console.log(
+    'PASS: annotation review, original recheck, draft preservation, second topic search, explicit selected disclosure and annotation-only removal.',
+  );
   console.log(
     'PASS: case material and one approved Windows directory excerpt, versioned evidence, 18 minus 3 allocation without implying repayment, source check and note preview.',
   );

@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::HashSet, sync::LazyLock};
 use uuid::Uuid;
+pub mod ledger;
 pub(in crate::model_chat) struct Compare;
 pub(super) const NAME: &str = "case.evidence.compare";
 
@@ -26,7 +27,7 @@ pub struct Line {
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Relation {
+pub enum Relation {
     Supports,
     Conflicts,
     Unclear,

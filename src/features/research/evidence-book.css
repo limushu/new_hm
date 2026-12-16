@@ -1,0 +1,180 @@
+.workspace-dialog.eb-dialog {
+  width: min(700px, calc(100vw - 24px));
+}
+.eb,
+.eb article,
+.eb-editor,
+.eb-receipt {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.eb {
+  line-height: 1.65;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.eb fieldset {
+  border: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+.eb p,
+.eb-line,
+.eb-receipt > span,
+.eb-empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.eb-receipt {
+  gap: 5px;
+}
+.eb-receipt blockquote {
+  white-space: pre-wrap;
+  margin: 2px 0 4px;
+  padding: 7px 12px;
+  border-left: 2px solid var(--line);
+  max-height: min(13.5em, 26vh);
+  overflow: auto;
+  background: var(--surface-soft);
+}
+.eb-receipt > button {
+  justify-self: start;
+}
+.eb-bar,
+.eb-actions,
+.workspace-dialog .eb-select,
+.eb button,
+.ca-note-dialog .note-ledger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.eb-actions,
+.eb-bar {
+  flex-wrap: wrap;
+}
+.eb-bar {
+  position: sticky;
+  top: -4px;
+  z-index: 1;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  padding: 6px 0 10px;
+}
+.eb-bar > p {
+  flex-basis: 100%;
+}
+.eb-bar > span {
+  font-size: 13px;
+  color: var(--muted);
+  margin-right: auto;
+}
+.eb button,
+.ca-note-dialog .note-ledger {
+  color: var(--accent-text);
+  font-size: 13px;
+  min-height: 36px;
+  padding: 4px 10px;
+  border-radius: 9px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+}
+.eb .eb-primary {
+  color: var(--on-accent, #fff);
+  background: var(--accent);
+  border-color: transparent;
+}
+.eb button:disabled {
+  opacity: 0.6;
+}
+.eb button:enabled:hover,
+.note-ledger:hover {
+  border-color: var(--accent-text);
+}
+.eb article {
+  padding-top: 14px;
+  padding-bottom: 6px;
+  border-top: 1px solid var(--line);
+  gap: 6px;
+}
+.eb article:first-of-type {
+  border-top: 0;
+}
+.workspace-dialog .eb-select {
+  font-size: 15px;
+  font-weight: 600;
+  min-height: 34px;
+  color: var(--text);
+  cursor: pointer;
+}
+.workspace-dialog .eb-select input {
+  flex-shrink: 0;
+  margin: 0;
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+}
+.eb-actions {
+  justify-content: flex-end;
+}
+.eb-fields,
+.eb-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(110px, auto) minmax(130px, auto);
+  gap: 8px;
+  align-items: end;
+}
+.eb-editor label,
+.eb input,
+.eb select {
+  min-width: 0;
+  font-size: 14px;
+}
+.eb [data-proof='changed'],
+.eb [role='alert'] {
+  color: var(--danger);
+}
+.eb [role='status'] {
+  color: var(--accent-text);
+}
+.workspace-dialog .eb-query {
+  display: flex;
+  gap: 5px;
+  min-width: 0;
+}
+.eb-empty {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  padding: 28px 10px;
+  gap: 8px;
+}
+.eb-empty strong {
+  color: var(--text);
+  font-size: 15px;
+}
+@media (max-width: 615px) {
+  .eb-fields,
+  .eb-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .eb-fields label:first-child,
+  .eb-query {
+    grid-column: 1/-1;
+  }
+  .eb button,
+  .ca-note-dialog .note-ledger {
+    min-height: 40px;
+    padding: 4px 8px;
+  }
+  .eb select {
+    padding-inline: 6px;
+  }
+  .eb-bar {
+    gap: 5px;
+  }
+}

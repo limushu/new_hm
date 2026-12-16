@@ -288,6 +288,11 @@ export const operationMessages: Record<string, string> = {
     '无法提取这份旧版 Word 的正文。请确认是 Word 97–2003 格式或另存为 DOCX。',
   word_review_legacy_large: '旧版 Word 的容器或正文结构过大，请先转换为 DOCX。',
   word_review_encrypted: '这份 Word 已加密。请先提供可读取的副本。',
+  agent_evidence_entry: '请检查争点、日期和标注。已核对或有异议时请填写理由。',
+  agent_evidence_changed: '这条摘录或办理记录已更改，请刷新后重新选择。',
+  agent_evidence_duplicate: '该原句在同一争点下已有摘录，请回到列表编辑。',
+  agent_evidence_unverified: '当前无法核实所选原文，请重新查阅来源后再用。',
+  agent_evidence_long: '选中的原文和标注过长，请分批加入草稿。',
   agent_source_unverifiable: '这条旧记录缺少版本或位置，只能查看当时摘录。',
   agent_pdf_container:
     '原件已保留。本机文字提取支持 128 MiB 以内的 PDF，可改用支持发送该原件的服务。',

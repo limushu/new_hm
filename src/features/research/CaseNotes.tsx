@@ -52,6 +52,7 @@ export default function CaseNotes({
   changed,
   close,
   reading,
+  ledger,
 }: {
   caseId: string;
   service: Connection;
@@ -60,6 +61,7 @@ export default function CaseNotes({
   changed: () => void;
   close: () => void;
   reading: boolean;
+  ledger: () => void;
 }) {
   const [rows, setRows] = useState<CaseNote[]>([]);
   const [view, setView] = useState<View>({ kind: 'list' });
@@ -177,7 +179,19 @@ export default function CaseNotes({
   const connectionLabel = [service.label, model].filter(Boolean).join(' · ');
   const tooLong = Array.from(text.trim()).length > 400;
   return (
-    <Dialog title="本案要点" showFooter={false} className="ca-note-dialog" onClose={close}>
+    <Dialog
+      title="本案要点"
+      showFooter={false}
+      className="ca-note-dialog"
+      onClose={close}
+      headerActions={
+        list && (
+          <button type="button" className="note-ledger" onClick={ledger}>
+            证据摘录
+          </button>
+        )
+      }
+    >
       <div className="ca-notes">
         {view.kind === 'list' ? (
           <>

@@ -51,7 +51,8 @@ pub(crate) fn setup(app: &AppHandle) {
     let native = app.state::<crate::platforms::NativeDrivers>();
     let chat = ModelChat::new(drivers)
         .with_manifest(&native.manifest())
-        .with_history(path);
+        .with_history(path)
+        .with_evidence_ledger(LedgerFiles(app.clone()));
     #[cfg(windows)]
     let chat = chat
         .with_workspace(crate::platforms::WorkspacePicker(
@@ -300,6 +301,29 @@ pub fn create_skill_material(
         &selection,
         &request_id,
         &name,
+    )
+}
+
+struct LedgerFiles(AppHandle);
+impl attachments::CaseFiles for LedgerFiles {
+    fn case_file(&self, case: &str, id: &str) -> DriverResult<(String, std::fs::File)> {
+        attachments::CaseFiles::case_file(&self.0.state::<crate::AppState>().0, case, id)
+    }
+}
+
+#[tauri::command(async)]
+pub fn model_evidence(
+    window: WebviewWindow,
+    case_id: String,
+    action: agent::evidence::ledger::Action,
+) -> DriverResult<agent::evidence::ledger::Panel> {
+    let owner = skill_owner(&window, &case_id)?;
+    window.state::<ModelChat>().evidence_ledger(
+        &window.state::<crate::AppState>().0,
+        &owner,
+        &case_id,
+        action,
+        || verify_owner(&window, &case_id, &owner),
     )
 }
 

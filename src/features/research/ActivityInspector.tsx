@@ -42,6 +42,8 @@ const labels: Record<string, string> = {
   'case.tasks': '待办',
   'case.find': '检索材料',
   'case.history.search': '历史问答',
+  'case.evidence.compare': '证据对照',
+  'case.evidence.search': '证据摘录',
   'case.overview': '案件概览',
   'case.timeline': '案情时间线',
   'plan.update': '办理计划',

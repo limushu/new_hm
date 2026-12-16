@@ -84,6 +84,8 @@ import { compactCommand } from './composerCommands';
 import ComposerModelPicker, { type ServiceOption } from './ComposerModelPicker';
 import { useContextBudget } from './ContextMeter';
 import CaseInspector from './CaseInspector';
+import EvidenceBook from './EvidenceBook';
+import type { Address as EvidenceAddress } from '../../services/evidence';
 import CaseNotes, { type NoteStart } from './CaseNotes';
 import CompositionReview from './CompositionReview';
 import ResourceLibrary, { ResourceAction } from './ResourceLibrary';
@@ -201,6 +203,7 @@ export default function CaseChat({
     draft?: SkillDraft;
   }>();
   const [skillPanel, setSkillPanel] = useState<SkillDraft | true>();
+  const [ledger, setLedger] = useState<true | EvidenceAddress>();
   const [notePanel, setNotePanel] = useState<NoteStart | true>();
   const [contextRevision, refreshContext] = useState(0);
   const [compactSession, setCompactSession] = useState<string>();
@@ -923,7 +926,7 @@ export default function CaseChat({
               <button
                 type="button"
                 className="ca-icon ca-notes-trigger"
-                title="本案要点与原话检索"
+                title="本案要点、证据摘录与原话检索"
                 aria-label="本案要点"
                 disabled={a.busy || editing || chat.opening || !!pending}
                 onClick={() => setNotePanel(true)}
@@ -1112,12 +1115,28 @@ export default function CaseChat({
           close={() => setFiles(undefined)}
         />
       )}
+      {work && ledger && (
+        <EvidenceBook
+          key={caseId}
+          caseId={caseId}
+          start={ledger === true ? undefined : ledger}
+          close={() => setLedger(undefined)}
+          fill={(text) => {
+            fillComposer([question.trimEnd(), text].filter(Boolean).join('\n\n'));
+            setLedger(undefined);
+          }}
+        />
+      )}
       {work && notePanel && (
         <CaseNotes
           caseId={caseId}
           service={service}
           model={chat.activeModel}
           reading={caseAgent}
+          ledger={() => {
+            setNotePanel(undefined);
+            setLedger(true);
+          }}
           start={notePanel === true ? undefined : notePanel}
           changed={() => refreshContext((x) => x + 1)}
           close={() => setNotePanel(undefined)}
@@ -1371,6 +1390,13 @@ export default function CaseChat({
                               <EvidenceComparisonCard
                                 key={idx}
                                 comparison={step.comparison}
+                                organize={() =>
+                                  setLedger({
+                                    session: chat.handle!,
+                                    turn: turnNumber(i),
+                                    step: idx,
+                                  })
+                                }
                                 superseded={
                                   !!t.steps
                                     ?.slice(idx + 1)
@@ -1438,6 +1464,11 @@ export default function CaseChat({
                           select: selectSkill,
                           disabled: skillLocked || !!chat.interaction || planOnly || !!reasking,
                         }}
+                        organize={
+                          work && t.state === 'complete' && !a.busy && !editing && !pending
+                            ? setLedger
+                            : undefined
+                        }
                         openHistory={work ? (excerpt) => setNotePanel({ excerpt }) : undefined}
                         openMaterial={work ? openMaterial : undefined}
                         address={
