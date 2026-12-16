@@ -59,6 +59,7 @@ impl Capability for Author {
             serde_json::from_value(input.clone()).map_err(|_| err("agent_skill_invalid"))?;
         draft.validate()?;
         Ok(Proposal::Draft(Box::new(Step {
+            history: Vec::new(),
             work: None,
             label: self.title().into(),
             detail: format!(
@@ -297,6 +298,7 @@ impl Entry {
     }
     fn receipt(&self, available: &[&str]) -> Step {
         Step {
+            history: Vec::new(),
             work: None,
             label: "加载技能".into(),
             detail: format!(

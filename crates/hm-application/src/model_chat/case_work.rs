@@ -203,6 +203,7 @@ impl Capability for Kind {
                 Self::Record => "已拟好一条工作记录，请核对事实。",
             }
             .into(),
+            history: Vec::new(),
             work: Some(Draft {
                 kind: *self,
                 body: content.body.trim().into(),

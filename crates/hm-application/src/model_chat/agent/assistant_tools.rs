@@ -94,6 +94,7 @@ impl Run {
             return Err(err("agent_message_size"));
         }
         let step = Step {
+            history: Vec::new(),
             work: None,
             skill: None,
             label: "准备微信消息".into(),

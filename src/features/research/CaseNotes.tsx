@@ -8,11 +8,16 @@ import {
   type CaseNote,
   type Connection,
   type NoteRequest,
+  type RecallExcerpt,
   type TurnAddress,
 } from '../../services/modelChat';
 import './case-notes.css';
 
-export type NoteStart = TurnAddress | { version: string };
+export type NoteStart =
+  | TurnAddress
+  | { version: string }
+  | { excerpt: RecallExcerpt }
+  | { query: string };
 
 type View = { kind: 'list' } | { kind: 'source' | 'edit' | 'forget'; row: CaseNote };
 
@@ -58,12 +63,12 @@ export default function CaseNotes({
 }) {
   const [rows, setRows] = useState<CaseNote[]>([]);
   const [view, setView] = useState<View>({ kind: 'list' });
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(start && 'query' in start ? start.query : '');
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [initial, setInitial] = useState(start);
+  const [initial, setInitial] = useState(start && 'query' in start ? undefined : start);
   const [revision, setRevision] = useState(0);
   const { id, profile } = service;
   const needle = query.trim();
@@ -80,7 +85,9 @@ export default function CaseNotes({
     const request: NoteRequest = initial
       ? 'version' in initial
         ? { action: 'trace', version: initial.version }
-        : { action: 'source', ...initial }
+        : 'excerpt' in initial
+          ? { action: 'source', session: initial.excerpt.session, turn: initial.excerpt.turn }
+          : { action: 'source', ...initial }
       : needle
         ? { action: 'search', query: needle }
         : { action: 'list' };
@@ -95,6 +102,16 @@ export default function CaseNotes({
               if ('version' in initial) {
                 if (data[0].version !== initial.version) throw Error('要点已更正或撤回。');
                 setView({ kind: 'source', row: data[0] });
+              } else if ('excerpt' in initial) {
+                const { role, quote, session, turn } = initial.excerpt;
+                const row = data[0];
+                if (
+                  row.session !== session ||
+                  row.turn !== turn ||
+                  !(role === 'user' ? row.question : row.answer).includes(quote)
+                )
+                  throw Error('这段原话已变化，请重新搜索。');
+                setView({ kind: 'source', row });
               } else edit(data[0]);
             } else setRows(data);
           })
@@ -181,7 +198,7 @@ export default function CaseNotes({
             </label>
             <p className="note-guide">
               {needle ? (
-                '仅在本机搜索，显示最近 30 条匹配的完整问答。'
+                '仅在本机搜索，最多显示最近 30 轮匹配片段。点「查看原话」核对完整问答。'
               ) : (
                 <>
                   选择「本轮查阅本案」才会带入已授权要点。当前连接为 {connectionLabel}。
@@ -217,8 +234,17 @@ export default function CaseNotes({
                         {row.title} · 第 {row.turn + 1} 轮
                       </span>
                     </div>
-                    <p>{row.text || row.question}</p>
-                    {row.text && needle && <small>{row.question}</small>}
+                    {needle ? (
+                      <>
+                        {row.text?.toLocaleLowerCase().includes(needle.toLocaleLowerCase()) && (
+                          <p>要点 · {row.text}</p>
+                        )}
+                        {row.question && <p>我 · {row.question}</p>}
+                        {row.answer && <p>助手 · {row.answer}</p>}
+                      </>
+                    ) : (
+                      <p>{row.text || row.question}</p>
+                    )}
                     <div className="note-controls">
                       <button type="button" onClick={() => void inspect(row)}>
                         查看原话

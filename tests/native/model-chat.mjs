@@ -53,6 +53,17 @@ const loopback = createServer(async (req, res) => {
     const last = payload.messages.at(-1).content;
     let answer = prompts.length === 1 ? '收到青竹' : '青竹';
     answer = longReview.reply(last) ?? answer;
+    if (last.endsWith('验收查对话中的范围')) {
+      assert.ok(last.includes('case.history.search'));
+      answer = JSON.stringify({
+        tool: 'extension',
+        name: 'case.history.search',
+        input: { query: '已明确核对范围' },
+      });
+    }
+    if (last.includes('助手答复，待核实｜已明确核对范围')) {
+      answer = '找到了上轮答复，作为线索。';
+    }
     if (last.endsWith('验收本地澄清')) {
       assert.ok(last.includes('user.ask'));
       answer = JSON.stringify({
@@ -1011,6 +1022,7 @@ try {
     'case.materials',
     'case.read',
     'case.find',
+    'case.history.search',
     'case.task.draft',
     'case.record.draft',
     'case.event.draft',
@@ -1143,6 +1155,24 @@ try {
   assert.equal(prompts.length, beforeClarify + 2);
   console.log(
     'PASS: a locally mediated clarification accepts multiple choices and a note, continuing the original case turn.',
+  );
+  const recallStart = prompts.length;
+  await activeChat.getByLabel('继续追问').fill('验收查对话中的范围');
+  await activeChat.getByRole('button', { name: '发送给自定义模型服务' }).click();
+  await activeChat.getByRole('button', { name: '允许并预览' }).click();
+  const excerpts = activeChat.getByRole('region', { name: '选择要发送的摘录' });
+  await expect(excerpts).toContainText('助手答复，待核实｜已明确核对范围');
+  await excerpts.getByRole('checkbox').check();
+  assert.equal(prompts.length, recallStart + 1);
+  await excerpts.getByRole('button', { name: '发送 1 项摘录' }).click();
+  await expect(activeChat.locator('.ca-answer').last()).toHaveText('找到了上轮答复，作为线索。');
+  assert.equal(prompts.length, recallStart + 2);
+  await activeChat.locator('.ca-agent-steps summary').last().click();
+  await activeChat.getByRole('button', { name: /助手答复，待核实 · 查看原话/ }).click();
+  await expect(page.getByRole('dialog', { name: '本案要点' })).toContainText('验收本地澄清');
+  await page.keyboard.press('Escape');
+  console.log(
+    'PASS: recall found the earlier answer, required separate inspection and disclosure and reopened its original turn.',
   );
   await page.getByRole('tab', { name: '脉络', exact: true }).click();
   await page

@@ -155,7 +155,13 @@ export type Decision = {
   selected: number[];
   answer?: { note?: string; skip?: boolean };
 };
+export type RecallExcerpt = TurnAddress & {
+  reference: string;
+  role: 'user' | 'assistant';
+  quote: string;
+};
 export type AgentStep = {
+  history?: RecallExcerpt[];
   work?: import('../domain/types').WorkProposal;
   skill?: SkillDraft;
   message?: { id: string; text: string };

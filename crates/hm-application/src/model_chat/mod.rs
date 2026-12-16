@@ -17,6 +17,7 @@ mod scheduled;
 mod session;
 pub use session::SessionAccess;
 pub mod case_work;
+pub mod history_search;
 pub mod skills;
 pub mod sources;
 mod switching;
@@ -106,6 +107,7 @@ impl ModelChat {
         skills::register(&mut s.extensions);
         case_work::register(&mut s.extensions);
         s.extensions.install(agent::clarification::AskUser);
+        s.extensions.install(history_search::FindHistory);
         for driver in drivers {
             assert!(
                 s.drivers.insert(driver.id(), driver).is_none(),
@@ -765,6 +767,7 @@ impl ModelChat {
         }
         let mut steps = job.agent.map(|r| r.steps).unwrap_or_default();
         steps.extend(job.view.choices.iter().map(|choice| agent::Step {
+            history: Vec::new(),
             work: None,
             skill: None,
             message: None,

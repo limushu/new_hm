@@ -248,6 +248,7 @@ impl Capability for TestSource {
         self.0.fetch_add(1, Ordering::SeqCst);
         Ok(agent::Observation {
             step: agent::Step {
+                history: Vec::new(),
                 work: None,
                 label: "测试读取".into(),
                 detail: "一项".into(),

@@ -1,6 +1,7 @@
 use super::*;
 mod case_work;
 mod clarification;
+mod history_recall;
 mod memory_scope;
 mod permissions;
 mod selected_files;
@@ -412,6 +413,9 @@ impl ModelDriver for Fake {
             } else if self.id == "policy-test" && t.input.question.contains("这个问题已答复或跳过")
             {
                 "不推定缺失事实"
+            } else if self.id == "policy-test" && t.input.question.ends_with("找回上次的金额")
+            {
+                r#"{"tool":"extension","name":"case.history.search","input":{"query":"预付款"}}"#
             } else if self.id == "policy-test" && t.input.question.ends_with("追加待办") {
                 r#"{"tool":"extension","name":"case.task.draft","input":{"body":"复核银行流水","due":"2026-12-18"}}"#
             } else if self.id == "policy-test" && t.input.question.ends_with("拟定核对日程") {

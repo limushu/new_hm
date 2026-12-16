@@ -90,6 +90,10 @@ impl Request {
                 preview.rows.len()
             ),
         );
+        result.step.history = selected
+            .iter()
+            .filter_map(|row| row.history.clone())
+            .collect();
         if let [selected] = selected.as_slice() {
             if let Some(source) = &selected.evidence {
                 result.step.source = Some(source.clone());
@@ -530,7 +534,16 @@ impl Job {
                 } else if req.view.purpose.is_some() {
                     match chat
                         .extensions
-                        .inspect(&access.discovery, name, input)
+                        .inspect(
+                            super::extensions::InspectionScope {
+                                history: chat.history()?.clone(),
+                                owner: owner.to_owned(),
+                                case: self.scope.case_id.clone(),
+                            },
+                            &access.discovery,
+                            name,
+                            input,
+                        )
                         .await
                     {
                         Ok(preview) if !preview.rows.is_empty() => {

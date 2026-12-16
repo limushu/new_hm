@@ -65,7 +65,7 @@ impl SourceDriver for TestDriver {
         Ok("正文第 1 行。最后一行证据✎".into())
     }
 }
-fn resume(
+pub(super) fn resume(
     app: &ModelChat,
     case: &str,
     request: &str,

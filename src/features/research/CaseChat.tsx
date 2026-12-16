@@ -905,6 +905,7 @@ export default function CaseChat({
           }}
           caseId={caseId}
           caseOnly={embedded}
+          searchContent={work ? (query) => setNotePanel({ query }) : undefined}
           currentId={chat.handle}
           close={closeHistory}
         />
@@ -1014,6 +1015,7 @@ export default function CaseChat({
                       </div>
                       <AgentSteps
                         steps={t.steps}
+                        openHistory={work ? (excerpt) => setNotePanel({ excerpt }) : undefined}
                         openMaterial={work ? openMaterial : undefined}
                         address={
                           work && chat.handle && storedTurn(t)

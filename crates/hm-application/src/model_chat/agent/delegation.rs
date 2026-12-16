@@ -119,6 +119,7 @@ impl Run {
             };
             self.research = Some(report);
             Step {
+                history: Vec::new(),
                 work: None,
                 skill: None,
                 message: None,
@@ -151,6 +152,7 @@ impl Run {
                 files: vec![],
             });
             Step {
+                history: Vec::new(),
                 work: None,
                 skill: None,
                 message: None,

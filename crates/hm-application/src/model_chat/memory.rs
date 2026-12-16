@@ -134,20 +134,17 @@ impl HistoryStore {
         {
             return Err(err("agent_case_required"));
         }
+        if let Action::Search { query } = &action {
+            return self.search_history(owner, case, query, super::history_search::Audience::Local);
+        }
         let changed = || err("agent_note_changed");
         let mut db = self.open()?;
-        let mut search = None;
         let mut source = None;
         let mut trace = None;
         match action {
             Action::List => {}
             Action::Trace { version } => trace = Some(version),
-            Action::Search { query } => {
-                if query.trim().is_empty() || query.chars().count() > 120 {
-                    return Err(err("agent_note_size"));
-                }
-                search = Some(query.trim().to_owned());
-            }
+            Action::Search { .. } => unreachable!(),
             Action::Source { session, turn } => {
                 source = Some((session, i64::try_from(turn).map_err(storage)?))
             }
@@ -249,24 +246,22 @@ impl HistoryStore {
         let mut stmt = db.prepare(
             "SELECT t.session_id,
             (SELECT count(*) FROM turns prev WHERE prev.session_id=s.id AND prev.seq<t.seq) AS ordinal,
-            s.title,CASE WHEN ?6 IS NOT NULL OR ?8 IS NOT NULL THEN t.question ELSE substr(t.question,1,180) END,
-            CASE WHEN ?6 IS NOT NULL OR ?8 IS NOT NULL THEN t.answer ELSE '' END,t.refs,n.body,n.version,
+            s.title,CASE WHEN ?5 IS NOT NULL OR ?7 IS NOT NULL THEN t.question ELSE substr(t.question,1,180) END,
+            CASE WHEN ?5 IS NOT NULL OR ?7 IS NOT NULL THEN t.answer ELSE '' END,t.refs,n.body,n.version,
             EXISTS(SELECT 1 FROM case_note_access WHERE version=n.version AND provider=?3 AND connection=?4),
-            CASE WHEN ?6 IS NOT NULL OR ?8 IS NOT NULL THEN (SELECT steps FROM turn_agent_steps WHERE seq=t.seq) END
+            CASE WHEN ?5 IS NOT NULL OR ?7 IS NOT NULL THEN (SELECT steps FROM turn_agent_steps WHERE seq=t.seq) END
             FROM turns t JOIN sessions s ON t.session_id=s.id LEFT JOIN case_notes n ON n.seq=t.seq AND n.owner=?1
             WHERE s.case_id=?2 AND t.state='complete' AND NOT EXISTS(SELECT 1 FROM session_actors WHERE session_id=s.id AND owner IS NOT ?1)
-              AND CASE WHEN ?6 IS NOT NULL THEN s.id=?6 AND ordinal=?7
-                       WHEN ?8 IS NOT NULL THEN n.version=?8
-                       WHEN ?5 IS NOT NULL THEN instr(lower(t.question),lower(?5)) OR instr(lower(t.answer),lower(?5)) OR instr(lower(n.body),lower(?5))
+              AND CASE WHEN ?5 IS NOT NULL THEN s.id=?5 AND ordinal=?6
+                       WHEN ?7 IS NOT NULL THEN n.version=?7
                        ELSE n.version IS NOT NULL END
-            ORDER BY CASE WHEN ?5 IS NULL THEN n.edited END DESC,t.seq DESC LIMIT CASE WHEN ?5 IS NULL THEN -1 ELSE 30 END",
+            ORDER BY n.edited DESC,t.seq DESC",
         ).map_err(storage)?;
         let args = params![
             owner,
             case,
             provider,
             connection,
-            search,
             source.as_ref().map(|s| &s.0),
             source.as_ref().map(|s| s.1),
             trace

@@ -33,6 +33,7 @@ impl agent::CaseReader for Reader {
             text: "核对用机密标记392".into(),
             materials: vec![],
             step: agent::Step {
+                history: Vec::new(),
                 work: None,
                 skill: None,
                 label: "已查阅".into(),
