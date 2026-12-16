@@ -1091,3 +1091,90 @@ test('在办案件须授权查阅，微信草稿须确认投递，刷新回执�
   await expect(draft.getByRole('button', { name: '确认发送' })).toHaveCount(0);
   expect(await sends()).toBe(1);
 });
+
+test('技能文件只在审核后保存，更新核对依赖差异，回退和导出只针对已保存版本', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 420, height: 740 });
+  await page.goto('/tests/ui/fixtures/research.html?newUser');
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  await page.getByRole('button', { name: '技能库' }).click();
+  const panel = page.getByRole('dialog').last();
+  const choose = panel.getByRole('button', { name: '导入', exact: true });
+  await choose.click();
+  await expect(panel).toContainText('还没有保存技能');
+  const stage = async (update: boolean) =>
+    page.evaluate((isUpdate) => {
+      Reflect.set(window, 'skillFile', {
+        source: {
+          license: 'MIT',
+          compatibility: '仅桌面',
+          digest: (isUpdate ? 'b' : 'a').repeat(64),
+        },
+        originalName: 'proof-check',
+        declaredTools: 'example-tool',
+        draft: {
+          name: '证据核对',
+          description: '确认来源',
+          inputs: '原件',
+          instructions: isUpdate ? '核对原件和付款凭证' : '先核对原件',
+          outcome: '列明待核实项',
+          dependencies: isUpdate ? ['case.find'] : ['case.read'],
+        },
+      });
+    }, update);
+  await stage(false);
+  await choose.click();
+  await expect(panel).toContainText('已忽略文件中的预授权声明');
+  await expect(panel.getByLabel('启用技能')).not.toBeChecked();
+  const save = panel.getByRole('button', { name: '保存技能' });
+  await expect(save).toBeDisabled();
+  await panel.getByRole('button', { name: '取消' }).click();
+  await expect(panel).toContainText('还没有保存技能');
+  await choose.click();
+  await expect(save).toBeInViewport();
+  await panel.screenshot({ path: info.outputPath('skill-import.png') });
+  await panel.getByLabel(/已核对来源/).check();
+  await save.click();
+  await expect(panel.getByRole('button', { name: '使用', exact: true })).toBeDisabled();
+  const open = panel.getByRole('button', { name: '编辑技能 证据核对' });
+  await stage(true);
+  await choose.click();
+  await panel.getByRole('button', { name: /更新本案/ }).click();
+  await expect(panel.getByRole('button', { name: '保存新版本' })).toBeInViewport();
+  await expect(panel).toContainText('新增依赖　case.find');
+  await expect(panel).toContainText('移除依赖　case.read');
+  await panel.getByText('对照原步骤').click();
+  await expect(panel.locator('details')).toContainText('先核对原件');
+  await panel.getByLabel(/已核对来源/).check();
+  await panel.getByLabel('启用技能').check();
+  const saveNext = panel.getByRole('button', { name: '保存新版本' });
+  await expect(saveNext).toBeDisabled();
+  await panel.getByLabel(/已核对来源/).check();
+  await saveNext.click();
+  await open.click();
+  await panel.getByRole('button', { name: '第 2 版' }).click();
+  await panel.getByRole('button', { name: /第 1 版/ }).click();
+  await expect(panel.getByLabel('操作步骤')).toHaveValue('先核对原件');
+  await saveNext.click();
+  await open.click();
+  await panel.getByLabel('操作步骤').fill('尚未保存，不导出');
+  await panel.getByRole('button', { name: '导出', exact: true }).click();
+  await expect(panel).toContainText('未保存的改动不会导出');
+  await panel.getByRole('button', { name: '另存为 SKILL.md' }).click();
+  await expect(panel).toContainText('已导出第 3 版');
+  await expect(panel.getByLabel('操作步骤')).toHaveValue('尚未保存，不导出');
+  const calls = await page.evaluate(
+    () =>
+      Reflect.get(window, 'researchCalls') as {
+        name: string;
+        args: { base?: { revision: string } };
+      }[],
+  );
+  expect(calls.filter((c) => c.name === 'model_send')).toHaveLength(0);
+  const exports = calls.filter((c) => c.name === 'export_skill_file');
+  expect(exports).toHaveLength(1);
+  expect(exports[0].args.base?.revision).toBe('revision-3');
+  expect(JSON.stringify(exports)).not.toContain('尚未保存');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(420);
+});

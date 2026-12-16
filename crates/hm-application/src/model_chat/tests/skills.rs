@@ -19,8 +19,9 @@ pub(super) fn save(base: Option<Base>, personal: bool, draft: Draft) -> Action {
     Action::Save {
         base,
         personal,
-        draft,
+        draft: Box::new(draft),
         enabled: true,
+        source: None,
     }
 }
 #[test]

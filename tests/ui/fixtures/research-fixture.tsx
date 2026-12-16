@@ -451,6 +451,10 @@ Object.assign(window, {
             ]
           : [];
       }
+      if (name === 'pick_skill_file' || name === 'export_skill_file') {
+        calls.push({ name, args });
+        return name === 'pick_skill_file' ? (Reflect.get(window, 'skillFile') ?? null) : true;
+      }
       if (name === 'assistant_skills') {
         const req = args.request as SkillRequest;
         calls.push({ name, args });
@@ -458,6 +462,7 @@ Object.assign(window, {
           skills = [
             {
               draft: req.draft,
+              source: req.source,
               id: 'skill-a',
               revision: 'revision-' + (skills.length + 1),
               digest: '0123456789abcde',

@@ -76,8 +76,16 @@ export type SkillDraft = {
   dependencies: string[];
 };
 export type SkillBase = { id: string; revision: string };
+export type SkillSource = { digest: string; license: string; compatibility: string };
+export type SkillPreview = {
+  draft: SkillDraft;
+  source: SkillSource;
+  declaredTools: string;
+  originalName: string;
+};
 export type SkillEntry = SkillBase & {
   draft: SkillDraft;
+  source?: SkillSource;
   personal: boolean;
   enabled: boolean;
   version: number;
@@ -85,7 +93,14 @@ export type SkillEntry = SkillBase & {
 };
 export type SkillRequest =
   | { action: 'list' }
-  | { action: 'save'; base?: SkillBase; personal: boolean; enabled: boolean; draft: SkillDraft }
+  | {
+      action: 'save';
+      base?: SkillBase;
+      personal: boolean;
+      enabled: boolean;
+      draft: SkillDraft;
+      source?: SkillSource;
+    }
   | { action: 'versions' | 'delete'; base: SkillBase }
   | { action: 'activate'; base: SkillBase; enabled: boolean };
 export type ContextDraft = {
@@ -335,6 +350,10 @@ export const modelChat = {
     nativeInvoke<Passage>('model_locate_source', { id: session, ...address }),
   permissions: (request: ReadPermissions) =>
     nativeInvoke<ReadLease[]>('assistant_read_permissions', { request }),
+  pickSkillFile: (caseId: string) =>
+    nativeInvoke<SkillPreview | null>('pick_skill_file', { caseId }),
+  exportSkillFile: (caseId: string, base: SkillBase) =>
+    nativeInvoke<boolean>('export_skill_file', { caseId, base }),
   skills: (caseId: string, request: SkillRequest) =>
     nativeInvoke<SkillEntry[]>('assistant_skills', { caseId, request }),
   switchModel: (edit: SwitchModel) => nativeInvoke<void>('model_switch', { edit }),
