@@ -25,6 +25,7 @@ import {
 } from '../../services/modelChat';
 import { generalChatId, type AssistantNavigation } from './caseAssistant';
 import { SkillFields, parseDependencies } from './SkillFields';
+import LibraryReader from './LibraryReader';
 import './resources.css';
 
 export function ResourceAction({
@@ -793,6 +794,7 @@ function Shelf({
   updated: (base: Browse['base']) => void;
 }) {
   const [rows, setRows] = useState<StoredResource[]>([]);
+  const [reader, read] = useState<StoredResource>();
   const [query, setQuery] = useState(intent.query || '');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(true);
@@ -820,6 +822,15 @@ function Shelf({
   useEffect(() => {
     void refresh();
   }, [caseId, intent.base]);
+  if (reader)
+    return (
+      <LibraryReader
+        row={reader}
+        caseId={caseId}
+        base={intent.base}
+        close={() => read(undefined)}
+      />
+    );
   const items = rows.filter((r) =>
     (r.name + ' ' + r.category + ' ' + r.origin).toLowerCase().includes(query.toLowerCase().trim()),
   );
@@ -837,18 +848,25 @@ function Shelf({
         {busy
           ? '正在读取…'
           : !items.length
-            ? '没有找到匹配的底本'
-            : '找到 ' + items.length + ' 份 · 启用或停用对关联技能同时生效'}
+            ? '没有找到匹配的资料'
+            : '找到 ' + items.length + ' 份 · 点名称查正文，启用或停用对关联技能同时生效'}
       </small>
       <div className="ca-result-list">
         {items.slice(0, limit).map((r) => (
           <div key={r.key} className="ca-result-row">
-            <div className="ca-result-name" title={r.origin}>
+            <button
+              type="button"
+              className="ca-result-name"
+              title={r.origin}
+              disabled={busy || !r.enabled}
+              onClick={() => read(r)}
+              aria-label={'查阅留存副本 ' + r.name}
+            >
               <strong>{r.name}</strong>
               <small>
                 {r.category} · {r.origin}
               </small>
-            </div>
+            </button>
             <Button disabled={busy} variant="ghost" onClick={() => void refresh(r)}>
               {r.enabled ? '停用' : '启用'}
             </Button>

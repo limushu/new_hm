@@ -856,12 +856,15 @@ function setHostedPolicy(install) {
   if (result.status !== 0) throw Error('Test WebView2 policy: ' + result.stderr);
 }
 let pid, browser, page;
-function proofPdf() {
+function proofPdf(
+  texts = ['private-cover-code', '', 'buyer did not accept last-page-proof'],
+  size = 16 * 1024 * 1024,
+) {
   const items = [
     '<< /Type /Catalog /Pages 2 0 R /Metadata 10 0 R >>',
     '<< /Type /Pages /Kids [3 0 R 5 0 R 7 0 R] /Count 3 >>',
   ];
-  for (const text of ['private-cover-code', '', 'buyer did not accept last-page-proof']) {
+  for (const text of texts) {
     const stream = 'BT /F1 16 Tf 48 660 Td (' + text + ') Tj ET\n';
     items.push(
       '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 9 0 R >> >> /Contents ' +
@@ -871,7 +874,6 @@ function proofPdf() {
     );
   }
   items.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
-  const size = 16 * 1024 * 1024;
   items.push(
     '<< /Type /Metadata /Subtype /XML /Length ' +
       size +
@@ -2340,7 +2342,7 @@ try {
   await verifyEvidence({ chat: reopenedCase, id, root, exe, pid, prompts, invoke });
   await verifyRetained(reopenedCase, id);
   await verifyWorkspace({ chat: reopenedCase, root, exe, pid, prompts });
-  await verifyBundle({ chat: reopenedCase, root, exe, pid, prompts });
+  await verifyBundle({ chat: reopenedCase, root, exe, pid, prompts, proofPdf });
   if (process.argv.includes('--office'))
     await verifyOffice({ chat: reopenedCase, root, exe, pid, id, invoke, prompts });
   if (process.argv.includes('--public')) await verifyPublicWeb(reopenedCase);

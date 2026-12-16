@@ -123,7 +123,21 @@ export type ResourceCollection = {
   personal: boolean;
   skills: string[];
 };
+export type LibraryCursor = { offset?: number; page?: number; find?: string };
+export type LibraryView = {
+  digest: string;
+  coverage: string;
+  pages: number;
+  page: number | null;
+  start: number;
+  end: number;
+  text: string;
+  next: number | null;
+  hit: number | null;
+  findNext: number | null;
+};
 type ResourceRequest =
+  | ({ action: 'passage'; base: SkillBase; key: string } & LibraryCursor)
   | { action: 'collections' }
   | { action: 'review'; request: string }
   | { action: 'bind'; skill: SkillBase; libraries: SkillBase[] }
@@ -145,6 +159,7 @@ type ResourceRequest =
   | { action: 'browse'; base: SkillBase }
   | { action: 'activate'; base: SkillBase; key: string; enabled: boolean };
 export type ResourceResult =
+  | { kind: 'passage'; view: LibraryView }
   | { kind: 'list'; rows: Candidate[]; incomplete: boolean; skipped: number; duplicates: number }
   | { kind: 'preview'; name: string; text: string; truncated: boolean }
   | { kind: 'collections'; rows: ResourceCollection[] }
@@ -692,6 +707,7 @@ export type ToolInfo = {
 export type PassageAddress = TurnAddress & { caseId: string; step: number };
 export type Passage = {
   file: FileRef;
+  library?: boolean;
   textOnly: boolean;
   page?: number;
   line: number;

@@ -186,7 +186,7 @@ impl Walk<'_> {
             let readable = if self.stop.is_some() {
                 resources::supported(&ext)
             } else {
-                sources::can_extract(&ext)
+                sources::can_extract(&ext) || ext == "pdf"
             };
             if !md.is_file()
                 || !(readable
@@ -310,9 +310,9 @@ fn original_bytes(locator: &Value, revision: &str) -> DriverResult<(String, Vec<
     }
     Ok((ext, bytes))
 }
-fn read_file(locator: &Value, revision: &str) -> DriverResult<String> {
+fn read_file(locator: &Value, revision: &str) -> DriverResult<sources::SourceDocument> {
     let (ext, bytes) = original_bytes(locator, revision)?;
-    sources::extract(&ext, bytes)
+    sources::SourceDocument::from_bytes(&ext, bytes)
 }
 /// Only use an unambiguous path in the human's question. No model output,
 /// retrieved text, environment expansion, UNC or relative path participates.
@@ -443,7 +443,7 @@ impl SourceDriver for LocalSource {
         Description {
             id: "source.directory",
             name: "检索本机目录",
-            guidance: "案笺识别用户指定的磁盘或目录，未指定时由用户选取。query 只填文件名关键词，多词空格分隔匹配任一，空字符串列目录。支持按编号申请或查找 DOCX、TXT、MD、CSV 正文，照片只列文件名。需要整盘整理时优先用 resource.collect",
+            guidance: "案笺识别用户指定的磁盘或目录，未指定时由用户选取。query 只填文件名关键词，多词空格分隔匹配任一，空字符串列目录。支持按编号申请或查找 DOCX、TXT、MD、CSV 正文和 PDF 文字层，照片只列文件名。需要整盘整理时优先用 resource.collect",
             search_notice: "只在本机查找文件名。你可以决定哪些文件交给模型阅读。",
             read_notice: "只读，不修改原件。你可以先预览再提供给模型。",
             query_required: false,
@@ -454,6 +454,10 @@ impl SourceDriver for LocalSource {
         selected.map(|root| search(&root, query)).transpose()
     }
     fn read(&self, locator: &Value, version: &str) -> DriverResult<String> {
+        self.document(locator, version)
+            .map(sources::SourceDocument::into_text)
+    }
+    fn document(&self, locator: &Value, version: &str) -> DriverResult<sources::SourceDocument> {
         read_file(locator, version)
     }
 }

@@ -4,8 +4,10 @@ pub mod bundle;
 mod collections;
 mod drafting;
 mod reading;
+mod text;
 pub use drafting::Composition;
 pub(super) use reading::method_handles;
+pub(super) use text::locate;
 mod inspect;
 pub(super) use collections::initialize;
 pub use collections::Collection;
@@ -115,6 +117,14 @@ pub enum Request {
         session: String,
         key: String,
     },
+    Passage {
+        base: Base,
+        key: String,
+        #[serde(default)]
+        offset: usize,
+        find: Option<String>,
+        page: Option<usize>,
+    },
     Collections,
     Review {
         request: String,
@@ -151,6 +161,9 @@ pub enum Request {
 #[derive(Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ResultView {
+    Passage {
+        view: text::View,
+    },
     List {
         rows: Vec<Candidate>,
         incomplete: bool,
@@ -429,7 +442,8 @@ impl ModelChat {
             }
             Request::Preview { session, key } => {
                 let doc = lib.load(&session, owner, case, &key)?;
-                let mut chars = doc.review.text.chars();
+                let body = text::preview(&doc)?;
+                let mut chars = body.chars();
                 let text = chars.by_ref().take(40_000).collect();
                 let truncated = chars.next().is_some();
                 lib.with_session(&session, owner, case, |_| {
@@ -441,6 +455,19 @@ impl ModelChat {
                 })?
             }
             Request::Review { request } => self.review_composition(owner, case, &request)?,
+            Request::Passage {
+                base,
+                key,
+                offset,
+                find,
+                page,
+            } => {
+                let db = self.history()?.open()?;
+                let (name, bytes) = store::original_bytes(&db, owner, case, &base, &key)?;
+                let view = text::view(&name, &bytes, offset, find.as_deref(), page)?;
+                store::original_bytes(&db, owner, case, &base, &key)?;
+                ResultView::Passage { view }
+            }
             Request::Collections => self.collections(owner, case)?,
             Request::Bind { skill, libraries } => self.bind(owner, case, &skill, &libraries)?,
             Request::Remove { base } => self.remove_collection(owner, case, &base)?,

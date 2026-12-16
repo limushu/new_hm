@@ -43,6 +43,9 @@ impl SessionAccess<'_> {
             .case_step(case, self.id, turn, step)?
             .source
             .ok_or_else(|| super::err("model_thread_changed"))?;
+        if source.origin.as_deref() == Some("resource.read") {
+            return super::resources::locate(self.chat.history()?, &self.owner, case, &source);
+        }
         super::attachments::locate(store, case, &source)
     }
 

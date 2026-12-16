@@ -22,7 +22,7 @@ export function PassageLink({
 }: {
   address: PassageAddress;
   step: AgentStep;
-  openMaterial: (id: string, location?: PdfLocation) => void;
+  openMaterial?: (id: string, location?: PdfLocation) => void;
 }) {
   const [reading, setReading] = useState(false);
   const [current, setCurrent] = useState<Passage>();
@@ -88,8 +88,12 @@ export function PassageLink({
       {current && (
         <div className="ca-passage" role="region" aria-label="核对原文">
           <div>
-            {current.textOnly ? '旧记录 · 仅正文摘要匹配' : '已核对原件版本'} ·{' '}
-            {passageLocation(current)}
+            {current.library
+              ? '已核对资料库留存副本'
+              : current.textOnly
+                ? '旧记录 · 仅正文摘要匹配'
+                : '已核对原件版本'}{' '}
+            · {passageLocation(current)}
           </div>
           <p>
             {current.before}
@@ -97,18 +101,20 @@ export function PassageLink({
             {current.after}
           </p>
           <div className="ca-passage-actions">
-            <button
-              type="button"
-              onClick={() =>
-                openMaterial(
-                  current.file.id,
-                  current.page ? { page: current.page, digest: current.file.digest } : undefined,
-                )
-              }
-            >
-              {current.page ? `打开第 ${current.page} 页` : '打开材料'}
-              <ArrowUpRight size={13} />
-            </button>
+            {!current.library && openMaterial && (
+              <button
+                type="button"
+                onClick={() =>
+                  openMaterial(
+                    current.file.id,
+                    current.page ? { page: current.page, digest: current.file.digest } : undefined,
+                  )
+                }
+              >
+                {current.page ? `打开第 ${current.page} 页` : '打开材料'}
+                <ArrowUpRight size={13} />
+              </button>
+            )}
             <button
               type="button"
               ref={copyButton}
@@ -223,7 +229,10 @@ export default function AgentSteps({
                 {receiptLabels[step.receipt.state]}
               </span>
             )}
-            {step.source && !step.source.origin && step.source.quote && address && openMaterial ? (
+            {step.source &&
+            ((!step.source.origin && openMaterial) || step.source.origin === 'resource.read') &&
+            step.source.quote &&
+            address ? (
               <PassageLink
                 key={JSON.stringify([
                   address.caseId,
@@ -234,7 +243,11 @@ export default function AgentSteps({
                   step.source.offset,
                 ])}
                 address={{ ...address, step: i }}
-                step={step}
+                step={
+                  step.source.origin === 'resource.read'
+                    ? { ...step, detail: '核对资料库原文 · ' + step.source.name }
+                    : step
+                }
                 openMaterial={openMaterial}
               />
             ) : step.source && !step.source.origin && openMaterial ? (
@@ -275,7 +288,10 @@ export default function AgentSteps({
             )}
             {step.source?.origin && (
               <div className="ca-source-line">
-                {step.source.name} · 第 {step.source.offset + 1} 字起
+                {step.source.origin === 'resource.read' ? '资料库 · ' : ''}
+                {step.source.name} ·{' '}
+                {step.source.page ? 'PDF 第 ' + step.source.page + ' 页 · ' : ''}第{' '}
+                {step.source.offset + 1} 字起
                 {step.source.version && ' · ' + step.source.version.slice(0, 12)}
               </div>
             )}

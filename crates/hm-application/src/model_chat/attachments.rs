@@ -7,6 +7,7 @@ mod pdf_text;
 use hm_core::Store;
 use hm_runtime::platform::DriverResult;
 pub(super) use pages::DocumentText;
+pub(super) use pdf_text::from_bytes as pdf_document;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::fs::File;
@@ -159,6 +160,8 @@ pub(super) fn read(
 #[serde(rename_all = "camelCase")]
 pub struct Location {
     pub file: FileRef,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub library: Option<bool>,
     pub text_only: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<usize>,
@@ -189,6 +192,18 @@ pub(super) fn locate(
             pin: None,
         },
     )?;
+    locate_in(file, &document, source)
+}
+
+/// Match the current document, page and quote to a persisted receipt.
+pub(super) fn locate_in(
+    file: FileRef,
+    document: &DocumentText,
+    source: &super::agent::Source,
+) -> DriverResult<Location> {
+    if source.id != file.id || source.name != file.name || source.quote.is_empty() {
+        return Err(err("agent_source_unverifiable"));
+    }
     let page = document.at(source.offset);
     if page.map(|p| p.number) != source.page {
         return Err(err("research_attachment_changed"));
@@ -225,6 +240,7 @@ pub(super) fn locate(
     let start = head.char_indices().rev().nth(359).map_or(0, |(i, _)| i);
     Ok(Location {
         file,
+        library: (source.origin.as_deref() == Some("resource.read")).then_some(true),
         text_only,
         page: source.page,
         line,

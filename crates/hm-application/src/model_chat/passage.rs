@@ -40,3 +40,91 @@ pub(super) fn evidence_quote(
     }
     (start + left, chars[left..right].iter().collect())
 }
+
+use super::attachments::DocumentText;
+
+/// All cursors refer to Unicode scalar values of the extracted text. PDF
+/// excerpts stay on the actual page even if empty pages surround a hit.
+pub(super) struct Part {
+    pub start: usize,
+    pub end: usize,
+    pub excerpt: String,
+    pub hit: Option<(usize, usize)>,
+    pub page: Option<usize>,
+    pub next: bool,
+}
+impl Part {
+    pub fn quote(&self) -> (usize, String) {
+        evidence_quote(&self.excerpt, self.start, self.hit)
+    }
+    pub fn position(&self) -> String {
+        self.page
+            .map(|n| format!("PDF 第 {n} 页 · "))
+            .unwrap_or_default()
+    }
+    pub fn matches(&self) -> String {
+        self.hit
+            .map(|(pos, next)| format!("命中第 {} 字，继续查找 next_offset={next} · ", pos + 1))
+            .unwrap_or_default()
+    }
+}
+
+pub(super) fn select(
+    doc: &DocumentText,
+    offset: usize,
+    find: Option<&str>,
+    max_chars: usize,
+    max_bytes: usize,
+) -> Option<Part> {
+    let body = doc.body();
+    let found = match find {
+        Some(q) if valid_query(q) => Some(locate(body, offset, q)?),
+        Some(_) => return None,
+        None => None,
+    };
+    let cursor = found.map_or(offset, |(pos, _)| pos);
+    let page = doc.next_readable(cursor);
+    if doc.page_count() > 0 && page.is_none() {
+        return None;
+    }
+    let start = found
+        .map_or(offset, |(pos, end)| {
+            // Reserve enough room for a complete term in a page of multi-byte hits.
+            let room = (max_bytes / 4).min(max_chars).saturating_sub(end - pos);
+            // Leave room for qualifiers and punctuation after the match too.
+            let tail = (room / 2).min(100);
+            pos.saturating_sub(360.min(room - tail))
+        })
+        .max(page.map_or(0, |p| p.chars.start));
+    let stop = page.map_or(usize::MAX, |p| p.chars.end);
+    let mut excerpt = String::new();
+    let mut it = body.chars().skip(start).peekable();
+    let mut end = start;
+    while end < stop && end - start < max_chars {
+        let Some(&ch) = it.peek() else {
+            break;
+        };
+        if excerpt.len() + ch.len_utf8() > max_bytes {
+            break;
+        }
+        excerpt.push(ch);
+        it.next();
+        end += 1;
+    }
+    if excerpt.trim().is_empty() || found.is_some_and(|(a, b)| a < start || b > end) {
+        return None;
+    }
+    let next = if page.is_some() {
+        doc.next_readable(end).is_some()
+    } else {
+        it.peek().is_some()
+    };
+    Some(Part {
+        start,
+        end,
+        excerpt,
+        hit: found,
+        page: page.map(|p| p.number),
+        next,
+    })
+}

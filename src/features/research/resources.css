@@ -414,3 +414,42 @@
     display: block;
   }
 }
+
+.ca-reader-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.ca-reader-row strong {
+  flex: 1 1 180px;
+  font-size: 14px;
+  font-weight: 550;
+}
+.ca-reader-row input {
+  flex: 1 1 124px;
+  min-width: 0;
+  max-width: 100%;
+}
+.ca-reader-page input {
+  flex: 0 1 81px;
+}
+.ca-reader-row .ui-button {
+  min-height: 36px;
+}
+.ca-library-reader pre {
+  max-height: 36dvh;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.ca-library-reader mark {
+  color: var(--text);
+  background: var(--item-emphasis);
+  box-shadow: inset 0 -2px var(--accent-text);
+  border-radius: 3px;
+}
+.ca-resource-stack button.ca-result-name:disabled {
+  cursor: default;
+  color: var(--muted);
+}

@@ -19,6 +19,7 @@ mod retained;
 mod retrieval;
 mod retry;
 mod selected_files;
+pub(super) use selected_files::pdf_pages;
 mod skills;
 mod source_access;
 mod switching;

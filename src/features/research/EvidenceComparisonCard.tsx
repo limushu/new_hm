@@ -52,12 +52,15 @@ export default function EvidenceComparisonCard({
               {source.name} · {source.page ? '第 ' + source.page + ' 页 · ' : ''}第{' '}
               {source.offset + 1} 字 · 版本 {source.version?.slice(0, 12)}
             </small>
-            {source.origin ? (
+            {source.origin && source.origin !== 'resource.read' ? (
               <small>外部摘录 · 尚未重新核对原件</small>
             ) : (
               <PassageLink
                 address={{ ...address, step: i }}
-                step={{ ...step, detail: '核对本案原件' }}
+                step={{
+                  ...step,
+                  detail: source.origin === 'resource.read' ? '核对资料库原文' : '核对本案原件',
+                }}
                 openMaterial={openMaterial}
               />
             )}

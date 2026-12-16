@@ -66,6 +66,30 @@ pub fn extract(ext: &str, bytes: Vec<u8>) -> DriverResult<String> {
         _ => Err(err("agent_source_format")),
     }
 }
+/// A local driver can supply the original bytes so the receipt identifies
+/// the same file across an attachment, a library and a temporary directory.
+pub struct SourceDocument {
+    doc: super::attachments::DocumentText,
+    original: Option<String>,
+}
+impl SourceDocument {
+    pub fn from_bytes(ext: &str, bytes: Vec<u8>) -> DriverResult<Self> {
+        if bytes.len() as u64 > EXTRACTION_BYTES {
+            return Err(err("agent_source_budget"));
+        }
+        let original = Some(format!("{:x}", Sha256::digest(&bytes)));
+        let doc = if ext == "pdf" {
+            super::attachments::pdf_document(&bytes)?
+        } else {
+            super::attachments::DocumentText::plain(extract(ext, bytes)?)
+        };
+        Ok(Self { doc, original })
+    }
+    pub fn into_text(self) -> String {
+        self.doc.into_body()
+    }
+}
+
 const EXCERPT_CHARS: usize = 2200;
 pub struct Description {
     pub id: &'static str,
@@ -113,6 +137,12 @@ pub trait SourceDriver: Send + Sync {
     /// None represents user cancellation, never an empty search result.
     fn search(&self, query: &str) -> DriverResult<Option<Results>>;
     fn read(&self, locator: &Value, version: &str) -> DriverResult<String>;
+    fn document(&self, locator: &Value, version: &str) -> DriverResult<SourceDocument> {
+        Ok(SourceDocument {
+            doc: super::attachments::DocumentText::plain(self.read(locator, version)?),
+            original: None,
+        })
+    }
 }
 
 impl ModelChat {
@@ -355,58 +385,49 @@ impl Source {
         offset: usize,
         find: Option<&str>,
     ) -> DriverResult<Inspection> {
-        let text = self.0.read(&row.locator, &row.version)?;
-        let version = format!("{:x}", Sha256::digest(text.as_bytes()));
-        let hit = if let Some(query) = find {
-            let Some(hit) = passage::locate(&text, offset, query) else {
-                return Ok(Inspection {
-                    local_scope: None,
-                    disclosure: Some(Disclosure::Excerpts),
-                    summary: format!(
-                        "从第 {} 字起没有匹配该字串，不能据此排除其他表述。",
-                        offset + 1
-                    ),
-                    rows: vec![],
-                });
-            };
-            Some(hit)
+        let SourceDocument { doc, original } = self.0.document(&row.locator, &row.version)?;
+        let label = if original.is_some() {
+            "原件摘要值"
         } else {
-            None
+            "正文摘要值"
         };
-        let offset = hit.map_or(offset, |(pos, _)| pos.saturating_sub(360));
-        let mut it = text.chars().skip(offset);
-        let excerpt: String = it.by_ref().take(EXCERPT_CHARS).collect();
-        if excerpt.trim().is_empty() {
+        let version =
+            original.unwrap_or_else(|| format!("{:x}", Sha256::digest(doc.body().as_bytes())));
+        let Some(part) = passage::select(&doc, offset, find, EXCERPT_CHARS, usize::MAX) else {
+            let message = if find.is_some() {
+                format!(
+                    "从第 {} 字起没有匹配该字串，不能据此排除其他表述。",
+                    offset + 1
+                )
+            } else {
+                "该位置没有可读正文。".into()
+            };
             return Ok(Inspection {
                 local_scope: None,
                 disclosure: Some(Disclosure::Excerpts),
-                summary: "该位置没有可读正文。".into(),
+                summary: format!("{message}{}", doc.coverage()),
                 rows: vec![],
             });
-        }
-        let end = offset + excerpt.chars().count();
-        let coverage = if it.next().is_some() {
+        };
+        let offset = part.start;
+        let end = part.end;
+        let continued = if part.next {
             format!("其后还有内容，继续时 offset={end}")
         } else {
             "已至末尾".into()
         };
-        let coverage = if let Some((pos, next)) = hit {
-            format!(
-                "命中第 {} 字，继续查找 next_offset={next} · {coverage}",
-                pos + 1
-            )
-        } else {
-            coverage
-        };
-        let (quote_at, quote) = passage::evidence_quote(&excerpt, offset, hit);
+        let coverage = format!("{}{continued}{}", part.matches(), doc.coverage());
+        let (quote_at, quote) = part.quote();
         let description = format!(
-            "{} · {} · 正文摘要值 {} · 第 {}–{} 字 · {coverage}",
+            "{} · {} · {label} {} · {}第 {}–{} 字 · {coverage}",
             row.reference,
             row.title,
             &version[..12],
+            part.position(),
             offset + 1,
             end
         );
+        let excerpt = part.excerpt;
         Ok(Inspection {
             local_scope: None,
             disclosure: Some(Disclosure::Excerpts),
@@ -414,7 +435,7 @@ impl Source {
             rows: vec![Candidate {
                 history: None,
                 evidence: Some(super::agent::Source {
-                    page: None,
+                    page: part.page,
                     id: row.reference,
                     origin: Some(self.0.description().id.into()),
                     name: row.title,

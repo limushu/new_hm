@@ -41,6 +41,7 @@ pub(super) fn analyze(name: &str, bytes: &[u8]) -> DriverResult<Review> {
             sources::extract("docx", bytes.to_vec())?
         }
         "pptx" | "potx" | "xlsx" | "xltx" => office_text(&ext, bytes)?,
+        "pdf" if !bytes.starts_with(b"%PDF-") => return Err(err("agent_pdf_unreadable")),
         "wps" | "wpt" | "dps" | "dpt" | "et" | "ett" | "xls" | "ppt" | "rtf" | "pdf" => {
             String::new()
         }
@@ -61,7 +62,7 @@ pub(super) fn analyze(name: &str, bytes: &[u8]) -> DriverResult<Review> {
     .any(|token| text.contains(token));
     let category = if !creatable(&ext) {
         if ext == "pdf" {
-            "仅供参考"
+            "PDF · 查阅文字层"
         } else {
             "待转换"
         }

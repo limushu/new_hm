@@ -5,7 +5,9 @@ import type { AgentStep, Passage } from './modelChat';
 export function verifyPassage(source: AgentStep['source'], passage: Passage): Passage {
   if (
     !source ||
-    source.origin ||
+    (source.origin
+      ? source.origin !== 'resource.read' || !passage.library || passage.textOnly
+      : !!passage.library) ||
     !source.quote ||
     !source.version ||
     passage.file.id !== source.id ||
@@ -30,6 +32,8 @@ export function passageLocation(passage: Passage) {
 export function citePassage(passage: Passage) {
   const version = passage.textOnly
     ? '旧记录 · 仅正文摘要匹配'
-    : '原件 SHA-256 前 12 位 ' + passage.file.digest.slice(0, 12);
+    : (passage.library ? '资料库留存副本' : '原件') +
+      ' SHA-256 前 12 位 ' +
+      passage.file.digest.slice(0, 12);
   return `${passage.quote}\n《${passage.file.name}》 · ${passageLocation(passage)} · ${version}`;
 }

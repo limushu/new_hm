@@ -450,3 +450,151 @@ fn one_method_many_immutable_resources_and_boundaries() {
         .unwrap();
     assert!(chat.browse("owner", CASE, &base, None).is_err());
 }
+
+#[test]
+fn read_pinned_pdf_pages_in_a_second_session_then_revoke() {
+    use crate::model_chat::{
+        agent::extensions::{Capability, InspectionScope, Offer},
+        tests::pdf_pages,
+    };
+    use rusqlite::params;
+    let dir = tempfile::tempdir().unwrap();
+    let data = pdf_pages(
+        &[
+            "(first delivery cover) Tj",
+            "",
+            "(not accepted: delivery ) Tj <8081> Tj",
+        ],
+        0,
+    );
+    let name = "查验凭证.pdf";
+    let doc = store::Document {
+        name: name.into(),
+        origin: "D:/private/查验凭证.pdf".into(),
+        digest: hash(&data),
+        bytes: data.clone(),
+        review: inspect::analyze(name, &data).unwrap(),
+    };
+    let preview = text::preview(&doc).unwrap();
+    assert!(
+        preview.contains("第 2 页未提取")
+            && preview.contains("第 3 页")
+            && preview.contains("签章")
+    );
+    let open = || {
+        ModelChat::new([])
+            .with_history(dir.path().join("model.db"))
+            .with_resources(Fake(Arc::new(AtomicBool::new(false))))
+    };
+    let chat = open();
+    let db = chat.history().unwrap().open().unwrap();
+    db.execute(
+        "INSERT INTO assistant_libraries VALUES('l','owner',?1,'v1','核查',0)",
+        [CASE],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO assistant_skill_assets VALUES('l','file1',?1,?2,'仅供参考',?3,?4,1)",
+        params![doc.name, doc.origin, doc.digest, doc.bytes],
+    )
+    .unwrap();
+    drop(db);
+    drop(chat);
+    let chat = open();
+    let base = Base {
+        id: "l".into(),
+        revision: "v1".into(),
+    };
+    let read = |owner: &str, case: &str, page, offset, find: Option<&str>| {
+        chat.resources(
+            owner,
+            case,
+            Request::Passage {
+                base: base.clone(),
+                key: "file1".into(),
+                page,
+                offset,
+                find: find.map(str::to_string),
+            },
+            || Ok(()),
+        )
+    };
+    let view = |page, offset, find| {
+        let ResultView::Passage { view } = read("owner", CASE, page, offset, find).unwrap() else {
+            panic!()
+        };
+        view
+    };
+    assert!(read("x", CASE, None, 0, None).is_err());
+    assert!(read("owner", &key(), None, 0, None).is_err());
+    for n in [0, 4] {
+        assert!(read("owner", CASE, Some(n), 0, None).is_err());
+    }
+    let first = view(None, 0, Some("delivery"));
+    assert_eq!(first.page, Some(1));
+    assert!(first.coverage.contains("第 2 页未提取"));
+    let blank = view(Some(2), 0, None);
+    assert_eq!(blank.page, Some(2));
+    assert!(blank.text.is_empty());
+    let end = view(None, first.find_next.unwrap(), Some("delivery"));
+    assert_eq!(end.page, Some(3));
+    assert!(end.text.contains("not accepted") && end.text.contains("签章"));
+    assert_eq!(end.text, view(None, first.next.unwrap(), None).text);
+    assert!(end.next.is_none());
+    assert_eq!(end.digest, hash(&data));
+    let scope = InspectionScope {
+        history: chat.history().unwrap().clone(),
+        owner: "owner".into(),
+        case: CASE.into(),
+    };
+    let offer = Offer {
+        private: json!({}),
+        ..Default::default()
+    };
+    let rows = reading::Read
+        .inspect(&scope, &json!({"query":"核查","find":"accepted"}), &offer)
+        .unwrap()
+        .rows;
+    assert_eq!(rows.len(), 1);
+    assert!(!rows[0].text.contains("private") && !rows[0].text.contains("cover"));
+    let proof = rows[0].evidence.clone().unwrap();
+    let verify =
+        |s: &crate::model_chat::agent::Source| text::locate(&scope.history, "owner", CASE, s);
+    assert_eq!(verify(&proof).unwrap().page, Some(3));
+    assert!(proof.quote.contains("not accepted"));
+    assert!(text::locate(&scope.history, "owner", &key(), &proof).is_err());
+    let mut forged = proof.clone();
+    forged.page = Some(1);
+    assert!(verify(&forged).is_err());
+    forged = proof.clone();
+    forged.offset += 1;
+    assert!(verify(&forged).is_err());
+    let mut follow = offer;
+    follow.private[rows[0].locator["reference"].as_str().unwrap()] = rows[0].locator.clone();
+    let ask = json!({"reference":rows[0].locator["reference"],"offset":0});
+    chat.resources(
+        "owner",
+        CASE,
+        Request::Activate {
+            base: base.clone(),
+            key: "file1".into(),
+            enabled: false,
+        },
+        || Ok(()),
+    )
+    .unwrap();
+    assert!(verify(&proof).is_err());
+    assert!(reading::Read.inspect(&scope, &ask, &follow).is_err());
+    assert!(reading::Read.disclose(&scope, &[&rows[0]]).is_err());
+}
+
+#[test]
+fn exact_quotation_keeps_160_non_bmp_characters_inside_the_budget() {
+    use crate::model_chat::{attachments::DocumentText, passage};
+    let term = "𠮷".repeat(160);
+    let doc = DocumentText::plain(format!("{}并未{term}！后一句。", "🧾".repeat(500)));
+    let part = passage::select(&doc, 0, Some(&term), usize::MAX, 2000).unwrap();
+    assert!(part.excerpt.len() <= 2000);
+    assert!(part.quote().1.contains(&format!("并未{term}")));
+    assert!(part.quote().1.ends_with('！'));
+}

@@ -19,7 +19,7 @@ pub(in crate::model_chat) struct Page {
 }
 
 impl DocumentText {
-    pub(super) fn plain(body: String) -> Self {
+    pub(in crate::model_chat) fn plain(body: String) -> Self {
         Self {
             body,
             ..Default::default()
@@ -56,7 +56,7 @@ impl DocumentText {
     pub fn body(&self) -> &str {
         &self.body
     }
-    pub(super) fn into_body(self) -> String {
+    pub(in crate::model_chat) fn into_body(self) -> String {
         self.body
     }
     pub fn page_count(&self) -> usize {

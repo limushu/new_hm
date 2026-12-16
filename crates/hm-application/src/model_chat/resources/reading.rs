@@ -1,12 +1,12 @@
 //! Retrieval from locally approved library copies. Only user-selected excerpts
 //! can become references for further reads and proposed changes in this run.
-use super::{expired, hash, inspect, key, storage, store::original_bytes, Base};
+use super::{expired, hash, key, storage, store::original_bytes, text, Base};
 use crate::model_chat::{
     actions::{Effect, Policy},
     agent::extensions::{
         Candidate, Capability, Context, Handle, Inspection, InspectionScope, Offer, Proposal,
     },
-    Disclosure,
+    passage, sources, Disclosure,
 };
 use hm_runtime::platform::DriverResult;
 use rusqlite::{params, Connection};
@@ -27,6 +27,7 @@ struct Query {
     #[serde(default)]
     query: String,
     reference: Option<String>,
+    find: Option<String>,
     #[serde(default)]
     offset: usize,
     #[serde(default)]
@@ -61,6 +62,10 @@ impl Query {
         if q.query.chars().count() > 120
             || q.query.chars().any(char::is_control)
             || q.skip > 100_000
+            || q.offset > 32 * 1024 * 1024
+            || q.find
+                .as_deref()
+                .is_some_and(|v| !passage::valid_query(v) || !sources::safe_text(v))
             || (q.reference.is_some() && (!q.query.is_empty() || q.skip > 0))
             || (q.reference.is_none() && q.offset > 0)
         {
@@ -145,7 +150,7 @@ impl Capability for Read {
             return Ok(None);
         }
         Ok(Some(Offer{
-            guidance:r#"用已收录资料前先输出 {"tool":"extension","name":"resource.read","input":{"query":"技能包相对路径、文件名或库名中的词","skip":0}}。已加载带资料的方法时仅查其关联库。每页最多六项，留空列全部。续读用 input {"reference":"已获准的引用","offset":下一段起点}，未读内容不得推断。"#.into(),
+            guidance:r#"用已收录资料前先输出 {"tool":"extension","name":"resource.read","input":{"query":"技能包相对路径、文件名或库名中的词","skip":0}}。已加载带资料的方法时仅查其关联库。每次先按名查最多六份，留空列全部。可另加 find 在这几份正文中定位原句，PDF 仅查文字层。续读用 input {"reference":"已获准的引用","offset":下一段起点}，继续查找时用 next_offset 和相同 find。未读内容不得推断。"#.into(),
             private:json!({}),..Default::default()
         }))
     }
@@ -177,6 +182,10 @@ impl Capability for Read {
                 q.skip
             )
         };
+        let target = match q.find {
+            Some(find) => format!("{target} · 在正文中查找「{find}」"),
+            None => target,
+        };
         Ok(Proposal::Inspect {
             target,
             purpose: "在本机预览文件名和正文。仅将你勾选的片段提供给当前模型，底本保持原样。"
@@ -194,50 +203,70 @@ impl Capability for Read {
         let targets = q.candidates(&db, scope, offer)?;
         let mut rows = vec![];
         let mut skipped = 0;
+        let mut unmatched = 0;
+        let mut partial = 0;
         let budget = (12_000 / targets.len().max(1)).min(8600);
         for (base, k) in &targets {
             let (name, bytes) = original_bytes(&db, &scope.owner, &scope.case, base, k)?;
-            let review = inspect::analyze(&name, &bytes)?;
-            let mut chars = review.text.chars().skip(q.offset);
-            let mut text = String::new();
-            for ch in chars.by_ref() {
-                if text.len() + ch.len_utf8() > budget {
-                    break;
+            let doc = match text::document(&name, &bytes) {
+                Ok(doc) => doc,
+                Err(e) if targets.len() == 1 => return Err(e),
+                Err(_) => {
+                    skipped += 1;
+                    continue;
                 }
-                text.push(ch);
-            }
-            if text.trim().is_empty() {
-                skipped += 1;
+            };
+            partial += usize::from(doc.missing() > 0);
+            let Some(part) = passage::select(&doc, q.offset, q.find.as_deref(), usize::MAX, budget)
+            else {
+                unmatched += 1;
                 continue;
-            }
-            let end = q.offset + text.chars().count();
-            let total = review.text.chars().count();
+            };
+            let (at, quote) = part.quote();
+            let total = doc.body().chars().count();
+            let digest = hash(&bytes);
+            let heading = format!(
+                "《{}》 · {}第 {}–{} 字，共 {} 字 · {}{} · 留存副本 {}{}",
+                name,
+                part.position(),
+                part.start + 1,
+                part.end,
+                total,
+                part.matches(),
+                if part.next {
+                    format!("续读 offset={}", part.end)
+                } else {
+                    "已到末尾".into()
+                },
+                &digest[..12],
+                if doc.page_count() == 0 {
+                    String::new()
+                } else {
+                    format!(" · {}", doc.coverage())
+                }
+            );
+            let evidence = super::super::agent::Source {
+                id: format!("{}/{}/{}", base.id, base.revision, k),
+                origin: Some("resource.read".into()),
+                quote,
+                version: digest.clone(),
+                offset: at,
+                name: name.clone(),
+                page: part.page,
+            };
             let reference = format!("R{}", &key()[..8]);
             let item = Excerpt {
                 base: base.clone(),
                 key: k.clone(),
-                digest: hash(&bytes),
-                name: name.clone(),
-                text,
+                digest,
+                name,
+                text: part.excerpt,
                 reference,
             };
-            let heading = format!(
-                "{} · 《{}》 · 第 {}–{} 字，共 {} 字{}",
-                item.reference,
-                name,
-                q.offset + 1,
-                end,
-                total,
-                if end < total {
-                    format!("，续读 offset={end}")
-                } else {
-                    "，已到末尾".into()
-                }
-            );
             rows.push(Candidate {
                 history: None,
-                evidence: None,
-                text: format!("{heading}\n{}", item.text),
+                evidence: Some(evidence),
+                text: format!("{} · {heading}\n{}", item.reference, item.text),
                 locator: json!(item),
             });
         }
@@ -247,6 +276,14 @@ impl Capability for Read {
             rows.len(),
             skipped
         );
+        if unmatched > 0 {
+            summary.push_str(&format!("，指定位置无正文或未命中 {unmatched} 份"));
+        }
+        if partial > 0 {
+            summary.push_str(&format!(
+                "，{partial} 份 PDF 存在未提取到文字的页面，不能排除扫描内容"
+            ));
+        }
         if targets.len() == 6 {
             summary.push_str(&format!("，可用 skip={} 继续查找", q.skip + 6));
         }

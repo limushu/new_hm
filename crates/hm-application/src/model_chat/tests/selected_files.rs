@@ -244,7 +244,7 @@ fn oversized_word_with_media_keeps_the_original_and_finds_the_last_paragraph() {
     assert!(hit.text.len() < 2000);
 }
 
-fn pdf_pages(contents: &[&str], padding: usize) -> Vec<u8> {
+pub(in crate::model_chat) fn pdf_pages(contents: &[&str], padding: usize) -> Vec<u8> {
     use lopdf::{dictionary, Document, Object, Stream};
     let mut pdf = Document::with_version("1.7");
     let parent = pdf.new_object_id();

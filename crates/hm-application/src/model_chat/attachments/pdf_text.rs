@@ -39,7 +39,17 @@ pub(super) fn extract(file: &mut File, expected: &FileRef) -> DriverResult<Docum
     if bytes.len() != size || format!("{:x}", Sha256::digest(&bytes)) != expected.digest {
         return Err(err("research_attachment_changed"));
     }
-    std::panic::catch_unwind(|| decode(&bytes)).map_err(|_| err("agent_pdf_unreadable"))?
+    from_bytes(&bytes)
+}
+
+pub(in crate::model_chat) fn from_bytes(bytes: &[u8]) -> DriverResult<DocumentText> {
+    if bytes.len() > MAX_CONTAINER {
+        return Err(err("agent_pdf_container"));
+    }
+    if !bytes.starts_with(b"%PDF-") {
+        return Err(err("agent_pdf_unreadable"));
+    }
+    std::panic::catch_unwind(|| decode(bytes)).map_err(|_| err("agent_pdf_unreadable"))?
 }
 
 fn decode(bytes: &[u8]) -> DriverResult<DocumentText> {
