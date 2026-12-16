@@ -50,6 +50,8 @@ pub struct Capabilities {
     pub background_tasks: bool,
     pub text_files: bool,
     pub originals: bool,
+    /// Maximum bytes per original on this transport, independent of the session mode.
+    pub original_limit_bytes: usize,
     pub original_extensions: &'static [&'static str],
     pub streaming: bool,
     pub collect_reply: bool,
@@ -92,6 +94,8 @@ pub struct Input {
     pub interactive: bool,
     #[serde(default)]
     pub skill: Option<super::skills::Base>,
+    #[serde(default)]
+    pub local_files: Vec<FileRef>,
     #[serde(default)]
     pub workspace_read: bool,
     #[serde(default)]

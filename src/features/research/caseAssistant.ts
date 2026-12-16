@@ -45,6 +45,8 @@ export type ContextPart = {
   text: string;
   truncated?: boolean;
   file?: FileRef;
+  local?: FileRef;
+  characters?: number;
 };
 export type ComposerDraft = {
   question: string;
@@ -136,7 +138,7 @@ export function caseContext({ item, data }: Pick<CaseWork, 'item' | 'data'>): Co
   return parts.filter((p) => p.text.trim());
 }
 export function composeAssistantText(question: string, parts: readonly ContextPart[]) {
-  const excerpts = parts.filter((p) => !p.file && !p.skill);
+  const excerpts = parts.filter((p) => !p.file && !p.local && !p.skill);
   return [
     question.trim(),
     ...excerpts.map(
@@ -146,7 +148,7 @@ export function composeAssistantText(question: string, parts: readonly ContextPa
 }
 export function messageForAssistant(question: string, parts: readonly ContextPart[]) {
   if (!question.trim()) throw Error('请先写下想讨论的问题。');
-  if (parts.some((p) => !p.file && !p.skill && !p.text.trim()))
+  if (parts.some((p) => !p.file && !p.local && !p.skill && !p.text.trim()))
     throw Error('引用的摘录为空，请补充正文或移除。');
   return composeAssistantText(question, parts);
 }

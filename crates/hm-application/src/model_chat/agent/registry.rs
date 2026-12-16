@@ -55,6 +55,13 @@ static CATALOG: LazyLock<Vec<Definition>> = LazyLock::new(|| {
             description: "阅读本轮目录返回的材料编号，offset 是 Unicode 字符偏移。",
         },
         Definition {
+            title: "检索材料正文",
+            policy: Policy::v1("case.find", Effect::Read),
+            example: Tool::Find { material: "M1".into(), query: "交付".into(), offset:0 },
+            grant: CaseRead,
+            description: "按编号在本机查找原文，query 为需核实的关键词，offset 为起始字符。返回命中处及上下文，可按 next_offset 继续。",
+        },
+        Definition {
             title: "查看案件脉络",
             policy: Policy::v1("case.timeline", Effect::Read),
             example: Tool::Timeline,
@@ -253,6 +260,20 @@ fn guidance(grant: Grant) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+
+/// Selecting a file reserves the exact read protocols even in a nearly full turn.
+pub(in crate::model_chat) static REFERENCE_GUIDE: LazyLock<String> = LazyLock::new(|| {
+    let examples = CATALOG
+        .iter()
+        .filter(|entry| {
+            entry.policy.model_callable()
+                && matches!(entry.example, Tool::Read { .. } | Tool::Find { .. })
+        })
+        .map(|entry| serde_json::to_string(&entry.example).expect("tool schema"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!("需要正文时只输出一个 JSON 请求，由案笺核验授权。offset 从 0 按字符计。\n{examples}\n")
+});
 
 pub(in crate::model_chat) static REGISTER_GUIDE: LazyLock<String> =
     LazyLock::new(|| guidance(Grant::RegisterRead));

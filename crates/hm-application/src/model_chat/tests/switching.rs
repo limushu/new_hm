@@ -177,6 +177,7 @@ async fn saved_session_is_scoped_before_listing_reading_resuming_or_previewing_a
         );
         for owner in [Some("bob".to_owned()), None] {
             let draft = context::ContextDraft {
+                local_files: vec![],
                 skill: None,
                 note_query: String::new(),
                 note_owner: owner,

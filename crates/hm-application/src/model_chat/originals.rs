@@ -53,23 +53,7 @@ pub fn read(store: &Store, case: &str, id: &str) -> DriverResult<(FileRef, Vec<u
     if bytes.is_empty() {
         return Err(err("research_attachment_empty"));
     }
-    let mime = match item
-        .name
-        .rsplit('.')
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "txt" | "md" | "markdown" => "text/plain",
-        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "pdf" => "application/pdf",
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "csv" => "text/csv",
-        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        _ => return Err(err("research_attachment_format")),
-    };
+    let mime = mime(&item.name)?;
     Ok((
         FileRef {
             id: id.into(),
@@ -80,6 +64,28 @@ pub fn read(store: &Store, case: &str, id: &str) -> DriverResult<(FileRef, Vec<u
         },
         bytes,
     ))
+}
+
+pub(super) fn mime(name: &str) -> DriverResult<&'static str> {
+    Ok(
+        match name
+            .rsplit('.')
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "doc" => "application/msword",
+            "txt" | "md" | "markdown" => "text/plain",
+            "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "pdf" => "application/pdf",
+            "png" => "image/png",
+            "jpg" | "jpeg" => "image/jpeg",
+            "csv" => "text/csv",
+            "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            _ => return Err(err("research_attachment_format")),
+        },
+    )
 }
 
 #[cfg(test)]

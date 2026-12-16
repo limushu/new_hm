@@ -142,6 +142,7 @@ export function useContextBudget(
           ? Array.from(question.trim().slice(0, 512)).slice(0, 256).join('')
           : undefined,
       textBytes: new TextEncoder().encode(composeAssistantText(question, refs)).length,
+      localFiles: refs.flatMap((part) => (part.local ? [part.local] : [])),
       files: refs.flatMap((part) => (part.file ? [part.file] : [])),
     }),
     [

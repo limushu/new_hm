@@ -292,6 +292,10 @@ export function useModelConversation({
     const skill = original ? undefined : refs.find((r) => r.skill)?.skill;
     if (skill && (edit || annotate || researchProvider))
       throw Error('请先移除技能，或关闭原件操作和专项研究。');
+    const localFiles =
+      original || edit || annotate ? [] : refs.flatMap((part) => (part.local ? [part.local] : []));
+    if (localFiles.length && researchProvider)
+      throw Error('本机查阅仅供主办模型使用。请先关闭专项研究，或单独提供研究摘录。');
     const labels = original?.labels ?? refs.map((p) => p.label);
     const payload = original
       ? text
@@ -329,6 +333,7 @@ export function useModelConversation({
         {
           caseId,
           ...(skill ? { skill } : {}),
+          ...(localFiles.length ? { localFiles } : {}),
           ...(!original && annotate ? { annotateMaterial: annotate } : {}),
           ...(!original && edit ? { editMaterial: edit } : {}),
           ...(caseAgent ? { caseAgent: true } : {}),

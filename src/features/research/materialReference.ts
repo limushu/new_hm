@@ -12,13 +12,14 @@ export function canCiteMaterial(name: string, originals: readonly string[]) {
 export async function materialReference(
   caseId: string,
   m: Pick<Material, 'id' | 'name'>,
-  originals: readonly string[],
+  provider: string,
 ): Promise<ContextPart> {
   const key = 'file:' + m.id;
-  if (sendsOriginal(m.name, originals)) {
-    const file = await modelChat.original(caseId, m.id);
-    return { key, label: file.name, text: '', file };
-  }
+  const plan = await modelChat.prepareReference(caseId, m.id, provider);
+  if (plan.kind === 'original') return { key, label: plan.file.name, text: '', file: plan.file };
+  if (plan.kind === 'local')
+    return { key, label: plan.file.name, text: '', local: plan.file, characters: plan.characters };
+  if (plan.kind === 'excerpt') return { key, label: m.name, text: plan.text };
   const excerpt = await readCaseMaterialExcerpt(caseId, m.id);
   return { key, label: m.name, ...excerpt };
 }

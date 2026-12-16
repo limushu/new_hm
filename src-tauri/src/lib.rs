@@ -364,6 +364,7 @@ pub fn run() {
             subsystems::model_chat::export_chat_document,
             subsystems::model_chat::configuration::model_material_excerpt,
             subsystems::model_chat::configuration::model_original_file,
+            subsystems::model_chat::configuration::model_prepare_reference,
             subsystems::model_chat::model_status,
             subsystems::model_chat::model_connect,
             subsystems::model_chat::model_disconnect,

@@ -337,6 +337,7 @@ async fn a_large_request_keeps_tool_discovery_and_budget_matches_the_actual_call
         let preview = |text_bytes| {
             app.context_budget(
                 context::ContextDraft {
+                    local_files: vec![],
                     skill: None,
                     note_query: String::new(),
                     note_owner: Some("actor".into()),

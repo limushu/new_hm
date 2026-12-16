@@ -8,18 +8,22 @@ pub enum MaterialExcerpt {
     Pdf(PathBuf),
 }
 pub fn read(store: &Store, case_id: &str, id: &str) -> DriverResult<MaterialExcerpt> {
-    let (_, mime, bytes) = store
-        .read_case_attachment(case_id, id)
-        .map_err(crate::errors::core_error)?;
-    if mime == "application/pdf" {
+    let (name, mut file) = super::attachments::open(store, case_id, id)?;
+    if name.to_ascii_lowercase().ends_with(".pdf") {
+        super::attachments::pdf(&mut file)?;
         return Ok(MaterialExcerpt::Pdf(
             store.material_path(id).map_err(crate::errors::core_error)?,
         ));
     }
-    if mime != "text/plain" {
-        return Err(super::err("research_attachment_format"));
-    }
-    let body = String::from_utf8(bytes).map_err(|_| super::err("research_attachment_invalid"))?;
+    let (_, body) = super::attachments::read(
+        store,
+        case_id,
+        &super::agent::Material {
+            id: id.into(),
+            name,
+            pin: None,
+        },
+    )?;
     let mut chars = body.trim().chars();
     let text: String = (&mut chars).take(3000).collect();
     if text.is_empty() {

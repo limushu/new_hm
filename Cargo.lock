@@ -1633,6 +1633,7 @@ dependencies = [
 name = "hm-core"
 version = "1.10.30"
 dependencies = [
+ "cfb",
  "chrono",
  "quick-xml",
  "roxmltree",

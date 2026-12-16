@@ -12,6 +12,11 @@ export type Access = {
   windowTokens?: number | null;
 };
 export type FileRef = { id: string; name: string; mime: string; size: number; digest: string };
+type ReferencePlan =
+  | { kind: 'original'; file: FileRef }
+  | { kind: 'local'; file: FileRef; characters: number }
+  | { kind: 'excerpt'; text: string }
+  | { kind: 'pdf' };
 export type Input = { question: string; files: FileRef[] };
 export type History = Input & { answer: string };
 type ModelUsage = {
@@ -82,6 +87,7 @@ export type SkillRequest =
   | { action: 'versions' | 'delete'; base: SkillBase }
   | { action: 'activate'; base: SkillBase; enabled: boolean };
 export type ContextDraft = {
+  localFiles?: FileRef[];
   skill?: SkillBase;
   caseId: string;
   provider: string;
@@ -176,6 +182,7 @@ export type Event =
   | { type: 'step'; text: AgentStep }
   | { type: 'delta'; text: string };
 export type Request = {
+  localFiles?: FileRef[];
   skill?: SkillBase;
   researchProvider?: string;
   researchFirst?: boolean;
@@ -319,6 +326,8 @@ export const modelChat = {
       connection,
       conversationId,
     }),
+  prepareReference: (caseId: string, id: string, provider: string) =>
+    nativeInvoke<ReferencePlan>('model_prepare_reference', { caseId, id, provider }),
   original: (caseId: string, id: string) =>
     nativeInvoke<FileRef>('model_original_file', { caseId, id }),
   catalog: () => nativeInvoke<[string, Capabilities][]>('model_catalog'),

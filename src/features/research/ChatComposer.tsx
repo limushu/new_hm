@@ -47,6 +47,7 @@ type Props = {
   onVoiceActivity: (active: boolean) => void;
   materials: Material[];
   options: ContextPart[];
+  provider: string;
   originals: readonly string[];
   service: string;
   caseAgent?: boolean;
@@ -132,7 +133,7 @@ export default function ChatComposer(p: Props) {
           key: 'file:' + material.id,
           label: material.name,
           material,
-          description: sendsOriginal(material.name, p.originals) ? '原文件' : '文字摘录',
+          description: sendsOriginal(material.name, p.originals) ? '可传原件' : '本机读取',
         })),
         ...(menu?.kind === 'all' ? p.options : []).map((info) => ({
           key: info.key,
@@ -224,7 +225,7 @@ export default function ChatComposer(p: Props) {
         (result
           ? { key: c.key, label: result.label, text: result.text, truncated: result.truncated }
           : undefined) ??
-        (c.material ? await materialReference(p.caseId, c.material, p.originals) : null);
+        (c.material ? await materialReference(p.caseId, c.material, p.provider) : null);
       if (ticket !== seq.current || !next) return;
       p.add(next);
       const showPreview = !!(c.info || c.tool || (!next.file && c.material));
@@ -348,6 +349,13 @@ export default function ChatComposer(p: Props) {
               {part.text}。发送时会核对当前版本，并将该版操作说明交给{p.service}
               。如需调整，请打开技能库。
             </p>
+          ) : part.local ? (
+            <p>
+              本机查阅 · {part.characters?.toLocaleString('zh-CN')} 字。发送时仅提供文件名和大小。
+              {p.caseAgent
+                ? '已允许查卷，模型可按需查找并读取片段。'
+                : '查找或读取正文前，会向你申请授权。'}
+            </p>
           ) : part.file ? (
             p.editId === part.key.slice(5) || p.reviewId === part.key.slice(5) ? (
               <p>在本机读取 Word，只把审阅所需的正文交给模型。</p>
@@ -400,9 +408,11 @@ export default function ChatComposer(p: Props) {
                     ? '本地原件'
                     : r.skill
                       ? '技能'
-                      : r.file
-                        ? '原文件'
-                        : '摘录'}
+                      : r.local
+                        ? '本机查阅'
+                        : r.file
+                          ? '原文件'
+                          : '摘录'}
                 </small>
               </button>
               {r.key.startsWith('file:') && /\.docx$/i.test(r.label) && (

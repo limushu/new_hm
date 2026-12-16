@@ -3,6 +3,24 @@ use super::{error, ModelCredentials};
 use hm_runtime::platform::DriverResult;
 use tauri::{AppHandle, Manager};
 #[tauri::command]
+pub async fn model_prepare_reference(
+    window: tauri::WebviewWindow,
+    case_id: String,
+    id: String,
+    provider: String,
+) -> DriverResult<hm_application::model_chat::attachments::Reference> {
+    super::local(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = window.state::<crate::AppState>();
+        let store = state.0.lock()?;
+        window
+            .state::<super::ModelChat>()
+            .prepare_reference(&store, &case_id, &id, &provider)
+    })
+    .await
+    .map_err(|_| error("research_unavailable"))?
+}
+#[tauri::command]
 pub async fn model_original_file(
     window: tauri::WebviewWindow,
     case_id: String,

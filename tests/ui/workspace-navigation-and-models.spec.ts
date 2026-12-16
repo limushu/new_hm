@@ -886,6 +886,54 @@ test('在输入框切换服务保留草稿，模型窗口与正在编辑的预�
   await expect(breakdown).toContainText('带入最近 1 轮');
   await expect(breakdown.getByRole('progressbar', { name: '本机发送预算' })).toBeVisible();
 });
+test('大文件从侧栏和 @ 引用均留在本机按需查阅，发消息不夹带原件和开头摘录', async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 850 });
+  await page.addInitScript(() => {
+    Reflect.set(window, 'longMaterial', true);
+  });
+  await page.goto('/tests/ui/fixtures/research.html?embedded&newUser');
+  const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
+  const q = chat.getByLabel('普通对话问题');
+  const side = page.getByRole('complementary', { name: '本案资料栏' });
+  await expect(side).toBeVisible();
+  if (!(await side.getByRole('button', { name: '操作材料 验收条件.docx' }).count()))
+    await side.getByRole('button', { name: /^材料/ }).click();
+  await side.getByRole('button', { name: '引用验收条件.docx', exact: true }).click();
+  const label = chat.getByText(/本机查阅 · 321,456 字/);
+  await chat.getByRole('button', { name: '预览验收条件.docx' }).click();
+  await expect(label).toBeVisible();
+  await expect(label).toContainText('查找或读取正文前，会向你申请授权');
+  await chat.getByRole('button', { name: '收起引用预览' }).click();
+  await chat.getByRole('button', { name: '移除验收条件.docx' }).click();
+  await expect(label).toHaveCount(0);
+  await q.fill('@验收');
+  await chat.getByRole('option', { name: /验收条件.docx/ }).click();
+  await chat.getByRole('button', { name: '预览验收条件.docx' }).click();
+  await expect(label).toBeVisible();
+  await expect(label).toContainText('查找或读取正文前，会向你申请授权');
+  await chat.getByRole('button', { name: '收起引用预览' }).click();
+  await q.fill('查找文末交付条款');
+  await chat.getByRole('button', { name: '发送给DeepSeek' }).click();
+  await expect(chat.locator('.ca-answer-bubble')).toContainText('第二段');
+  const calls = await page.evaluate(
+    () =>
+      Reflect.get(window, 'researchCalls') as {
+        name: string;
+        args: { input: Record<string, unknown>; localFiles?: unknown[] };
+      }[],
+  );
+  expect(calls.filter((c) => c.name === 'model_prepare_reference')).toHaveLength(2);
+  expect(
+    calls.filter((c) => ['model_original_file', 'model_material_excerpt'].includes(c.name)),
+  ).toHaveLength(0);
+  const send = calls.find((c) => c.name === 'model_send')!.args;
+  expect(send.localFiles).toEqual([
+    expect.objectContaining({ id: 'file-a', size: 35123456, digest: 'a'.repeat(64) }),
+  ]);
+  expect(send.input.files).toEqual([]);
+  expect(JSON.stringify(send)).not.toContain('虚构材料摘录');
+});
+
 test('侧栏可引用、改名、取消删除及确认回收，当前草稿保持一致', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 850 });
   await page.goto('/tests/ui/fixtures/research.html?embedded');

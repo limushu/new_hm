@@ -30,6 +30,11 @@ impl ModelDriver for Completions {
             background_tasks: true,
             text_files: true,
             originals: self.provider == ModelProvider::Openai,
+            original_limit_bytes: if self.provider == ModelProvider::Openai {
+                hm_core::INLINE_BINARY_BYTES as usize
+            } else {
+                0
+            },
             original_extensions: if self.provider == ModelProvider::Openai {
                 &["pdf", "png", "jpg", "jpeg"]
             } else {

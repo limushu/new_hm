@@ -324,6 +324,7 @@ export default function CaseChat({
   const archive = useChatMaterials(
     work,
     capabilities?.originalExtensions ?? [],
+    service.id,
     addReference,
     a.busy || voiceActive || historyOpen,
   );
@@ -1473,6 +1474,7 @@ export default function CaseChat({
                 materials={files}
                 add={addReference}
                 options={options}
+                provider={service.id}
                 originals={capabilities?.originalExtensions ?? []}
                 service={service.label}
                 caseAgent={caseAgent}
@@ -1563,6 +1565,7 @@ export default function CaseChat({
               />
             )}
             <CaseInspector
+              provider={service.id}
               openWord={openMaterial}
               onFileChanged={(id, name) => {
                 const original = files.find((file) => file.id === id)?.name;
@@ -1575,7 +1578,12 @@ export default function CaseChat({
                 ) {
                   const update = (r: ContextPart) =>
                     r.key === 'file:' + id
-                      ? { ...r, label: name, file: r.file ? { ...r.file, name } : undefined }
+                      ? {
+                          ...r,
+                          label: name,
+                          local: r.local ? { ...r.local, name } : undefined,
+                          file: r.file ? { ...r.file, name } : undefined,
+                        }
                       : r;
                   setRefs((current) => current.map(update));
                   return;

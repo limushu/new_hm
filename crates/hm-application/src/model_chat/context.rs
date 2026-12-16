@@ -340,6 +340,8 @@ pub struct ContextDraft {
     #[serde(default)]
     pub skill: Option<super::skills::Base>,
     #[serde(default)]
+    pub local_files: Vec<FileRef>,
+    #[serde(default)]
     pub specialized: bool,
     pub case_id: String,
     pub provider: String,
@@ -374,6 +376,11 @@ impl ModelChat {
         } else {
             0
         });
+        if !draft.specialized {
+            bytes = bytes.saturating_add(
+                super::attachments::guide(&draft.local_files, draft.case_agent)?.len(),
+            );
+        }
         if draft.workspace_read {
             let (_, context) = agent::register_context(
                 reader.ok_or_else(|| err("agent_case_required"))?,

@@ -1,6 +1,7 @@
 //! Case- and connection-bound conversation lifecycle. Drivers own provider protocols and secrets.
 pub(crate) mod actions;
 pub mod agent;
+pub mod attachments;
 pub mod case_tools;
 pub mod context;
 mod contracts;
@@ -556,6 +557,25 @@ impl ModelChat {
             Some(_) => return Err(err("agent_skill_unavailable")),
             None => None,
         };
+        let local_guide = attachments::guide(&incoming.local_files, incoming.case_agent)?;
+        if !incoming.local_files.is_empty() {
+            if !incoming.interactive
+                || existing_job.is_some()
+                || requested_expert.is_some()
+                || review.is_some()
+                || incoming.case_id == Uuid::nil().to_string()
+                || incoming.local_files.len() + incoming.input.files.len() > 8
+            {
+                return Err(err("research_attachment_invalid"));
+            }
+            let source = reader.ok_or_else(|| err("agent_case_required"))?;
+            for file in &incoming.local_files {
+                if incoming.input.files.iter().any(|f| f.id == file.id) {
+                    return Err(err("research_attachment_invalid"));
+                }
+                source.verify_reference(&incoming.case_id, file)?;
+            }
+        }
         let destination = access
             .model
             .as_deref()
@@ -608,6 +628,7 @@ impl ModelChat {
                     run.delegate(route, &incoming.input);
                 }
                 run.enable_tools(incoming.workspace_read, incoming.wechat, &incoming.input);
+                run.select_references(&incoming.local_files, &local_guide);
                 if let Some((prefix, receipt)) = selected_skill {
                     run.mark_skill_selected();
                     run.input.question.insert_str(0, &prefix);

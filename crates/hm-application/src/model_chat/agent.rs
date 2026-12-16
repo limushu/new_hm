@@ -9,7 +9,7 @@ pub(super) mod extensions;
 mod permissions;
 mod registry;
 pub use registry::{catalog_for, tool_catalog, ToolInfo};
-pub(super) use registry::{PROMPT_PREFIX, REGISTER_GUIDE, WECHAT_GUIDE};
+pub(super) use registry::{PROMPT_PREFIX, REFERENCE_GUIDE, REGISTER_GUIDE, WECHAT_GUIDE};
 mod review_sections;
 pub(crate) use review_sections::ReviewSections;
 mod tools;
@@ -45,6 +45,12 @@ pub enum Tool {
     },
     Read {
         material: String,
+        #[serde(default)]
+        offset: usize,
+    },
+    Find {
+        material: String,
+        query: String,
         #[serde(default)]
         offset: usize,
     },
@@ -392,6 +398,11 @@ impl TurnRunner<'_> {
                     if let Some(target) = run.review.as_ref().or(run.review_after_research.as_ref())
                     {
                         receipt.add_reference(&target.name, &target.digest);
+                    }
+                    if run.request == job.view.request_id {
+                        for pin in run.materials.iter().filter_map(|m| m.pin.as_ref()) {
+                            receipt.add_reference(&pin.name, &pin.digest);
+                        }
                     }
                     if let Some(source) = run.steps.last().and_then(|s| s.source.as_ref()) {
                         receipt.add_reference(&source.name, &source.version);
@@ -741,6 +752,8 @@ impl TurnRunner<'_> {
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Material {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pin: Option<super::FileRef>,
     pub id: String,
     pub name: String,
 }
@@ -907,6 +920,14 @@ impl Run {
             out.answer = format!("{}\n\n{}", research.answer, out.answer);
             out.documents.clone_from(&research.documents);
         }
+    }
+    pub(super) fn select_references(&mut self, selected: &[super::FileRef], guide: &str) {
+        self.input.question.insert_str(0, guide);
+        self.materials.extend(selected.iter().map(|file| Material {
+            id: file.id.clone(),
+            name: file.name.clone(),
+            pin: Some(file.clone()),
+        }));
     }
     pub fn at_limit(&self) -> bool {
         self.steps.len() >= MAX_STEPS

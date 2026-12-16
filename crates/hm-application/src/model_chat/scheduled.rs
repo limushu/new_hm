@@ -66,6 +66,7 @@ impl ModelChat {
             }
         }
         let request = Input {
+            local_files: vec![],
             skill: None,
             interactive: false,
             tool_owner: Some(owner.to_owned()),

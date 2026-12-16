@@ -254,6 +254,7 @@ impl ModelDriver for ChatGpt {
             text_files: true,
             streaming: true,
             originals: false,
+            original_limit_bytes: 0,
             original_extensions: &[],
             collect_reply: false,
             research_expert: None,

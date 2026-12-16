@@ -965,6 +965,10 @@
   box-shadow: var(--sheet-shadow);
   text-align: left;
 }
+/* Give the picker the available height even in a short embedded case. */
+.ca-empty .ca-chat-column:has(.ca-picker)::after {
+  flex: 0;
+}
 .ca-empty:has(.ca-picker) .ca-scroll {
   min-height: 0;
 }

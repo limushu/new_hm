@@ -6,6 +6,7 @@ import '../../../src/styles.css';
 import '../../../src/themes.css';
 import '../../../src/components/workspace.css';
 import '../../../src/components/buttons.css';
+import '../../../src/features/cases/case-workspace.css';
 import { emptyWorkspace, type CaseFile, type Material } from '../../../src/domain/types';
 import type { SkillEntry, SkillRequest } from '../../../src/services/modelChat';
 let skills: SkillEntry[] = [];
@@ -231,6 +232,36 @@ Object.assign(window, {
         calls.push({ name });
         if (Reflect.get(window, 'connectWindowTransition')) throw { code: 'main_chat_window' };
         return;
+      }
+      if (
+        ['model_prepare_reference', 'model_material_excerpt', 'model_original_file'].includes(name)
+      )
+        calls.push({ name, args });
+      if (name === 'model_prepare_reference') {
+        if (args.caseId !== 'case-fixture' || args.id !== 'file-a') throw Error('材料不在本案');
+        if (Reflect.get(window, 'longMaterial'))
+          return {
+            kind: 'local',
+            characters: 321456,
+            file: {
+              id: 'file-a',
+              name: '验收条件.docx',
+              mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+              size: 35123456,
+              digest: 'a'.repeat(64),
+            },
+          };
+        if (args.provider !== 'zhihe-main') return { kind: 'excerpt', text: '虚构材料摘录' };
+        return {
+          kind: 'original',
+          file: {
+            id: 'file-a',
+            name: '验收条件.docx',
+            mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            size: 512,
+            digest: 'original-contract',
+          },
+        };
       }
       if (name === 'model_original_file' && args.id === 'file-a' && args.caseId === 'case-fixture')
         return {
@@ -581,6 +612,14 @@ if (
   !localStorage.getItem('anjian.assistant.primaryProvider')
 )
   localStorage.setItem('anjian.assistant.primaryProvider', 'zhihe-main');
+if (new URLSearchParams(location.search).has('embedded')) {
+  // Mirror the bounded flex parent that hosts the assistant in a real case.
+  Object.assign(document.getElementById('root')!.style, {
+    display: 'flex',
+    flexDirection: 'column',
+    height: '100dvh',
+  });
+}
 function Fixture() {
   const [materials, setMaterials] = useState(samples);
   return (

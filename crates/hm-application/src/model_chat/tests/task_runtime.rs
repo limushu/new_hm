@@ -67,6 +67,7 @@ async fn task_and_chat_enforce_the_same_tool_policy_in_both_history_modes() {
             let preview = chat
                 .context_budget(
                     context::ContextDraft {
+                        local_files: vec![],
                         skill: None,
                         note_query: String::new(),
                         note_owner: Some("owner".into()),
