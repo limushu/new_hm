@@ -48,6 +48,7 @@ pub struct Description {
 
 /// A result has separate public display data and a private, driver-issued
 /// locator. Only the latter can be used to fetch the original version.
+#[derive(Clone)]
 pub struct Hit {
     pub title: String,
     pub version: String,
@@ -62,6 +63,18 @@ pub struct Results {
 
 pub trait SourceDriver: Send + Sync {
     fn description(&self) -> Description;
+    fn location(&self, _user_question: &str) -> Option<String> {
+        None
+    }
+    fn search_in(&self, query: &str, location: Option<&str>) -> DriverResult<Option<Results>> {
+        if location.is_some() {
+            return Err(err("agent_source_location"));
+        }
+        self.search(query)
+    }
+    fn allow_selected_reads(&self) -> bool {
+        false
+    }
     /// None represents user cancellation, never an empty search result.
     fn search(&self, query: &str) -> DriverResult<Option<Results>>;
     fn read(&self, locator: &Value, version: &str) -> DriverResult<String>;
@@ -99,7 +112,7 @@ struct Reference {
 fn parse(input: &Value) -> DriverResult<Operation> {
     serde_json::from_value(input.clone()).map_err(|_| err("permission_denied"))
 }
-fn safe_text(text: &str) -> bool {
+pub(super) fn safe_text(text: &str) -> bool {
     !text.chars().any(|c| c.is_control() || matches!(c,'\u{061c}'|'\u{200b}'..='\u{200f}'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'|'\u{feff}'))
 }
 fn resolve(offer: &Offer, id: &str) -> DriverResult<Reference> {
@@ -119,7 +132,7 @@ impl Capability for Source {
     fn title(&self) -> &'static str {
         self.0.description().name
     }
-    fn offer(&self, _: &Context<'_>) -> DriverResult<Option<Offer>> {
+    fn offer(&self, ctx: &Context<'_>) -> DriverResult<Option<Offer>> {
         let d = self.0.description();
         let example = json!({"tool":"extension","name":d.id,"input":{"query":"关键词"}});
         Ok(Some(Offer {
@@ -127,7 +140,7 @@ impl Capability for Source {
                 r#"{}。{}。申请检索只输出 {}。用户选定后，申请正文改用 input 为 {{"reference":"返回的编号","offset":0}}，offset 为字符起点。不得传路径或 URL，不猜编号，未读正文不得当作已核实。"#,
                 d.name, d.guidance, example
             ),
-            private: json!({}),
+            private: json!({"location":self.0.location(ctx.query),"selectedReads":self.0.allow_selected_reads()}),
             ..Default::default()
         }))
     }
@@ -148,7 +161,13 @@ impl Capability for Source {
                 } else {
                     &query
                 };
-                (format!("检索词「{q}」"), d.search_notice)
+                (
+                    match offer.private["location"].as_str() {
+                        Some(root) => format!("在 {root} 查找 · {q}"),
+                        None => format!("检索词「{q}」"),
+                    },
+                    d.search_notice,
+                )
             }
             Operation::Read { reference, offset } => {
                 if offset > 32 * 1024 * 1024 {
@@ -179,7 +198,7 @@ impl Capability for Source {
     ) -> DriverResult<Inspection> {
         self.propose(input, offer)?;
         match parse(input)? {
-            Operation::Search { query } => self.search(&query),
+            Operation::Search { query } => self.search(&query, offer.private["location"].as_str()),
             Operation::Read { reference, offset } => {
                 self.excerpt(resolve(offer, &reference)?, offset)
             }
@@ -188,8 +207,8 @@ impl Capability for Source {
 }
 
 impl Source {
-    fn search(&self, query: &str) -> DriverResult<Inspection> {
-        let Some(result) = self.0.search(query)? else {
+    fn search(&self, query: &str, location: Option<&str>) -> DriverResult<Inspection> {
+        let Some(result) = self.0.search_in(query, location)? else {
             return Ok(Inspection {
                 disclosure: None,
                 summary: "已取消选取，未读取资料。".into(),

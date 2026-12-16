@@ -61,7 +61,7 @@ pub(super) fn legacy_names(text: &str) -> Vec<String> {
     }
     names(candidates)
 }
-fn material_id(case: &str, session: &str, key: &str) -> DriverResult<String> {
+pub(super) fn material_id(case: &str, session: &str, key: &str) -> DriverResult<String> {
     if case == Uuid::nil().to_string()
         || Uuid::parse_str(case).is_err()
         || Uuid::parse_str(session).is_err()
@@ -75,7 +75,7 @@ fn material_id(case: &str, session: &str, key: &str) -> DriverResult<String> {
         .into_uuid()
         .to_string())
 }
-fn target(case: &str) -> MaterialTarget {
+pub(super) fn target(case: &str) -> MaterialTarget {
     MaterialTarget {
         case_id: case.into(),
         proceeding_id: None,

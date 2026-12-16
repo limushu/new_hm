@@ -19,6 +19,7 @@ pub enum Capability {
     ForegroundMaintenance,
     FilePicker,
     LocalFilePicker,
+    SkillResources,
     FileExport,
     ExternalOpen,
     RevealFile,

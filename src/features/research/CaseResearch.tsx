@@ -559,6 +559,7 @@ export default function CaseResearch({
               experts={experts}
               key={scopeId + (location.sessionId ?? '') + (location.revision ?? '')}
               caseId={scopeId}
+              saveMaterial={save}
               work={item ? { item, data, save } : undefined}
               embedded={embedded}
               visible={visible}
@@ -602,6 +603,7 @@ export default function CaseResearch({
                     (location.revision ?? '')
                   }
                   caseId={scopeId}
+                  saveMaterial={save}
                   work={item ? { item, data, save } : undefined}
                   embedded={embedded}
                   visible={visible}

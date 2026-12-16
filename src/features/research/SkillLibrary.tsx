@@ -16,6 +16,7 @@ import Button from '../../components/Button';
 import { errorMessage } from '../../services/errors';
 import {
   modelChat,
+  type ResourceIntent,
   type SkillDraft,
   type SkillChoice,
   type SkillEntry,
@@ -53,6 +54,7 @@ export default function SkillLibrary({
   close,
   changed,
   useSkill,
+  resource,
   ask,
 }: {
   caseId: string;
@@ -61,6 +63,7 @@ export default function SkillLibrary({
   changed: (entries: SkillEntry[]) => void;
   useSkill: (entry: SkillChoice) => void;
   ask: () => void;
+  resource?: (intent: ResourceIntent) => void;
 }) {
   const independent = caseId === generalChatId;
   function form(draft = blank, original?: SkillEntry): Edit {
@@ -211,7 +214,7 @@ export default function SkillLibrary({
                 : '新建技能'
             : '技能库';
   const visible = entries?.filter((row) =>
-    (row.draft.name + ' ' + row.draft.description)
+    (row.draft.name + ' ' + row.draft.description + ' ' + (row.resources ? '资料库 底本' : ''))
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
   );
@@ -365,7 +368,8 @@ export default function SkillLibrary({
               <Button variant="ghost" icon={ArrowLeft} onClick={back} disabled={busy}>
                 技能库
               </Button>
-              {edit.original && !edit.preview && (
+              {edit.original?.resources && <small>资料库 · {edit.original.resources} 份文件</small>}
+              {edit.original && !edit.preview && !edit.original.resources && (
                 <>
                   <Button
                     variant="ghost"
@@ -567,6 +571,11 @@ export default function SkillLibrary({
                   onChange={(e) => setQuery(e.target.value)}
                 />
               </div>
+              {resource && (
+                <Button disabled={busy} onClick={() => resource({ action: 'collect' })}>
+                  整理本机资料
+                </Button>
+              )}
               <Button icon={FileInput} disabled={busy} onClick={() => void pickFile()}>
                 导入
               </Button>
@@ -603,7 +612,11 @@ export default function SkillLibrary({
                 >
                   <span>
                     <strong>{item.draft.name}</strong>
-                    <small>{item.draft.description}</small>
+                    <small>
+                      {item.resources
+                        ? '资料库 · ' + item.resources + ' 份文件'
+                        : item.draft.description}
+                    </small>
                     <small>
                       {item.personal ? '个人' : '本案'} · 第 {item.version} 版
                       {item.draft.manualOnly && ' · 仅手动使用'}
@@ -626,17 +639,19 @@ export default function SkillLibrary({
                     icon={ArrowUpRight}
                     disabled={busy || !item.enabled}
                     onClick={() =>
-                      useSkill({
-                        ...base(item),
-                        name: item.draft.name,
-                        description: item.draft.description,
-                        personal: item.personal,
-                        version: item.version,
-                        manualOnly: item.draft.manualOnly,
-                      })
+                      item.resources && resource
+                        ? resource({ action: 'browse', base: base(item) })
+                        : useSkill({
+                            ...base(item),
+                            name: item.draft.name,
+                            description: item.draft.description,
+                            personal: item.personal,
+                            version: item.version,
+                            manualOnly: item.draft.manualOnly,
+                          })
                     }
                   >
-                    使用
+                    {item.resources && resource ? '打开资料库' : '使用'}
                   </Button>
                 </div>
               </div>

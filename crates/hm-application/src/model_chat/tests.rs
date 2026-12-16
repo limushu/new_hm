@@ -792,6 +792,7 @@ fn req(provider: &str, handle: Option<String>, question: &str) -> Input {
         use_case_notes: false,
         skill: None,
         interactive: false,
+        auto_local: false,
         plan_only: false,
         tool_owner: None,
         workspace_read: false,

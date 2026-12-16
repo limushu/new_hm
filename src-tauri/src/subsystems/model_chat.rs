@@ -50,6 +50,9 @@ pub(crate) fn setup(app: &AppHandle) {
         .with_history(path);
     #[cfg(windows)]
     let chat = chat
+        .with_resources(crate::platforms::LocalSource(
+            native.local_filesystem.clone(),
+        ))
         .with_source(crate::platforms::LocalSource(
             native.local_filesystem.clone(),
         ))
@@ -170,6 +173,40 @@ pub fn assistant_skills(
         .state::<ModelChat>()
         .history()?
         .skills(&owner, &case_id, request)
+}
+
+#[tauri::command(async)]
+pub fn assistant_resources(
+    window: WebviewWindow,
+    case_id: String,
+    request: resources::Request,
+) -> DriverResult<resources::ResultView> {
+    let owner = skill_owner(&window, &case_id)?;
+    let chat = window.state::<ModelChat>();
+    chat.resources(&owner, &case_id, request, || {
+        if skill_owner(&window, &case_id)? != owner {
+            return Err(error("sync_account_changed"));
+        }
+        Ok(())
+    })
+}
+#[tauri::command(async)]
+pub fn create_skill_material(
+    window: WebviewWindow,
+    case_id: String,
+    selection: resources::Selection,
+    request_id: String,
+    name: String,
+) -> DriverResult<String> {
+    let owner = skill_owner(&window, &case_id)?;
+    window.state::<ModelChat>().create_from_resource(
+        &window.state::<crate::AppState>().0,
+        &owner,
+        &case_id,
+        &selection,
+        &request_id,
+        &name,
+    )
 }
 
 fn skill_owner(window: &WebviewWindow, case_id: &str) -> DriverResult<String> {

@@ -15,6 +15,7 @@ export type Capability =
   | 'file-export'
   | 'external-open'
   | 'reveal-file'
+  | 'skill-resources'
   | 'choose-application'
   | 'record-audio'
   | 'transcribe-audio'

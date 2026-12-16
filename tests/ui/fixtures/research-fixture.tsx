@@ -354,20 +354,23 @@ Object.assign(window, {
         const work = Reflect.get(window, 'workProposal');
         const recall = Reflect.get(window, 'historyExcerpts');
         const plan = Reflect.get(window, 'workPlan');
-        const steps = plan
-          ? [{ label: '更新会话办理计划', detail: '检查计划', source: null, plan }]
-          : recall
-            ? [
-                {
-                  label: '搜索本案历史问答',
-                  detail: '已同意提供 · 1 段',
-                  source: null,
-                  history: recall,
-                },
-              ]
-            : work
-              ? [{ label: '拟建', detail: '请核对', source: null, work }]
-              : undefined;
+        const local = Reflect.get(window, 'localCollection');
+        const steps = local
+          ? [{ label: '整理可复用资料', detail: '已核对文件', source: null, resource: local }]
+          : plan
+            ? [{ label: '更新会话办理计划', detail: '检查计划', source: null, plan }]
+            : recall
+              ? [
+                  {
+                    label: '搜索本案历史问答',
+                    detail: '已同意提供 · 1 段',
+                    source: null,
+                    history: recall,
+                  },
+                ]
+              : work
+                ? [{ label: '拟建', detail: '请核对', source: null, work }]
+                : undefined;
         savedTurns.push({
           ...display,
           answer,
@@ -487,6 +490,62 @@ Object.assign(window, {
             name: draft.name,
             description: draft.description,
           }));
+      }
+      if (name === 'assistant_resources' && Reflect.get(window, 'localCollection')) {
+        const request = args.request as { action: string; keys?: string[] };
+        calls.push({ name, args });
+        if (request.action === 'list')
+          return {
+            kind: 'list',
+            duplicates: 1,
+            incomplete: false,
+            skipped: 0,
+            rows: [
+              {
+                name: '常用文书/法律意见书空白模板.docx',
+                category: '疑似底本',
+                key: '1',
+                available: true,
+                recommended: true,
+              },
+              {
+                name: '民事代理/一审/代理词.docx',
+                category: '含待填字段',
+                key: '2',
+                available: true,
+                recommended: true,
+              },
+              {
+                name: '项目组/汇报.wps',
+                category: '待转换',
+                key: '3',
+                available: true,
+                recommended: false,
+              },
+            ],
+          };
+        if (request.action === 'save')
+          return {
+            kind: 'saved',
+            count: request.keys?.length,
+            added: request.keys?.length,
+            base: { id: 'local', revision: 'rev' },
+            personal: false,
+          };
+        if (request.action === 'browse')
+          return {
+            kind: 'library',
+            rows: [
+              {
+                key: '1',
+                name: '常用模板.docx',
+                category: '疑似底本',
+                origin: '本机',
+                enabled: true,
+                creatable: true,
+              },
+            ],
+          };
       }
       if (name === 'assistant_skills') {
         const req = args.request as SkillRequest;

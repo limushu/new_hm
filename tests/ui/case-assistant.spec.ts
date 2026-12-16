@@ -191,7 +191,9 @@ test('多题在案内逐题作答，勾选可以修改，提交失败可原样�
     Reflect.set(window, 'slowWebsiteReply', true);
   });
   await submit.click();
-  await expect(card.getByRole('button', { name: '停止接收' })).toBeVisible();
+  await expect(
+    chat.locator('.ca-composer').getByRole('button', { name: '停止接收' }),
+  ).toBeVisible();
   await expect(card).toHaveCount(0);
   await expect(chat.getByLabel('继续追问')).toBeVisible();
   expect(await decisions()).toEqual(Array(2).fill({ id: 'mixed-choice', selected: [1, 2, 4] }));
@@ -903,7 +905,8 @@ test('仅拟计划由用户勾选下一步，保留草稿并按原会话继续',
   const selectPlan = async () => {
     await chat.getByRole('button', { name: '引用本案信息' }).click();
     await chat.getByRole('button', { name: '仅拟计划', exact: true }).click();
-    await expect(prompt).toHaveValue('/plan 整理买卖合同争议，添加批注并发到微信');
+    await expect(chat.getByRole('button', { name: '工作模式 · 计划' })).toBeVisible();
+    await expect(prompt).toHaveValue('整理买卖合同争议，添加批注并发到微信');
   };
   await selectPlan();
   await chat.getByRole('button', { name: '退出仅拟计划' }).click();
@@ -966,3 +969,84 @@ test('仅拟计划由用户勾选下一步，保留草稿并按原会话继续',
   await expect(plan.last()).toContainText('待补充');
   await expect(plan.last().getByRole('checkbox')).toHaveCount(1);
 });
+
+for (const [theme, width, height] of [
+  ['light', 1280, 720],
+  ['dark', 390, 844],
+] as const) {
+  test('切换工作模式保留草稿，批量入库后可从原轮打开 · ' + theme, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto('/tests/ui/fixtures/research.html');
+    await page.evaluate((v) => {
+      document.documentElement.dataset.theme = v;
+      Reflect.set(window, 'localCollection', {
+        action: 'collect',
+        inventory: false,
+        location: 'D:\\项目\\' + '很长的工作目录'.repeat(12),
+        session: 'selection',
+      });
+      Reflect.set(
+        window,
+        'mainFixtureAnswer',
+        '查到 4 份候选文件，合并 1 份重复内容。其中 2 份有复用线索。',
+      );
+    }, theme);
+    await page.getByRole('button', { name: '案件助手', exact: true }).click();
+    const chat = page.getByRole('region', { name: '智合普通对话' });
+    await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
+    const prompt = chat.getByLabel('普通对话问题');
+    const goal = '在 D 盘找可复用的文书，建库后供下次使用。';
+    await prompt.fill(goal);
+    const mode = chat.getByRole('button', { name: /工作模式 ·/ });
+    await mode.click();
+    const menu = page.getByRole('group', { name: '工作模式' });
+    const fits = async (locator: import('@playwright/test').Locator) => {
+      await expect(locator).toBeVisible();
+      await expect
+        .poll(() =>
+          locator.evaluate((el) => {
+            const rect = el.getBoundingClientRect();
+            return (
+              rect.left >= -1 &&
+              rect.right <= innerWidth + 1 &&
+              rect.top >= -1 &&
+              rect.bottom <= innerHeight + 1 &&
+              el.scrollWidth <= el.clientWidth + 1
+            );
+          }),
+        )
+        .toBe(true);
+    };
+    await fits(menu);
+    const dir = process.env.ANJIAN_NATIVE_VERIFY_DIR;
+    if (dir) await page.screenshot({ path: dir + '/mode-' + theme + '.png' });
+    await menu.getByRole('button', { name: /^计划/ }).click();
+    await expect(mode).toHaveAccessibleName('工作模式 · 计划');
+    await mode.click();
+    await menu.getByRole('button', { name: /自动查阅/ }).click();
+    await expect(prompt).toHaveValue(goal);
+    await chat.getByRole('button', { name: '发送给智合' }).click();
+    const review = chat.getByRole('button', { name: '核对并入库' });
+    await fits(review);
+    const first = await page.evaluate(
+      () =>
+        Reflect.get(window, 'researchCalls').find((x: { name: string }) => x.name === 'model_send')
+          .args,
+    );
+    expect(first.autoLocal).toBe(true);
+    expect(first.planOnly).toBeFalsy();
+    await review.click();
+    const dialog = page.getByRole('dialog', { name: '整理本机资料' });
+    await dialog.getByRole('button', { name: '选择当前列表' }).click();
+    await fits(dialog);
+    await fits(dialog.locator('.ca-resource-stack'));
+    if (dir) await page.screenshot({ path: dir + '/collection-' + theme + '.png' });
+    await dialog.getByRole('button', { name: /保存到本案库/ }).click();
+    await expect(dialog).toContainText('本案资料库共 2 份');
+    await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+    const receipt = chat.getByRole('button', { name: '打开资料库' });
+    await expect(receipt).toContainText('已收录 2 份');
+    await receipt.click();
+    await expect(page.getByRole('dialog', { name: '资料库' })).toContainText('常用模板.docx');
+  });
+}

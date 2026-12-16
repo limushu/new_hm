@@ -103,7 +103,10 @@ pub fn manifest() -> hm_runtime::RuntimeManifest {
     let mut m = RuntimeManifest::desktop();
     for sub in &mut m.subsystems {
         let cap = match sub.id {
-            SubsystemId::Documents => Capability::ChooseApplication,
+            SubsystemId::Documents => {
+                sub.capabilities.push(Capability::SkillResources);
+                Capability::ChooseApplication
+            }
             SubsystemId::Maintenance => Capability::PersonalWechat,
             SubsystemId::Identity => Capability::AccountLogin,
             SubsystemId::Speech => Capability::TranscribeAudio,

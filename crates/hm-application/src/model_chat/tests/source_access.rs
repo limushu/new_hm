@@ -30,6 +30,16 @@ pub(super) fn script(id: &str, text: &str) -> Option<String> {
 }
 struct TestDriver(Arc<AtomicUsize>, &'static str);
 impl SourceDriver for TestDriver {
+    fn allow_selected_reads(&self) -> bool {
+        self.1 == "source.secondary"
+    }
+    fn location(&self, text: &str) -> Option<String> {
+        text.contains("测试盘").then(|| "approved".to_owned())
+    }
+    fn search_in(&self, q: &str, location: Option<&str>) -> DriverResult<Option<Results>> {
+        assert!(location.is_none_or(|p| p == "approved"));
+        self.search(q)
+    }
     fn description(&self) -> Description {
         Description {
             id: self.1,
@@ -164,7 +174,12 @@ async fn search_and_read_each_require_approval_then_separate_selection_across_re
             .ends_with("最后一行证据✎"));
         let done = make().send(choose(&content, &[1]), &sink).await.unwrap();
         assert_eq!(done.state, Finish::Complete);
-        assert_eq!(done.steps.len(), 2);
+        // The scripted model asks for the same file twice. It gets a repair
+        // observation, never a new grant or a second read.
+        assert_eq!(done.steps.len(), 3);
+        assert_eq!(done.steps[2].label, "跳过无效操作");
+        assert_eq!(count.load(Ordering::SeqCst), 2);
+        assert!(!done.answer.contains("授权"));
         let evidence = done.steps[1].source.as_ref().unwrap();
         assert_eq!(evidence.origin.as_deref(), Some("source.testing"));
         assert_eq!(evidence.version.len(), 64);
@@ -175,7 +190,8 @@ async fn search_and_read_each_require_approval_then_separate_selection_across_re
             .unwrap()
             .contains("本机目录不外发"));
         let prompts = driver.questions.lock().unwrap();
-        assert_eq!(prompts.len(), 3);
+        assert_eq!(prompts.len(), 4);
+        assert!(prompts[3].contains("已经完成"));
         assert!(prompts[1].contains("另一个选中项"));
         assert!(prompts[1].contains("未覆盖全部"));
         assert!(prompts[1].contains("\"reference\""));
@@ -327,5 +343,98 @@ async fn no_implicit_access_no_cross_task_reference_and_no_disclosure_after_refu
     assert_eq!(count.load(Ordering::SeqCst), 1);
     for text in driver.questions.lock().unwrap().iter() {
         assert!(!text.contains("准许的名称"));
+    }
+}
+
+#[tokio::test]
+async fn read_only_the_chosen_file_without_prompting_for_each_slice() {
+    for mode in [HistoryMode::Messages, HistoryMode::ProviderSession] {
+        let dir = tempfile::tempdir().unwrap();
+        let driver = Arc::new(Fake::new("policy-test", mode));
+        let count = Arc::new(AtomicUsize::new(0));
+        let make = || {
+            ModelChat::new([driver.clone() as Arc<dyn ModelDriver>])
+                .with_source(TestDriver(count.clone(), "source.secondary"))
+                .with_history(dir.path().join("jobs.db"))
+        };
+        let app = make();
+        let case = Uuid::nil().to_string();
+        let start = ask(&app, &case, "用测试来源核对正文");
+        let request = start.request_id.clone();
+        let first = app.send(start, &sink).await.unwrap();
+        let choose = |pending: &Reply, sel: &[usize]| resume(&app, &case, &request, pending, sel);
+        let names = app.send(choose(&first, &[0]), &sink).await.unwrap();
+        assert!(
+            names
+                .interaction
+                .as_ref()
+                .unwrap()
+                .permission
+                .as_ref()
+                .unwrap()
+                .selected_reads
+        );
+        assert!(make().send(choose(&names, &[4]), &sink).await.is_err());
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+        let done = make().send(choose(&names, &[1, 4]), &sink).await.unwrap();
+        assert_eq!(done.state, Finish::Complete);
+        assert_eq!(count.load(Ordering::SeqCst), 2);
+        assert!(done.steps[1]
+            .source
+            .as_ref()
+            .unwrap()
+            .quote
+            .contains("最后一行"));
+        let prompts = driver.questions.lock().unwrap();
+        assert!(!prompts.iter().any(|p| p.contains("不得披露")
+            || p.contains("本机目录不外发")
+            || p.contains("另一个选中项")));
+    }
+}
+
+#[tokio::test]
+async fn automatic_scoped_search_stages_names_without_disclosure_and_honors_refusal() {
+    for (source, text, scoped) in [
+        ("source.secondary", "在测试盘用测试来源核对正文", true),
+        ("source.testing", "在测试盘用测试来源核对正文", false),
+        ("source.secondary", "用测试来源核对正文", false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let driver = Arc::new(Fake::new("policy-test", HistoryMode::Messages));
+        let count = Arc::new(AtomicUsize::new(0));
+        let app = ModelChat::new([driver.clone() as Arc<dyn ModelDriver>])
+            .with_source(TestDriver(count.clone(), source))
+            .with_history(dir.path().join("jobs.db"));
+        let case = Uuid::nil().to_string();
+        let mut start = ask(&app, &case, text);
+        start.auto_local = true;
+        let id = start.request_id.clone();
+        let first = app.send(start, &sink).await.unwrap();
+        assert_eq!(first.state, Finish::Waiting);
+        let expected = usize::from(scoped);
+        assert_eq!(count.load(Ordering::SeqCst), expected);
+        assert_eq!(driver.seen.lock().unwrap().len(), 1);
+        assert_eq!(
+            first
+                .interaction
+                .as_ref()
+                .unwrap()
+                .permission
+                .as_ref()
+                .unwrap()
+                .preview
+                .len(),
+            expected * 3
+        );
+        let decline = resume(&app, &case, &id, &first, &[usize::from(!scoped)]);
+        let done = app.send(decline, &sink).await.unwrap();
+        assert_eq!(done.state, Finish::Complete);
+        assert_eq!(count.load(Ordering::SeqCst), expected);
+        assert!(driver
+            .questions
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|q| !q.contains("准许的名称")));
     }
 }
