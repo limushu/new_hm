@@ -3,7 +3,7 @@ param([int]$TaskPid, [string]$ExpectedExecutable, [string]$Title, [string]$File,
 $ErrorActionPreference = 'Stop'
 if ((Get-Process -Id $TaskPid).Path -ne $ExpectedExecutable -or
     [IO.Path]::GetDirectoryName($ExpectedExecutable) -ne [IO.Path]::GetDirectoryName($File) -or
-    [IO.Path]::GetFileName($File) -notin @('proof.md', 'proof-files', 'editable-fixtures', 'measure-test.json', 'proof-archive.zip')) { throw 'Unexpected task or file' }
+    [IO.Path]::GetFileName($File) -notin @('proof.md', 'proof-files', 'editable-fixtures', 'measure-test.json', 'proof-archive.zip', 'proof-bundle.zip', 'proof-export.zip')) { throw 'Unexpected task or file' }
 Add-Type -TypeDefinition @'
 using System;
 using System.Text;
@@ -32,7 +32,7 @@ public static class SkillDialog {
       ReadText(hwnd, 0x000D, original.Capacity, original);
       if(name.ToString()=="Edit"){
         string text=original.ToString();
-        if(text=="会话运行记录.json" || text=="会话运行记录")found=hwnd;
+        if(text=="会话运行记录.json" || text=="会话运行记录" || text=="案笺技能包.zip" || text=="案笺技能包")found=hwnd;
       }
       return found==IntPtr.Zero;
     },IntPtr.Zero);
@@ -61,9 +61,11 @@ public static class SkillDialog {
       bool folder = System.IO.Directory.Exists(file) && (
         (title == "选择本次只读检索的文件夹" && System.IO.Path.GetFileName(file)=="proof-files") ||
         (title == "选择本次会话的工作区" && System.IO.Path.GetFileName(file)=="editable-fixtures"));
-      bool saveReport=title=="保存脱敏运行记录" && System.IO.Path.GetFileName(file)=="measure-test.json" &&
+      bool saveReport=((title=="保存脱敏运行记录" && System.IO.Path.GetFileName(file)=="measure-test.json") ||
+        (title=="导出已核对的技能包" && System.IO.Path.GetFileName(file)=="proof-export.zip")) &&
         !System.IO.File.Exists(file) && !System.IO.Directory.Exists(file);
-      bool archive=title=="选择会话导出包" && System.IO.Path.GetFileName(file)=="proof-archive.zip" && System.IO.File.Exists(file);
+      bool archive=System.IO.File.Exists(file) && ((title=="选择会话导出包" && System.IO.Path.GetFileName(file)=="proof-archive.zip") ||
+        (title=="选择包含资料的技能包" && System.IO.Path.GetFileName(file)=="proof-bundle.zip"));
       if (title == "导出当前版本的技能说明" || ((folder||saveReport||archive) && cancelFolder)) {
         var cancel = GetDlgItem(window,2);
         return cancel!=IntPtr.Zero && PostMessageW(window, 0x0111, 2, cancel);

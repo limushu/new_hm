@@ -38,7 +38,7 @@ pub struct Source {
     pub compatibility: String,
 }
 impl Source {
-    pub(super) fn validate(&self) -> DriverResult<()> {
+    pub(in crate::model_chat) fn validate(&self) -> DriverResult<()> {
         if self.digest.len() != 64
             || !self.digest.bytes().all(|b| b.is_ascii_hexdigit())
             || self.license.chars().count() > 512
@@ -68,7 +68,7 @@ fn printable(s: &str) -> bool {
     })
 }
 
-fn decode(raw: &[u8]) -> DriverResult<Preview> {
+pub(in crate::model_chat) fn decode(raw: &[u8]) -> DriverResult<Preview> {
     let text = std::str::from_utf8(raw).map_err(|_| invalid())?;
     let text = text
         .strip_prefix('\u{feff}')
@@ -160,7 +160,7 @@ pub fn pick(driver: &dyn DocumentDriver) -> DriverResult<Option<Preview>> {
     decode(&raw).map(Some)
 }
 
-fn encode(entry: &Entry) -> DriverResult<String> {
+pub(in crate::model_chat) fn encode(entry: &Entry) -> DriverResult<String> {
     let body = &entry.draft;
     body.validate()?;
     let quoted = |s: &str| serde_json::to_string(s).map_err(|_| invalid());

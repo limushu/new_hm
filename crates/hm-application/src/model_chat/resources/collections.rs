@@ -84,6 +84,7 @@ pub(super) struct Save<'a> {
     pub title: String,
     pub library: Option<Base>,
     pub draft: Option<Box<Draft>>,
+    pub source: Option<skills::exchange::Source>,
 }
 
 fn changed() -> hm_runtime::platform::DriverError {
@@ -221,6 +222,7 @@ impl ModelChat {
             title,
             library,
             draft,
+            source,
         } = save;
         let scope = if personal {
             ""
@@ -319,7 +321,15 @@ impl ModelChat {
             invalidate_methods(&tx, &base.id)?;
         }
         let skill = if let Some(draft) = draft {
-            let method = skills::insert_method(&tx, owner, scope, true, &draft)?;
+            let method = skills::insert_method(&tx, owner, scope, source.is_none(), &draft)?;
+            if let Some(source) = source {
+                source.validate()?;
+                tx.execute(
+                    "INSERT INTO assistant_skill_sources VALUES(?,1,?)",
+                    params![method.id, serde_json::to_string(&source).map_err(storage)?],
+                )
+                .map_err(storage)?;
+            }
             tx.execute(
                 "INSERT INTO assistant_skill_libraries VALUES(?,?)",
                 params![method.id, base.id],

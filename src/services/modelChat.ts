@@ -190,6 +190,21 @@ export type SkillEntry = SkillBase & {
   version: number;
   digest: string;
 };
+export type BundlePreview = {
+  kind: 'preview';
+  session: string;
+  preview: SkillPreview;
+  files: { path: string; bytes: number; sha256: string }[];
+  version: number;
+  declared: boolean;
+  export: boolean;
+  bytes: number;
+};
+export type BundleRequest =
+  | { kind: 'select' }
+  | { kind: 'prepare'; base: SkillBase }
+  | { kind: 'dismiss' | 'export'; session: string }
+  | { kind: 'install'; session: string; personal: boolean };
 export type SkillRequest =
   | { action: 'list' }
   | {
@@ -697,6 +712,12 @@ export const modelChat = {
     nativeInvoke<Passage>('model_locate_source', { id: session, ...address }),
   permissions: (request: ReadPermissions) =>
     nativeInvoke<ReadLease[]>('assistant_read_permissions', { request }),
+  bundle: (caseId: string, action: BundleRequest) =>
+    nativeInvoke<
+      | BundlePreview
+      | { kind: 'saved'; skill: SkillBase; count: number }
+      | { kind: 'cancelled' | 'exported' }
+    >('exchange_skill_bundle', { caseId, action }),
   pickSkillFile: (caseId: string) =>
     nativeInvoke<SkillPreview | null>('pick_skill_file', { caseId }),
   exportSkillFile: (caseId: string, base: SkillBase) =>

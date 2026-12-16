@@ -98,7 +98,7 @@ impl Query {
             WHERE s.owner=?1 AND s.scope IN ('',?2) AND a.enabled=1 AND
               ((?3='[]' AND s.id=s.library) OR EXISTS(SELECT 1 FROM json_each(?3) m WHERE
                 json_extract(m.value,'$.id')=s.id AND json_extract(m.value,'$.revision')=s.revision))
-              AND (instr(lower(a.name),lower(?4)) OR instr(lower(l.title),lower(?4)) OR instr(a.category,?4))
+              AND ((instr(?4,'/')>0 AND a.origin='bundle:'||?4) OR (instr(?4,'/')=0 AND (instr(lower(a.name),lower(?4)) OR instr(lower(l.title),lower(?4)) OR instr(a.category,?4))))
             ORDER BY lower(a.name)<>lower(?4),a.name,a.resource_id,s.id LIMIT 6 OFFSET ?5").map_err(storage)?;
         let rows = query
             .query_map(
@@ -145,7 +145,7 @@ impl Capability for Read {
             return Ok(None);
         }
         Ok(Some(Offer{
-            guidance:r#"用已收录资料前先输出 {"tool":"extension","name":"resource.read","input":{"query":"文件名或库名中的词","skip":0}}。已加载带资料的方法时仅查其关联库。每页最多六项，留空列全部。续读用 input {"reference":"已获准的引用","offset":下一段起点}，未读内容不得推断。"#.into(),
+            guidance:r#"用已收录资料前先输出 {"tool":"extension","name":"resource.read","input":{"query":"技能包相对路径、文件名或库名中的词","skip":0}}。已加载带资料的方法时仅查其关联库。每页最多六项，留空列全部。续读用 input {"reference":"已获准的引用","offset":下一段起点}，未读内容不得推断。"#.into(),
             private:json!({}),..Default::default()
         }))
     }

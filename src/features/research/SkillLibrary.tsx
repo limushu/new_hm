@@ -50,6 +50,8 @@ type Edit = {
 
 import { SkillFields, parseDependencies } from './SkillFields';
 import LibraryManager from './LibraryManager';
+import SkillBundle from './SkillBundle';
+import type { BundlePreview, SkillBase } from '../../services/modelChat';
 
 export default function SkillLibrary({
   caseId,
@@ -85,6 +87,7 @@ export default function SkillLibrary({
   const [query, setQuery] = useState('');
   const [versions, setVersions] = useState<SkillEntry[]>();
   const [confirmed, setConfirmed] = useState(false);
+  const [bundle, setBundle] = useState<BundlePreview>();
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -114,6 +117,23 @@ export default function SkillLibrary({
     setVersions(undefined);
     setError('');
     setEdit(next);
+  }
+  async function previewBundle(base?: SkillBase) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const reply = await modelChat.bundle(
+        caseId,
+        base ? { kind: 'prepare', base } : { kind: 'select' },
+      );
+      if (reply.kind === 'preview') setBundle(reply);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
   }
   async function apply(action: SkillRequest) {
     if (busy) return;
@@ -230,6 +250,28 @@ export default function SkillLibrary({
     else if (edit) show();
     else close();
   }
+  if (bundle)
+    return (
+      <SkillBundle
+        caseId={caseId}
+        bundle={bundle}
+        independent={independent}
+        close={(message) => {
+          setBundle(undefined);
+          if (message) {
+            setNotice(message);
+            if (!bundle.export)
+              void modelChat.skills(caseId, { action: 'list' }).then(
+                (rows) => {
+                  setEntries(rows);
+                  changed(rows);
+                },
+                (e) => setError(errorMessage(e)),
+              );
+          }
+        }}
+      />
+    );
   if (manager && resource)
     return (
       <LibraryManager
@@ -371,14 +413,18 @@ export default function SkillLibrary({
                   <Button
                     variant="ghost"
                     icon={FileOutput}
-                    disabled={busy || !!edit.original.resources}
-                    title={edit.original.resources ? '导出前请先解除资料库关联' : undefined}
+                    disabled={busy}
+                    title={edit.original.resources ? '核对当前版本和关联资料后导出 ZIP' : undefined}
                     onClick={() => {
+                      if (edit.original?.resources) {
+                        void previewBundle(base(edit.original));
+                        return;
+                      }
                       setExporting(true);
                       setNotice('');
                     }}
                   >
-                    导出
+                    {edit.original?.resources ? '导出技能包' : '导出'}
                   </Button>
                   <Button
                     variant="ghost"
@@ -563,6 +609,11 @@ export default function SkillLibrary({
               <Button icon={FileInput} disabled={busy} onClick={() => void pickFile()}>
                 导入
               </Button>
+              {resource && (
+                <Button icon={FileInput} disabled={busy} onClick={() => void previewBundle()}>
+                  技能包
+                </Button>
+              )}
               <Button disabled={busy} icon={Plus} onClick={() => show(form())}>
                 新建
               </Button>

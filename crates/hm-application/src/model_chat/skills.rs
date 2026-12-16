@@ -516,8 +516,18 @@ impl HistoryStore {
                 let scope = if personal { "" } else { case };
                 let (id, version) = if let Some(base) = base {
                     let (original, current) = check(&base)?;
-                    if original != scope || source.is_some() && tx.query_row("SELECT EXISTS(SELECT 1 FROM assistant_skill_libraries WHERE skill=?)",[&base.id],|r|r.get::<_,bool>(0)).map_err(storage)? {
+                    if original != scope {
                         return Err(changed());
+                    }
+                    // Editing instructions may keep the reviewed package provenance.
+                    // A different imported file must not acquire these bindings.
+                    if let Some(origin) = source.as_ref() {
+                        let authorized=tx.query_row("SELECT NOT EXISTS(SELECT 1 FROM assistant_skill_libraries WHERE skill=?1)
+                            OR EXISTS(SELECT 1 FROM assistant_skill_sources WHERE id=?1 AND version=?2 AND origin=?3)",
+                            params![base.id,current,serde_json::to_string(origin).map_err(storage)?],|r|r.get::<_,bool>(0)).map_err(storage)?;
+                        if !authorized {
+                            return Err(changed());
+                        }
                     }
                     let next = current.checked_add(1).ok_or_else(changed)?;
                     tx.execute("UPDATE assistant_skills SET current=?,enabled=?,revision=?,updated=? WHERE id=?",

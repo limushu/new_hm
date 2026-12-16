@@ -91,6 +91,7 @@ struct State {
 }
 #[derive(Default)]
 pub struct ModelChat {
+    bundle: Mutex<Option<resources::bundle::Pending>>,
     workspaces: Option<Arc<workspace::Workspaces>>,
     archive: Mutex<Option<history::import::Staged>>,
     device_features: String,

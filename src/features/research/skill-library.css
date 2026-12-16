@@ -9,6 +9,45 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
+.ca-bundle pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  max-height: 28dvh;
+  overflow: auto;
+  margin: 0;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--item-emphasis);
+}
+.ca-bundle small,
+.ca-bundle p,
+.ca-bundle strong,
+.ca-bundle li {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.ca-bundle ul {
+  margin: 0;
+  list-style: none;
+  max-height: 30dvh;
+  overflow: auto;
+  padding: 0;
+}
+.ca-bundle li,
+.ca-bundle label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  line-height: 1.55;
+  font-size: 14px;
+}
+.ca-bundle li {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+}
 .skill-library {
   gap: 16px;
   min-width: 0;

@@ -211,6 +211,14 @@ export const operationMessages: Record<string, string> = {
   model_turn_pending: '当前会话有一条进行中的提问，请先接收进度。',
   agent_plan_conflict: '仅拟计划时使用当前对话。请移除引用或退出计划模式后再发送。',
   agent_skill_unavailable: '当前专项任务暂不支持额外技能，请先移除技能或关闭专项模式。',
+  agent_bundle_invalid:
+    '无法读取这个技能包。请检查 SKILL.md、相对路径和资料格式，勿包含脚本、加密文件或链接。',
+  agent_bundle_budget:
+    '技能包限 32 MiB，展开后合计不超过 64 MiB，最多 128 份资料，单件另有大小限制。',
+  agent_bundle_duplicate: '包内文件同名或内容重复。请核对路径、合并重复资料后重试。',
+  agent_bundle_manifest: '技能包清单与文件不符，请核对来源、版本和文件摘要。',
+  agent_bundle_missing: '技能说明引用了包中不存在的文件，请核对相对路径。',
+  agent_bundle_empty: '没有可导出的已启用资料，请检查关联和启用状态。',
   agent_skill_format:
     '请选用 UTF-8 的 SKILL.md 文件。开头需要用 --- 围出名称和用途，随后写操作步骤。暂不支持脚本配置、自动调用限制或复杂的文件头。',
   agent_skill_bounds:

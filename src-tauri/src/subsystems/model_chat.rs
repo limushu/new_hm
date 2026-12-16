@@ -357,6 +357,22 @@ pub fn cancel_chat_import(
 }
 
 #[tauri::command(async)]
+pub fn exchange_skill_bundle(
+    window: WebviewWindow,
+    case_id: String,
+    action: resources::bundle::Action,
+) -> DriverResult<resources::bundle::Reply> {
+    let owner = skill_owner(&window, &case_id)?;
+    let platform = window.state::<crate::platforms::NativeDrivers>();
+    window.state::<ModelChat>().exchange_bundle(
+        &owner,
+        &case_id,
+        action,
+        platform.documents.as_ref(),
+        || verify_owner(&window, &case_id, &owner),
+    )
+}
+#[tauri::command(async)]
 pub fn pick_skill_file(
     window: WebviewWindow,
     case_id: String,

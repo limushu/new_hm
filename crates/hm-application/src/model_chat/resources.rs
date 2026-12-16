@@ -1,5 +1,6 @@
 //! Local file sets: identify, inspect and group; explicit approval pins the
 //! chosen originals in a versioned skill. Provider-facing offers never receive bytes.
+pub mod bundle;
 mod collections;
 mod drafting;
 mod reading;
@@ -481,6 +482,7 @@ impl ModelChat {
                             title,
                             library,
                             draft,
+                            source: None,
                         },
                     )
                 });
