@@ -239,6 +239,11 @@ export const operationMessages: Record<string, string> = {
   agent_session_invalid: '标题限 1 到 100 字，请勿换行。反馈说明最多 2000 字。',
   agent_session_changed: '会话或反馈已更新，请重新查看后再保存。',
   agent_round_changed: '目标已暂停、结束或修改，原续办已停止。请核对最新目标。',
+  agent_board_changed: '进度、人员或会话已变化，请刷新后再操作。',
+  agent_board_invalid: '请核对成员、步骤和前置任务。步骤只能依赖排在它前面的任务。',
+  agent_board_limit: '每个案件可存 32 份团队或流程，每步可追加 8 条留言。',
+  agent_board_checkpoint: '请选择当前连接下的完整答复，单轮问答需在 48 KiB 以内。',
+  agent_board_budget: '前序结果过长。请打开原答复核对后，另建一项范围更小的任务。',
   agent_control_changed: '任务、连接或排队内容已变化。请核对当前会话后重试。',
   agent_control_invalid:
     '请填写目标或补充内容。目标最多 4000 字，单条消息最多 8000 字，队列最多 32 条。',

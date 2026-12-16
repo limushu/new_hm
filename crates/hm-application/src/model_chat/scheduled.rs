@@ -103,7 +103,7 @@ impl ModelChat {
             collect_request_id: None,
             decision: None,
         };
-        self.send_with_model(request, events, Some(reader), spec.model.as_deref())
+        self.send_with_model(request, events, Some(reader), spec.model.as_deref(), false)
             .await
     }
 }

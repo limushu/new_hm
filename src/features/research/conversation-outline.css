@@ -67,6 +67,10 @@
 .ca-outline strong {
   font-weight: 550;
 }
+.ca-outline-head {
+  flex-wrap: wrap;
+  gap: 3px;
+}
 .ca-outline-head strong {
   font-size: 15px;
 }

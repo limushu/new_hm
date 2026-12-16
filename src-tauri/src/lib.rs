@@ -368,6 +368,7 @@ pub fn run() {
             subsystems::model_chat::confirm_chat_import,
             subsystems::model_chat::cancel_chat_import,
             subsystems::model_chat::model_session_action,
+            subsystems::model_chat::model_board,
             subsystems::model_chat::model_activity,
             subsystems::model_chat::export_model_activity,
             subsystems::model_chat::model_pending_turn,

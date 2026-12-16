@@ -50,10 +50,10 @@
 | 36 | 限定平台和目录的命令执行、授权、停止和输出检查 | 未做 | 主程序无通用命令解释器 | `tool-bash` `tool-pwsh` `subprocess` `shell-env` `pwsh-sandbox` `bash-sandbox` `ui-settings-shell` |
 | 37 | 交互终端输入、输出和会话恢复 | 未做 | 尚无终端工作区 | `terminal-controller` `ui-sidebar-terminal` |
 | 38 | 委托隔离的子任务，指定模型和范围，取回结果 | 通过 | 桌面主模型委托专家，原文和草案分别核对 | `subagent` `subagent-spawn-in-process` `tool-subagent` `subagent-model-selection-settings` `ui-subagent` `ui-settings-subagent` |
-| 39 | 按检查点分支、并发执行、单独停止和重新汇总 | 部分 | 已支持一次隔离委托，分支控制待接 | `subagent-fork-in-process` `tool-subagent-fork` `tool-subagent-control` |
-| 40 | 持久团队、任务分配、消息和成员状态管理 | 未做 | 现有主办和专家未形成团队 | `agent-team` `tool-agent-team` `ui-agent-team` |
-| 41 | 可复用工作流、依赖和运行历史，每步复用同一权限检查 | 部分 | 有可重用方法和定时任务，缺通用依赖图 | `workflow-ptc` `tool-workflow` `ptc-runtime` `tool-registry-ptc` `ui-workflow-run` |
-| 42 | 列出、检查、停止和续办后台作业，准确区分等待与完成 | 部分 | 已测定时任务和待办状态，缺通用作业控制 | `jobs` `tool-jobs` `job-controller` `ui-jobs` |
+| 39 | 按检查点分支、并发执行、单独停止和重新汇总 | 通过 | Windows 从较早问答并发两步，前台可追问。分支独立停止，汇总只取指定回执。work_runs 另测乱序、取消前序和截断 | `subagent-fork-in-process` `tool-subagent-fork` `tool-subagent-control` |
+| 40 | 持久团队、任务分配、消息和成员状态管理 | 通过 | 团队和流程可分开保存。Windows 改派待办、留言、成员状态、放行。工作区与案件隔离、版本冲突和重启另测 | `agent-team` `tool-agent-team` `ui-agent-team` |
+| 41 | 可复用工作流、依赖和运行历史，每步复用同一权限检查 | 通过 | Windows 手工编排及 work.plan 拟稿、核对范围、依赖、复用安排。每步重走引擎。原请求追问跨重启，未同意不会启动 | `workflow-ptc` `tool-workflow` `ptc-runtime` `tool-registry-ptc` `ui-workflow-run` |
+| 42 | 列出、检查、停止和续办后台作业，准确区分等待与完成 | 通过 | 会话目录的任务记录展示本会话作业，查看分支、停止单步、暂停后续、继续调度。work.results 单独勾选。等待、完成、截断、停止分开核对 | `jobs` `tool-jobs` `job-controller` `ui-jobs` |
 | 43 | 定时触发、查看运行记录、恢复同一会话并防止重复 | 通过 | 桌面 Windows 时钟与重启恢复 | `timer` `schedule` `time-context` `tool-schedule` `ui-schedule` |
 | 44 | MCP 服务注册、连接、资源发现、调用与撤权 | 未做 | 未接 MCP | `mcp-resources` `mcp-manager` `mcp-account` |
 | 45 | 发现扩展、安装审核、更新、停用和卸载 | 未做 | 只有内建注册 | `plugin-manager` `tool-plugin-manager` `ui-plugin-manager` `plugin-inventory` `plugin-package-inventory-deepseek` `plugin-recommendations` `client-ui-plugin-recommendations` |
@@ -97,9 +97,12 @@
 | 公开检索和指定链接 | 公开文库与 Crossref 分别注册、可停用。检索结果名称和内容需分别预览。文献书目、登记摘要与全文分开标注。单页读取只允许用户原问题中的公开 HTTPS 域名、标准端口，禁重定向。检查解析到的全部地址并固定连接地址，不继承代理、令牌或站点会话。页面仅按不可信文本处理 | `sources/`、`AgentSettings.tsx`、`tests/web_access.rs`。Windows `verifySettings`、`verifyPublicWeb`。联网测试使用公开示例页和书目检索词。协议见 [Crossref REST API](https://www.crossref.org/documentation/retrieve-metadata/rest-api/)，特殊用途地址参考 [IANA IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry/) 和 [IANA IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry/) |
 | 技能随附资料 | 根目录或单层外目录内的 `SKILL.md` 与 `assets/`、`templates/`、`examples/`、`references/`。可读取 `metadata.anjian-dependencies`，不安装依赖。含 `anjian.json` 的包比对版本、依赖和逐件 SHA-256，未提供清单的包另行提示。与资料库共用同一保存事务和查阅授权 | 公共用例 `resources/bundle.rs`、`resources/collections.rs`，复用 `DocumentDriver`。Windows `tests/native/agent-bundle.mjs` 经系统选择器导入导出、复核清单、启用后跨会话按相对路径访问同名文件。`SkillBundle.tsx` 显示确认范围 |
 | 台账改标题、演示稿改两种字体间的文字 | 按工作簿及演示关系定位，不用 ZIP 顺序。隐藏行列和隐藏页不发给模型。公式缓存、保护内容和重复引用的共享文本不能改。另存前要求原件匹配并重读变更结果 | `hm-core/office`、`package`、`word_comments` 和 `resources/{inspect,drafting}`。Windows 运行 `tests/native/model-chat.mjs --office`，Python 使用 xlsxwriter、openpyxl、python-pptx 生成并独立重读，逐项比较解压后字节 |
+| 分支、团队、工作流与作业管理 | 选定检查点后只能取已确认的同路由问答，按任务编号核实完成回执。成员、依赖、留言、暂缓和版本按账号和本案隔离。模型可拟分工，实际调度须经人确认 | 公共层 `model_chat/board`、`task_runtime`、`tests/work_runs`。Tauri 的 `model_board` 负责核对工作区、装配驱动和调度。`WorkBoard`、`WorkPlanner`、`WorkRun` 共用 `workBoard.ts`。浏览器 `agent-board.spec.ts` 与 Windows `agent-board.mjs` |
 | 两处资料互相矛盾 | 两个来源的片段分别授权，未取得的内容不能推定。核对金额更正和相反证据的出处 | Windows 用案卷清单和获准读取的外部说明函验证原文编号、版本和待补事项。用户更正 18 万元中的 3 万元属另案，本机按整数分试算本案暂计 15 万元。`agent/evidence.rs`、`EvidenceComparisonCard.tsx` 和 `tests/native/agent-sources.mjs`。关系和理由需要人工判断 |
 
 ## 已知限制
+
+- 分支需要支持后台执行的消息连接，成员共享一个指定模型，分开保存会话。最多 8 名成员、12 步，每次运行并行两步。分支检查点预览最多 6 轮、48 KiB，界面提示未纳入轮数。后续步骤只使用指定的完整前序答复。重启不自动重发，分支等待确认时在分支处理，回主会话继续调度。停止已外发请求只能保证本机停止后续办理。没有验证供应商取消计费或系统休眠唤醒。
 
 - Office 验收针对 DOCX、XLSX、PPTX 的已有文字或普通数值及原包保护。数值按原值显示，公式只读且不会重算，修改后应在署名提交前用办公软件复核。没有在桌面 Office 做像素级渲染、换行溢出或打印校对。
 
@@ -114,5 +117,5 @@
 - 消息型连接使用本机摘录，保留早期问答的首尾、用户更正、原文位置及未完成计划。摘录不超过 12 KiB，优先级和缺失轮数可查。未覆盖的中段仍应查原话。不会另发一次请求生成摘要，也无法改写服务端维护的上下文。
 - 通用 Windows 目录查找按名称递归匹配，最多检查 25,000 个条目、24 层子目录或 10 秒。本机预览上限为 2,048 项、1 MiB 名称文本。每次确认最多 32 项、10,000 字节。未覆盖与跳过条目另行提示。DOCX、TXT、MD、CSV 可在已选文件中定位正文。照片只列名称。整理资料库走独立的原件校验与分类预算。
 - 当前排队仅接收文字。恢复会话后主动继续，未授权的附件、技能和工具不会从前一轮转入。流式服务中断时没有服务端续收凭据的请求禁止自动重投。
-- 资料库在本机按账号和案件隔离。库内正文查阅以名称、类别及库名定位，按位置续读。锚定改写支持 DOCX、UTF-8 TXT 和 Markdown。签名文档、歧义锚点或无法安全验证的格式拒绝改写。正文预览不覆盖页眉、批注、修订和所有隐藏内容。
+- 资料库在本机按账号和案件隔离。库内正文查阅以名称、类别及库名定位，按位置续读。锚定改写支持 DOCX、XLSX、PPTX、UTF-8 TXT 和 Markdown。签名文档、歧义锚点或无法安全验证的格式拒绝改写。正文预览不覆盖页眉、批注、修订和所有隐藏内容。
 - 受控模型用于复现正常、错误及恶意返回。真实模型对工具的选择率、真实网站适配、个人账号与真机状态均需另行核验。

@@ -4,6 +4,7 @@ import {
   Copy,
   CornerDownLeft,
   FolderOpen,
+  GitFork,
   ListTree,
   MessageSquarePlus,
   Quote,
@@ -22,6 +23,7 @@ type Props = {
   caseId: string;
   session: string | null;
   files?: () => void;
+  board?: () => void;
   nav: TurnNavigation;
   turns: AssistantTurn[];
   feedback?: Map<string, TurnFeedback>;
@@ -36,6 +38,7 @@ export function ConversationOutline({
   caseId,
   session,
   files,
+  board,
 }: Props) {
   const [activity, setActivity] = useState(false);
   const [query, setQuery] = useState('');
@@ -89,6 +92,20 @@ export function ConversationOutline({
         <small>
           {rows.length} / {turns.length} 轮
         </small>
+        {board && session && (
+          <button
+            type="button"
+            aria-label="任务与分支"
+            title="分支、团队与工作流"
+            onClick={() => {
+              nav.close();
+              board();
+            }}
+          >
+            <GitFork size={15} />
+            任务
+          </button>
+        )}
         {files && session && (
           <button
             type="button"
@@ -270,9 +287,10 @@ type MenuProps = {
   copy: () => void;
   quote: () => void;
   edit: () => void;
+  fork?: () => void;
   disabled: boolean;
 };
-export function TurnMenu({ nav, copy, quote, edit, disabled }: MenuProps) {
+export function TurnMenu({ nav, copy, quote, edit, fork, disabled }: MenuProps) {
   const ref = useRef<HTMLDivElement>(null);
   const m = nav.menu!;
   useLayoutEffect(() => {
@@ -364,6 +382,20 @@ export function TurnMenu({ nav, copy, quote, edit, disabled }: MenuProps) {
         <SquarePen size={14} />
         编辑后再问
       </button>
+      {fork && (
+        <button
+          type="button"
+          role="menuitem"
+          disabled={disabled}
+          onClick={() => {
+            close();
+            fork();
+          }}
+        >
+          <GitFork size={14} />
+          从这里分支
+        </button>
+      )}
       <button
         type="button"
         role="menuitem"

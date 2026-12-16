@@ -95,6 +95,7 @@ import ChatHistory from './ChatHistory';
 import CaseWorkspaceNav from './CaseWorkspaceNav';
 import AgentSteps from './AgentSteps';
 import WorkspaceFiles from './WorkspaceFiles';
+import WorkBoard, { type BoardTarget } from './WorkBoard';
 import type { Review as FileReview } from '../../services/workspaceFiles';
 import WorkPlan from './WorkPlan';
 import ReviewProposal from './ReviewProposal';
@@ -188,6 +189,7 @@ export default function CaseChat({
     setWorkspaceRead(false);
     setMode(next);
   }
+  const [boardPanel, setBoard] = useState<BoardTarget>();
   const [filePanel, setFiles] = useState<true | FileReview>();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [permissionPanel, setPermissionPanel] = useState(false);
@@ -444,6 +446,7 @@ export default function CaseChat({
     setPermissionPanel(false);
     setSettingsOpen(false);
     setFiles(undefined);
+    setBoard(undefined);
   }, [caseId, service.id, service.profile, chat.handle, chat.activeModel]);
   useEffect(() => {
     setMode('ask');
@@ -603,6 +606,7 @@ export default function CaseChat({
     visible && !historyOpen && !narrowInspector && (!workspaceMenu || railWide) && !word,
   );
   const menu = nav.menu;
+  const boardVisible = !!chat.handle && !!navigation?.continueSession;
   const clicked = menu && turns[menu.index];
   const chosen =
     menu && clicked && (menu.selection || (menu.question ? clicked.question : clicked.answer));
@@ -886,7 +890,7 @@ export default function CaseChat({
         <div className="ca-head-tools">
           {!embedded && historyButton}
           <ConversationActions compact={compactHeader && !historyOpen}>
-            {!historyOpen && !!turns.length && (
+            {!historyOpen && (!!turns.length || boardVisible) && (
               <button
                 type="button"
                 className="ca-icon ca-outline-toggle"
@@ -1203,8 +1207,39 @@ export default function CaseChat({
               <span>{work?.item.title}</span>
             </div>
           )}
+          {boardVisible && chat.handle && (
+            <WorkBoard
+              key={chat.handle}
+              turns={turns}
+              visible={visible && !historyOpen}
+              route={{
+                caseId,
+                session: chat.handle,
+                provider: service.id,
+                connection: service.profile,
+              }}
+              show={boardPanel}
+              toggle={setBoard}
+              provider={service.label}
+              open={
+                a.busy || editing || chat.opening || !!pending || !!reasking
+                  ? undefined
+                  : (target) => {
+                      if (!navigation?.continueSession || !chat.handle) return;
+                      navigation.drafts.set('transfer:' + chat.handle, {
+                        question,
+                        refs,
+                        reviewId,
+                        editId,
+                      });
+                      navigation.continueSession(target, service.id, service.profile);
+                    }
+              }
+            />
+          )}
           {nav.outline && (
             <ConversationOutline
+              board={boardVisible ? () => setBoard(true) : undefined}
               files={supports(manifest, 'session-files') ? () => setFiles(true) : undefined}
               caseId={caseId}
               session={chat.handle}
@@ -1223,6 +1258,14 @@ export default function CaseChat({
               }
               quote={() => quoteTurn(chosen, menu.index, menu.question ? '问题' : '答复')}
               edit={() => editQuestion(menu.index)}
+              fork={
+                boardVisible &&
+                clicked.requestId &&
+                storedTurn(clicked) &&
+                clicked.state === 'complete'
+                  ? () => setBoard(clicked.requestId)
+                  : undefined
+              }
             />
           )}
           <div className="ca-scroll" ref={stream} tabIndex={-1} aria-label="对话内容">
@@ -1327,6 +1370,24 @@ export default function CaseChat({
                                 }
                                 disabled={a.busy || editing || !!pending || t.state !== 'complete'}
                               />
+                            ),
+                        )}
+                      {boardVisible &&
+                        t.requestId &&
+                        t.state === 'complete' &&
+                        storedTurn(t) &&
+                        t.steps?.map(
+                          ({ workflow }, idx) =>
+                            workflow && (
+                              <button
+                                type="button"
+                                key={idx}
+                                className="ca-file-review"
+                                onClick={() => setBoard({ request: t.requestId!, plan: workflow })}
+                              >
+                                <ListTree size={16} />
+                                核对分工 · {workflow.members.length} 人 · {workflow.steps.length} 步
+                              </button>
                             ),
                         )}
                       <WorkPlan

@@ -462,11 +462,13 @@ impl ModelChat {
             .as_deref()
             .filter(|_| !draft.specialized && !draft.plan_only)
         {
-            Some(owner) => self.extensions.discover(
+            Some(owner) => self.extensions.discover_for(
                 self.history()?,
                 owner,
                 &scope.case_id,
                 &draft.note_query,
+                draft.conversation_id.as_deref(),
+                draft.plan_only,
             )?,
             None => Default::default(),
         };

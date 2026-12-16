@@ -482,6 +482,37 @@ pub fn export_model_activity(
         )
         .map(|v| v.is_some())
 }
+#[tauri::command]
+pub async fn model_board(
+    window: WebviewWindow,
+    case_id: String,
+    provider: String,
+    connection: String,
+    session: String,
+    action: board::Action,
+) -> DriverResult<board::Panel> {
+    let owner = skill_owner(&window, &case_id)?;
+    let chat = window.state::<ModelChat>();
+    let (view, work) = chat
+        .board(&owner, &case_id, &provider, &connection, &session, action)
+        .await?;
+    verify_owner(&window, &case_id, &owner)?;
+    if let Some(work) = work {
+        for _ in 0..2 {
+            let (app, owner, case_id, work) =
+                (window.clone(), owner.clone(), case_id.clone(), work.clone());
+            tauri::async_runtime::spawn(async move {
+                let workspace = app.state::<crate::AppState>();
+                let state = app.state::<ModelChat>();
+                let check = || verify_owner(&app, &case_id, &owner);
+                if let Err(error) = state.drive_work(&work, &workspace.0, &check).await {
+                    eprintln!("work queue paused ({})", error.code);
+                }
+            });
+        }
+    }
+    Ok(view)
+}
 #[tauri::command(async)]
 pub fn model_session_action(
     window: WebviewWindow,

@@ -311,6 +311,7 @@ export type AgentStep = {
   workspace?: { mount: string; change: import('./workspaceFiles').Change };
   output?: RetainedResult;
   comparison?: EvidenceComparison;
+  workflow?: import('./workBoard').Plan;
   selection?: { target: string; names: string[]; body: boolean };
   direction?: string;
   goal?: SessionGoal;

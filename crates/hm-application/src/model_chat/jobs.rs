@@ -123,6 +123,8 @@ impl ModelChat {
             state.calls.insert(
                 request.clone(),
                 super::Pending {
+                    isolated: false,
+                    session: id.into(),
                     scope: scope.clone(),
                     expert: None,
                     cancel,

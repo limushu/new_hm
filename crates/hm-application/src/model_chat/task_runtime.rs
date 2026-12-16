@@ -98,7 +98,13 @@ impl HistoryStore {
 }
 impl Receipts {
     pub(crate) fn get(&self, scope: RequestScope<'_>) -> rusqlite::Result<Option<Receipt>> {
-        let mut stmt = self.0.prepare_cached(
+        Self::get_on(&self.0, scope)
+    }
+    pub(super) fn get_on(
+        db: &Connection,
+        scope: RequestScope<'_>,
+    ) -> rusqlite::Result<Option<Receipt>> {
+        let mut stmt = db.prepare_cached(
             "WITH evidence(session, phase, seq) AS (
                SELECT session_id, state, seq FROM turns WHERE request_id=?1
                UNION ALL

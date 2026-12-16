@@ -108,6 +108,8 @@ pub struct Step {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<super::workspace::Draft>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<super::board::Plan>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<retained::Record>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comparison: Option<evidence::Comparison>,

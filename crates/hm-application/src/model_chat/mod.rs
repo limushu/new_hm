@@ -2,6 +2,7 @@
 pub(crate) mod actions;
 pub mod agent;
 pub mod attachments;
+pub mod board;
 pub mod case_tools;
 pub mod compaction;
 pub mod context;
@@ -71,6 +72,8 @@ struct Thread {
     touched: u64,
 }
 struct Pending {
+    isolated: bool,
+    session: String,
     scope: Scope,
     expert: Option<String>,
     cancel: watch::Sender<bool>,
@@ -91,6 +94,7 @@ struct State {
 }
 #[derive(Default)]
 pub struct ModelChat {
+    board: Mutex<board::Live>,
     bundle: Mutex<Option<resources::bundle::Pending>>,
     workspaces: Option<Arc<workspace::Workspaces>>,
     archive: Mutex<Option<history::import::Staged>>,
@@ -118,6 +122,7 @@ impl ModelChat {
     pub fn new(drivers: impl IntoIterator<Item = Arc<dyn ModelDriver>>) -> Self {
         let mut s = Self::default();
         skills::register(&mut s.extensions);
+        board::register(&mut s.extensions);
         case_work::register(&mut s.extensions);
         s.extensions.install(agent::evidence::Compare);
         s.extensions.install(agent::retained::ReadResult);
@@ -259,7 +264,8 @@ impl ModelChat {
         events: &Sink<'_>,
         reader: Option<&dyn agent::CaseReader>,
     ) -> DriverResult<Reply> {
-        self.send_with_model(incoming, events, reader, None).await
+        self.send_with_model(incoming, events, reader, None, false)
+            .await
     }
     async fn send_with_model(
         &self,
@@ -267,9 +273,17 @@ impl ModelChat {
         events: &Sink<'_>,
         reader: Option<&dyn agent::CaseReader>,
         model: Option<&str>,
+        isolated: bool,
     ) -> DriverResult<Reply> {
         let driver = self.driver(&incoming.provider)?;
         let cap = driver.capabilities();
+        if isolated
+            && (cap.history != HistoryMode::Messages
+                || !cap.background_tasks
+                || incoming.conversation_id.is_some())
+        {
+            return Err(err("automation_model_unsupported"));
+        }
         validate(&incoming, cap)?;
         privacy::incoming(&incoming)?;
         let scope = Scope {
@@ -420,7 +434,11 @@ impl ModelChat {
             }
             if s.calls.len() >= 8
                 || s.calls.contains_key(&incoming.request_id)
-                || s.calls.values().any(|a| a.scope == scope)
+                || s.calls.values().any(|a| {
+                    a.scope == scope
+                        && ((!a.isolated && !isolated)
+                            || incoming.conversation_id.as_ref() == Some(&a.session))
+                })
                 || s.changing.contains(&scope.provider)
                 || (cap.history == HistoryMode::ProviderSession
                     && s.calls.values().any(|a| a.uses(&scope.provider)))
@@ -462,6 +480,8 @@ impl ModelChat {
             s.calls.insert(
                 incoming.request_id.clone(),
                 Pending {
+                    isolated,
+                    session: id.clone(),
                     scope,
                     expert,
                     cancel: tx,
