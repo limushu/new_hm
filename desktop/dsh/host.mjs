@@ -102,7 +102,7 @@ async function mcp({ method, params, id }, res) {
     reply.result = {
       protocolVersion: params.protocolVersion,
       capabilities: { tools: {} },
-      serverInfo: { name: 'anjian', version: '2.0.0' },
+      serverInfo: { name: 'anjian', version: '2.0.1' },
     };
   else if (method === 'tools/list') reply.result = { tools };
   else if (method === 'ping') reply.result = {};

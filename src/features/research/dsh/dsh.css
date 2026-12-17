@@ -286,11 +286,19 @@
   background: var(--surface-raised);
   border-radius: 18px;
   max-height: min(62vh, 560px);
+  overflow: auto;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   padding: 16px;
   gap: 10px;
   margin-bottom: 5px;
+}
+.dsh-decision > :not(.dsh-files, .dsh-preview) {
+  flex: none;
+}
+.dsh-decision > small {
+  overflow: visible;
 }
 .dsh-decision h3 {
   font-size: 1.03rem;
@@ -304,7 +312,8 @@
 }
 .dsh-preview,
 .dsh-files {
-  min-height: 0;
+  min-height: 4.5rem;
+  flex: 0 1 auto;
   max-height: 40vh;
   overflow: auto;
   white-space: pre-wrap;
@@ -368,7 +377,9 @@
     margin-bottom: 9vh;
   }
   .dsh-decision {
-    max-height: 55vh;
+    max-height: 62vh;
+    gap: 6px;
+    padding: 10px;
   }
 }
 .dsh .dsh-file {

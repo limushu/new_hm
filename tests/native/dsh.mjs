@@ -169,6 +169,16 @@ const original = Buffer.from(zipSync(parts));
 writeFileSync(source, original);
 copyFileSync(source, join(templates, '重复模板.docx'));
 writeFileSync(join(templates, '不公开的模板.md'), '未入选的旧案资料');
+for (const name of ['Program Files (x86)', 'Temp', 'Program Files']) {
+  mkdirSync(join(templates, name));
+  writeFileSync(join(templates, name, '禁止纳入的测试模板.md'), '安装目录中的副本 ' + name);
+}
+for (let i = 0; i < 331; ++i) {
+  const bytes = '未入选的旧案资料 ' + i;
+  writeFileSync(join(templates, '其它诉讼模板' + i + '.md'), bytes);
+  if (i < 326) writeFileSync(join(templates, '旧版模板' + i + '.md'), bytes);
+}
+let firstLibrary;
 let round = 0,
   library,
   key,
@@ -184,7 +194,7 @@ const response = (data) => {
   const n = round++;
   console.log('Model request', n, last.role, JSON.stringify(last.content)?.slice(-180));
   assert.equal(data.model, 'fixture-law');
-  assert(!contents.includes('未入选的旧案资料') && !contents.includes('不公开的模板'));
+  assert(!/未入选的旧案资料|不公开的模板|其它诉讼模板|旧版模板|禁止纳入/.test(contents));
   assert(data.tools.some((t) => t.function.name === 'mcp__anjian__select_templates'));
   assert(data.tools.some((t) => t.function.name === 'skill'));
   switch (n) {
@@ -204,10 +214,15 @@ const response = (data) => {
     case 1:
       assert(last.content.includes('按文种'));
       return tool('select_templates', { location: templates, title: '常用诉讼文书' });
-    case 2: {
+    // Repeat requests reproduce the former loop. Neither call should ask for another selection.
+    case 2:
+      firstLibrary = JSON.parse(last.content).library;
+      assert(firstLibrary);
+      return tool('select_templates', { location: templates, title: '再次申请同一模板目录' });
+    case 3: {
       const result = JSON.parse(last.content);
       library = result.library;
-      assert(library);
+      assert.equal(library, firstLibrary);
       assert.equal(result.files.length, 1);
       key = result.files[0].key;
       return tool('save_skill', {
@@ -217,24 +232,27 @@ const response = (data) => {
         library,
       });
     }
-    case 3:
+    case 4:
       assert.equal(JSON.parse(last.content).skill, 'defence-brief');
       return '技能已保存，可以在案件中使用。';
-    case 4:
+    case 5:
       assert(
         contents.includes('defence-brief') && contents.includes('用户要求使用答辩状模板时调用'),
       );
       return tool('!skill', { name: 'defence-brief' });
-    case 5:
+    case 6:
       assert(contents.includes('核实案由。核对末段。') && contents.includes(library));
       return tool('case_context', {});
-    case 6:
+    case 7:
       assert(last.content.includes('借款合同纠纷'));
       return tool('template_library', { library });
-    case 7:
+    case 8:
+      assert(last.content.includes(key));
+      return tool('template_library', { library });
+    case 9:
       assert(last.content.includes(key));
       return tool('read_template', { library, key });
-    case 8: {
+    case 10: {
       const result = JSON.parse(last.content);
       assert(result.text.includes('末段保留✓'));
       return tool('draft_document', {
@@ -246,28 +264,28 @@ const response = (data) => {
         ],
       });
     }
-    case 9:
+    case 11:
       material = JSON.parse(last.content).material;
       assert(material);
       return '已生成本案答辩状。';
-    case 10:
+    case 12:
       assert(contents.includes('已生成本案答辩状。'));
       return '已恢复本轮记录。';
-    case 11:
+    case 13:
       return tool('!todo_write', {
         todos: [
           { content: '核对底本', status: 'completed' },
           { content: '复核文件范围', status: 'in_progress' },
         ],
       });
-    case 12:
+    case 14:
       return tool('!glob', { pattern: '*.docx' });
-    case 13:
+    case 15:
       assert(!last.content.includes('No files found'));
       return '已按你的选择停止查询。';
-    case 14:
+    case 16:
       return tool('case_context', {});
-    case 15:
+    case 17:
       assert(!last.content.includes('借款合同纠纷'));
       return '未提供案情。';
     default:
@@ -352,11 +370,48 @@ try {
   const idle = () => expect(button('新会话')).toBeEnabled({ timeout: 18000 });
   await send('检索我指定的目录，建立真实模板库并创建可调用底本的技能。');
   const option = chat.getByRole('radio', { name: '按文种' });
-  await option.waitFor({ timeout: 150000 });
+  await option.waitFor({ timeout: 240000 });
   await shot('question');
   await option.click();
   if (await button('提交').isVisible()) await button('提交').click();
   await button('开始查找').click();
+  const disclosure = chat.locator('.dsh-decision > small');
+  await expect(disclosure.last()).toContainText('333 份候选 · 已合并 327 份重复文件', {
+    timeout: 45000,
+  });
+  await expect(disclosure.first()).toContainText('向 fixture-law 提供勾选的名称');
+  await expect(chat.locator('.dsh-files')).not.toContainText('禁止纳入');
+  await expect(chat.locator('.dsh-files input:checked')).toHaveCount(0);
+  async function checkDisclosure() {
+    for (const note of [disclosure.first(), disclosure.last()]) {
+      await expect(note).toBeInViewport({ ratio: 0.99 });
+      assert(
+        await note.evaluate(
+          (el) => el.clientHeight >= el.scrollHeight - 1 && el.clientHeight >= 12,
+        ),
+        'template disclosure clipped',
+      );
+    }
+    await expect(button('取消')).toBeInViewport({ ratio: 0.99 });
+  }
+  for (const size of [
+    { width: 1200, height: 780 },
+    { width: 1024, height: 600 },
+  ]) {
+    await page.setViewportSize(size);
+    await checkDisclosure();
+    const list = chat.locator('.dsh-files');
+    assert(await list.evaluate((el) => el.scrollHeight > el.clientHeight && el.clientHeight >= 64));
+    await list.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await checkDisclosure();
+    await list.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await shot('templates-' + size.width);
+  }
+  await chat.getByLabel('筛选候选模板').fill('.docx');
   await chat
     .locator('.dsh-files label')
     .filter({ hasText: /docx/ })
@@ -367,7 +422,11 @@ try {
   await chat.locator('.dsh-file').filter({ hasText: /docx/ }).getByText('预览').first().click();
   await expect(chat.locator('.dsh-preview')).toContainText('末段保留✓');
   await button('返回选择文件').click();
+  await checkDisclosure();
+  await page.setViewportSize({ width: 1440, height: 960 });
   await button('保存 1 份并继续').click();
+  await button('保存技能').waitFor();
+  await shot('skill');
   await button('保存技能').click();
   await expect(chat).toContainText('可以在案件中使用', { timeout: 15000 });
   await idle();
@@ -423,7 +482,7 @@ try {
   await send('请读取案件摘要');
   await button('不提供').click();
   await expect(chat).toContainText('未提供案情。');
-  assert.equal(round, 16);
+  assert.equal(round, 18);
   console.log(
     'PASS: official SDK question, MCP, selection, real skill, cross-case retrieval, case-bound Word bytes and session resume.',
   );
