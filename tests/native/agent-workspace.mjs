@@ -47,7 +47,15 @@ export async function verifyWorkspace({ chat, root, pid, exe, prompts, empty }) 
   };
   const pick = async () => {
     await button('选择工作区文件夹').click();
-    await chooseFolder(work, pid, exe, false, '选择本次会话的工作区');
+    try {
+      await chooseFolder(work, pid, exe, false, '选择本次会话的工作区');
+    } catch (error) {
+      console.error(
+        'Workspace picker state:',
+        await dialog.innerText({ timeout: 3000 }).catch(() => 'dialog unavailable'),
+      );
+      throw error;
+    }
     await expect(dialog).toContainText('不应分享的旁证.txt', { timeout: 10000 });
   };
   await open();

@@ -21,6 +21,46 @@ public static class SkillDialog {
   delegate bool Visit(IntPtr hwnd, IntPtr ignored);
   [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr hwnd, Visit visit, IntPtr ignored);
   static IntPtr navigated;
+  static int submits;
+  static DateTime nextAttempt;
+  public static string state = "no matching dialog owned by the test application";
+  [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr hwnd);
+  static string EditValue(IntPtr edit) {
+    var text = new StringBuilder(4096);
+    ReadText(edit, 0x000D, text.Capacity, text);
+    return text.ToString();
+  }
+  static bool FolderStep(IntPtr window, IntPtr edit, IntPtr ok, string file, uint pid) {
+    if (nextAttempt > DateTime.UtcNow) return false;
+    if (!IsWindowEnabled(window)) { state="folder dialog disabled"; return false; }
+    // Explorer can finish restoring a previous location after the dialog opens.
+    // Wait for initialization and type into the verified child edit, just as
+    // the save dialog does. WM_SETTEXT alone need not update IFileDialog.
+    if (submits==0) System.Threading.Thread.Sleep(550);
+    bool inside = AtFolder(window,file);
+    if(!inside){
+      SendMessage(edit,0x00B1,0,new IntPtr(-1));
+      foreach(char key in file) SendMessage(edit,0x0102,(int)key,new IntPtr(1));
+      System.Threading.Thread.Sleep(350);
+    }
+    uint owner;
+    GetWindowThreadProcessId(window,out owner);
+    if(owner!=pid || !IsChild(window,edit) || !IsChild(window,ok))return false;
+    string entered=EditValue(edit);
+    bool exact=String.Equals(file,entered,StringComparison.OrdinalIgnoreCase);
+    bool atTarget=AtFolder(window,file);
+    state="folder edit matches="+exact+"; folder location matches="+atTarget+"; enabled="+IsWindowEnabled(ok)+"; attempts="+submits;
+    if (!exact && !(atTarget && (entered.Length==0 || String.Equals(entered,System.IO.Path.GetFileName(file),StringComparison.OrdinalIgnoreCase)))) return false;
+    if(!IsWindowEnabled(ok))return false;
+    // Some shell versions navigate first. Revalidate the exact selection
+    // before every click and wait for the owned window to close.
+    if(PostMessageW(ok,0x00F5,0,IntPtr.Zero)) {
+      navigated=window;
+      submits++;
+      nextAttempt=DateTime.UtcNow.AddMilliseconds(900);
+    }
+    return false;
+  }
   [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr h);
   static IntPtr DestinationEdit(IntPtr dialog) {
     IntPtr found=IntPtr.Zero;
@@ -58,6 +98,7 @@ public static class SkillDialog {
       uint pid;
       GetWindowThreadProcessId(window, out pid);
       if (pid != id) continue;
+      if(submits==0) state="matching dialog; waiting for edit and OK controls";
       bool folder = System.IO.Directory.Exists(file) && (
         (title == "选择本次只读检索的文件夹" && System.IO.Path.GetFileName(file)=="proof-files") ||
         (title == "选择本次会话的工作区" && System.IO.Path.GetFileName(file)=="editable-fixtures"));
@@ -93,13 +134,7 @@ public static class SkillDialog {
       }
       var ok = GetDlgItem(window,1);
       if (edit == IntPtr.Zero || ok == IntPtr.Zero) continue;
-      if (folder && window==navigated) {
-        if(!AtFolder(window,file)) return false;
-        // Navigation to the requested folder can finish after the breadcrumb
-        // changes. Recheck the owned dialog until it actually closes.
-        PostMessageW(window, 0x0111, 1, ok);
-        return false;
-      }
+      if (folder) return FolderStep(window,edit,ok,file,id);
       if (saveReport) {
         // IFileDialog tracks edits, not just the child control's WM_SETTEXT.
         SendMessage(edit,0x00B1,0,new IntPtr(-1));
@@ -112,10 +147,7 @@ public static class SkillDialog {
       ReadText(edit, 0x000D, 1024, entered);
       if (!String.Equals(file,entered.ToString())) throw new Exception("Unverified destination");
       if(saveReport) return PostMessageW(ok,0x00F5,0,IntPtr.Zero);
-      if (!PostMessageW(window, 0x0111, 1, ok)) return false;
-      if(!folder) return true;
-      navigated=window;
-      return false;
+      return PostMessageW(window, 0x0111, 1, ok);
     }
     if(navigated==IntPtr.Zero) return false;
     uint owner;
@@ -129,4 +161,4 @@ do {
   if ([SkillDialog]::Select($TaskPid, $Title, $File, $Cancel.IsPresent)) { exit 0 }
   Start-Sleep -Milliseconds 180
 } while ([datetime]::Now -lt $end)
-throw 'Test picker not ready'
+throw ('Test picker not ready: '+[SkillDialog]::state)
