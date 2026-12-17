@@ -1,0 +1,394 @@
+/* Shared appearance tokens for DSH slots. */
+.dsh {
+  --dsw-alias-label-primary: var(--text);
+  --dsw-alias-label-primary-foreground: var(--text);
+  --dsw-alias-label-secondary: var(--muted);
+  --dsw-alias-label-tertiary: var(--muted);
+  --dsw-alias-label-dimmed: var(--muted);
+  --dsw-alias-label-caption: var(--muted);
+  --dsw-alias-label-on-color: white;
+  --dsw-alias-state-business-primary: var(--accent-text);
+  --dsw-alias-state-error-primary: var(--danger, #c16057);
+  --dsw-alias-state-warn-primary: #b67726;
+  --dsw-alias-state-warn-tertiary: var(--accent-soft);
+  --dsw-specific-sidebar-nav-item-active-accent: var(--accent-soft);
+  --dsw-alias-border-l2: var(--line-strong);
+  --dsw-alias-border-l4: var(--line);
+  --dsw-alias-border-l2-darkmode-thin: var(--line);
+  --dsw-alias-scrollbar-bg-l2: var(--line);
+  --dsw-alias-scrollbar-hover-l2: var(--line-strong);
+  --dsw-alias-interactive-bg-hover: var(--hover);
+  --dsw-alias-interactive-bg-hover-solid: var(--hover);
+  --dsw-alias-button-info-fill: var(--accent-fill);
+  --dsw-alias-button-info-hover: var(--accent-fill-hover);
+  --dsw-specific-input-major: var(--surface-raised);
+  --dsw-specific-selector: var(--surface-strong);
+  --dsw-alias-bg-module-platform: var(--surface-soft);
+  --dsw-radius-xs: 4px;
+  --dsw-radius-sm: 6px;
+  --dsw-radius-md: 10px;
+  --dsw-radius-lg: 14px;
+  --dsw-radius-xl: 18px;
+  --dsw-radius-panel: 20px;
+  --dsw-elevation-panel: 0 0 0 1px var(--line-strong), 0 4px 26px #0001;
+  --dsw-elevation-soft: 0 0 0 1px var(--line-strong), 0 3px 16px #0001;
+  --dsh-chat-content-width: 49rem;
+  --dsh-composer-side-clearance: clamp(14px, 3vw, 36px);
+  --dsh-composer-card-max-width: 51rem;
+  --dsh-composer-text-max-height: 180px;
+  --dsh-content-font-size: var(--text-base);
+  isolation: isolate;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  background: var(--bg);
+  color: var(--text);
+}
+.dsh button {
+  font: inherit;
+  cursor: pointer;
+  box-shadow: none;
+}
+.dsh button:disabled {
+  cursor: default;
+  opacity: 0.48;
+}
+.dsh :is(button, textarea, input):focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 2px;
+}
+.dsh :is(header, .dsh-tool, .dsh-receipt, .dsh-status, .dsh-plan div, .dsh-wait, .dsh-options) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.dsh header {
+  padding: 7px 14px;
+  min-height: 52px;
+  flex: none;
+  border-bottom: 1px solid var(--line);
+  gap: 4px;
+}
+.dsh :is(header, .dsh-answer, .dsh-receipt, .dsh-panel, .dsh-wait) button,
+.dsh-bottom button[title='切换模型'],
+.dsh-bottom button[title='会话工具'] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 9px;
+  min-height: 34px;
+  padding: 5px 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.dsh header button:first-child {
+  max-width: 35%;
+  color: var(--text);
+  font-weight: 550;
+}
+.dsh :is(header, .dsh-answer, .dsh-receipt, .dsh-panel, .dsh-wait) button:not(:disabled):hover,
+.dsh-bottom button[title]:not(:disabled):hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.dsh svg {
+  flex: none;
+}
+.dsh button span,
+.dsh-current,
+.dsh small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.dsh-current {
+  flex: 1;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  margin: 0 8px;
+}
+.dsh-panel {
+  position: absolute;
+  inset: 55px auto auto 12px;
+  z-index: 5;
+  width: min(340px, calc(100% - 24px));
+  max-height: calc(100% - 70px);
+  overflow: auto;
+  background: var(--surface-raised);
+  box-shadow: var(--dsw-elevation-panel);
+  padding: 8px;
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+}
+.dsh-panel header {
+  justify-content: space-between;
+  margin-bottom: 6px;
+  padding: 4px 8px;
+}
+.dsh-panel > button {
+  justify-content: start;
+  width: 100%;
+  margin: 2px 0;
+  text-align: left;
+  color: var(--text);
+}
+.dsh-panel :is(p, details, small) {
+  padding: 7px;
+}
+.dsh small {
+  display: block;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--muted);
+}
+.dsh-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.dsh-content {
+  max-width: calc(var(--dsh-chat-content-width) + 40px);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 22px 20px;
+  line-height: 1.7;
+  word-break: break-word;
+}
+.dsh-answer {
+  overflow-wrap: anywhere;
+}
+.dsh-answer :is(p, ul, ol) {
+  margin: 0.3em 0 0.7em;
+}
+.dsh-answer pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dsh-answer :is(h1, h2, h3) {
+  font-size: 1.12em;
+  font-weight: 620;
+  margin: 1em 0 0.5em;
+}
+.dsh-user {
+  align-self: end;
+  background: var(--surface-strong);
+  white-space: pre-wrap;
+  border-radius: 17px 17px 5px 17px;
+  max-width: 85%;
+  padding: 10px 16px;
+}
+.dsh-tool,
+.dsh-status,
+.dsh-plan {
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.dsh-plan summary,
+.dsh-panel summary {
+  cursor: pointer;
+}
+.dsh-plan div {
+  padding: 4px 0;
+}
+.dsh [role='alert'] {
+  color: var(--danger, #c16057);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.dsh-receipt {
+  border: 1px solid var(--line-strong);
+  padding: 12px 16px;
+  border-radius: 12px;
+  color: var(--accent-text);
+  align-self: start;
+}
+.dsh-bottom {
+  flex: none;
+  min-height: 0;
+  padding-bottom: 10px;
+  max-height: 85%;
+  overflow: auto;
+}
+.dsh-empty {
+  margin-bottom: clamp(12px, 29vh, 36%);
+  overflow: visible;
+}
+.dsh-empty h2 {
+  text-align: center;
+  font-size: 1.5rem;
+  font-weight: 540;
+  margin: 0 0 22px;
+}
+.dsh-bottom textarea[aria-label='向案件助手提问'] {
+  resize: none;
+  color: inherit;
+  outline: none;
+  background: transparent;
+  box-shadow: none;
+  font: inherit;
+  line-height: 1.55;
+  width: 100%;
+  padding: 6px 16px 0;
+  border: none;
+  min-height: 42px;
+}
+.dsh-bottom button[title='切换模型'] {
+  max-width: min(41vw, 15rem);
+}
+.dsh .dsh-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: transparent;
+  color: var(--text);
+  padding: 6px 13px;
+  font-size: var(--text-sm);
+  min-height: 35px;
+  line-height: 1.45;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+}
+.dsh .dsh-primary {
+  color: var(--bg);
+  background: var(--text);
+  border-color: transparent;
+}
+.dsh .dsh-primary:not(:disabled):hover {
+  opacity: 0.86;
+}
+.dsh-wait,
+.dsh-decision {
+  width: calc(100% - 40px);
+  max-width: var(--dsh-chat-content-width);
+  margin: auto;
+}
+.dsh-wait {
+  justify-content: space-between;
+  padding: 5px 0;
+  color: var(--accent-text);
+  font-size: var(--text-sm);
+}
+.dsh-decision {
+  box-shadow: var(--dsw-elevation-panel);
+  background: var(--surface-raised);
+  border-radius: 18px;
+  max-height: min(62vh, 560px);
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  gap: 10px;
+  margin-bottom: 5px;
+}
+.dsh-decision h3 {
+  font-size: 1.03rem;
+  font-weight: 600;
+  margin: 0;
+}
+.dsh-decision > small,
+.dsh-tool small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.dsh-preview,
+.dsh-files {
+  min-height: 0;
+  max-height: 40vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  padding: 12px;
+  font-size: var(--text-sm);
+  line-height: 1.7;
+  background: var(--surface-soft);
+  border-radius: 10px;
+}
+.dsh .dsh-files label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  cursor: pointer;
+}
+.dsh-files label:hover {
+  background: var(--hover);
+}
+.dsh-files label span {
+  flex: 1;
+  min-width: 0;
+}
+.dsh .dsh-files input {
+  accent-color: var(--accent-fill);
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+.dsh-files label:has(input:checked) {
+  background: var(--accent-soft);
+  border-radius: 8px;
+}
+.dsh-options input,
+.dsh-panel input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  background: var(--bg);
+  border-radius: 9px;
+  padding: 8px 10px;
+  color: inherit;
+  border: 1px solid var(--line);
+}
+.dsh-decision footer {
+  display: flex;
+  gap: 8px;
+  justify-content: end;
+}
+.dsh-loading {
+  animation: dsh-wait 1.3s linear infinite;
+}
+@keyframes dsh-wait {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-height: 620px) {
+  .dsh-empty {
+    margin-bottom: 9vh;
+  }
+  .dsh-decision {
+    max-height: 55vh;
+  }
+}
+.dsh .dsh-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+.dsh .dsh-file label {
+  min-width: 0;
+  flex: 1;
+}
+.dsh-file .dsh-button {
+  color: var(--muted);
+  border-color: transparent;
+}
+.dsh-file .dsh-button:hover {
+  color: var(--accent-text);
+  background: var(--hover);
+}
+.dsh .dsh-files label input[type='checkbox'] {
+  width: 17px;
+}

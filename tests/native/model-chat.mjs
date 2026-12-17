@@ -1176,6 +1176,10 @@ try {
   // Launch a general chat from the calendar before entering a case.
   await page.keyboard.press('Control+Shift+J');
   const general = page.getByRole('dialog', { name: '案件助手', exact: true });
+  if (await invoke('model_dsh_installed')) {
+    await general.locator('.dsh').getByRole('button', { name: '历史会话', exact: true }).click();
+    await general.getByRole('button', { name: '查看旧版会话和工具' }).click();
+  }
   await expect(general.getByRole('button', { name: '引用案件文件' })).toBeVisible();
   const generalInput = general.getByLabel('普通对话问题');
   await generalInput.fill('检查 @借款');

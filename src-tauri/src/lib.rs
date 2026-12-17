@@ -333,6 +333,7 @@ pub fn run() {
             subsystems::sync::sync_resolve,
             subsystems::model_chat::model_tool_catalog,
             subsystems::model_chat::model_catalog,
+            subsystems::model_chat::model_dsh_installed,
             subsystems::model_chat::model_choices,
             subsystems::model_chat::model_switch,
             #[cfg(windows)]
@@ -377,6 +378,12 @@ pub fn run() {
             subsystems::model_chat::model_pending_turn,
             subsystems::model_chat::model_recover_next,
             subsystems::model_chat::case_assistant_tool,
+            #[cfg(windows)]
+            subsystems::dsh::dsh_open,
+            #[cfg(windows)]
+            subsystems::dsh::dsh_dispatch,
+            #[cfg(windows)]
+            subsystems::dsh::dsh_history,
             subsystems::model_chat::model_history_open,
             subsystems::model_chat::model_locate_source,
             subsystems::model_chat::model_evidence,

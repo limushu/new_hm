@@ -3,6 +3,7 @@
 pub mod bundle;
 mod collections;
 mod drafting;
+pub mod harness;
 mod reading;
 mod text;
 pub use drafting::Composition;

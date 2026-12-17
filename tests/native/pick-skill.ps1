@@ -95,7 +95,10 @@ public static class SkillDialog {
       if (edit == IntPtr.Zero || ok == IntPtr.Zero) continue;
       if (folder && window==navigated) {
         if(!AtFolder(window,file)) return false;
-        return PostMessageW(window, 0x0111, 1, ok);
+        // Navigation to the requested folder can finish after the breadcrumb
+        // changes. Recheck the owned dialog until it actually closes.
+        PostMessageW(window, 0x0111, 1, ok);
+        return false;
       }
       if (saveReport) {
         // IFileDialog tracks edits, not just the child control's WM_SETTEXT.
@@ -114,7 +117,10 @@ public static class SkillDialog {
       navigated=window;
       return false;
     }
-    return navigated!=IntPtr.Zero;
+    if(navigated==IntPtr.Zero) return false;
+    uint owner;
+    GetWindowThreadProcessId(navigated,out owner);
+    return owner!=id;
   }
 }
 '@

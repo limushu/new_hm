@@ -372,7 +372,7 @@ pub fn text(bytes: &[u8], fmt: Format) -> Result<String> {
     let mut out = String::with_capacity(index.size);
     for row in index.rows {
         out.push_str(&row.label);
-        out.push_str("　");
+        out.push('　');
         out.push_str(&row.data.text);
         out.push('\n');
     }

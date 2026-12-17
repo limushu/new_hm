@@ -257,12 +257,12 @@ impl ModelChat {
         &self,
         owner: &str,
         case: &str,
-        provider: &str,
-        connection: &str,
+        route: (&str, &str),
         session: Option<&str>,
         command: Command,
         verify: impl FnOnce() -> DriverResult<()>,
     ) -> DriverResult<Report> {
+        let (provider, connection) = route;
         if owner.is_empty() || Uuid::parse_str(case).is_err() {
             return Err(invalid());
         }

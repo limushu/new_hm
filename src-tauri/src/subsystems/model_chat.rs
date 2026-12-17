@@ -30,6 +30,8 @@ pub(crate) fn setup(app: &AppHandle) {
     use hm_application::model_chat::providers::profiles::ModelProvider::*;
     #[cfg(windows)]
     app.manage(companion::Server::default());
+    #[cfg(windows)]
+    app.manage(super::dsh::Sessions::default());
     let mut drivers: Vec<Arc<dyn ModelDriver>> = vec![Arc::new(website::Website(app.clone()))];
     #[cfg(windows)]
     {
@@ -359,7 +361,7 @@ pub fn model_evidence(
     )
 }
 
-fn skill_owner(window: &WebviewWindow, case_id: &str) -> DriverResult<String> {
+pub(super) fn skill_owner(window: &WebviewWindow, case_id: &str) -> DriverResult<String> {
     local(window)?;
     let owner = super::sync::workspace_owner(window.app_handle())?;
     if case_id != "00000000-0000-0000-0000-000000000000" {
@@ -368,7 +370,7 @@ fn skill_owner(window: &WebviewWindow, case_id: &str) -> DriverResult<String> {
     Ok(owner)
 }
 
-fn verify_owner(window: &WebviewWindow, case: &str, owner: &str) -> DriverResult<()> {
+pub(super) fn verify_owner(window: &WebviewWindow, case: &str, owner: &str) -> DriverResult<()> {
     if skill_owner(window, case)? != owner {
         return Err(error("sync_account_changed"));
     }
@@ -798,6 +800,11 @@ pub fn model_tool_catalog(
     )
 }
 #[tauri::command]
+pub fn model_dsh_installed(window: WebviewWindow) -> DriverResult<bool> {
+    local(&window)?;
+    Ok(cfg!(windows) && option_env!("ANJIAN_SDK_SHA").is_some())
+}
+#[tauri::command]
 pub fn model_catalog(window: WebviewWindow) -> DriverResult<Vec<(&'static str, Capabilities)>> {
     local(&window)?;
     Ok(window.state::<ModelChat>().catalog())
@@ -823,8 +830,7 @@ pub async fn agent_settings(
         .settings(
             &owner,
             &case_id,
-            &provider,
-            &connection,
+            (&provider, &connection),
             session.as_deref(),
             command,
             || verify_owner(&window, &case_id, &owner),

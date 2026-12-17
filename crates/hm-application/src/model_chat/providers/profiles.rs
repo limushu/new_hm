@@ -165,6 +165,21 @@ pub(super) fn load(d: &dyn IdentityDriver, p: ModelProvider) -> DriverResult<Opt
 pub fn profile(d: &dyn IdentityDriver, p: ModelProvider) -> DriverResult<Option<ModelProfile>> {
     profile_for(d, p, None)
 }
+/// Resolve the exact account and model approved for an SDK inference request.
+pub fn for_inference(
+    d: &dyn IdentityDriver,
+    p: ModelProvider,
+    model: &str,
+    connection: &str,
+) -> DriverResult<(ModelProfile, String, bool)> {
+    let config = config_for(d, p, Some(model))?.ok_or_else(|| error("research_not_configured"))?;
+    let profile = describe(p, &config)?;
+    if profile.connection != connection {
+        return Err(error("research_endpoint_expired"));
+    }
+    let direct = local(&p.base(config.endpoint.as_deref())?);
+    Ok((profile, config.token, direct))
+}
 pub(super) fn config_for(
     d: &dyn IdentityDriver,
     p: ModelProvider,

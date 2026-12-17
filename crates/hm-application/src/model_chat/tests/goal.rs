@@ -124,22 +124,24 @@ async fn older_tool_results_are_reduced_only_under_pressure_and_current_text_is_
             .unwrap();
     }
     assert_eq!(result.answer, "已核对末段");
-    let qs = model.questions.lock().unwrap();
-    assert!(qs.last().unwrap().contains("第117条中段"));
-    assert!(qs.last().unwrap().contains("第117条末句✓"));
-    let past = model.prior.lock().unwrap();
-    let before = serde_json::to_string(&past[6]).unwrap();
-    assert!(before.contains("第100条中段") && !before.contains("中间省略"));
-    let final_history = past.last().unwrap();
-    assert!(final_history[0].input.question.contains(original));
-    let after = serde_json::to_string(final_history).unwrap();
-    assert!(
-        after.contains("第100条首句")
-            && after.contains("第100条末句✓")
-            && after.contains("中间省略")
-    );
-    assert!(!after.contains("第100条中段"));
-    assert!(after.contains("第116条中段"));
+    {
+        let qs = model.questions.lock().unwrap();
+        assert!(qs.last().unwrap().contains("第117条中段"));
+        assert!(qs.last().unwrap().contains("第117条末句✓"));
+        let past = model.prior.lock().unwrap();
+        let before = serde_json::to_string(&past[6]).unwrap();
+        assert!(before.contains("第100条中段") && !before.contains("中间省略"));
+        let final_history = past.last().unwrap();
+        assert!(final_history[0].input.question.contains(original));
+        let after = serde_json::to_string(final_history).unwrap();
+        assert!(
+            after.contains("第100条首句")
+                && after.contains("第100条末句✓")
+                && after.contains("中间省略")
+        );
+        assert!(!after.contains("第100条中段"));
+        assert!(after.contains("第116条中段"));
+    }
     let scope = Scope {
         case_id: CASE.into(),
         provider: "policy-test".into(),
@@ -156,8 +158,6 @@ async fn older_tool_results_are_reduced_only_under_pressure_and_current_text_is_
     assert!(last.input_bytes <= context::API_TEXT_BYTES);
     assert!(last.reduction.as_ref().unwrap().saved_bytes > 50_000);
     assert!(last.reduction.as_ref().unwrap().steps.contains(&2));
-    drop(past);
-    drop(qs);
     model.replies.lock().unwrap().push_back("继续".into());
     let mut input = ask(&app, CASE, "后续复核");
     input.conversation_id = result.conversation_id.clone();

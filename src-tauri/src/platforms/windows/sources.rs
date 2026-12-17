@@ -161,6 +161,11 @@ impl Walk<'_> {
                         "site-packages",
                         "target",
                         "windowsapps",
+                        "program files",
+                        "program files (x86)",
+                        "programdata",
+                        "appdata",
+                        "temp",
                     ]
                     .iter()
                     .any(|s| name.eq_ignore_ascii_case(s))

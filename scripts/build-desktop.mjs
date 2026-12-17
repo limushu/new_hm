@@ -16,9 +16,18 @@ if (!env.TAURI_SIGNING_PRIVATE_KEY) {
   );
   process.exit(1);
 }
+const sdk = [];
+if (process.platform === 'win32') {
+  const prepared = spawnSync('python', ['scripts/prepare-dsh-runtime.py'], {
+    stdio: 'inherit',
+    windowsHide: true,
+  });
+  if (prepared.status !== 0) process.exit(prepared.status ?? 1);
+  sdk.push('--config', 'src-tauri/tauri.dsh.conf.json');
+}
 const result = spawnSync(
   process.execPath,
-  [resolve('node_modules/@tauri-apps/cli/tauri.js'), 'build', ...process.argv.slice(2)],
+  [resolve('node_modules/@tauri-apps/cli/tauri.js'), 'build', ...sdk, ...process.argv.slice(2)],
   {
     env,
     stdio: 'inherit',

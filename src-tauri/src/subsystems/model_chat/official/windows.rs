@@ -330,11 +330,9 @@ impl OfficialPage {
             return Err(error);
         }
         // Only app-created, hidden chat views can be retired. The account view keeps its draft.
-        if CHAT_VIEWS.contains(&self.0.label()) {
-            if self.0.destroy().is_err() {
-                let _ = next.0.destroy();
-                return Err(failure("main_chat_window"));
-            }
+        if CHAT_VIEWS.contains(&self.0.label()) && self.0.destroy().is_err() {
+            let _ = next.0.destroy();
+            return Err(failure("main_chat_window"));
         }
         *app.state::<super::MainAccount>()
             .active_chat_window

@@ -1,0 +1,7 @@
+{
+  "bundle": {
+    "resources": {
+      "dsh-runtime/sdk.zip": "dsh/sdk.zip"
+    }
+  }
+}

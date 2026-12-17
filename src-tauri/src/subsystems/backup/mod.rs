@@ -7,7 +7,7 @@ use hm_core::BackupInfo;
 use hm_runtime::platform::DriverError;
 use hm_runtime::Capability;
 use std::{path::PathBuf, sync::Mutex};
-use tauri::State;
+use tauri::{Manager, State};
 
 pub struct BackupState(pub Mutex<BackupService>);
 
@@ -106,7 +106,6 @@ pub fn restore_backup_archive(
     state: State<'_, AppState>,
     backup: State<'_, BackupState>,
     recording: State<'_, super::recording::RecordingState>,
-    speech: State<'_, super::speech::SpeechState>,
     token: String,
     confirmed: bool,
 ) -> Result<BackupSummary, DriverError> {
@@ -123,6 +122,7 @@ pub fn restore_backup_archive(
         .0
         .lock()
         .map_err(|_| DriverError::invalid_state("recording_unavailable"))?;
+    let speech = app.state::<super::speech::SpeechState>();
     let transcription = speech
         .0
         .lock()

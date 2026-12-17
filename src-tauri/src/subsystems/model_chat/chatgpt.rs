@@ -97,6 +97,25 @@ pub(crate) struct ChatGpt {
     gate: Mutex<()>,
 }
 impl ChatGpt {
+    pub(crate) async fn inference(
+        &self,
+        connection: &str,
+        model: Option<&str>,
+    ) -> Result<(Client, String, Option<u64>, String)> {
+        let _guard = self.gate.lock().await;
+        let mut p = self.load()?;
+        let saved_model = p.selected.clone();
+        p.select_for_request(model)?;
+        if p.connection().as_deref() != Some(connection) {
+            return Err(error("research_endpoint_expired"));
+        }
+        let window = p.window();
+        let selected = std::mem::replace(&mut p.selected, saved_model)
+            .ok_or_else(|| error("chatgpt_no_models"))?;
+        let client = network::client(&p.route()?)?;
+        let access = self.fresh(&mut p, &client).await?;
+        Ok((client, access, window, selected))
+    }
     pub(crate) fn new(app: AppHandle) -> Self {
         Self {
             app,
@@ -338,21 +357,8 @@ impl ModelDriver for ChatGpt {
         sink: &'a Sink<'a>,
     ) -> Async<'a, Outcome> {
         Box::pin(async move {
-            let (client, access, window_tokens, model) = {
-                let _guard = self.gate.lock().await;
-                let mut p = self.load()?;
-                let saved_model = p.selected.clone();
-                p.select_for_request(turn.model)?;
-                if p.connection().as_deref() != Some(turn.connection) {
-                    return Err(error("research_endpoint_expired"));
-                }
-                let window = p.window();
-                let selected = std::mem::replace(&mut p.selected, saved_model)
-                    .ok_or_else(|| error("chatgpt_no_models"))?;
-                let client = network::client(&p.route()?)?;
-                let access = self.fresh(&mut p, &client).await?;
-                (client, access, window, selected)
-            };
+            let (client, access, window_tokens, model) =
+                self.inference(turn.connection, turn.model).await?;
             let body = {
                 let app = self.app.state::<crate::AppState>();
                 let store = app.0.lock()?;

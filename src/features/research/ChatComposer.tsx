@@ -463,7 +463,10 @@ export default function ChatComposer(p: Props) {
                 role="option"
                 aria-selected={i === active}
                 disabled={reading || !!loading || !usable(c)}
-                onMouseEnter={() => setActive(i)}
+                // Reflow while opening the menu must not change a keyboard selection.
+                onMouseMove={(e) => {
+                  if (e.movementX || e.movementY) setActive(i);
+                }}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => void choose(c)}
               >

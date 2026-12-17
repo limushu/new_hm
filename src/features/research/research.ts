@@ -3,7 +3,12 @@ import { modelChat, chatGptPlan } from '../../services/modelChat';
 export const primaryModels = ['deepseek', 'chatgpt', 'openai', 'compatible'] as const;
 export type ModelProvider = (typeof primaryModels)[number];
 export type Provider = 'zhihe' | ModelProvider;
-export type ModelProfile = { model: string; endpoint: string; connection: string };
+export type ModelProfile = {
+  model: string;
+  endpoint: string;
+  connection: string;
+  windowTokens?: number | null;
+};
 export const labels: Record<Provider, string> = {
   zhihe: '智合 · 数字员工',
   deepseek: 'DeepSeek',
@@ -25,13 +30,16 @@ export const modelStatus = (provider: Exclude<Provider, 'zhihe'>) =>
   modelProfile(provider).then((p) => p?.model ?? null);
 export const modelProfile = (provider: ModelProvider) =>
   provider === 'chatgpt'
-    ? modelChat
-        .status(provider)
-        .then((s) =>
-          s.status === 'ready' && s.connection && s.model
-            ? { connection: s.connection, model: s.model, endpoint: '' }
-            : null,
-        )
+    ? modelChat.status(provider).then((s) =>
+        s.status === 'ready' && s.connection && s.model
+          ? {
+              connection: s.connection,
+              model: s.model,
+              endpoint: '',
+              windowTokens: s.windowTokens,
+            }
+          : null,
+      )
     : invoke<ModelProfile | null>('research_model_profile', { provider });
 export async function selectDefaultModel(
   provider: ModelProvider,

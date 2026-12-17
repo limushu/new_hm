@@ -49,10 +49,7 @@ pub(super) fn workspace_owner(app: &AppHandle) -> Result<String, String> {
 pub fn tick(app: &AppHandle, manual: bool) -> Result<(), String> {
     let state = app.state::<Automations>();
     let scope = if !manual && state.lock()?.inbox().map_err(|e| e.to_string())?.is_some() {
-        match workspace_owner(app) {
-            Ok(owner) => Some(owner),
-            Err(_) => None,
-        }
+        workspace_owner(app).ok()
     } else {
         None
     };

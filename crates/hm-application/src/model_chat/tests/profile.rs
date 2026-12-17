@@ -10,8 +10,7 @@ async fn inspect(app: &ModelChat, owner: &str, case: &str) -> Report {
     app.settings(
         owner,
         case,
-        "policy-test",
-        "p",
+        ("policy-test", "p"),
         None,
         Command::Inspect,
         || Ok(()),
@@ -52,8 +51,16 @@ async fn preferences_follow_principal_and_destination_across_restart_and_do_not_
             .with_history(dir.path().join("profile.db"))
     };
     let first = app();
-    let apply =
-        |command| first.settings("actor", CASE, "policy-test", "p", None, command, || Ok(()));
+    let apply = |command| {
+        first.settings(
+            "actor",
+            CASE,
+            ("policy-test", "p"),
+            None,
+            command,
+            || Ok(()),
+        )
+    };
     let start = inspect(&first, "actor", CASE).await;
     assert_eq!(start.effective.steps, 6);
     for data in [
@@ -224,8 +231,7 @@ async fn execution_limits_are_enforced_for_actual_tool_calls_and_pre_delivery_re
     app.settings(
         "actor",
         CASE,
-        "policy-test",
-        "p",
+        ("policy-test", "p"),
         None,
         save(&start, Settings::default(), narrow()),
         || Ok(()),
@@ -248,7 +254,7 @@ async fn execution_limits_are_enforced_for_actual_tool_calls_and_pre_delivery_re
         .unwrap()
         .iter()
         .all(|q| q.contains("仅本案乙")));
-    let settings = |command| app.settings("actor", CASE, "retry", "p", None, command, || Ok(()));
+    let settings = |command| app.settings("actor", CASE, ("retry", "p"), None, command, || Ok(()));
     let state = settings(Command::Inspect).await.unwrap();
     settings(save(
         &state,

@@ -5,6 +5,8 @@ pub mod automations;
 pub mod backup;
 pub mod dictation;
 pub mod documents;
+#[cfg(windows)]
+pub mod dsh;
 mod health;
 #[cfg(desktop)]
 pub mod host;

@@ -11,8 +11,23 @@ pub(super) struct Review {
 pub(super) fn likely(name: &str) -> bool {
     let s = name.to_lowercase();
     [
-        "模板", "范本", "空白", "样本", "模版", "底稿", "示范", "template", "blank", ".dotx",
-        ".potx", ".xltx",
+        "模板",
+        "范本",
+        "空白",
+        "样本",
+        "模版",
+        "答辩状",
+        "起诉状",
+        "申请书",
+        "代理词",
+        "委托书",
+        "底稿",
+        "示范",
+        "template",
+        "blank",
+        ".dotx",
+        ".potx",
+        ".xltx",
     ]
     .iter()
     .any(|v| s.contains(v))
@@ -47,6 +62,10 @@ pub(super) fn analyze(name: &str, bytes: &[u8]) -> DriverResult<Review> {
         }
         _ => sources::extract(&ext, bytes.to_vec())?,
     };
+    if text.contains("此文件仅WPS能打开") || text.contains("此文件为私密文档，请使用WPS")
+    {
+        return Err(err("agent_source_format"));
+    }
     let fields = ["{{", "____", "【待填", "[待填", "（请填写", "${", "【填写"]
         .iter()
         .any(|token| text.contains(token));

@@ -10,6 +10,8 @@ import { ConnectionDialog } from './ResearchSettings';
 import ModelConversation from './ModelConversation';
 import ZhiheDraft from './ZhiheDraft';
 import CaseChat from './CaseChat';
+import DshChat from './dsh/DshChat';
+import { harness } from '../../services/dsh';
 import {
   generalChatId,
   type AssistantNavigation,
@@ -202,6 +204,10 @@ export default function CaseResearch({
     [provider, setProvider] = useState<Provider>(() => chatProvider(entry?.provider) ?? 'zhihe');
   const [mainDraft, setMainDraft] = useState(!entry || entry.provider === officialChat.id);
   const [mainBusy, setMainBusy] = useState(false);
+  const [sdk, setSdk] = useState(false);
+  const [previousChat, setPrevious] = useState(
+    () => localStorage.getItem('anjian.assistant.ui') === 'classic',
+  );
   const choseService = useRef(!!entry);
   const [restoring, setRestoring] = useState(embedded && !entry);
   const [showServices, setShowServices] = useState(false);
@@ -247,6 +253,7 @@ export default function CaseResearch({
     if (!open || !nativeRuntime) return;
     let live = true;
     void Promise.all([
+      harness.installed(),
       status(),
       modelProfile('deepseek'),
       modelProfile('openai'),
@@ -265,8 +272,9 @@ export default function CaseResearch({
           })
         : Promise.resolve([]),
     ])
-      .then(([s, d, o, shared, url, { catalog: drivers, plan }, sessions]) => {
+      .then(([installed, s, d, o, shared, url, { catalog: drivers, plan }, sessions]) => {
         if (!live) return;
+        setSdk(installed);
         setProfiles({ deepseek: d, openai: o, compatible: shared, chatgpt: plan });
         setDrivers(Object.fromEntries(drivers));
         const c = {
@@ -283,7 +291,12 @@ export default function CaseResearch({
             row.caseId === scopeId &&
             (row.provider === officialChat.id || chatProvider(row.provider)),
         );
-        if (!choseService.current && latest) navigation.openSession(latest);
+        if (
+          !choseService.current &&
+          latest &&
+          !(installed && !previousChat && (d || o || shared || plan))
+        )
+          navigation.openSession(latest);
         else if (!choseService.current) {
           const web = drivers.some(([id, c]) => id === officialChat.id && c.installed);
           const selected = savedPrimary();
@@ -490,6 +503,20 @@ export default function CaseResearch({
             >
               <div className="ca-services">
                 <div className="research-heading">
+                  {sdk &&
+                    provider !== 'zhihe' &&
+                    (previousChat || location.sessionId || location.browse) && (
+                      <Button
+                        disabled={mainBusy}
+                        onClick={() => {
+                          localStorage.removeItem('anjian.assistant.ui');
+                          setPrevious(false);
+                          selectService(provider);
+                        }}
+                      >
+                        新建 DSH 会话
+                      </Button>
+                    )}
                   <Button
                     variant="ghost"
                     icon={Settings2}
@@ -590,6 +617,32 @@ export default function CaseResearch({
                     (p) => p !== provider && !!configured[p],
                   )}
                   onReview={review}
+                />
+              ) : sdk &&
+                !previousChat &&
+                !location.sessionId &&
+                !location.browse &&
+                profiles[provider] ? (
+                <DshChat
+                  key={scopeId + provider + chatConnection}
+                  caseId={scopeId}
+                  route={{
+                    provider,
+                    connection: chatConnection,
+                    model: profiles[provider]!.model,
+                    windowTokens: profiles[provider]!.windowTokens,
+                  }}
+                  title={item?.title}
+                  navigation={navigation}
+                  onBusy={setMainBusy}
+                  onClose={embedded ? undefined : closeAssistant}
+                  onServices={() => setShowServices(true)}
+                  onPrevious={() => {
+                    localStorage.setItem('anjian.assistant.ui', 'classic');
+                    setPrevious(true);
+                  }}
+                  models={availableModels}
+                  choose={chooseModel}
                 />
               ) : (
                 <CaseChat
