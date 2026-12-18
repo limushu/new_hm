@@ -1,0 +1,50 @@
+.dsh-activity {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  box-sizing: border-box;
+  width: calc(100% - 2 * var(--dsh-composer-side-clearance));
+  max-width: var(--dsh-composer-card-max-width);
+  margin: 0 auto 6px;
+  padding: 2px calc(2 * var(--dsh-composer-dock-inset));
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+.dsh-activity[data-running='true'] {
+  color: var(--dsw-alias-button-info-fill);
+}
+.dsh-activity > svg {
+  flex: none;
+}
+.dsh-activity-label {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dsh-activity-time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  white-space: nowrap;
+}
+@container (max-width: 430px) {
+  .dsh-activity {
+    padding-inline: 4px;
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .dsh-activity-label {
+    max-width: calc(100% - 22px);
+  }
+  .dsh-activity-time {
+    white-space: normal;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dsh-activity .dsh-loading {
+    animation: none;
+  }
+}

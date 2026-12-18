@@ -40,10 +40,10 @@ jobs:
         run: npm run test:native:release
         timeout-minutes: 10
       - name: Verify embedded DSH from the retained candidate
-        run: node --no-warnings tests/native/dsh.mjs target/release/hm-app.exe
-        timeout-minutes: 8
-      - name: Exercise case agent, expert choices and native Word comments from the retained package
-        run: node --no-warnings tests/native/model-chat.mjs target/release/hm-app.exe --website
+        run: node --no-warnings tests/native/dsh.mjs target/release/hm-app.exe --website --bridge
+        timeout-minutes: 16
+      - name: Verify provider IPC, WeChat, scheduled execution and reopened history
+        run: node --no-warnings tests/native/model-chat.mjs target/release/hm-app.exe --unified
         timeout-minutes: 12
       - uses: actions/upload-artifact@v4
         if: always()

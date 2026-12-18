@@ -24,6 +24,8 @@ struct Profile {
 }
 #[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct Model {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reasoning_efforts: Option<Vec<String>>,
     slug: String,
     display_name: String,
     #[serde(default, alias = "context_length")]
@@ -31,6 +33,12 @@ pub(crate) struct Model {
 }
 #[derive(Deserialize)]
 struct CatalogItem {
+    #[serde(
+        default,
+        alias = "reasoning_efforts",
+        alias = "supported_reasoning_efforts"
+    )]
+    supported_reasoning_levels: Option<serde_json::Value>,
     slug: String,
     display_name: String,
     #[serde(default, alias = "context_length")]
@@ -48,7 +56,58 @@ pub(crate) struct Settings {
     models: Vec<Model>,
     selected: Option<String>,
 }
+// The account catalog takes priority, including an explicitly empty list.
+// Legacy catalogs only contain slugs. Keep their fallback exact and limited
+// to documented Responses models. Never extrapolate from a family prefix.
+const EFFORTS: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+fn catalog_levels(raw: &serde_json::Value) -> Vec<String> {
+    EFFORTS
+        .into_iter()
+        .filter(|level| {
+            raw.as_array().is_some_and(|list| {
+                list.iter().any(|entry| {
+                    entry
+                        .as_str()
+                        .or_else(|| entry.get("effort")?.as_str())
+                        .or_else(|| entry.get("reasoning_effort")?.as_str())
+                        == Some(*level)
+                })
+            })
+        })
+        .map(String::from)
+        .collect()
+}
+impl Model {
+    fn levels(&self) -> Vec<String> {
+        if let Some(levels) = &self.reasoning_efforts {
+            return levels
+                .iter()
+                .filter(|level| EFFORTS.contains(&level.as_str()))
+                .cloned()
+                .collect();
+        }
+        let levels: &[&str] = match self.slug.as_str() {
+            "gpt-6.3-astra" | "gpt-6.2-sol" | "gpt-6.2-astra" | "gpt-6.1-sol" | "gpt-6-astra" => {
+                &EFFORTS[2..]
+            }
+            "gpt-6-sol" => &["none", "low", "medium", "high", "xhigh", "max"],
+            "gpt-5.5" | "gpt-5.4" | "gpt-5.4-mini" => &["none", "low", "medium", "high", "xhigh"],
+            "gpt-5.3-codex" => &EFFORTS[2..6],
+            _ => &[],
+        };
+        levels.iter().copied().map(String::from).collect()
+    }
+}
 impl Profile {
+    fn efforts(&self) -> Vec<String> {
+        self.models
+            .iter()
+            .find(|m| Some(&m.slug) == self.selected.as_ref())
+            .map(Model::levels)
+            .filter(|v| v.iter().any(|l| l != "none"))
+            .unwrap_or_default()
+    }
+
     fn route(&self) -> Result<Url> {
         match &self.proxy {
             Some(s) => network::proxy_url(s),
@@ -97,6 +156,42 @@ pub(crate) struct ChatGpt {
     gate: Mutex<()>,
 }
 impl ChatGpt {
+    pub(crate) fn assistant_efforts(&self, connection: &str, model: &str) -> Result<Vec<String>> {
+        let mut p = self.load()?;
+        p.select_for_request(Some(model))?;
+        if p.connection().as_deref() != Some(connection) {
+            return Err(error("research_endpoint_expired"));
+        }
+        Ok(p.efforts())
+    }
+    // Model-specific connections still authorize inference. History belongs
+    // to the registered account, regardless of which model is selected.
+    pub(crate) fn assistant_history_keys(
+        &self,
+        connection: &str,
+        model: &str,
+    ) -> Result<Vec<String>> {
+        let mut p = self.load()?;
+        p.select_for_request(Some(model))?;
+        if p.connection().as_deref() != Some(connection) {
+            return Err(error("research_endpoint_expired"));
+        }
+        let r = p
+            .registration
+            .as_ref()
+            .ok_or_else(|| error("model_connection_required"))?;
+        let mut keys = vec![format!(
+            "chatgpt-account-{:x}",
+            Sha256::digest(format!("{}\0{}", r.client_id, r.subject))
+        )];
+        for item in std::mem::take(&mut p.models) {
+            p.selected = Some(item.slug);
+            if let Some(old) = p.connection() {
+                keys.push(old)
+            }
+        }
+        Ok(keys)
+    }
     pub(crate) async fn inference(
         &self,
         connection: &str,
@@ -235,6 +330,7 @@ impl ChatGpt {
             .into_iter()
             .filter(|m| m.visibility == "list" && !m.slug.is_empty())
             .map(|m| Model {
+                reasoning_efforts: m.supported_reasoning_levels.as_ref().map(catalog_levels),
                 slug: m.slug,
                 display_name: m.display_name,
                 context_window: m.context_window,
@@ -317,6 +413,7 @@ impl ModelDriver for ChatGpt {
                     status: "ready",
                     connection: Some(c),
                     window_tokens: p.window(),
+                    reasoning_efforts: p.efforts(),
                     model: p.selected,
                 },
                 None => Access::state("configure"),
@@ -446,6 +543,27 @@ pub async fn chatgpt_other_account(window: tauri::WebviewWindow) -> Result<()> {
 #[cfg(test)]
 mod context_catalog_tests {
     use super::*;
+    #[test]
+    fn chatgpt_efforts_follow_the_selected_catalog_and_legacy_metadata() {
+        let mut p: Profile = serde_json::from_value(serde_json::json!({"models":[
+            {"slug":"gpt-6.3-astra","display_name":"A"},
+            {"slug":"gpt-6.2-sol","display_name":"B","reasoning_efforts":["low","high"]},
+            {"slug":"gpt-6-sol","display_name":"C","reasoning_efforts":[]},
+            {"slug":"gpt-6.3-astra-other","display_name":"D"}
+        ]}))
+        .unwrap();
+        for (model, levels) in [
+            ("gpt-6.3-astra", &EFFORTS[2..]),
+            ("gpt-6.2-sol", &["low", "high"][..]),
+            ("gpt-6-sol", &[][..]),
+            ("gpt-6.3-astra-other", &[][..]),
+        ] {
+            p.select_for_request(Some(model)).unwrap();
+            assert_eq!(p.efforts(), levels);
+        }
+        let metadata = serde_json::json!(["max",{"effort":"medium"},{"reasoning_effort":"low"},"max","fiction"]);
+        assert_eq!(catalog_levels(&metadata), ["low", "medium", "max"]);
+    }
     #[test]
     fn chatgpt_window_is_selected_by_exact_model_and_legacy_profiles_still_open() {
         let mut profile:Profile=serde_json::from_value(serde_json::json!({

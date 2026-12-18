@@ -1,0 +1,67 @@
+.assistant-usage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.dsh .assistant-usage button {
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  border-radius: 6px;
+  padding: 3px 2px;
+  min-height: 22px;
+  font-size: 12px;
+  line-height: 16px;
+  background: transparent;
+  cursor: pointer;
+}
+.dsh .assistant-usage button:hover {
+  color: var(--text);
+}
+.assistant-usage button span {
+  margin-inline: 6px;
+}
+.assistant-usage-detail table {
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.assistant-usage-detail :is(th, td) {
+  padding: 7px 3px;
+  font-size: var(--text-sm);
+  text-align: right;
+  font-weight: 400;
+  border-bottom: 1px solid var(--line);
+}
+.assistant-usage-detail th:first-child {
+  text-align: left;
+}
+.assistant-usage-detail thead th {
+  font-weight: 600;
+}
+.assistant-usage-detail p {
+  font-size: var(--text-sm);
+  color: var(--muted);
+  line-height: 1.65;
+}
+.assistant-usage-detail .account-usage {
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  color: var(--text);
+}
+@container (max-width:540px) {
+  .dsh .assistant-usage button span {
+    display: none;
+  }
+  .dsh .assistant-usage button {
+    font-size: 11px;
+    gap: 3px;
+  }
+}

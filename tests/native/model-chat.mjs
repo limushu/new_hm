@@ -940,7 +940,7 @@ function assertSameCaseHeader(before, after) {
     );
   }
 }
-try {
+packaged: try {
   if (hostedRunner) setHostedPolicy(true);
   async function launch() {
     const child = spawn(exe, [], {
@@ -1173,6 +1173,18 @@ try {
     .poll(async () => (await invoke('get_settings')).word_comment_author)
     .toBe('样案审阅组');
   await page.getByRole('button', { name: '今天', exact: true }).first().click();
+  if (process.argv.includes('--unified')) {
+    // Interactive Word, site, archive and SDK flows now run together in dsh.mjs.
+    // Keep the installed model, scheduling and reminder checks on their own IPC driver.
+    assert.equal(await invoke('model_dsh_installed'), true);
+    finishFirstAnswer();
+    const done = await verifyAgentAutomations(page, invoke, id);
+    await shutdown();
+    await launch();
+    assert.equal((await invoke('model_history_open', { id: done.session })).length, 2);
+    console.log('PASS: two automation turns survived application restart.');
+    break packaged;
+  }
   // Launch a general chat from the calendar before entering a case.
   await page.keyboard.press('Control+Shift+J');
   const general = page.getByRole('dialog', { name: '案件助手', exact: true });

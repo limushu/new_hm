@@ -10,6 +10,7 @@ export type Access = {
   connection: string | null;
   model: string | null;
   windowTokens?: number | null;
+  reasoningEfforts?: string[];
 };
 export type FileRef = { id: string; name: string; mime: string; size: number; digest: string };
 type ReferencePlan =

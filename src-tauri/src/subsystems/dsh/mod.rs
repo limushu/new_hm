@@ -1,10 +1,11 @@
 //! The Windows composition boundary for the standard DSH SDK. Each running
 //! SDK process belongs to exactly one window, account, model and case.
 mod inference;
+pub mod outputs;
 mod runtime;
 mod tools;
 use super::model_chat::{skill_owner, verify_owner};
-use hm_application::model_chat::resources::harness::Template;
+use hm_application::model_chat::{resources::harness, FileRef};
 use hm_runtime::platform::{DriverError, DriverResult as Result};
 use inference::Route;
 use serde_json::{json, Value};
@@ -33,6 +34,7 @@ struct Host {
     owner: String,
     case: String,
     route: Route,
+    efforts: Vec<String>,
     session: String,
     home: PathBuf,
     cwd: PathBuf,
@@ -42,8 +44,6 @@ struct Host {
     active: AtomicBool,
     pending: Senders,
     cancellations: Senders,
-    references: Mutex<HashMap<String, Template>>,
-    collections: Mutex<HashMap<String, Value>>,
 }
 fn error(code: &str) -> DriverError {
     DriverError::invalid_state(code)
@@ -56,7 +56,39 @@ fn valid_id(v: &str) -> Result<String> {
         .map(|s| s.to_string())
         .map_err(|_| error("model_thread_changed"))
 }
-fn scope(w: &WebviewWindow, case: &str, route: &Route) -> Result<(String, PathBuf, PathBuf)> {
+struct History {
+    dir: PathBuf,
+    legacy: Vec<PathBuf>,
+}
+impl History {
+    // Upgrade only the selected transcript. Never move an original or probe
+    // another account's directories. The SDK log and session ID stay intact.
+    fn resolve(&self, id: &str) -> Result<PathBuf> {
+        let name = format!("{}.jsonl", valid_id(id)?);
+        let path = self.dir.join(&name);
+        if !path.is_file() {
+            if let Some(source) = self
+                .legacy
+                .iter()
+                .map(|d| d.join(&name))
+                .find(|p| p.is_file())
+            {
+                fs::create_dir_all(&self.dir).map_err(closed)?;
+                let mut temp = tempfile::NamedTempFile::new_in(&self.dir).map_err(closed)?;
+                std::io::copy(&mut fs::File::open(source).map_err(closed)?, &mut temp)
+                    .map_err(closed)?;
+                temp.as_file().sync_all().map_err(closed)?;
+                if let Err(err) = temp.persist_noclobber(&path) {
+                    if err.error.kind() != std::io::ErrorKind::AlreadyExists {
+                        return Err(closed(err));
+                    }
+                }
+            }
+        }
+        Ok(path)
+    }
+}
+fn scope(w: &WebviewWindow, case: &str, route: &Route) -> Result<(String, PathBuf, History)> {
     let owner = skill_owner(w, case)?;
     if valid_id(case)? != case
         || !matches!(
@@ -75,11 +107,41 @@ fn scope(w: &WebviewWindow, case: &str, route: &Route) -> Result<(String, PathBu
         .data_directory
         .join("dsh")
         .join(format!("{:x}", Sha256::digest(&owner)));
-    let history = root
-        .join("chat")
-        .join(case)
-        .join(format!("{:x}", Sha256::digest(&route.connection)));
-    Ok((owner, root, history))
+    let chat = root.join("chat").join(case);
+    let mut dirs = inference::history_keys(w, route)?
+        .into_iter()
+        .map(|key| chat.join(format!("{:x}", Sha256::digest(key))));
+    let dir = dirs
+        .next()
+        .ok_or_else(|| error("model_connection_required"))?;
+    Ok((
+        owner,
+        root,
+        History {
+            dir,
+            legacy: dirs.collect(),
+        },
+    ))
+}
+fn append_entry(history: &Path, value: &Value) -> Result<()> {
+    static WRITER: Mutex<()> = Mutex::new(());
+    let _guard = WRITER.lock().map_err(closed)?;
+    let mut line = serde_json::to_vec(&value).map_err(closed)?;
+    line.push(b'\n');
+    fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(history)
+        .and_then(|mut f| f.write_all(&line))
+        .map_err(closed)?;
+    Ok(())
+}
+#[tauri::command(async)]
+pub fn dsh_pin_material(window: WebviewWindow, case_id: String, key: String) -> Result<FileRef> {
+    let owner = skill_owner(&window, &case_id)?;
+    let pin = harness::pin_material(&window.state::<crate::AppState>().0, &case_id, &key)?;
+    verify_owner(&window, &case_id, &owner)?;
+    Ok(pin)
 }
 fn entries(file: &Path) -> Result<Vec<Value>> {
     let data = fs::File::open(file).map_err(closed)?;
@@ -90,19 +152,49 @@ fn entries(file: &Path) -> Result<Vec<Value>> {
         .collect())
 }
 #[tauri::command(async)]
+pub fn dsh_pick_files(window: WebviewWindow) -> Result<Vec<String>> {
+    if window.label() != "main" {
+        return Err(error("permission_denied"));
+    }
+    let platform = window.state::<crate::platforms::NativeDrivers>();
+    platform
+        .manifest()
+        .require(hm_runtime::Capability::LocalFilePicker)?;
+    Ok(platform
+        .local_filesystem
+        .pick_files("选择要引用的文件", true)?
+        .unwrap_or_default()
+        .into_iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect())
+}
+#[tauri::command(async)]
 pub fn dsh_history(
     window: WebviewWindow,
     case_id: String,
     route: Route,
     session: Option<String>,
+    history_only: Option<bool>,
 ) -> Result<Value> {
     let (owner, root, dir) = scope(&window, &case_id, &route)?;
     let mut rows = Vec::new();
     let mut skills = Vec::new();
+    let mut view = Vec::new();
+    let mut skill_error = None;
     if let Some(session) = session {
-        rows = entries(&dir.join(format!("{}.jsonl", valid_id(&session)?)))?;
+        let session = valid_id(&session)?;
+        rows = entries(&dir.resolve(&session)?)?;
+        // The only source for the resumed permission, plan and goal is the SDK log.
+        // Conversation text remains readable if that log is unavailable.
+        view = runtime::inspect(&window, &root, &case_id, Some(&session)).unwrap_or_default();
     } else {
-        for f in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let mut seen = std::collections::HashSet::new();
+        for f in std::iter::once(&dir.dir)
+            .chain(dir.legacy.iter())
+            .flat_map(fs::read_dir)
+            .flatten()
+            .flatten()
+        {
             let p = f.path();
             if p.extension().and_then(|s| s.to_str()) != Some("jsonl") {
                 continue;
@@ -110,7 +202,7 @@ pub fn dsh_history(
             let Some(id) = p.file_stem().and_then(|s| s.to_str()) else {
                 continue;
             };
-            if valid_id(id).is_err() {
+            if valid_id(id).is_err() || !seen.insert(id.to_owned()) {
                 continue;
             }
             let log = entries(&p)?;
@@ -124,18 +216,17 @@ pub fn dsh_history(
             }
         }
         rows.sort_by_key(|r| std::cmp::Reverse(r["time"].as_i64().unwrap_or(0)));
-        for f in fs::read_dir(root.join("home/skills"))
-            .into_iter()
-            .flatten()
-            .flatten()
-        {
-            if let Ok(body) = fs::read_to_string(f.path().join("SKILL.md")) {
-                skills.push(json!({"name":f.file_name().to_string_lossy(),"body":body}));
+        if history_only != Some(true) {
+            match runtime::inspect(&window, &root, &case_id, None) {
+                Ok(catalog) => skills = catalog,
+                Err(failure) => skill_error = Some(failure.code),
             }
         }
     }
     verify_owner(&window, &case_id, &owner)?;
-    Ok(json!({"rows":rows,"skills":skills,"installed":option_env!("ANJIAN_SDK_SHA").is_some()}))
+    Ok(
+        json!({"workspace":dunce::simplified(&root.join("work").join(&case_id)),"rows":rows,"view":view,"skills":skills,"skillError":skill_error,"installed":option_env!("ANJIAN_SDK_SHA").is_some()}),
+    )
 }
 #[tauri::command(async)]
 pub fn dsh_open(
@@ -151,19 +242,21 @@ pub fn dsh_open(
         Some(id) => valid_id(&id)?,
         None => Uuid::new_v4().to_string(),
     };
-    let history = dir.join(format!("{session}.jsonl"));
+    let history = dir.resolve(&session)?;
     if resume && !history.is_file() {
         return Err(error("model_thread_changed"));
     }
-    fs::create_dir_all(dir).map_err(closed)?;
+    fs::create_dir_all(&dir.dir).map_err(closed)?;
     let id = Uuid::new_v4().to_string();
+    let cwd = root.join("work").join(&case_id);
     let host = Arc::new(Host {
         id: id.clone(),
         owner,
+        efforts: inference::reasoning_choices(&window, &route)?,
         route,
         session: session.clone(),
         home: root.join("home"),
-        cwd: root.join("work").join(&case_id),
+        cwd: cwd.clone(),
         case: case_id,
         window: window.clone(),
         history,
@@ -172,8 +265,6 @@ pub fn dsh_open(
         active: AtomicBool::new(true),
         pending: Mutex::default(),
         cancellations: Mutex::default(),
-        references: Mutex::default(),
-        collections: Mutex::default(),
     });
     {
         let state = window.state::<Sessions>();
@@ -194,10 +285,10 @@ pub fn dsh_open(
             list.remove(&host.id);
         }
     });
-    Ok(json!({"id":id,"session":session}))
+    Ok(json!({"id":id,"session":session,"workspace":dunce::simplified(&cwd)}))
 }
 #[tauri::command(async)]
-pub fn dsh_dispatch(window: WebviewWindow, id: String, message: Value) -> Result<()> {
+pub async fn dsh_dispatch(window: WebviewWindow, id: String, message: Value) -> Result<()> {
     if window.label() != "main" {
         return Err(error("permission_denied"));
     }
@@ -211,6 +302,20 @@ pub fn dsh_dispatch(window: WebviewWindow, id: String, message: Value) -> Result
         .ok_or_else(|| closed(()))?;
     if message["type"] == "close" {
         host.stop();
+        // Allow the SDK writer to release its session lease before resuming
+        // the same ID under a different model.
+        for _ in 0..100 {
+            if !window
+                .state::<Sessions>()
+                .0
+                .lock()
+                .map_err(closed)?
+                .contains_key(&id)
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
         return Ok(());
     }
     host.verify()?;
@@ -219,9 +324,50 @@ pub fn dsh_dispatch(window: WebviewWindow, id: String, message: Value) -> Result
         Some("query")
             if message["text"]
                 .as_str()
-                .is_some_and(|s| !s.trim().is_empty() && s.len() <= 256 * 1024) =>
+                .is_some_and(|s| s.len() <= 256 * 1024) =>
         {
-            host.send(json!({"type":"query","id":request,"text":message["text"]}))
+            let pins: Vec<FileRef> = message
+                .get("attachments")
+                .map(|a| serde_json::from_value(a.clone()))
+                .transpose()
+                .map_err(|_| error("research_arguments_invalid"))?
+                .unwrap_or_default();
+            let mut paths: Vec<String> = message
+                .get("paths")
+                .map(|a| serde_json::from_value(a.clone()))
+                .transpose()
+                .map_err(|_| error("research_arguments_invalid"))?
+                .unwrap_or_default();
+            if pins.is_empty()
+                && paths.is_empty()
+                && message["text"]
+                    .as_str()
+                    .is_none_or(|text| text.trim().is_empty())
+            {
+                return Err(error("research_arguments_invalid"));
+            }
+            if paths.iter().any(|p| {
+                !Path::new(p).is_absolute() || p.chars().any(|c| c.is_control() || c == '"')
+            }) {
+                return Err(error("research_arguments_invalid"));
+            }
+            let mut copies = Vec::new();
+            for pin in &pins {
+                let (folder, file) = outputs::stage_material(&host, pin)?;
+                paths.push(
+                    dunce::simplified(&file)
+                        .to_str()
+                        .ok_or_else(|| error("agent_workspace_path"))?
+                        .to_owned(),
+                );
+                copies.push(folder);
+            }
+            host.verify()?;
+            host.send(json!({"type":"query","paths":paths,"id":request,"text":message["text"]}))?;
+            for copy in copies {
+                let _ = copy.keep();
+            }
+            Ok(())
         }
         Some("answer") => {
             if let Some(pending) = host.pending.lock().map_err(closed)?.remove(request) {
@@ -230,7 +376,7 @@ pub fn dsh_dispatch(window: WebviewWindow, id: String, message: Value) -> Result
                 host.send(json!({"type":"answer","id":request,"value":message["value"]}))
             }
         }
-        _ => Err(error("agent_skill_invalid")),
+        _ => Err(error("research_arguments_invalid")),
     }
 }
 impl Host {
@@ -249,14 +395,7 @@ impl Host {
         if value["time"].is_null() {
             value["time"] = json!(chrono::Utc::now().timestamp_millis())
         }
-        let mut line = serde_json::to_vec(&value).map_err(closed)?;
-        line.push(b'\n');
-        fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.history)
-            .and_then(|mut f| f.write_all(&line))
-            .map_err(closed)?;
+        append_entry(&self.history, &value)?;
         self.event(value);
         Ok(())
     }
@@ -286,8 +425,8 @@ impl Host {
         let output = child.stdout.take().ok_or_else(|| closed(()))?;
         let result = (|| {
             self.verify()?;
-            self.send(json!({"type":"start","session":self.session,"resume":resume,"home":self.home,"cwd":self.cwd,
-                "model":self.route.model,"responses":self.route.provider=="chatgpt","window":self.route.window_tokens}))?;
+            self.send(json!({"type":"start","session":self.session,"resume":resume,"home":self.home,"cwd":self.cwd,"caseAttached":self.case!=Uuid::nil().to_string(),
+                "efforts":self.efforts,"effort":self.route.reasoning_effort,"model":self.route.model,"responses":self.route.provider=="chatgpt","window":self.route.window_tokens}))?;
             for line in BufReader::new(output).lines() {
                 let mut message: Value =
                     serde_json::from_str(&line.map_err(closed)?).map_err(closed)?;
@@ -297,10 +436,6 @@ impl Host {
                 self.verify()?;
                 let id = message["id"].as_str().unwrap_or_default().to_owned();
                 match message["type"].as_str() {
-                    Some("turn") => {
-                        self.references.lock().map_err(closed)?.clear();
-                        self.collections.lock().map_err(closed)?.clear();
-                    }
                     Some("entry") => self.record(message)?,
                     Some("model" | "tool") => {
                         let (tx, rx) = oneshot::channel();
@@ -314,12 +449,12 @@ impl Host {
                                 _=rx=>{},
                                 _=async{
                                     if message["type"]=="model"{
-                                        if let Err(e)=host.forward(&id,message["body"].take()).await{
+                                        if let Err(e)=host.forward(&id,message["body"].take(),message["affinity"].take()).await{
                                             let _=host.send(json!({"type":"end","id":id,"error":e.code}));
                                         }
                                     }else{
                                         let res=host.tool(&id,message["name"].as_str().unwrap_or(""),message["args"].clone()).await;
-                                        let value=res.unwrap_or_else(|e|json!({"error":e.code,"detail":e.detail}));
+                                        let value=res.unwrap_or_else(|e|match e.detail {Some(detail)=>json!({"error":e.code,"detail":detail}),None=>json!({"error":e.code})});
                                         let _=host.send(json!({"type":"tool_result","id":id,"value":value}));
                                     }
                                 }=>{}

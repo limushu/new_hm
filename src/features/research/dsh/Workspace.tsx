@@ -1,0 +1,398 @@
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronRight,
+  MessageCirclePlus,
+  PanelLeftClose,
+  Search,
+  X,
+} from 'lucide-react';
+import { modelHistory } from '../../../services/modelChat';
+import { harness, type History, type Route } from '../../../services/dsh';
+import {
+  caseContext,
+  generalChatId,
+  type AssistantNavigation,
+  type CaseWork,
+} from '../caseAssistant';
+import CaseInspector from '../CaseInspector';
+import './workspace.css';
+
+const MaterialPreview = lazy(() => import('../../materials/Preview'));
+
+type Pane = 'workspaces' | 'files';
+const keys = { workspaces: 'anjian.assistant.workspaces.open', files: 'anjian.caseInspector.open' };
+function initial(pane: Pane) {
+  try {
+    return localStorage.getItem(keys[pane]) !== 'false';
+  } catch {
+    return true;
+  }
+}
+export function usePanes(hasWork: boolean, caseOnly: boolean) {
+  const layout = useRef<HTMLDivElement>(null);
+  const [width, resize] = useState(0);
+  const [open, setOpen] = useState(() => ({
+    workspaces: !caseOnly && initial('workspaces'),
+    files: initial('files'),
+  }));
+  const [drawer, overlay] = useState<Pane>();
+  useLayoutEffect(() => {
+    const node = layout.current!;
+    const read = () => {
+      if (node.clientWidth) resize(node.clientWidth);
+    };
+    const observer = new ResizeObserver(read);
+    observer.observe(node);
+    read();
+    return () => observer.disconnect();
+  }, []);
+  const dock = (pane: Pane) =>
+    width >= (pane === 'files' && hasWork && open.workspaces ? 1060 : 800);
+  const left = dock('workspaces') ? open.workspaces : drawer === 'workspaces';
+  const right = hasWork && (dock('files') ? open.files : drawer === 'files');
+  const modal = drawer && !dock(drawer) ? drawer : undefined;
+  function set(pane: Pane, value: boolean) {
+    if (!dock(pane)) {
+      overlay(value ? pane : undefined);
+      return;
+    }
+    overlay(undefined);
+    setOpen((prev) => ({ ...prev, [pane]: value }));
+    // The case history drawer does not change the global workspace preference.
+    if (caseOnly && pane === 'workspaces') return;
+    try {
+      localStorage.setItem(keys[pane], String(value));
+    } catch {
+      /* View state is optional. */
+    }
+  }
+  return { layout, left, right, modal, set, collapse: () => overlay(undefined) };
+}
+
+function elapsed(timestamp: number) {
+  if (!timestamp) return '';
+  const mins = Math.floor((Date.now() - timestamp) / 60000);
+  if (mins < 1) return '刚刚';
+  if (mins < 60) return mins + '分钟前';
+  if (mins < 1440) return Math.floor(mins / 60) + '小时前';
+  return new Date(timestamp).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' });
+}
+
+type Group = AssistantNavigation['cases'][number];
+type ListProps = {
+  cases: Group[];
+  caseOnly: boolean;
+  caseId: string;
+  route: Route;
+  active?: string;
+  title?: string;
+  locked: boolean;
+  modal: boolean;
+  close: () => void;
+  open: (id: string, session?: string) => void;
+};
+export function Workspaces({
+  cases,
+  caseOnly,
+  caseId,
+  route,
+  active,
+  title,
+  locked,
+  modal,
+  close,
+  open,
+}: ListProps) {
+  const [query, search] = useState('');
+  const [expanded, toggle] = useState(() => new Set([caseId]));
+  const [history, save] = useState<Record<string, History['rows']>>({});
+  const [issue, report] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const searchBox = useRef<HTMLInputElement>(null);
+  const keyword = query.trim().toLocaleLowerCase();
+  const groups = caseOnly
+    ? cases.filter((g) => g.id === caseId)
+    : [{ id: generalChatId, title: '独立对话', detail: '' }, ...cases].sort(
+        (a, b) => Number(b.id === caseId) - Number(a.id === caseId),
+      );
+  const searchLabel = caseOnly ? '搜索本案会话' : '搜索案件或会话';
+  const closeLabel = caseOnly ? '收起本案会话' : '收起工作区';
+  const ids = groups
+    .filter((g) => expanded.has(g.id) || keyword)
+    .map((g) => g.id)
+    .join(',');
+  function toggleGroup(id: string, unfolded: boolean) {
+    search('');
+    toggle((previous) => {
+      const next = new Set(previous);
+      if (unfolded) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+  useEffect(() => {
+    let current = true;
+    const timer = setTimeout(
+      async () => {
+        setLoading(true);
+        report(false);
+        // Read local titles only, and only for expanded workspaces unless searching.
+        let batch: Record<string, History['rows']> = {};
+        if (route.kind) {
+          try {
+            const saved = route.kind === 'research' ? [] : await modelHistory.list();
+            const visible = new Set(ids.split(','));
+            for (const row of saved) {
+              if (
+                row.archived ||
+                !visible.has(row.caseId) ||
+                row.provider !== route.provider ||
+                row.connection !== route.connection
+              )
+                continue;
+              (batch[row.caseId] ??= []).push({
+                session: row.id,
+                title: row.title,
+                time: row.updated,
+              });
+            }
+            if (current) save(batch);
+          } catch {
+            if (current) report(true);
+          } finally {
+            if (current) setLoading(false);
+          }
+          return;
+        }
+        for (const id of ids.split(',').filter(Boolean)) {
+          if (!current) return;
+          if (id !== caseId && history[id]) continue;
+          try {
+            const { rows } = await harness.history(id, route, true);
+            batch[id] = rows;
+            if (current && (id === caseId || Object.keys(batch).length === 25)) {
+              const fresh = batch;
+              save((prev) => ({ ...prev, ...fresh }));
+              batch = {};
+            }
+          } catch {
+            if (current) report(true);
+          }
+        }
+        if (current) {
+          if (Object.keys(batch).length) save((prev) => ({ ...prev, ...batch }));
+          setLoading(false);
+        }
+      },
+      keyword ? 200 : 0,
+    );
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [caseId, route.connection, ids, locked, active, title]);
+  useEffect(() => {
+    if (modal) searchBox.current?.focus();
+  }, [modal]);
+  const matches = groups.flatMap((group) => {
+    const selected = group.id === caseId;
+    const all = history[group.id] ?? [];
+    const topics =
+      selected && active && title
+        ? [
+            {
+              session: active,
+              title,
+              time: all.find((t) => t.session === active)?.time ?? Date.now(),
+            },
+            ...all.filter((t) => t.session !== active),
+          ]
+        : all;
+    const hit = !caseOnly && (group.title + group.detail).toLocaleLowerCase().includes(keyword);
+    const visible = hit
+      ? topics
+      : topics.filter((t) => t.title.toLocaleLowerCase().includes(keyword));
+    return hit || visible.length ? [{ ...group, visible, selected }] : [];
+  });
+  return (
+    <nav
+      className={'assistant-workspaces' + (modal ? ' as-drawer' : '')}
+      aria-label={caseOnly ? '本案会话' : '案件工作区'}
+      data-case-only={caseOnly}
+    >
+      <div className="aw-start">
+        <button type="button" disabled={locked} onClick={() => open(caseId)}>
+          <MessageCirclePlus size={17} />
+          {caseOnly ? '新建本案会话' : '新会话'}
+        </button>
+        <button type="button" title={closeLabel} aria-label={closeLabel} onClick={close}>
+          <PanelLeftClose size={17} />
+        </button>
+      </div>
+      <label className="aw-search">
+        <Search size={15} />
+        <input
+          ref={searchBox}
+          type="search"
+          aria-label={searchLabel}
+          placeholder={searchLabel}
+          value={query}
+          onChange={(e) => search(e.target.value)}
+        />
+        {query && (
+          <button type="button" aria-label="清空搜索" onClick={() => search('')}>
+            <X size={14} />
+          </button>
+        )}
+      </label>
+      <h3>{caseOnly ? '本案历史会话' : '工作区'}</h3>
+      <div className="aw-list">
+        {matches.map((g) => {
+          const unfolded = expanded.has(g.id) || !!keyword;
+          return (
+            <div key={g.id}>
+              {!caseOnly && (
+                <div className="aw-group" data-current={g.selected}>
+                  <button
+                    type="button"
+                    aria-label={(unfolded ? '收起' : '展开') + g.title}
+                    aria-expanded={unfolded}
+                    onClick={() => toggleGroup(g.id, unfolded)}
+                  >
+                    {unfolded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={locked}
+                    aria-current={g.selected ? 'location' : undefined}
+                    title={[g.title, g.detail].filter(Boolean).join(' · ')}
+                    onClick={() => (g.selected ? toggleGroup(g.id, unfolded) : open(g.id))}
+                  >
+                    <span>{g.title}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={locked}
+                    title="新会话"
+                    aria-label={g.title + '新会话'}
+                    onClick={() => open(g.id)}
+                  >
+                    <MessageCirclePlus size={15} />
+                  </button>
+                </div>
+              )}
+              {unfolded &&
+                g.visible.map((row) => (
+                  <button
+                    key={row.session}
+                    className="aw-topic"
+                    type="button"
+                    disabled={locked}
+                    title={row.title}
+                    aria-current={g.selected && row.session === active ? 'page' : undefined}
+                    onClick={() => open(g.id, row.session)}
+                  >
+                    <span>{row.title}</span>
+                    <small>{elapsed(row.time)}</small>
+                  </button>
+                ))}
+            </div>
+          );
+        })}
+        {issue && <p role="alert">部分会话暂时无法读取</p>}
+        {!matches.length && !loading && !issue && (
+          <p>
+            {caseOnly
+              ? keyword
+                ? '没有匹配的会话'
+                : '本案还没有历史会话'
+              : '没有匹配的案件或会话'}
+          </p>
+        )}
+      </div>
+    </nav>
+  );
+}
+
+// Resolve both the inspector and composer against current case membership.
+// Preview uses the same local viewer/editor as the Materials page.
+export function useCasePreview(work?: CaseWork) {
+  const [selected, setSelected] = useState<string>();
+  const file =
+    selected &&
+    work?.data.materials.find(
+      (m) => m.id === selected && m.caseId === work.item.id && m.kind === 'file' && !m.deletedAt,
+    );
+  return {
+    open: (id: string) => setSelected(id),
+    view:
+      file && work ? (
+        <Suspense fallback={null}>
+          <MaterialPreview
+            key={file.id}
+            item={file}
+            save={work.save}
+            onClose={() => setSelected(undefined)}
+          />
+        </Suspense>
+      ) : null,
+  };
+}
+
+export function CaseFiles({
+  work,
+  provider,
+  modal,
+  locked,
+  navigation,
+  close,
+  addText,
+  attach,
+  attachedIds,
+  preview,
+  rename,
+}: {
+  work: CaseWork;
+  provider: string;
+  modal: boolean;
+  locked: boolean;
+  navigation: AssistantNavigation;
+  close: () => void;
+  addText: (value: string) => void;
+  attach: (id: string, name: string) => void;
+  attachedIds?: readonly string[];
+  preview: (id: string) => void;
+  rename: (id: string, name?: string) => void;
+}) {
+  const files = work.data.materials.filter(
+    (m) => m.caseId === work.item.id && !m.deletedAt && m.kind === 'file',
+  );
+  return (
+    <CaseInspector
+      work={work}
+      options={caseContext(work)}
+      files={files}
+      refs={[]}
+      attachedIds={attachedIds}
+      originals={[]}
+      provider={provider}
+      busy={locked}
+      overlay={modal}
+      close={close}
+      openCase={navigation.openCase}
+      startWithFiles
+      directWordPreview
+      openWord={preview}
+      add={(part) => {
+        if (modal) close();
+        addText('【' + part.label + '】\n' + part.text);
+      }}
+      onMention={(file) => {
+        if (modal) close();
+        attach(file.id, file.name);
+      }}
+      onFileChanged={rename}
+    />
+  );
+}

@@ -1,21 +1,85 @@
-import type { ReactNode, ButtonHTMLAttributes } from 'react'
-import ReactMarkdown from 'react-markdown'
-export { Check as IconCheckOutlineRegular, ChevronDown as IconChevronDownOutlineRegular,
-  ChevronLeft as IconChevronLeftOutlineRegular,ChevronRight as IconChevronRightOutlineRegular,
-  ChevronUp as IconChevronUpOutlineRegular,X as IconCloseOutlineRegular, SquarePen as IconEditOutlineRegular } from 'lucide-react'
-export const clsx = (...classes:unknown[])=>classes.filter(Boolean).join(' ')
-export function Button({variant,icon,className,children,...props}: ButtonHTMLAttributes<HTMLButtonElement> & {variant:string; icon?:ReactNode}) {
-  return <button type="button" className={clsx('dsh-button','dsh-'+variant,className)} {...props}>{icon}{children}</button>
+import { createContext, useContext, type ReactNode, type ButtonHTMLAttributes } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+export {
+  Check as IconCheckOutlineRegular,
+  ChevronDown as IconChevronDownOutlineRegular,
+  ChevronLeft as IconChevronLeftOutlineRegular,
+  ChevronRight as IconChevronRightOutlineRegular,
+  ChevronUp as IconChevronUpOutlineRegular,
+  X as IconCloseOutlineRegular,
+  SquarePen as IconEditOutlineRegular,
+} from 'lucide-react';
+export const clsx = (...classes: unknown[]) => classes.filter(Boolean).join(' ');
+export function Button({
+  variant,
+  icon,
+  className,
+  children,
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant: string; icon?: ReactNode }) {
+  return (
+    <button type="button" className={clsx('dsh-button', 'dsh-' + variant, className)} {...props}>
+      {icon}
+      {children}
+    </button>
+  );
 }
-export function MarkdownText({text}:{text:string;labels?:unknown}){
-  return <ReactMarkdown skipHtml components={{img:()=>null,a:({children})=><>{children}</>}}>{text}</ReactMarkdown>
+type FileLink = {
+  path: (href: string) => string | undefined;
+  render: (path: string, children: ReactNode) => ReactNode;
+};
+const FileLinks = createContext<FileLink | undefined>(undefined);
+// Keep the renderer identity stable while a file action is in flight. No raw
+// URL is ever put on a browser anchor, image, or other auto-loading element.
+function MarkdownLink({ href, children }: { href?: string; children?: ReactNode }) {
+  const links = useContext(FileLinks);
+  return links && href ? links.render(href, children) : <>{children}</>;
 }
-export function extractMarkdownPlainText(text:string,{mode}:{mode:string}){
-  return text.split(mode==='first-line'?/\n/:/\n\n/)[0].replace(/^[#>*\s]+/,'')
+function MarkdownTable({ children }: { children?: ReactNode }) {
+  return (
+    <div className="dsh-table" tabIndex={0} role="region" aria-label="表格">
+      <table>{children}</table>
+    </div>
+  );
 }
-export function StateDot({state}:{state:string}){
-  return <span aria-hidden className={'dsh-dot dsh-'+state}/>
+export function MarkdownText({
+  text,
+  fileLink,
+}: {
+  text: string;
+  labels?: unknown;
+  fileLink?: FileLink;
+}) {
+  return (
+    <FileLinks.Provider value={fileLink}>
+      <ReactMarkdown
+        skipHtml
+        remarkPlugins={[remarkGfm]}
+        urlTransform={(url, key, element) =>
+          key === 'href' && element.tagName === 'a' ? (fileLink?.path(url) ?? '') : ''
+        }
+        components={{ img: () => null, a: MarkdownLink, table: MarkdownTable }}
+      >
+        {text}
+      </ReactMarkdown>
+    </FileLinks.Provider>
+  );
 }
-export function Tooltip({children,label}:{children:ReactNode;label:string;side?:string;portal?:boolean}) {
-  return <span title={label}>{children}</span>
+export function extractMarkdownPlainText(text: string, { mode }: { mode: string }) {
+  return text.split(mode === 'first-line' ? /\n/ : /\n\n/)[0].replace(/^[#>*\s]+/, '');
+}
+export function StateDot({ state }: { state: string }) {
+  return <span aria-hidden className={'dsh-dot dsh-' + state} />;
+}
+export function Tooltip({
+  children,
+  label,
+}: {
+  children: ReactNode;
+  label: string;
+  side?: string;
+  portal?: boolean;
+}) {
+  return <span title={label}>{children}</span>;
 }

@@ -379,6 +379,14 @@ pub fn run() {
             subsystems::model_chat::model_recover_next,
             subsystems::model_chat::case_assistant_tool,
             #[cfg(windows)]
+            subsystems::dsh::dsh_pick_files,
+            #[cfg(windows)]
+            subsystems::dsh::dsh_pin_material,
+            #[cfg(windows)]
+            subsystems::dsh::outputs::dsh_output,
+            #[cfg(windows)]
+            subsystems::dsh::outputs::archive_assistant_output,
+            #[cfg(windows)]
             subsystems::dsh::dsh_open,
             #[cfg(windows)]
             subsystems::dsh::dsh_dispatch,

@@ -1,0 +1,160 @@
+.dsh-outputs {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+}
+.dsh .dsh-output {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  font-weight: 400;
+  min-width: 0;
+  width: min(100%, 580px);
+  gap: 5px;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-specific-menu);
+  padding: 13px 14px 10px;
+  margin-block: 7px;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.dsh .dsh-output :is(.out-summary, .out-actions, .out-receipt) {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+}
+.dsh .out-summary strong {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  font-size: var(--text-base);
+  font-weight: 550;
+}
+.dsh .out-path {
+  color: var(--muted);
+  user-select: text;
+}
+.dsh .out-receipt,
+.dsh .out-summary > svg {
+  color: var(--accent-text);
+}
+.dsh .dsh-output .out-actions {
+  flex-wrap: wrap;
+  gap: 3px;
+  margin: 4px -5px -2px;
+}
+.dsh .dsh-output .out-actions button,
+.dsh .dsh-answer button.dsh-output-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  min-height: 32px;
+  max-width: 100%;
+  border-radius: 8px;
+  padding: 5px 9px;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--text-sm);
+  white-space: normal;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.dsh .dsh-output .out-actions button.out-primary {
+  margin-inline-start: auto;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  font-weight: 500;
+}
+.dsh .dsh-answer button.dsh-output-link {
+  color: var(--accent-text);
+  padding: 1px 3px;
+  min-height: 24px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.dsh .dsh-output .out-actions button:not(:disabled):hover {
+  background: var(--hover);
+}
+.dsh .dsh-output .out-actions button.out-primary:not(:disabled):hover {
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+.dsh .dsh-output [role='status'] {
+  color: var(--muted);
+}
+.dsh .dsh-content > .dsh-task-dock {
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  flex: none;
+}
+.dsh .dsh-table {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 10px 0 15px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+}
+.dsh .dsh-table table {
+  width: 100%;
+  border-spacing: 0;
+  border-collapse: separate;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+.dsh .dsh-table :is(th, td) {
+  min-width: 6em;
+  max-width: 34em;
+  text-align: left;
+  vertical-align: top;
+  padding: 9px 12px;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+.dsh .dsh-table th {
+  background: var(--dsw-specific-menu);
+  font-weight: 550;
+}
+.dsh .dsh-table td {
+  border-top: 1px solid var(--line);
+}
+.dsh .dsh-table :is(th, td) + :is(th, td) {
+  border-inline-start: 1px solid var(--line);
+}
+.dsh .dsh-tool .dsh-failure-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px 2px 8px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 18px;
+  background: color-mix(in srgb, var(--red-text) 9%, transparent);
+  color: var(--red-text);
+}
+.dsh .dsh-tool .dsh-failure-toggle:is(:hover, [aria-expanded='true']) {
+  background: color-mix(in srgb, var(--red-text) 16%, transparent);
+}
+.dsh .dsh-failure-detail {
+  order: 1;
+  flex-basis: 100%;
+  min-width: 0;
+  margin-inline-start: 24px;
+  border-inline-start: 2px solid var(--line-strong);
+  padding: 2px 10px;
+  color: var(--text);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.dsh .dsh-failure-detail > div {
+  margin-top: 3px;
+  color: var(--muted);
+  white-space: pre-wrap;
+  user-select: text;
+}

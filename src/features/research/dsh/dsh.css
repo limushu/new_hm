@@ -1,4 +1,5 @@
-/* Shared appearance tokens for DSH slots. */
+/* Adapted from DeepSeek Harness InputBar, MenuView and PermissionSelect.
+   Copyright (c) 2026 DeepSeek. MIT, see desktop/dsh/LICENSE. */
 .dsh {
   --dsw-alias-label-primary: var(--text);
   --dsw-alias-label-primary-foreground: var(--text);
@@ -19,10 +20,18 @@
   --dsw-alias-scrollbar-hover-l2: var(--line-strong);
   --dsw-alias-interactive-bg-hover: var(--hover);
   --dsw-alias-interactive-bg-hover-solid: var(--hover);
-  --dsw-alias-button-info-fill: var(--accent-fill);
-  --dsw-alias-button-info-hover: var(--accent-fill-hover);
-  --dsw-specific-input-major: var(--surface-raised);
-  --dsw-specific-selector: var(--surface-strong);
+  --dsw-alias-button-info-fill: #78a8ff;
+  --dsw-alias-button-info-hover: #8eb5ff;
+  --dsw-specific-input-major: #2c2c2f;
+  --dsw-specific-menu: rgba(39, 40, 44, 0.96);
+  --dsh-popup-surface: rgba(48, 49, 54, 0.95);
+  --dsh-menu-hover: rgba(255, 255, 255, 0.08);
+  --dsh-menu-subtle: #adb2b8;
+  --dsh-input-hint: #81858c;
+  --dsw-specific-selector: #353639;
+  --dsw-alias-border-l1: #ffffff0f;
+  --dsw-menu-backdrop-filter: blur(20px);
+  --dsh-composer-dock-inset: 8px;
   --dsw-alias-bg-module-platform: var(--surface-soft);
   --dsw-radius-xs: 4px;
   --dsw-radius-sm: 6px;
@@ -30,13 +39,13 @@
   --dsw-radius-lg: 14px;
   --dsw-radius-xl: 18px;
   --dsw-radius-panel: 20px;
-  --dsw-elevation-panel: 0 0 0 1px var(--line-strong), 0 4px 26px #0001;
-  --dsw-elevation-soft: 0 0 0 1px var(--line-strong), 0 3px 16px #0001;
-  --dsh-chat-content-width: 49rem;
-  --dsh-composer-side-clearance: clamp(14px, 3vw, 36px);
-  --dsh-composer-card-max-width: 51rem;
+  --dsw-elevation-panel: 0 0 0 1px var(--dsw-alias-border-l1), 0 4px 26px #0002;
+  --dsw-elevation-soft: 0 0 0 1px var(--dsw-alias-border-l1), 0 3px 16px #0001;
+  --dsh-chat-content-width: clamp(680px, 64cqw, 880px);
+  --dsh-composer-side-clearance: 16px;
+  --dsh-composer-card-max-width: calc(var(--dsh-chat-content-width) + 32px);
   --dsh-composer-text-max-height: 180px;
-  --dsh-content-font-size: var(--text-base);
+  --dsh-content-font-size: 14px;
   isolation: isolate;
   position: relative;
   width: 100%;
@@ -46,8 +55,22 @@
   display: flex;
   flex-direction: column;
   text-align: left;
-  background: var(--bg);
+  background: #151517;
   color: var(--text);
+  container-type: size;
+}
+:root[data-theme='light'] .dsh {
+  background: var(--bg);
+  --dsw-alias-button-info-fill: #356be5;
+  --dsw-alias-button-info-hover: #2057ce;
+  --dsw-specific-input-major: var(--surface);
+  --dsw-specific-menu: var(--popup);
+  --dsh-popup-surface: var(--popup);
+  --dsh-menu-hover: rgba(38, 49, 72, 0.06);
+  --dsh-menu-subtle: var(--muted);
+  --dsh-input-hint: var(--muted);
+  --dsw-specific-selector: var(--surface-soft);
+  --dsw-alias-border-l1: var(--line);
 }
 .dsh button {
   font: inherit;
@@ -74,9 +97,7 @@
   border-bottom: 1px solid var(--line);
   gap: 4px;
 }
-.dsh :is(header, .dsh-answer, .dsh-receipt, .dsh-panel, .dsh-wait) button,
-.dsh-bottom button[title='切换模型'],
-.dsh-bottom button[title='会话工具'] {
+.dsh :is(header, .dsh-answer, .dsh-receipt, .dsh-panel, .dsh-wait) button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -94,8 +115,7 @@
   color: var(--text);
   font-weight: 550;
 }
-.dsh :is(header, .dsh-answer, .dsh-receipt, .dsh-panel, .dsh-wait) button:not(:disabled):hover,
-.dsh-bottom button[title]:not(:disabled):hover {
+.dsh :is(header, .dsh-answer, .dsh-receipt, .dsh-panel, .dsh-wait) button:not(:disabled):hover {
   background: var(--hover);
   color: var(--text);
 }
@@ -161,7 +181,7 @@
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
   padding: 22px 20px;
   line-height: 1.7;
   word-break: break-word;
@@ -185,7 +205,7 @@
   align-self: end;
   background: var(--surface-strong);
   white-space: pre-wrap;
-  border-radius: 17px 17px 5px 17px;
+  border-radius: 18px;
   max-width: 85%;
   padding: 10px 16px;
 }
@@ -214,38 +234,114 @@
   color: var(--accent-text);
   align-self: start;
 }
+/* The transcript owns the remaining space. The dock is outside that scroller
+   and stays on the same baseline for a new session, a reply or a task. */
 .dsh-bottom {
-  flex: none;
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
   min-height: 0;
-  padding-bottom: 10px;
+  padding-bottom: max(8px, var(--safe-bottom, 0px));
+  overflow: visible;
+}
+.dsh-bottom:not(.dsh-awaiting) {
+  max-height: max(128px, 82cqh);
+  justify-content: flex-end;
+}
+.dsh-bottom:not(.dsh-awaiting) > :last-child,
+.dsh-goal {
+  flex: none;
+}
+.dsh-awaiting {
   max-height: 85%;
   overflow: auto;
 }
-.dsh-empty {
-  margin-bottom: clamp(12px, 29vh, 36%);
-  overflow: visible;
+.dsh-content.dsh-empty {
+  box-sizing: border-box;
+  min-height: 100%;
+  justify-content: center;
 }
 .dsh-empty h2 {
   text-align: center;
-  font-size: 1.5rem;
-  font-weight: 540;
-  margin: 0 0 22px;
+  font-size: 26px;
+  line-height: 32px;
+  font-weight: 500;
+  margin: 0;
 }
 .dsh-bottom textarea[aria-label='向案件助手提问'] {
+  box-sizing: border-box;
+  display: block;
   resize: none;
   color: inherit;
+  caret-color: var(--dsw-alias-button-info-fill);
   outline: none;
   background: transparent;
   box-shadow: none;
   font: inherit;
-  line-height: 1.55;
   width: 100%;
-  padding: 6px 16px 0;
+  padding: 4px 12px 0 14px;
   border: none;
-  min-height: 42px;
+  min-height: 36px;
+  max-height: min(var(--dsh-composer-text-max-height), 30cqh);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+.dsh-bottom textarea::placeholder {
+  color: var(--dsh-input-hint);
+  opacity: 1;
+}
+@supports (field-sizing: content) {
+  .dsh-bottom textarea[aria-label='向案件助手提问'] {
+    field-sizing: content;
+    height: auto;
+  }
+}
+.dsh-bottom .chat-voice > .ui-button {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsh-menu-subtle);
+}
+.dsh-bottom .chat-voice > .ui-button svg {
+  width: 16px;
+  height: 16px;
+}
+.dsh-bottom :is(button[title='切换模型'], .dsh-mode) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 220px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 4px 0 12px;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: color-mix(in srgb, var(--text) 78%, transparent);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
 }
 .dsh-bottom button[title='切换模型'] {
-  max-width: min(41vw, 15rem);
+  padding-inline-start: 8px;
+  max-width: min(38cqw, 220px);
+}
+.dsh-bottom :is(button[title='切换模型'], .dsh-mode):not(:disabled):hover {
+  background: var(--dsh-menu-hover);
+}
+.dsh-bottom :is(button[title='切换模型'], .dsh-mode:not(.dsh-planning)) > svg:last-child {
+  transition: transform 120ms ease;
+  width: 12px;
+  height: 12px;
+  color: var(--dsh-menu-subtle);
+}
+.dsh-bottom :is(button[title='切换模型'], .dsh-mode)[aria-expanded='true'] > svg:last-child {
+  transform: rotate(180deg);
 }
 .dsh .dsh-button {
   display: inline-flex;
@@ -373,9 +469,6 @@
   }
 }
 @media (max-height: 620px) {
-  .dsh-empty {
-    margin-bottom: 9vh;
-  }
   .dsh-decision {
     max-height: 62vh;
     gap: 6px;
@@ -402,4 +495,327 @@
 }
 .dsh .dsh-files label input[type='checkbox'] {
   width: 17px;
+}
+.dsh .dsh-planning,
+.dsh .dsh-status {
+  color: var(--dsw-alias-button-info-fill);
+}
+.dsh .dsh-mode:hover:not(:disabled) {
+  color: var(--text);
+}
+.dsh .dsh-user {
+  background: var(--dsw-specific-input-major);
+}
+.dsh .dsh-tool {
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+.dsh-tool + .dsh-tool {
+  margin-top: -7px;
+}
+.dsh .dsh-tool-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+.dsh .dsh-tool small {
+  flex-basis: 100%;
+  padding-left: 24px;
+  color: var(--red-text);
+}
+.dsh .dsh-status {
+  margin-top: 2px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.dsh-review-detail summary {
+  cursor: pointer;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.dsh-review-detail .dsh-preview {
+  max-height: 25vh;
+  margin-top: 8px;
+}
+.dsh .dsh-task-dock {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 36px;
+  max-height: max(36px, 29cqh);
+  margin-bottom: 5px;
+}
+.dsh-task-dock > div {
+  min-height: 0;
+}
+.dsh-task-dock [aria-expanded] {
+  flex: none;
+}
+.dsh-task-dock ul {
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.dsh .dsh-task-dock [data-status='completed'] svg {
+  color: var(--green-text);
+}
+.dsh .dsh-task-dock [data-status='in_progress'] {
+  color: var(--text);
+}
+.dsh .dsh-task-dock [data-status='pending'] svg {
+  color: var(--icon-muted);
+}
+.dsh .dsh-task-dock [data-status] span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dsh-goal {
+  width: calc(100% - 2 * var(--dsh-composer-side-clearance));
+  max-width: var(--dsh-composer-card-max-width);
+  margin: 0 auto 7px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+.dsh-goal span {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dsh-goal button {
+  color: var(--text);
+  background: none;
+  border: none;
+  padding: 4px;
+}
+.dsh-picker {
+  position: absolute;
+  z-index: 8;
+  box-sizing: border-box;
+  inset: auto 0 calc(100% + 4px);
+  padding: 4px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+  border-radius: var(--dsw-radius-lg);
+  box-shadow: var(--dsw-elevation-panel);
+  background: var(--dsw-specific-menu);
+  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  max-height: min(var(--dsh-picker-room, 50vh), 400px);
+}
+.dsh-picker::-webkit-scrollbar {
+  width: 6px;
+}
+.dsh-picker::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border: 2px solid transparent;
+  background-clip: content-box;
+  border-radius: 6px;
+}
+.dsh-picker::-webkit-scrollbar-track {
+  margin-block: 12px;
+}
+.dsh .assistant-effort {
+  color: var(--dsh-menu-subtle);
+  font-size: 12px;
+  flex-shrink: 0;
+  font-weight: 400;
+}
+.dsh-picker-models .dsh-menu-alias {
+  max-width: none;
+  margin-right: 6px;
+}
+.dsh-picker-models,
+.dsh-picker-permission {
+  right: auto;
+  background: var(--dsh-popup-surface);
+  width: max-content;
+  max-width: min(100%, 360px);
+  min-width: min(144px, 100%);
+}
+.dsh-picker-permission {
+  width: min(144px, 100%);
+}
+.dsh-picker .dsh-menu-section {
+  color: var(--dsh-menu-subtle);
+  min-height: 23px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  padding: 5px 8px 2px;
+}
+.dsh-picker .dsh-menu-section:not(:first-child) {
+  margin-top: 3px;
+}
+.dsh .dsh-picker button {
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  gap: 6px;
+  width: 100%;
+  min-height: 34px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: none;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  text-align: left;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+}
+.dsh-picker button .dsh-menu-label {
+  flex: 0 0 auto;
+  max-width: 40%;
+}
+.dsh-picker button .dsh-menu-alias {
+  flex: 0 0 auto;
+  max-width: 20%;
+  color: var(--dsh-menu-subtle);
+  font-size: 12px;
+  line-height: 18px;
+}
+.dsh-picker button .dsh-menu-description {
+  flex: 1;
+  text-align: right;
+  color: var(--dsh-menu-subtle);
+  font-size: 12px;
+  line-height: 18px;
+}
+.dsh-picker button:not(:has(svg)) .dsh-menu-description {
+  text-align: left;
+}
+:is(.dsh-picker-models, .dsh-picker-permission) button .dsh-menu-label,
+.dsh-picker button .dsh-menu-label:last-child {
+  flex: 1;
+  max-width: none;
+}
+.dsh-picker .dsh-menu-check {
+  margin-left: auto;
+}
+.dsh .dsh-picker button[aria-selected='true']:not(:disabled) {
+  background: var(--dsh-menu-hover);
+}
+@container (max-width: 460px) {
+  .dsh .dsh-mode span {
+    display: none;
+  }
+  .dsh .dsh-mode {
+    padding-inline: 3px;
+  }
+  .dsh .dsh-bottom button[title='切换模型'] {
+    max-width: 32cqw;
+    padding-inline: 2px;
+  }
+}
+@container (max-width: 360px) {
+  .dsh .dsh-bottom button[title='切换模型'] svg,
+  .dsh .dsh-mode svg:not(:first-child) {
+    display: none;
+  }
+}
+@container (max-width: 600px) {
+  .dsh-empty h2 {
+    font-size: 21px;
+    line-height: 28px;
+  }
+  .dsh header {
+    padding-inline: 7px;
+    gap: 2px;
+  }
+  .dsh header button:not(:first-child) {
+    padding-inline: 6px;
+  }
+}
+@container (max-height: 360px) {
+  .dsh-empty h2 {
+    font-size: 18px;
+    line-height: 24px;
+  }
+  .dsh-content {
+    padding-block: 8px;
+  }
+  .dsh-bottom textarea[aria-label='向案件助手提问'] {
+    max-height: max(36px, 20cqh);
+  }
+}
+
+.dsh-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px 0;
+  max-height: min(150px, 22cqh);
+  overflow: auto;
+  font-size: 13px;
+}
+.dsh-attachments small {
+  width: 100%;
+  font-size: 12px;
+  color: var(--muted);
+}
+.dsh-mention-chip {
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  border-radius: 9px;
+  border: 1px solid var(--line-strong);
+  background: var(--dsw-specific-selector);
+  min-width: 0;
+  max-width: min(100%, 320px);
+  vertical-align: middle;
+}
+.dsh-user .dsh-mention-chip {
+  margin: 3px 5px;
+  padding: 4px 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.dsh-mention-chip svg {
+  flex: none;
+  color: var(--muted);
+}
+.dsh .dsh-mention-chip button,
+.dsh .dsh-archive-drops {
+  min-width: 0;
+  min-height: 26px;
+  gap: 5px;
+  padding: 3px;
+  display: flex;
+  align-items: center;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+}
+.dsh .dsh-mention-chip button:last-child {
+  flex: none;
+}
+.dsh-mention-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsh .dsh-archive-drops {
+  color: var(--accent-text);
+  padding: 3px 7px;
+}
+.dsh .dsh-mention-chip button:hover,
+.dsh .dsh-archive-drops:hover {
+  background: var(--hover);
 }

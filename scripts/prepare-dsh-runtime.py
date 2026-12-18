@@ -24,14 +24,23 @@ def build(deps):
             raise FileNotFoundError(entry)
     out = dist / 'sdk.zip'
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=2) as archive:
+        # Stable metadata lets upgrades reuse an unchanged runtime even across CI jobs.
+        def add(file, name):
+            entry = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            entry.compress_type = zipfile.ZIP_DEFLATED
+            entry.create_system = 0
+            entry.external_attr = 0x20
+            archive.writestr(entry, file.read_bytes(), compresslevel=2)
+
         for entry in ['LICENSE', 'THIRD_PARTY_NOTICES.md', 'package.json', 'package-lock.json']:
-            archive.write(src / entry, entry)
+            add(src / entry, entry)
         for base, dirs, files in os.walk(modules):
             if '.bin' in dirs:
                 dirs.remove('.bin')
-            for name in files:
+            dirs.sort()
+            for name in sorted(files):
                 file = Path(base) / name
-                archive.write(file, file.relative_to(deps))
+                add(file, file.relative_to(deps).as_posix())
     digest = sha256(out.read_bytes()).hexdigest()
     (dist / 'sdk.sha256').write_text(digest, encoding='ascii')
     print('DSH SDK archive', out.stat().st_size, digest)

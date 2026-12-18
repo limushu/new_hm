@@ -675,6 +675,20 @@ Section Install
     File /a "/oname={{this.[1]}}" "{{no-escape @key}}"
   {{/each}}
 
+  ; Provision the assistant before offering to launch the application.
+  IfFileExists "$INSTDIR\dsh\sdk.zip" 0 assistant_deployed
+    DetailPrint "正在安装案件助手组件，请稍候…"
+    ClearErrors
+    ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --install-assistant-runtime "$mui.InstFilesPage"' $0
+    IfErrors assistant_failed
+    StrCmp $0 "0" assistant_ok assistant_failed
+    assistant_failed:
+      SetErrorLevel 1
+      Abort "案件助手组件未安装成功。请检查可用空间后重新安装。"
+    assistant_ok:
+      Delete "$INSTDIR\dsh\sdk.zip"
+  assistant_deployed:
+
   ; Copy external binaries
   {{#each binaries}}
     File /a "/oname={{this}}" "{{no-escape @key}}"
@@ -809,6 +823,9 @@ Section Uninstall
   ; Copy main executable
   Delete "$INSTDIR\${MAINBINARYNAME}.exe"
 
+  ; This is a private directory of installed dependencies, separate from account data.
+  IfFileExists "$INSTDIR\dsh\engine\.installed" 0 +2
+    RMDir /r "$INSTDIR\dsh\engine"
   ; Delete resources
   {{#each resources}}
     Delete "$INSTDIR\\{{this.[1]}}"

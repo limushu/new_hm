@@ -1,129 +1,106 @@
-//! Offline installation of the official npm runtime. A signed build pins the
-//! digest of the entire archive. No fetch, shell, or global Node lookup.
+//! Windows installation provisions the runtime. Sessions only launch it.
 use super::{error, Host, Result};
-use serde_json::json;
-use sha2::{Digest, Sha256};
+use serde_json::{json, Value};
 use std::{
     fs,
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::Mutex,
 };
-use tauri::Manager;
-const HOST: &str = include_str!("../../../../desktop/dsh/host.mjs");
-const APPROVAL: &str = include_str!("../../../../desktop/dsh/approval.mjs");
-const SDK: Option<&str> = option_env!("ANJIAN_SDK_SHA");
-static INSTALL: Mutex<()> = Mutex::new(());
-fn io<T>(_: T) -> hm_runtime::platform::DriverError {
-    error("dsh_runtime_install")
+use tauri::{Manager, WebviewWindow};
+
+fn io<T>(_: T) -> super::DriverError {
+    error("案件助手组件不可用，请重新安装案笺。")
 }
-fn runtime(root: &Path, archive: PathBuf, host: &Host) -> Result<PathBuf> {
-    let _lock = INSTALL.lock().map_err(io)?;
-    let sha = SDK.ok_or_else(|| error("dsh_runtime_missing"))?;
-    let dest = root.join(format!("sdk-{}", &sha[..16]));
-    if !dest.join(".installed").exists() {
-        fs::create_dir_all(root).map_err(io)?;
-        let zipped = fs::read(archive).map_err(|_| error("dsh_runtime_missing"))?;
-        if format!("{:x}", Sha256::digest(&zipped)) != sha {
-            return Err(error("dsh_runtime_checksum"));
-        }
-        let tmp = tempfile::Builder::new()
-            .prefix("sdk-")
-            .tempdir_in(root)
-            .map_err(io)?;
-        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zipped)).map_err(io)?;
-        let mut parent = PathBuf::new();
-        let count = archive.len();
-        for index in 0..count {
-            if index % 500 == 0 {
-                if !host.active.load(std::sync::atomic::Ordering::SeqCst) {
-                    return Err(error("dsh_session_closed"));
-                }
-                host.event(json!({"type":"phase","text":format!("首次准备本机 DSH 环境 · {}%",index*100/count)}));
-            }
-            let mut item = archive.by_index(index).map_err(io)?;
-            let relative = item.enclosed_name().ok_or_else(|| io(()))?;
-            if item.is_dir() {
-                continue;
-            }
-            let path = tmp.path().join(relative);
-            let folder = path.parent().ok_or_else(|| io(()))?;
-            if parent != folder {
-                fs::create_dir_all(folder).map_err(io)?;
-                parent = folder.to_owned();
-            }
-            let mut file = fs::File::create_new(path).map_err(io)?;
-            std::io::copy(&mut item, &mut file).map_err(io)?;
-        }
-        fs::write(tmp.path().join(".installed"), sha).map_err(io)?;
-        if fs::rename(tmp.path(), &dest).is_err() && !dest.join(".installed").is_file() {
-            return Err(error("dsh_runtime_install"));
+
+fn command(window: &WebviewWindow, home: &Path, cwd: &Path, script: &str) -> Result<Command> {
+    let runtime = window.path().resource_dir().map_err(io)?.join("dsh/engine");
+    let runtime = dunce::simplified(&runtime);
+    let digest = option_env!("ANJIAN_SDK_SHA").ok_or_else(|| io(()))?;
+    if fs::read_to_string(runtime.join(".installed")).map_err(io)? != digest {
+        return Err(io(()));
+    }
+    let tmp = home.join("temp");
+    for dir in [home, cwd, &tmp] {
+        fs::create_dir_all(dir).map_err(io)?
+    }
+    let mut cmd = Command::new(runtime.join("node_modules/node-win-x64/bin/node.exe"));
+    cmd.env_clear()
+        .current_dir(cwd)
+        .arg(runtime.join("app/bridge").join(script))
+        .creation_flags(0x08000000);
+    for key in [
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "SystemRoot",
+        "SystemDrive",
+        "WINDIR",
+        "Path",
+        "PATHEXT",
+        "ComSpec",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramW6432",
+        "NUMBER_OF_PROCESSORS",
+        "PROCESSOR_ARCHITECTURE",
+    ] {
+        if let Some(value) = std::env::var_os(key) {
+            cmd.env(key, value);
         }
     }
-    let bindings = dest.join(format!(
-        "host-{:x}",
-        Sha256::digest(format!("{HOST}{APPROVAL}"))
-    ));
-    fs::create_dir_all(&bindings).map_err(io)?;
-    let policy = bindings.join("approval.mjs");
-    if fs::read_to_string(&policy).ok().as_deref() != Some(APPROVAL) {
-        fs::write(policy, APPROVAL).map_err(io)?;
+    // Isolate sessions from other accounts without redirecting the user's Desktop,
+    // Documents and installed Windows applications into a synthetic home.
+    cmd.env("DSH_HOME", home);
+    // Include user-level skills via the SDK's secondary skills root. Do not
+    // reuse another program's sessions, profiles, credentials or model settings.
+    if let Some(profile) = std::env::var_os("USERPROFILE") {
+        let user = PathBuf::from(profile).join(".dsh");
+        if user.join("skills").is_dir() {
+            cmd.env("DSH_AGENTS_HOME", &user);
+        }
+        let primary = user.join("dsh-runtimes/dsh-primary-runtime");
+        if primary.join("dependencies/python/python.exe").is_file() {
+            cmd.env("DSH_PRIMARY_RUNTIME", primary);
+        }
     }
-    let entry = bindings.join("host.mjs");
-    if fs::read_to_string(&entry).ok().as_deref() != Some(HOST) {
-        fs::write(&entry, HOST).map_err(io)?;
-    }
-    Ok(entry)
+    cmd.env("DSH_BUNDLED_SKILL_DIR", runtime.join("app/skills"))
+        .env("TMP", &tmp)
+        .env("TEMP", &tmp)
+        .stderr(Stdio::null());
+    Ok(cmd)
 }
+
+pub(super) fn inspect(
+    window: &WebviewWindow,
+    root: &Path,
+    case: &str,
+    session: Option<&str>,
+) -> Result<Vec<Value>> {
+    let out = command(
+        window,
+        &root.join("home"),
+        &root.join("work").join(case),
+        "catalog.mjs",
+    )?
+    .args(session)
+    .stdin(Stdio::null())
+    .output()
+    .map_err(io)?;
+    if !out.status.success() {
+        return Err(error("暂时无法读取技能目录"));
+    }
+    serde_json::from_slice(&out.stdout).map_err(|_| error("无法读取技能名称和说明"))
+}
+
 impl Host {
     pub(super) fn spawn(&self) -> Result<Child> {
-        let app = self.window.app_handle();
-        let archive = app.path().resource_dir().map_err(io)?.join("dsh/sdk.zip");
-        let cache = if app.state::<hm_core::StorageLocation>().portable {
-            app.path().resource_dir().map_err(io)?.join("dsh/cache")
-        } else {
-            app.path().app_cache_dir().map_err(io)?.join("sdk")
-        };
-        self.event(json!({"type":"phase","text":"正在准备本机 DSH 运行环境，首次打开需解包…"}));
-        let entry = runtime(&cache, archive, self)?;
         self.verify()?;
-        let node = entry
-            .parent()
-            .and_then(Path::parent)
-            .ok_or_else(|| io(()))?
-            .join("node_modules/node-win-x64/bin/node.exe");
-        let temp = self.home.join("temp");
-        for path in [&self.home, &self.cwd, &temp] {
-            fs::create_dir_all(path).map_err(io)?;
-        }
-        let mut cmd = Command::new(node);
-        cmd.env_clear()
-            .current_dir(&self.cwd)
-            .arg(entry)
-            .creation_flags(0x08000000);
-        for key in [
-            "SystemRoot",
-            "SystemDrive",
-            "WINDIR",
-            "ComSpec",
-            "PATHEXT",
-            "PATH",
-            "NUMBER_OF_PROCESSORS",
-            "PROCESSOR_ARCHITECTURE",
-        ] {
-            if let Some(value) = std::env::var_os(key) {
-                cmd.env(key, value);
-            }
-        }
-        for key in ["USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA"] {
-            cmd.env(key, &self.home);
-        }
-        cmd.env("TMP", &temp).env("TEMP", temp);
-        self.event(json!({"type":"phase","text":"正在连接 DeepSeek Harness…"}));
-        cmd.stdin(Stdio::piped())
+        self.event(json!({"type":"phase","text":"正在连接案件助手…"}));
+        command(&self.window, &self.home, &self.cwd, "host.mjs")?
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
             .spawn()
             .map_err(io)
     }

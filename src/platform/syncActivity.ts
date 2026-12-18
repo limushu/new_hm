@@ -9,6 +9,7 @@ export function beginBusinessRequest() {
     businessRequests--;
   };
 }
+export const assistantArchived = 'anjian:assistant-archived';
 export const workspaceChanged = 'anjian:workspace-changed';
 export function isBusinessMutation(name: string) {
   return (

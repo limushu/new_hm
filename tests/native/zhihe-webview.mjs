@@ -61,13 +61,18 @@ async function openFixtureHome(view, url) {
   }
 }
 let submittedQuestions;
-export async function verifyWebReply(page, dialog, root) {
-  await dialog.getByRole('button', { name: /连接 · / }).click();
-  await dialog.getByRole('button', { name: '服务选项' }).click();
-  await page.getByRole('combobox', { name: '研究服务', exact: true }).click();
-  await page.getByRole('option', { name: '智合 · 主站普通对话', exact: true }).click();
-  const chat = dialog.getByRole('region', { name: '智合普通对话' });
-  await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
+export async function verifyWebReply(page, dialog, root, unified = false) {
+  if (unified) {
+    await dialog.getByTitle('切换模型').click();
+    await dialog.getByRole('option').filter({ hasText: '智合 · 主站普通对话' }).click();
+  } else {
+    await dialog.getByRole('button', { name: /连接 · / }).click();
+    await dialog.getByRole('button', { name: '服务选项' }).click();
+    await page.getByRole('combobox', { name: '研究服务', exact: true }).click();
+    await page.getByRole('option', { name: '智合 · 主站普通对话', exact: true }).click();
+  }
+  const chat = unified ? dialog : dialog.getByRole('region', { name: '智合普通对话' });
+  await chat.getByRole('button', { name: unified ? '登录智合' : '打开智合官方登录页' }).click();
   const { browser, view } = await localSite(root);
   let deliverFile;
   const fileReady = new Promise((resolve) => {
@@ -200,12 +205,29 @@ export async function verifyWebReply(page, dialog, root) {
         expectedHash: createHash('sha256').update(upload).digest('hex'),
       },
     );
-    // Exercise explicit-reference mode and verify its original questions across a restart.
-    const access = chat.getByRole('button', { name: '允许智能体查阅本案材料' });
-    await expect(access).toHaveAttribute('aria-pressed', 'false');
+    if (!unified) {
+      const access = chat.getByRole('button', { name: '允许智能体查阅本案材料' });
+      await expect(access).toHaveAttribute('aria-pressed', 'false');
+    }
+    if (unified) {
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(chat.getByRole('button', { name: '主站对话', exact: true })).toBeVisible({
+        timeout: 22000,
+      });
+    }
     const uploadPath = join(root, uploadName);
     writeFileSync(uploadPath, upload);
-    const position = await chat.locator('.ca-composer').evaluate((el) => {
+    const prompt = chat.getByLabel(unified ? '向案件助手提问' : '普通对话问题');
+    const follow = unified ? prompt : chat.getByLabel('继续追问');
+    const send = chat.getByRole('button', { name: unified ? '发送' : '发送给智合', exact: true });
+    const answers = chat.locator(unified ? '.dsh-answer' : '.ca-answer');
+    const reportCard = unified
+      ? chat
+          .locator('.dsh-receipt')
+          .filter({ hasText: '虚构检索报告.docx' })
+          .getByRole('button', { name: '查看归档件' })
+      : chat.getByRole('button', { name: /虚构检索报告.*已存入本案材料/ });
+    const position = await (unified ? prompt : chat.locator('.ca-composer')).evaluate((el) => {
       const r = el.getBoundingClientRect();
       return {
         x: Math.round((r.left + 30) * devicePixelRatio),
@@ -220,30 +242,29 @@ export async function verifyWebReply(page, dialog, root) {
         }),
       { position, path: uploadPath },
     );
-    await expect(chat.getByRole('button', { name: '移除' + uploadName })).toBeVisible();
-    await chat.getByLabel('普通对话问题').fill('请核对上传的 Word 原件');
-
-    await chat.getByRole('button', { name: '发送给智合' }).click();
-    await expect(chat.locator('.ca-answer')).toHaveText('原件字节完整', { timeout: 25000 });
-    await expect(chat.getByText('正在取回 · 可继续对话')).toBeVisible();
-    await chat.getByLabel('继续追问').fill('是哪两个字？');
-    await chat.getByRole('button', { name: '发送给智合' }).click();
+    if (unified) {
+      await chat.getByRole('button', { name: '归入本案并引用' }).click();
+      await expect(chat.getByTitle('预览 ' + uploadName)).toBeVisible();
+    } else await expect(chat.getByRole('button', { name: '移除' + uploadName })).toBeVisible();
+    await prompt.fill('请核对上传的 Word 原件');
+    await send.click();
+    await expect(answers).toContainText('原件字节完整', { timeout: 25000 });
+    if (!unified) await expect(chat.getByText('正在取回 · 可继续对话')).toBeVisible();
+    await follow.fill('是哪两个字？');
+    await send.click();
     await expect.poll(() => view.locator('html').getAttribute('data-clicks')).toBe('2');
-    await chat.getByRole('button', { name: '停止接收' }).click();
-    await expect(chat.getByRole('button', { name: '继续接收' })).toBeVisible();
-    await chat.getByRole('button', { name: '继续接收' }).click();
-    await expect(chat.locator('.ca-answer').last()).toHaveText('青竹', { timeout: 25000 });
+    await chat.getByRole('button', { name: unified ? '停止任务' : '停止接收' }).click();
+    await chat.getByRole('button', { name: unified ? '接收回复' : '继续接收' }).click();
+    await expect(answers.last()).toContainText('青竹', { timeout: 25000 });
     assert.equal(await view.locator('html').getAttribute('data-clicks'), '2');
     submittedQuestions = await view.locator('.user-message__bubble').allTextContents();
     assert.equal(submittedQuestions.length, 2);
     assert.ok(submittedQuestions[0].includes('案笺（Anjian）'));
     assert.ok(submittedQuestions[0].endsWith('请核对上传的 Word 原件'));
     assert.ok(submittedQuestions[1].endsWith('是哪两个字？'));
-    await expect(chat.locator('.research-turn')).toHaveCount(2);
+    await expect(answers).toHaveCount(2);
     deliverFile();
-    await expect(chat.getByRole('button', { name: /虚构检索报告.*已存入本案材料/ })).toBeVisible({
-      timeout: 80000,
-    });
+    await expect(reportCard).toBeVisible({ timeout: 80000 });
     const invoke = (name, args = {}) =>
       page.evaluate(([n, a]) => window.__TAURI_INTERNALS__.invoke(n, a), [name, args]);
     const [session] = (await invoke('model_history_list')).filter(
@@ -265,7 +286,6 @@ export async function verifyWebReply(page, dialog, root) {
       readFileSync(join(root, 'data', 'materials', session.caseId, filed, target.name)),
       word,
     );
-    const reportCard = chat.getByRole('button', { name: /虚构检索报告.*已存入本案材料/ });
     await reportCard.click();
     const panel = page.getByRole('dialog', { name: 'Word 文档 · 虚构检索报告.docx' });
     try {
@@ -310,8 +330,10 @@ export async function verifyWebReply(page, dialog, root) {
     await assert.rejects(() =>
       invoke('archive_chat_document', { ...target, caseId: crypto.randomUUID() }),
     );
-    await chat.getByRole('button', { name: '保存整段对话' }).click();
-    await expect(chat.getByRole('button', { name: '对话已存入材料' })).toBeDisabled();
+    if (!unified) {
+      await chat.getByRole('button', { name: '保存整段对话' }).click();
+      await expect(chat.getByRole('button', { name: '对话已存入材料' })).toBeDisabled();
+    }
     const snap = await invoke('archive_chat_transcript', {
       id: session.id,
       caseId: session.caseId,
@@ -326,13 +348,13 @@ export async function verifyWebReply(page, dialog, root) {
       readFileSync(join(root, 'data', 'materials', session.caseId, snap, note.name), 'utf8'),
       /原件字节完整/,
     );
-    await chat.getByLabel('继续追问').fill('未发送的虚构草稿');
+    await follow.fill('未发送的虚构草稿');
     const details = page.getByRole('region', { name: '案件详情', exact: true });
     await details.getByRole('tab', { name: '脉络', exact: true }).click();
     await expect(dialog).not.toBeVisible();
     await details.getByRole('tab', { name: '案件助手', exact: true }).click();
-    await expect(chat.getByLabel('继续追问')).toHaveValue('未发送的虚构草稿');
-    await expect(chat.locator('.research-turn')).toHaveCount(2);
+    await expect(follow).toHaveValue('未发送的虚构草稿');
+    await expect(answers).toHaveCount(2);
   } finally {
     deliverFile();
     await browser.close();

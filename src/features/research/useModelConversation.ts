@@ -5,72 +5,47 @@ import {
   type Connection,
   type Decision,
   type AgentStep,
-  type InboxMessage,
   type ModelStatus,
 } from '../../services/modelChat';
 import { errorMessage, isOperationError } from '../../services/errors';
 import { modelActions } from '../../services/modelPresentation';
-import { wechatIntent } from './chatToolIntent';
 import { archiveChatDocument } from './chatDocuments';
 import {
   recentChat,
-  planning,
-  planGoal,
   storedTurn,
   forgetChat,
   rememberChat,
-  messageForAssistant,
   type AssistantTurn,
   type PendingReply,
   type ContextPart,
 } from './caseAssistant';
 export function useModelConversation({
   caseId,
-  caseAgent = false,
-  planningMode = false,
-  autoLocal = false,
-  workspaceRead = false,
-  canMessage = false,
-  reviewTarget,
-  editTarget,
-  researchProvider,
-  wordMaterials = [],
+  enabled,
   initialQuestion = '',
   sessionId,
   fresh = false,
   service,
   refs,
-  onBusy,
   setError,
   beforeSend,
   restore,
-  afterSend,
   archiveDocument,
 }: {
   caseId: string;
-  caseAgent?: boolean;
-  planningMode?: boolean;
-  autoLocal?: boolean;
-  workspaceRead?: boolean;
-  canMessage?: boolean;
-  reviewTarget?: string;
-  researchProvider?: string;
-  editTarget?: string;
-  wordMaterials?: { id: string; name: string }[];
+  enabled: boolean;
   initialQuestion?: string;
   sessionId?: string;
   fresh?: boolean;
   service: Connection;
   refs: ContextPart[];
-  onBusy?: (busy: boolean) => void;
   setError: (error: string) => void;
   beforeSend: () => void;
   restore: (parts: ContextPart[]) => void;
-  afterSend: () => void;
   archiveDocument?: (session: string, turn: number, name: string) => Promise<string>;
 }) {
   const scope = JSON.stringify([caseId, service.id, service.profile]);
-  const initialChat = fresh || sessionId ? undefined : recentChat(scope);
+  const initialChat = !enabled || fresh || sessionId ? undefined : recentChat(scope);
   const website = service.login === 'website';
   const [partial, setPartial] = useState('');
   const [steps, setSteps] = useState<AgentStep[]>([]);
@@ -110,7 +85,9 @@ export function useModelConversation({
     archiveRef.current = archiveDocument;
   }, [archiveDocument]);
   useEffect(() => {
+    if (!enabled) return;
     let live = true;
+    if (fresh && !sessionId) rememberChat(scope, null, []);
     const current = sessionId ?? (fresh ? null : recentChat(scope)?.handle) ?? null;
     setOpening(true);
     void (async () => {
@@ -165,8 +142,9 @@ export function useModelConversation({
     return () => {
       live = false;
     };
-  }, [sessionId, fresh, scope, setError, website, caseId, service.id, service.profile]);
+  }, [enabled, sessionId, fresh, scope, setError, website, caseId, service.id, service.profile]);
   useEffect(() => {
+    if (!enabled) return;
     let live = true;
     let checking = false;
     let checkedCatalog = false;
@@ -225,7 +203,7 @@ export function useModelConversation({
       clearTimeout(timer);
       window.removeEventListener('focus', poll);
     };
-  }, [service.id, service.profile, website, caseId, sessionId]);
+  }, [enabled, service.id, service.profile, website, caseId, sessionId]);
   useEffect(
     () => () => {
       const r = active.current;
@@ -275,86 +253,23 @@ export function useModelConversation({
     setConnectionError('');
     setStatus('closed');
   }
-  async function runTurn(
-    original?: PendingReply,
-    decision?: Decision,
-    suggestion?: string,
-    allowRegister = workspaceRead,
-    queued?: InboxMessage,
-    pinGoal = false,
-  ) {
-    const text = original?.text ?? suggestion ?? question.trim();
-    if (!text || opening || status !== 'ready' || (!original && uncertain) || active.current)
-      return;
-    const planOnly = !original && !queued && (planningMode || planning(text));
-    const parts = queued ? [] : refs;
-    if (planOnly && !planGoal(text).trim()) throw Error('请写下想让助手规划的目标。');
-    if (planOnly && (refs.length || researchProvider))
-      throw Error('仅拟计划使用当前对话，请先移除引用或关闭专项研究。');
-    let annotate = queued ? undefined : reviewTarget;
-    let edit = queued ? undefined : editTarget;
+  async function runTurn(original?: PendingReply, decision?: Decision) {
+    const text = original?.text ?? question.trim();
     if (
-      !original &&
-      !planOnly &&
-      !queued &&
-      caseId !== '00000000-0000-0000-0000-000000000000' &&
-      !edit &&
-      !annotate
-    ) {
-      const commenting =
-        /(?:添加|加上|插入|挂上?|写入|打上|标上|逐段加|加)(?:[一二三四五六七八九十\d]*条)?(?:Word\s*)?批注|(?:在|给).{0,18}(?:原件|原文档|原文|文档).{0,8}批注|以.{0,5}批注形式.{0,8}(?:落盘|写入)/i.test(
-          text,
-        );
-      const replacing =
-        /(?:直接|就地|本地)修改(?:这份|该|本份)?(?:原件|原文档|文档|原文)|(?:修改|改写)原件|(?:把|将).{1,100}(?:替换为|改为|改成)/s.test(
-          text,
-        );
-      if (
-        (commenting || replacing) &&
-        !/(?:不要|不必|无需|不需要).{0,6}(?:批注|修改|改写)|(?:是否|能否|如何|怎么).{0,12}(?:批注|修改)/.test(
-          text,
-        )
-      ) {
-        const cited = refs.filter((p) => p.key.startsWith('file:') && /\.docx$/i.test(p.label));
-        const target =
-          cited.length === 1
-            ? cited[0].key.slice(5)
-            : !cited.length && caseAgent && wordMaterials.length === 1
-              ? wordMaterials[0].id
-              : null;
-        if (!target) throw Error('请用 @ 选中要写入的一份 Word 原件，再发送这条要求。');
-        if (commenting) annotate = target;
-        else edit = target;
-      }
-    }
-    if (
-      !original &&
-      (edit || annotate) &&
-      refs.some((p) => p.key.startsWith('file:') && p.key !== 'file:' + (edit ?? annotate))
+      !enabled ||
+      !text ||
+      opening ||
+      status !== 'ready' ||
+      (!original && uncertain) ||
+      active.current
     )
-      throw Error('写回原件时请只引用目标 Word 文件。');
-    const skill = original || queued ? undefined : refs.find((r) => r.skill)?.skill;
-    if (skill && (edit || annotate || researchProvider))
-      throw Error('请先移除技能，或关闭原件操作和专项研究。');
-    const localFiles =
-      original || edit || annotate || queued
-        ? []
-        : refs.flatMap((part) => (part.local ? [part.local] : []));
-    if (localFiles.length && researchProvider)
-      throw Error('本机查阅仅供主办模型使用。请先关闭专项研究，或单独提供研究摘录。');
-    const labels = original?.labels ?? parts.map((p) => p.label);
-    const payload =
-      original || queued
-        ? text
-        : messageForAssistant(
-            text,
-            edit || annotate ? refs.filter((p) => p.key !== 'file:' + (edit ?? annotate)) : refs,
-          );
+      return;
+    const labels = original?.labels ?? refs.map((p) => p.label);
     if (!original || decision) attempts.current = 0;
     setTurnIssue(undefined);
     setPaused(false);
-    if (!original && !queued) beforeSend();
-    if (!original && !queued) {
+    if (!original) beforeSend();
+    if (!original) {
       editorText.current = '';
       setQuestion('');
     }
@@ -373,7 +288,7 @@ export function useModelConversation({
     setPartial('');
     if (!original) setSteps([]);
     setStopping(false);
-    const rref = { id: queued?.id ?? crypto.randomUUID(), ready: false, stopped: false };
+    const rref = { id: crypto.randomUUID(), ready: false, stopped: false };
     let received = '';
     const turn = (answer: string, state: AssistantTurn['state']): AssistantTurn => ({
       question: text,
@@ -382,14 +297,13 @@ export function useModelConversation({
       state,
     });
     active.current = rref;
-    onBusy?.(true);
     let receipt: PendingReply = original ?? { requestId: rref.id, text, labels };
     let accepted = !!original;
     let liveStream = '';
     async function closeUnresumable() {
       if (!liveStream || accepted) return;
       setToCollect(undefined);
-      if (!turns.length && !queued && !pinGoal) {
+      if (!turns.length) {
         const panel = await modelChat
           .control(caseId, liveStream, { action: 'list' })
           .catch(() => null);
@@ -409,23 +323,6 @@ export function useModelConversation({
       const r = await modelChat.send(
         {
           caseId,
-          ...(queued ? { queueRevision: queued.revision } : {}),
-          ...(pinGoal ? { goal: text } : {}),
-          ...(skill ? { skill } : {}),
-          ...(localFiles.length ? { localFiles } : {}),
-          ...(!original && annotate ? { annotateMaterial: annotate } : {}),
-          ...(!original && edit ? { editMaterial: edit } : {}),
-          ...(planOnly
-            ? { planOnly: true }
-            : !original && !queued && autoLocal
-              ? { autoLocal: true }
-              : {}),
-          ...(!queued && !planOnly && caseAgent ? { caseAgent: true } : {}),
-          ...(!queued && !planOnly && allowRegister ? { workspaceRead: true } : {}),
-          wechat: !queued && !planOnly && canMessage ? wechatIntent(text) : undefined,
-          ...(!original && !queued && researchProvider
-            ? { researchProvider, researchFirst: true }
-            : {}),
           provider: service.id,
           connection: service.profile,
           conversationId: original?.conversationId ?? handle,
@@ -433,9 +330,8 @@ export function useModelConversation({
           ...(original ? { collectRequestId: original.requestId } : {}),
           decision,
           input: {
-            question: payload,
-            files:
-              original || annotate || edit ? [] : parts.flatMap((p) => (p.file ? [p.file] : [])),
+            question: text,
+            files: original ? [] : refs.flatMap((p) => (p.file ? [p.file] : [])),
           },
           display: { question: text, refs: labels },
           history: [],
@@ -478,7 +374,7 @@ export function useModelConversation({
           else replace([...turns, turn(r.answer || received, 'stopped')]);
         }
         if (accepted) keepReceipt();
-        if (!accepted && (!original || liveStream) && !queued) restoreQuestion();
+        if (!accepted && (!original || liveStream)) restoreQuestion();
         setUncertain(accepted);
         setPaused(true);
         return;
@@ -517,7 +413,6 @@ export function useModelConversation({
       setHandle(r.conversationId);
       setToCollect(undefined);
       setUncertain(false);
-      if (!queued) afterSend();
       if (r.historySaved === false)
         setError('已收到答复，但本机历史未能保存。可以先复制这条答复，再检查磁盘空间。');
       else {
@@ -551,10 +446,7 @@ export function useModelConversation({
         setReconcile(true);
       await closeUnresumable();
       const noReceipt = !accepted || (isOperationError(e) && e.code === 'model_delivery_absent');
-      if (
-        !queued &&
-        (((!original || liveStream) && (noReceipt || missing)) || (dailyLimit && !question.trim()))
-      )
+      if (((!original || liveStream) && (noReceipt || missing)) || (dailyLimit && !question.trim()))
         restoreQuestion();
       if (!accepted && isOperationError(e) && e.code === 'agent_secret_input') {
         setError(errorMessage(e));
@@ -608,7 +500,6 @@ export function useModelConversation({
       setRetrying(0);
       setRunning(undefined);
       setStopping(false);
-      onBusy?.(false);
     }
   }
   const awaitingReply = !!toCollect && !toCollect.interaction && !paused && !turnIssue;
@@ -623,7 +514,8 @@ export function useModelConversation({
     }
   });
   useEffect(() => {
-    if (!awaitingReply || !uncertain || pending || opening || status !== 'ready') return;
+    if (!enabled || !awaitingReply || !uncertain || pending || opening || status !== 'ready')
+      return;
     const timer = window.setTimeout(
       () => void receiveOriginal(),
       Math.min(8000, 1000 * 2 ** attempts.current),
@@ -689,12 +581,8 @@ export function useModelConversation({
     paused,
     turnIssue,
     uncertain,
-    send: (suggestion?: string, allowRegister = workspaceRead) =>
-      runTurn(undefined, undefined, suggestion, allowRegister),
+    send: () => runTurn(),
     requestId: running ?? toCollect?.requestId,
-    sendQueued: (row: InboxMessage) => runTurn(undefined, undefined, row.text, false, row),
-    startGoal: (text: string, pin: boolean) =>
-      runTurn(undefined, undefined, text, workspaceRead, undefined, pin),
     interaction: toCollect?.interaction,
     selectedChoices: toCollect?.choices,
     waitingQuestion: toCollect?.text,

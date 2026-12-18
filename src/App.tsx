@@ -1,3 +1,4 @@
+import { assistantArchived } from './platform/syncActivity';
 import CaseResearch from './features/research/CaseResearch';
 import AssistantMark from './components/AssistantMark';
 import {
@@ -150,6 +151,14 @@ export default function App() {
     setData(workspace);
     return workspace;
   }, []);
+  useEffect(() => {
+    // Assistant imports complete outside the regular page save callback.
+    const archived = () => {
+      void refresh().catch(() => setError('已收到归档回执，刷新案件材料失败。'));
+    };
+    window.addEventListener(assistantArchived, archived);
+    return () => window.removeEventListener(assistantArchived, archived);
+  }, [refresh]);
   useEffect(
     () =>
       registerSync({
@@ -504,6 +513,11 @@ export default function App() {
           tab={caseTab}
           setTab={setCaseTab}
           chatEntry={chatEntry}
+          onAgentCase={(id, entry) => navigateCase(id, 'conversations', undefined, entry)}
+          onGeneralAgent={(entry) => {
+            setGeneralEntry(entry);
+            setAssistant(true);
+          }}
           chatDrafts={chatDrafts}
           focusMaterialId={focusMaterialId}
           openMaterial={(id) => navigateCase(openItem.id, 'materials', id)}

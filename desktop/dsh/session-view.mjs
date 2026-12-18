@@ -1,0 +1,282 @@
+import { join } from 'node:path';
+import { appendFileSync, readFileSync } from 'node:fs';
+import { Context } from '@deepseek-ai/cordis';
+// Only project public SDK events. A view is never replayed as commands or model input.
+export function sessionView({ type, data, seq, time }) {
+  // The native present tool appends this durable event only after success.
+  // Its resolved paths also cover nested calls, unlike parsing tool arguments.
+  if (type === 'deliverables/presented' && Array.isArray(data?.files)) {
+    const paths = data.files
+      .map((file) => file?.path)
+      .filter((path) => typeof path === 'string' && path.trim() && !/[\0\r\n]/.test(path));
+    if (paths.length)
+      return { type: 'entry', kind: 'artifacts', seq, time, paths: [...new Set(paths)] };
+    return;
+  }
+
+  if (type === 'permission/preset') return { type: 'permission', text: data.preset };
+  if (type === 'plan/mode') return { type: 'plan-mode', text: data.active ? 'on' : 'off' };
+  if (type === 'goal/change')
+    return {
+      type: 'goal',
+      text: data.goal?.objective ?? '',
+      status: data.goal?.phase ?? 'clear',
+      reason: data.goal?.blockedReason?.message,
+    };
+}
+
+// Use the projections shipped in the pinned SDK. The package entry registers a
+// service, while the pure event reducers live next to it in lib/types.
+const projections = await import(
+  new URL('./types/usage-projection.js', import.meta.resolve('@deepseek-ai/dsh-token-meter')).href
+).catch(() => null);
+// The pinned adapter folds reasoning into output but omits its breakdown.
+// Observe only terminal usage fields on the already-open SSE stream. Never
+// modify or replay a chunk. The SDK remains the source for totals and retries.
+export function observeUsage(record) {
+  const decoder = new TextDecoder();
+  let line = '',
+    discard = false,
+    done = false;
+  function parse(raw) {
+    if (!raw.startsWith('data:') || !raw.includes('reasoning_tokens')) return;
+    try {
+      const packet = JSON.parse(raw.slice(5));
+      const usage = packet.response?.usage ?? packet.usage;
+      const output = usage?.output_tokens ?? usage?.completion_tokens;
+      const input = usage?.input_tokens ?? usage?.prompt_tokens;
+      const details = usage?.output_tokens_details ?? usage?.completion_tokens_details;
+      const reasoning = details?.reasoning_tokens;
+      if (
+        [input, output, reasoning].every((n) => Number.isSafeInteger(n) && n >= 0) &&
+        reasoning <= output
+      ) {
+        done = true;
+        record({ input, output, reasoning });
+      }
+    } catch {
+      /* Invalid or incomplete usage never interrupts the response. */
+    }
+  }
+  return (chunk) => {
+    if (done) return;
+    const lines = decoder.decode(chunk, { stream: !!chunk }).split('\n');
+    for (let i = 0; i < lines.length && !done; i++) {
+      const part = lines[i];
+      if (line.length + part.length > 8 * 1024 * 1024) discard = true;
+      if (!discard) line += part;
+      if (i === lines.length - 1 && chunk) break;
+      if (!discard) parse(line);
+      line = '';
+      discard = false;
+    }
+  };
+}
+export function usageMeter(root, home) {
+  const samples = [];
+  const recorded = new Map();
+  // Numeric breakdowns only. Associate each sample with a settled SDK event,
+  // including child sessions, so reloads and retries cannot double-count.
+  const file = (dir) => join(dir, 'anjian-usage-' + root + '.jsonl');
+  function breakdown(id, event, buckets) {
+    const key = JSON.stringify([id, event.seq]);
+    if (recorded.has(key)) return recorded.get(key);
+    const input = buckets.uncachedInputTokens + buckets.cacheReadTokens + buckets.cacheWriteTokens;
+    const pos = samples.findIndex(
+      (s) => (!s.session || s.session === id) && s.input === input && s.output === buckets.outputTokens,
+    );
+    if (pos === -1) return;
+    const { reasoning } = samples.splice(pos, 1)[0];
+    if (home) {
+      try {
+        appendFileSync(file(home), JSON.stringify([id, event.seq, reasoning]) + '\n');
+      } catch {
+        partial = true;
+      }
+    }
+    return reasoning;
+  }
+  const totals = projections?.tokenUsageProjectionDefinition;
+  const context = projections?.contextPressureProjectionDefinition;
+  const sessions = new Map();
+  let partial = !totals || !context;
+  let start = -1,
+    pressure = context?.init();
+  const period = () => ({
+    state: totals?.init(),
+    calls: 0,
+    retries: 0,
+    tools: 0,
+    failures: 0,
+    reasoningTokens: 0,
+    reasoningCalls: 0,
+    lastReasoning: undefined,
+  });
+  function fold(group, event, readReasoning) {
+    const { type, data } = event;
+    if (type === 'tool/result') {
+      group.tools++;
+      if (data.message?.isError) group.failures++;
+    }
+    if (type === 'llm/retry-started') group.retries++;
+    const before = group.state;
+    group.state = totals.apply(before, event);
+    const last = group.state.last;
+    if (group.state === before || !last) return;
+    const replace = last.turn === before.last?.turn && last.step === before.last?.step;
+    if (!replace) group.calls++;
+    else if (group.lastReasoning !== undefined) {
+      group.reasoningTokens -= group.lastReasoning;
+      group.reasoningCalls--;
+    }
+    group.lastReasoning = readReasoning(last.buckets);
+    if (group.lastReasoning !== undefined) {
+      group.reasoningTokens += group.lastReasoning;
+      group.reasoningCalls++;
+    }
+  }
+  function push(id, event) {
+    if (!totals || !context) return false;
+    try {
+      let s = sessions.get(id);
+      if (!s) {
+        s = { seq: -1, all: period(), recent: period() };
+        sessions.set(id, s);
+      }
+      if (event.seq <= s.seq) return false;
+      s.seq = event.seq;
+      const { type, data, time } = event;
+      const next = id === root && type === 'user/message' && data.source?.kind === 'user';
+      if (next) {
+        start = time;
+        for (const value of sessions.values()) value.recent = period();
+      }
+      if (id === root) pressure = context.apply(pressure, event);
+      let sample;
+      const readReasoning = (buckets) => (sample ??= breakdown(id, event, buckets));
+      fold(s.all, event, readReasoning);
+      if (time >= start) fold(s.recent, event, readReasoning);
+      return (
+        next ||
+        [
+          'assistant/message',
+          'assistant/attempt',
+          'turn/end',
+          'request/context',
+          'tool/result',
+          'llm/retry',
+          'llm/retry-started',
+        ].includes(type)
+      );
+    } catch {
+      partial = true;
+      return false;
+    }
+  }
+  function summary(period) {
+    const values = {
+      uncachedInputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      outputTokens: 0,
+      calls: 0,
+      childCalls: 0,
+      reasoningTokens: 0,
+      reasoningCalls: 0,
+      retries: 0,
+      tools: 0,
+      failures: 0,
+    };
+    for (const [id, s] of sessions) {
+      const group = s[period];
+      const buckets = totals.wire.view(group.state);
+      for (const k of Object.keys(buckets)) values[k] += buckets[k];
+      for (const k of [
+        'calls',
+        'retries',
+        'tools',
+        'failures',
+        'reasoningTokens',
+        'reasoningCalls',
+      ])
+        values[k] += group[k];
+      if (id !== root) values.childCalls += group.calls;
+    }
+    return values;
+  }
+  function view() {
+    if (!context || !totals) return { type: 'usage', usage: null };
+    return {
+      type: 'usage',
+      usage: {
+        session: summary('all'),
+        turn: summary('recent'),
+        context: context.wire.view(pressure),
+        partial,
+      },
+    };
+  }
+  async function restore(home, visit) {
+    try {
+      for (const line of readFileSync(file(home), 'utf8').split('\n')) {
+        if (!line) continue;
+        const [id, seq, n] = JSON.parse(line);
+        if (
+          typeof id === 'string' &&
+          Number.isSafeInteger(seq) &&
+          Number.isSafeInteger(n) &&
+          n >= 0
+        )
+          recorded.set(JSON.stringify([id, seq]), n);
+      }
+    } catch (e) {
+      if (e.code !== 'ENOENT') partial = true;
+    }
+    const ctx = new Context();
+    const seen = new Set();
+    async function read(id, parent) {
+      if (seen.has(id)) return;
+      seen.add(id);
+      const log = await ctx.sessionPersistence.open(id, 'read');
+      const children = new Set();
+      try {
+        if (parent && (log.header.origin !== 'subagent' || log.header.parentSession !== parent)) {
+          partial = true;
+          return;
+        }
+        const { events } = await log.read(log.inheritedEventCount ?? 0);
+        for (const event of events) {
+          push(id, event);
+          if (id === root) visit?.(event);
+          if (event.type === 'subagent/catalog' && typeof event.data.childId === 'string')
+            children.add(event.data.childId);
+        }
+      } finally {
+        await log.close();
+      }
+      for (const child of children)
+        await read(child, id).catch(() => {
+          partial = true;
+        });
+    }
+    try {
+      const storage = await import('@deepseek-ai/dsh-session-persistence-jsonl');
+      await ctx.plugin(storage, { root: join(home, 'sessions') });
+      await read(root);
+    } catch {
+      partial = true;
+    } finally {
+      await ctx.fiber.dispose();
+    }
+  }
+  return {
+    push,
+    view,
+    restore,
+    observe: (session) =>
+      observeUsage((sample) => {
+        samples.push({ ...sample, session });
+        if (samples.length > 128) samples.shift();
+      }),
+  };
+}

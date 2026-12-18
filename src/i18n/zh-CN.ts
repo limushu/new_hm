@@ -190,6 +190,7 @@ export const operationMessages: Record<string, string> = {
   agent_image_too_large: '本机图片预览上限为 16 MiB，请直接查看原件。',
   agent_photo_dimensions: '图片尺寸超过本机预览限制，最多 4800 万像素，单边不超过 32768 像素。',
   agent_photo_invalid: '无法读取这张图片，请检查 JPEG 或 PNG 原件。',
+  agent_artifact_too_large: '文件太大，无法直接归档。',
   agent_workspace_path: '请使用工作区内的相对路径，文件夹须已存在，名称请避开隐藏和保留名称。',
   agent_workspace_changed: '目录、内容或权限已变化，或文件正被占用。请刷新后核对原件及变更记录。',
   agent_workspace_text: '仅支持不超过 512 KiB 的 UTF-8 纯文本，不能包含空字节。',

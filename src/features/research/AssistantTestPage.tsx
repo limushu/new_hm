@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import type { Workspace } from '../../domain/types';
 import { command } from '../../services/repository';
 import { workspaceChanged } from '../../platform/syncActivity';
-import CaseChat from './CaseChat';
+import CaseResearch from './CaseResearch';
+import { officialChat } from '../../services/modelChat';
 
 // The test launcher creates a separate portable workspace. Production cases are never seeded here.
 const id = 'af46b9c9-2e64-45b8-b8ea-023798e70191';
@@ -40,11 +41,15 @@ export default function AssistantTestPage() {
           {error}
         </p>
       )}
-      <CaseChat
-        caseId={id}
-        standalone
-        work={item && data ? { item, data, save: command } : undefined}
-      />
+      {item && data && (
+        <CaseResearch
+          embedded
+          item={item}
+          data={data}
+          save={command}
+          entry={{ provider: officialChat.id, connection: officialChat.profile }}
+        />
+      )}
     </main>
   );
 }

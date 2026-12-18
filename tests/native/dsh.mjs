@@ -19,7 +19,7 @@ import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 if (process.platform !== 'win32') throw Error('Windows test required');
 const testParent = resolve(process.env.ANJIAN_NATIVE_VERIFY_DIR || '.local');
 mkdirSync(testParent, { recursive: true });
-const root = mkdtempSync(join(testParent, 'dsh-verification-')),
+const root = mkdtempSync(join(testParent, 'model-chat-smoke-')),
   exe = join(root, 'anjian-agent-test-' + crypto.randomUUID() + '.exe');
 copyFileSync(resolve(process.argv[2] ?? 'target/debug/hm-app.exe'), exe);
 writeFileSync(join(root, '.portable'), 'isolated smoke workspace');
@@ -32,6 +32,21 @@ copyFileSync(
   join(root, 'dsh/sdk.zip'),
 );
 console.log('DSH verification workspace', root);
+for (const mode of ['--install-assistant-runtime', '--reuse-assistant-runtime']) {
+  const started = Date.now();
+  const setup = spawnSync(exe, [mode], { cwd: root, windowsHide: true, timeout: 240000 });
+  assert.equal(setup.status, 0, mode + ' failed: ' + String(setup.error ?? setup.stderr));
+  console.log(mode, Date.now() - started, 'ms');
+}
+assert.ok(existsSync(join(root, 'dsh/engine/app/bridge/session-view.mjs')));
+if (process.argv.includes('--bridge')) {
+  const bridge = spawnSync(
+    process.execPath,
+    ['tests/native/dsh-bridge.mjs', join(root, 'dsh/engine')],
+    { windowsHide: true, stdio: 'inherit', timeout: 300000 },
+  );
+  assert.equal(bridge.status, 0);
+}
 const bind = async (server) => {
   await new Promise((ok, no) => {
     server.once('error', no);
@@ -69,6 +84,7 @@ async function launch() {
     stdio: ['ignore', 'ignore', 'pipe'],
     env: {
       ...process.env,
+
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: browserArguments,
     },
   });
@@ -167,22 +183,15 @@ parts['word/document.xml'] = strToU8(
 );
 const original = Buffer.from(zipSync(parts));
 writeFileSync(source, original);
-copyFileSync(source, join(templates, '重复模板.docx'));
-writeFileSync(join(templates, '不公开的模板.md'), '未入选的旧案资料');
-for (const name of ['Program Files (x86)', 'Temp', 'Program Files']) {
-  mkdirSync(join(templates, name));
-  writeFileSync(join(templates, name, '禁止纳入的测试模板.md'), '安装目录中的副本 ' + name);
-}
-for (let i = 0; i < 331; ++i) {
-  const bytes = '未入选的旧案资料 ' + i;
-  writeFileSync(join(templates, '其它诉讼模板' + i + '.md'), bytes);
-  if (i < 326) writeFileSync(join(templates, '旧版模板' + i + '.md'), bytes);
-}
-let firstLibrary;
+const skillContent =
+  '---\nname: defence-brief\ndescription: 用户要求使用答辩状模板时调用\n---\n核实案由。核对末段。';
 let round = 0,
-  library,
-  key,
-  material;
+  material,
+  agentRoot;
+const outputName = '答辩状核对稿.docx';
+const workspace = () => join(agentRoot, 'work', caseId);
+const caseId = 'af46b9c9-2e64-45b8-b8ea-023798e70191';
+const skillPath = () => join(agentRoot, 'home', 'skills', 'defence-brief', 'SKILL.md');
 const tool = (name, args) => ({
   name: name.startsWith('!') ? name.slice(1) : 'mcp__anjian__' + name,
   args,
@@ -192,11 +201,21 @@ const response = (data) => {
   const last = data.messages.findLast((m) => m.role === 'tool') ?? data.messages.at(-1);
   const contents = JSON.stringify(data.messages);
   const n = round++;
-  console.log('Model request', n, last.role, JSON.stringify(last.content)?.slice(-180));
+  console.log('Model request', n, last.role);
   assert.equal(data.model, 'fixture-law');
   assert(!/未入选的旧案资料|不公开的模板|其它诉讼模板|旧版模板|禁止纳入/.test(contents));
-  assert(data.tools.some((t) => t.function.name === 'mcp__anjian__select_templates'));
-  assert(data.tools.some((t) => t.function.name === 'skill'));
+  const tools = data.tools.map((t) => t.function.name);
+  assert(tools.includes('skill') && tools.includes('write'));
+  assert(!tools.includes('mcp__anjian__save_skill'));
+  assert(!tools.includes('mcp__anjian__select_templates'));
+  assert.equal(new Set(tools).size, tools.length);
+  if (n === 0) {
+    const rootFolder = join(root, 'data/dsh');
+    agentRoot = join(
+      rootFolder,
+      readdirSync(rootFolder).find((f) => /^[a-f0-9]{64}$/.test(f)),
+    );
+  }
   switch (n) {
     case 0:
       return tool('!ask_user_question', {
@@ -213,79 +232,72 @@ const response = (data) => {
       });
     case 1:
       assert(last.content.includes('按文种'));
-      return tool('select_templates', { location: templates, title: '常用诉讼文书' });
-    // Repeat requests reproduce the former loop. Neither call should ask for another selection.
-    case 2:
-      firstLibrary = JSON.parse(last.content).library;
-      assert(firstLibrary);
-      return tool('select_templates', { location: templates, title: '再次申请同一模板目录' });
-    case 3: {
-      const result = JSON.parse(last.content);
-      library = result.library;
-      assert.equal(library, firstLibrary);
-      assert.equal(result.files.length, 1);
-      key = result.files[0].key;
-      return tool('save_skill', {
-        slug: 'defence-brief',
-        description: '用户要求使用答辩状模板时调用',
-        instructions: '核实案由。核对末段。',
-        library,
+      return tool('!write', {
+        file_path: skillPath(),
+        content: skillContent,
+        sandbox_permissions: 'danger-full-access',
+        justification: '将验收技能写入此次隔离测试目录',
       });
-    }
-    case 4:
-      assert.equal(JSON.parse(last.content).skill, 'defence-brief');
+    case 2:
+      assert.equal(readFileSync(skillPath(), 'utf8').trim(), skillContent);
       return '技能已保存，可以在案件中使用。';
-    case 5:
+    case 3:
       assert(
         contents.includes('defence-brief') && contents.includes('用户要求使用答辩状模板时调用'),
       );
       return tool('!skill', { name: 'defence-brief' });
-    case 6:
-      assert(contents.includes('核实案由。核对末段。') && contents.includes(library));
+    case 4:
+      assert(contents.includes('核实案由。核对末段。'));
       return tool('case_context', {});
-    case 7:
+    case 5: {
       assert(last.content.includes('借款合同纠纷'));
-      return tool('template_library', { library });
-    case 8:
-      assert(last.content.includes(key));
-      return tool('template_library', { library });
-    case 9:
-      assert(last.content.includes(key));
-      return tool('read_template', { library, key });
-    case 10: {
-      const result = JSON.parse(last.content);
-      assert(result.text.includes('末段保留✓'));
-      return tool('draft_document', {
-        reference: result.reference,
-        name: '民事答辩状.docx',
-        changes: [
-          { before: '{{案由}}', after: '借款合同纠纷' },
-          { before: '{{意见}}', after: '请依法核对借款本金及还款凭证。' },
-        ],
+      copyFileSync(source, join(workspace(), 'template.docx'));
+      const command = [
+        "$ErrorActionPreference='Stop'",
+        "Copy-Item -LiteralPath './template.docx' -Destination './" + outputName + "'",
+        "$doc=[IO.Compression.ZipFile]::Open((Resolve-Path './" + outputName + "').Path,'Update')",
+        'try {',
+        "$part=$doc.GetEntry('word/document.xml')",
+        '$reader=[IO.StreamReader]::new($part.Open())',
+        "$xml=$reader.ReadToEnd().Replace('{{案由}}','借款合同纠纷').Replace('{{意见}}','请依法核对借款本金及还款凭证。')",
+        '$reader.Dispose()',
+        '$part.Delete()',
+        "$writer=[IO.StreamWriter]::new($doc.CreateEntry('word/document.xml').Open())",
+        '$writer.Write($xml)',
+        '$writer.Dispose()',
+        '} finally { $doc.Dispose() }',
+        "Write-Output 'WORD_READY'",
+      ].join('\n');
+      return tool('!pwsh', {
+        description: '在测试案件工作区按底本生成答辩状',
+        command,
+        sandbox_permissions: 'danger-full-access',
+        justification: '仅在此次临时验收工作区生成 Word 副本',
       });
     }
-    case 11:
-      material = JSON.parse(last.content).material;
-      assert(material);
+    case 6:
+      assert(last.content.includes('WORD_READY'), last.content.slice(0, 580));
+      return tool('!present', { files: [{ path: outputName }] });
+    case 7:
+      assert(!last.content.startsWith('Error:'), last.content.slice(0, 350));
+      assert(tools.includes('mcp__anjian__archive_material'));
+      return tool('archive_material', { path: outputName });
+    case 8: {
+      const result = JSON.parse(last.content);
+      assert.equal(result.destination, '当前案件 / 材料');
+      assert.equal(result.archived, true);
+      material = result.material;
       return '已生成本案答辩状。';
-    case 12:
+    }
+    case 9:
       assert(contents.includes('已生成本案答辩状。'));
+      return tool('workspace', { area: 'materials', query: '答辩状核对稿' });
+    case 10:
+      assert(last.content.includes(outputName));
       return '已恢复本轮记录。';
-    case 13:
-      return tool('!todo_write', {
-        todos: [
-          { content: '核对底本', status: 'completed' },
-          { content: '复核文件范围', status: 'in_progress' },
-        ],
-      });
-    case 14:
-      return tool('!glob', { pattern: '*.docx' });
-    case 15:
-      assert(!last.content.includes('No files found'));
-      return '已按你的选择停止查询。';
-    case 16:
+    case 11:
       return tool('case_context', {});
-    case 17:
+    case 12:
       assert(!last.content.includes('借款合同纠纷'));
       return '未提供案情。';
     default:
@@ -312,6 +324,17 @@ const loopback = createServer(async (req, res) => {
             created: 1700000000,
             object: 'chat.completion.chunk',
             choices: [{ index: 0, delta, finish_reason: reason }],
+            ...(reason
+              ? {
+                  usage: {
+                    prompt_tokens: 100,
+                    completion_tokens: 20,
+                    total_tokens: 120,
+                    prompt_tokens_details: { cached_tokens: 80 },
+                    completion_tokens_details: { reasoning_tokens: 7 },
+                  },
+                }
+              : {}),
           }) +
           '\n\n',
       );
@@ -344,7 +367,7 @@ try {
   page.setDefaultTimeout(25000);
   assert.equal((await invoke('storage_info')).portable, true);
   assert.equal(await invoke('model_dsh_installed'), true);
-  const id = 'af46b9c9-2e64-45b8-b8ea-023798e70191';
+  const id = caseId;
   await invoke('seed_example', { id });
   await invoke('research_model_save', {
     provider: 'compatible',
@@ -360,7 +383,7 @@ try {
     .click();
   await page.keyboard.press('Control+Shift+J');
   const chat = page.locator('.dsh:visible').last();
-  const button = (name) => chat.getByRole('button', { name, exact: true });
+  const button = (name) => chat.getByRole('button', { name, exact: true }).last();
   const shot = (name) => page.screenshot({ path: join(root, name + '.png') });
   const send = async (text) => {
     const input = chat.getByLabel('向案件助手提问');
@@ -368,82 +391,42 @@ try {
     await input.press('Enter');
   };
   const idle = () => expect(button('新会话')).toBeEnabled({ timeout: 18000 });
-  await send('检索我指定的目录，建立真实模板库并创建可调用底本的技能。');
+  const allowOnce = async (target) => {
+    for (let i = 0; i < 240; i++) {
+      if (await target.isVisible()) return;
+      if (process.exitCode) throw Error('Fixture model failed');
+      if (await button('仅允许这一次').isVisible()) {
+        assert([2, 6].includes(round));
+        await button('仅允许这一次').click();
+      }
+      await page.waitForTimeout(220);
+    }
+    throw Error('Waiting for ' + target);
+  };
+  await send('请先问我按什么整理，再创建可调用底本的技能。');
   const option = chat.getByRole('radio', { name: '按文种' });
-  await option.waitFor({ timeout: 240000 });
+  await option.waitFor({ timeout: 100000 });
   await shot('question');
   await option.click();
   if (await button('提交').isVisible()) await button('提交').click();
-  await button('开始查找').click();
-  const disclosure = chat.locator('.dsh-decision > small');
-  await expect(disclosure.last()).toContainText('333 份候选 · 已合并 327 份重复文件', {
-    timeout: 45000,
-  });
-  await expect(disclosure.first()).toContainText('向 fixture-law 提供勾选的名称');
-  await expect(chat.locator('.dsh-files')).not.toContainText('禁止纳入');
-  await expect(chat.locator('.dsh-files input:checked')).toHaveCount(0);
-  async function checkDisclosure() {
-    for (const note of [disclosure.first(), disclosure.last()]) {
-      await expect(note).toBeInViewport({ ratio: 0.99 });
-      assert(
-        await note.evaluate(
-          (el) => el.clientHeight >= el.scrollHeight - 1 && el.clientHeight >= 12,
-        ),
-        'template disclosure clipped',
-      );
-    }
-    await expect(button('取消')).toBeInViewport({ ratio: 0.99 });
-  }
-  for (const size of [
-    { width: 1200, height: 780 },
-    { width: 1024, height: 600 },
-  ]) {
-    await page.setViewportSize(size);
-    await checkDisclosure();
-    const list = chat.locator('.dsh-files');
-    assert(await list.evaluate((el) => el.scrollHeight > el.clientHeight && el.clientHeight >= 64));
-    await list.evaluate((el) => {
-      el.scrollTop = el.scrollHeight;
-    });
-    await checkDisclosure();
-    await list.evaluate((el) => {
-      el.scrollTop = 0;
-    });
-    await shot('templates-' + size.width);
-  }
-  await chat.getByLabel('筛选候选模板').fill('.docx');
-  await chat
-    .locator('.dsh-files label')
-    .filter({ hasText: /docx/ })
-    .locator('input')
-    .first()
-    .check();
-  await shot('selection');
-  await chat.locator('.dsh-file').filter({ hasText: /docx/ }).getByText('预览').first().click();
-  await expect(chat.locator('.dsh-preview')).toContainText('末段保留✓');
-  await button('返回选择文件').click();
-  await checkDisclosure();
-  await page.setViewportSize({ width: 1440, height: 960 });
-  await button('保存 1 份并继续').click();
-  await button('保存技能').waitFor();
-  await shot('skill');
-  await button('保存技能').click();
-  await expect(chat).toContainText('可以在案件中使用', { timeout: 15000 });
+  await allowOnce(chat.getByText('技能已保存，可以在案件中使用。', { exact: true }));
   await idle();
   await button('技能').click();
-  await expect(chat.locator('.dsh-panel')).toContainText('defence-brief');
-  await button('收起').click();
+  await expect(chat.getByRole('option').filter({ hasText: 'defence-brief' })).toBeVisible({
+    timeout: 25000,
+  });
+  await button('技能').click();
   await button('关闭案件助手').click();
   await page.getByRole('button', { name: '案件', exact: true }).first().click();
   await page.getByText('示例 · 借款合同纠纷', { exact: true }).first().click();
   await page.getByRole('tab', { name: '案件助手', exact: true }).click();
-  await send('请使用答辩状模板，为我当前案件写答辩状');
-  await button('提供正文并继续').click();
-  await button('提供名称').click();
-  await button('提供正文并继续').click();
-  await expect(chat.locator('.dsh-decision')).toContainText('请依法核对借款本金');
+  await send('请使用答辩状模板，为我当前案件写答辩状并归档到本案');
+  await allowOnce(button('同意提供'));
+  await button('同意提供').click();
+  await allowOnce(button('归入本案材料'));
+  await expect(chat.locator('.dsh-decision')).toContainText(outputName);
   await shot('draft');
-  await button('另存为本案材料').click();
+  await button('归入本案材料').click();
   await expect(chat).toContainText('已生成本案答辩状', { timeout: 15000 });
   await idle();
   assert.deepEqual(readFileSync(source), original);
@@ -463,28 +446,40 @@ try {
   );
   assert.deepEqual(written['word/styles.xml'], parts['word/styles.xml']);
   await shot('saved');
+  assert.deepEqual(readFileSync(join(workspace(), 'template.docx')), original);
+  assert.deepEqual(readFileSync(join(workspace(), outputName)), readFileSync(out));
+  await expect(chat.locator('.assistant-usage')).toContainText('80.00%');
+  await send('/usage');
+  const usage = page.getByRole('dialog', { name: '模型用量' });
+  await expect(usage.getByRole('row').filter({ hasText: '其中推理' })).toContainText('42');
+  await page.keyboard.press('Escape');
+  assert.equal(round, 9);
   await button('新会话').click();
-  await button('历史会话').click();
-  await chat
-    .locator('.dsh-panel')
+  if (await button('展开本案会话').isVisible()) await button('展开本案会话').click();
+  await page
+    .locator('.assistant-workspaces')
     .getByRole('button', { name: /答辩状模板/ })
+    .first()
     .click();
-  await expect(chat).toContainText('已生成本案答辩状');
+  await expect(chat).toContainText('已生成本案答辩状', { timeout: 25000 });
   await send('刚才的内容保存了吗？');
+  await button('同意提供').click();
   await expect(chat).toContainText('已恢复本轮记录', { timeout: 26000 });
-  await idle();
-  await send('先列计划，再请求我允许查看本机文书文件名');
-  await expect(chat.locator('.dsh-plan')).toContainText('复核文件范围');
-  await expect(chat.locator('.dsh-decision')).toContainText('*.docx');
-  await button('取消').click();
-  await expect(chat).toContainText('已按你的选择停止查询');
   await idle();
   await send('请读取案件摘要');
   await button('不提供').click();
   await expect(chat).toContainText('未提供案情。');
-  assert.equal(round, 18);
+  assert.equal(round, 13);
+  if (process.argv.includes('--website')) {
+    await idle();
+    const { verifyWebReply } = await import('./zhihe-webview.mjs');
+    await verifyWebReply(page, chat, root, true);
+    console.log(
+      'PASS: same case shell, original upload, website recovery, Word report and transcript archive.',
+    );
+  }
   console.log(
-    'PASS: official SDK question, MCP, selection, real skill, cross-case retrieval, case-bound Word bytes and session resume.',
+    'PASS: SDK question, native write + skill discovery, real Word file, case archive, usage, history and decline.',
   );
 } catch (e) {
   if (page) {

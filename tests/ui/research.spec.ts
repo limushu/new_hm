@@ -1,32 +1,35 @@
 import { expect, test, type Page } from '@playwright/test';
 async function openServices(page: Page) {
   if (await page.getByRole('dialog', { name: '模型与服务', exact: true }).isVisible()) return;
-  const d = page.getByRole('dialog', { name: '案件助手', exact: true });
-  const picker = d.getByRole('button', { name: /连接 · / });
-  if (await picker.count()) {
-    await picker.click();
-    await d.getByRole('button', { name: '服务选项' }).click();
-  } else await d.getByRole('button', { name: '服务选项' }).click();
+  await page.getByTitle('切换模型').click();
+  await page.getByRole('option').filter({ hasText: '模型与服务' }).click();
 }
-test('ChatGPT 套餐连接独立保存代理并可在本案委托智合', async ({ page }) => {
-  await page.goto('/tests/ui/fixtures/research.html?newUser', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: '案件助手', exact: true }).click();
-  await openServices(page);
-  await page.getByRole('combobox', { name: '研究服务', exact: true }).click();
-  await page.getByRole('option', { name: /ChatGPT/ }).click();
-  await page.getByRole('button', { name: '连接研究服务', exact: true }).click();
+test('ChatGPT 套餐连接独立保存代理，在同一案件切换智合时隔离消息', async ({ page }) => {
+  await page.goto('/tests/ui/fixtures/research.html?agent&embedded&newUser');
+  const choose = async (service: string) => {
+    await page.getByTitle('切换模型').click();
+    await page.getByRole('option').filter({ hasText: service }).first().click();
+  };
+  await choose('ChatGPT');
   const settings = page.getByRole('dialog', { name: 'ChatGPT 账号' });
   await expect(settings.getByPlaceholder('http://127.0.0.1:7888')).toBeVisible();
   await settings.getByLabel('ChatGPT 本机 HTTP 代理').fill('http://127.0.0.1:9001');
   await settings.getByRole('button', { name: '使用 ChatGPT 登录' }).click();
   await expect(settings.getByText(/tester@example.test/)).toBeVisible();
   await settings.getByRole('button', { name: '保存连接' }).click();
-  const chat = page.getByRole('region', { name: 'ChatGPT · 个人套餐普通对话' });
-  await chat.getByRole('checkbox', { name: '先检索类案' }).check();
-  await chat.getByRole('button', { name: '连接研究服务' }).click();
-  await chat.getByLabel('普通对话问题').fill('检索虚构样案');
-  await chat.getByRole('button', { name: '发送给ChatGPT · 个人套餐' }).click();
-  await expect(chat.locator('.ca-answer')).toBeVisible();
+  await expect(settings).not.toBeVisible();
+  await choose('ChatGPT');
+  const ask = page.getByLabel('向案件助手提问');
+  await expect(page.getByTitle('切换模型')).toContainText('plan-model');
+  await ask.fill('只给套餐模型的提问');
+  await ask.press('Enter');
+  await expect(page.locator('.dsh-answer')).toContainText('测试答复');
+  await choose('智合 · 主站普通对话');
+  await page.getByRole('button', { name: '登录智合' }).click();
+  await expect(page.getByRole('button', { name: '主站对话', exact: true })).toBeVisible();
+  await ask.fill('查找类案');
+  await ask.press('Enter');
+  await expect(page.locator('.dsh-answer')).toContainText('收到');
   const calls = (await page.evaluate(() => Reflect.get(window, 'researchCalls'))) as {
     name: string;
     args?: Record<string, unknown>;
@@ -34,12 +37,19 @@ test('ChatGPT 套餐连接独立保存代理并可在本案委托智合', async 
   expect(calls.find((c) => c.name === 'chatgpt_configure')?.args?.proxy).toBe(
     'http://127.0.0.1:9001',
   );
-  expect(calls.filter((c) => c.name === 'model_send').at(-1)?.args).toMatchObject({
-    provider: 'chatgpt',
-    researchProvider: 'zhihe-main',
+  expect(calls.find((c) => c.name === 'dsh_open')?.args).toMatchObject({
+    route: { provider: 'chatgpt', connection: 'plan-connection' },
     caseId: 'case-fixture',
-    connection: 'plan-connection',
   });
+  const site = calls.filter((c) => c.name === 'model_send');
+  expect(site).toHaveLength(1);
+  expect(site[0].args).toMatchObject({
+    provider: 'zhihe-main',
+    caseId: 'case-fixture',
+    input: { question: '查找类案', files: [] },
+    history: [],
+  });
+  expect(JSON.stringify(site)).not.toContain('只给套餐模型的提问');
 });
 test('主模型可以单独委托远端研究并继续留在当前案件对话', async ({ page }) => {
   await page.goto('/tests/ui/fixtures/research.html?newUser', { waitUntil: 'domcontentloaded' });
@@ -245,22 +255,18 @@ test('主站的本机草稿可以独立保存，不转发给数字员工', async
   ).toEqual(['create_text_document']);
 });
 test('主站在一次登录后用同一个会话追问，只发当前文字', async ({ page }) => {
-  await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: '案件助手', exact: true }).click();
-
-  const chat = page.getByRole('region', { name: '智合普通对话' });
-  await expect(chat.getByRole('button', { name: '允许智能体查阅本案材料' })).toHaveAttribute(
-    'aria-pressed',
-    'false',
-  );
-  await chat.getByLabel('普通对话问题').fill('记住青竹');
-  await expect(chat.getByRole('button', { name: '发送给智合' })).toBeDisabled();
-  await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
-  await chat.getByRole('button', { name: '发送给智合' }).click();
-  await expect(chat.locator('.research-turn')).toContainText('收到');
-  await chat.getByLabel('继续追问').fill('哪两个字？');
-  await chat.getByRole('button', { name: '发送给智合' }).click();
-  await expect(chat.locator('.research-turn').last()).toContainText('青竹');
+  await page.goto('/tests/ui/fixtures/research.html?agent&embedded');
+  const chat = page.locator('.dsh');
+  const ask = chat.getByLabel('向案件助手提问');
+  const send = chat.getByRole('button', { name: '发送', exact: true });
+  await ask.fill('记住青竹');
+  await chat.getByRole('button', { name: '登录智合' }).click();
+  await expect(chat.getByRole('button', { name: '主站对话', exact: true })).toBeVisible();
+  await send.click();
+  await expect(chat.locator('.dsh-answer')).toContainText('收到');
+  await ask.fill('哪两个字？');
+  await send.click();
+  await expect(chat.locator('.dsh-answer').last()).toContainText('青竹');
   expect(await page.evaluate(() => Reflect.get(window, 'researchCalls'))).toEqual([
     { name: 'model_connect' },
     {
@@ -291,13 +297,10 @@ test('主站在一次登录后用同一个会话追问，只发当前文字', as
     },
   ]);
   await page.evaluate(() => Reflect.set(window, 'mainInterrupted', true));
-  await chat.getByLabel('继续追问').fill('只发送一次');
-  await chat.getByRole('button', { name: '发送给智合' }).click();
-  await expect(chat.getByRole('log').getByText('思考中', { exact: true })).toBeVisible();
-  await expect(chat.locator('.ca-dock').getByRole('alert')).toHaveCount(0);
-  await expect(chat.locator('.research-turn')).toHaveCount(2);
-  await expect(chat.locator('.ca-answer').last()).toHaveText('稍后完成的原答复');
-  await expect(chat.getByText('思考中', { exact: true })).toHaveCount(0);
+  await ask.fill('只发送一次');
+  await send.click();
+  await expect(chat.locator('.dsh-answer').last()).toContainText('稍后完成的原答复');
+  await expect(chat.locator('.dsh-answer')).toHaveCount(3);
   const requests = await page.evaluate(() =>
     (Reflect.get(window, 'researchCalls') as { name: string; args: Record<string, unknown> }[])
       .filter((c) => c.name === 'model_send')

@@ -63,6 +63,8 @@ pub struct Access {
     pub connection: Option<String>,
     pub model: Option<String>,
     pub window_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reasoning_efforts: Vec<String>,
 }
 impl Access {
     pub fn state(status: &'static str) -> Self {
@@ -70,6 +72,7 @@ impl Access {
             status,
             connection: None,
             model: None,
+            reasoning_efforts: Vec::new(),
             window_tokens: None,
         }
     }

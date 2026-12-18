@@ -35,7 +35,8 @@ jobs:
         run: cargo test --locked -p hm-app --lib personal_wechat
       - run: npm test
       - name: Verify QR decoding and automatic reply recovery in the UI
-        run: npx playwright test tests/ui/workspace-navigation-and-models.spec.ts tests/ui/research.spec.ts --grep "本机微信|主站在一次登录后"
+        run: npx playwright test tests/ui/workspace-navigation-and-models.spec.ts tests/ui/research.spec.ts --grep "本机微信|主站在一次登录后|套餐连接独立保存代理"
+      - run: npx playwright test tests/ui/assistant-unified.spec.ts
       - name: Build signed updater and installer
         run: npm run desktop:build -- --ci
         env:
@@ -66,10 +67,10 @@ jobs:
         run: npm run test:native:release
         timeout-minutes: 10
       - name: Verify standard DSH, native questions, persistent skill and Word drafting
-        run: node --no-warnings tests/native/dsh.mjs target/release/hm-app.exe
-        timeout-minutes: 8
-      - name: Exercise case agent, expert choices and native Word comments in the packaged app
-        run: node --no-warnings tests/native/model-chat.mjs target/release/hm-app.exe --website
+        run: node --no-warnings tests/native/dsh.mjs target/release/hm-app.exe --website --bridge
+        timeout-minutes: 16
+      - name: Verify provider IPC, WeChat, scheduled execution and reopened history
+        run: node --no-warnings tests/native/model-chat.mjs target/release/hm-app.exe --unified
         timeout-minutes: 12
       - uses: actions/upload-artifact@v4
         if: always()

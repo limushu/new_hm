@@ -74,6 +74,8 @@ interface Props {
   focusMaterialId?: string;
   openMaterial: (id: string) => void;
   chatEntry?: CaseChatEntry;
+  onAgentCase?: (id: string, entry?: CaseChatEntry) => void;
+  onGeneralAgent?: (entry?: CaseChatEntry) => void;
   chatDrafts: Map<string, ComposerDraft>;
 }
 export default function CasePage({
@@ -90,6 +92,8 @@ export default function CasePage({
   focusMaterialId,
   openMaterial,
   chatEntry,
+  onAgentCase,
+  onGeneralAgent,
   chatDrafts,
 }: Props) {
   const [title, setTitle] = useState(item.title);
@@ -863,6 +867,7 @@ export default function CasePage({
                   hidden={!inChat}
                 >
                   <CaseResearch
+                    key={chatEntry?.harnessSession}
                     embedded
                     visible={inChat}
                     focusRequest={focusRequest}
@@ -871,6 +876,8 @@ export default function CasePage({
                     save={save}
                     entry={chatEntry}
                     drafts={chatDrafts}
+                    onEnterCase={onAgentCase}
+                    onGeneralAgent={onGeneralAgent}
                     onOpenCase={(id, target = 'overview', material) => {
                       if (id !== item.id) return;
                       if (target === 'materials' && material) {

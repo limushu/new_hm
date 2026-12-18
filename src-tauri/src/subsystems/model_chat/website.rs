@@ -41,6 +41,7 @@ impl ModelDriver for Website {
                 status,
                 connection: (status == "ready").then(|| "official-web".into()),
                 model: None,
+                reasoning_efforts: Vec::new(),
                 window_tokens: None,
             })
         })

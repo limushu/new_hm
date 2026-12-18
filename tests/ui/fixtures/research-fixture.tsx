@@ -23,18 +23,29 @@ const calls: unknown[] = [];
 const savedTurns: SessionTurn[] = [];
 let note: { text: string; enabled: boolean } | undefined;
 let mainStatus = 'closed';
+const effortFixture = new URLSearchParams(location.search).has('efforts');
 const plan = {
   account: null as string | null,
-  connected: false,
+  connected: effortFixture,
   proxy: null as string | null,
   detectedProxy: 'http://127.0.0.1:7888',
   models: [] as { slug: string; display_name: string }[],
-  selected: null as string | null,
+  selected: (effortFixture ? 'gpt-6.3-astra' : null) as string | null,
 };
 let draftState = 'draft';
+const withAgent = new URLSearchParams(location.search).has('agent');
+let notifyAgent: (value: unknown) => void;
+const agentRows: unknown[] = [];
 const stops = new Map<string, () => void>();
 const samples = [
-  { id: 'file-a', name: '验收条件.docx', caseId: 'case-fixture', kind: 'file', deletedAt: null },
+  {
+    id: 'file-a',
+    name: '验收条件.docx',
+    size: 3072,
+    caseId: 'case-fixture',
+    kind: 'file',
+    deletedAt: null,
+  },
   { id: 'file-b', name: '不要发送.pdf', caseId: 'case-other', kind: 'file', deletedAt: null },
   {
     id: 'file-trash',
@@ -54,6 +65,67 @@ Object.assign(window, {
     transformCallback: () => 1,
     unregisterCallback: () => {},
     invoke: async (name: string, args: Record<string, unknown>) => {
+      if (name === 'model_dsh_installed') return withAgent;
+      if (withAgent && name === 'dsh_open') {
+        calls.push({
+          name,
+          args: { route: args.route, session: args.session, caseId: args.caseId },
+        });
+        notifyAgent = (args.onEvent as { onmessage: (value: unknown) => void }).onmessage;
+        notifyAgent({ type: 'ready' });
+        return { session: 'fixture-agent', id: 'instance', workspace: 'fixture-work' };
+      }
+      if (withAgent && name === 'dsh_dispatch') {
+        const message = args.message as { type: string; text: string; id: string };
+        if (message.type === 'close') return;
+        calls.push({ name, args: message });
+        notifyAgent({ type: 'accepted', id: message.id });
+        for (const [kind, text] of [
+          ['user', message.text],
+          ['assistant', '测试答复'],
+        ]) {
+          const row = { kind, text, type: 'entry', time: Date.now() };
+          agentRows.push(row);
+          notifyAgent(row);
+        }
+        if (effortFixture) {
+          const totals = {
+            calls: 2,
+            childCalls: 1,
+            uncachedInputTokens: 20,
+            cacheReadTokens: 80,
+            cacheWriteTokens: 0,
+            outputTokens: 40,
+            reasoningTokens: 14,
+            reasoningCalls: 2,
+            tools: 1,
+            failures: 0,
+            retries: 1,
+          };
+          notifyAgent({
+            type: 'usage',
+            usage: {
+              turn: totals,
+              session: totals,
+              context: { pressureTokens: 145 },
+              partial: false,
+            },
+          });
+        }
+        notifyAgent({ type: 'status', status: 'idle' });
+        return;
+      }
+      if (withAgent && name === 'dsh_history') {
+        calls.push({ name, args });
+        return args.session
+          ? { rows: agentRows, view: [], workspace: 'fixture-work' }
+          : {
+              rows: agentRows.length
+                ? [{ session: 'fixture-agent', time: Date.now(), title: '模拟会话' }]
+                : [],
+              skills: [],
+            };
+      }
       if (name === 'open_word_document' && (args.source as { id: string }).id === 'file-a')
         return Reflect.get(window, 'wordSnapshot');
       if (name === 'subsystem_manifest')
@@ -323,6 +395,7 @@ Object.assign(window, {
         return {
           status: plan.connected ? 'ready' : 'configure',
           model: plan.selected,
+          reasoningEfforts: effortFixture ? ['low', 'medium', 'high', 'xhigh', 'max'] : undefined,
           connection: plan.connected ? 'plan-connection' : null,
         };
       if (name === 'model_connect' && args.provider === 'chatgpt') {
@@ -524,6 +597,8 @@ Object.assign(window, {
       }
       if (name === 'research_status') return { installed: true, configured: true };
       if (name === 'research_models') return ['synthetic-chat', 'fixture-review'];
+      if (name === 'model_choices' && args.provider === 'chatgpt' && effortFixture)
+        return [{ id: plan.selected, name: plan.selected, connection: 'plan-connection' }];
       if (name === 'model_choices')
         return ['synthetic-chat', 'fixture-review'].map((id) => ({
           id,
@@ -930,7 +1005,7 @@ Object.assign(window, {
 });
 const fixtureCase = {
   id: 'case-fixture',
-  title: '不应披露的案名',
+  title: withAgent ? '青榆供货案（演示）' : '不应披露的案名',
   currentProceedingId: 'flow-fixture',
   statusId: 'in_progress',
 } as CaseFile;

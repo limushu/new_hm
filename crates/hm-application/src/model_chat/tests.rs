@@ -165,6 +165,7 @@ impl ModelDriver for Fake {
                     status: "ready",
                     connection: Some("p".into()),
                     model: (self.id == "policy-test").then(|| "local-policy-model".into()),
+                    reasoning_efforts: Vec::new(),
                     window_tokens: None,
                 }
             } else {

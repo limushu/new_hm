@@ -90,9 +90,9 @@ export async function verifyAgentAutomations(page, invoke, caseId) {
   await expect(view.getByRole('button', { name: new RegExp(taskName) })).toBeVisible();
   await details.getByRole('button', { name: '打开会话' }).first().click();
   const chat = page.getByRole('tabpanel', { name: '案件助手', exact: true });
-  await expect(chat.locator('.ca-answer')).toHaveCount(2);
-  await expect(chat.locator('.ca-answer').last()).toContainText('核对完成');
-  await expect(chat.locator('.ca-model-trigger')).toContainText('fixture-task');
+  await expect(chat.locator('.dsh-answer')).toHaveCount(2);
+  await expect(chat.locator('.dsh-answer').last()).toContainText('核对完成');
+  await expect(chat.getByTitle('切换模型')).toContainText('fixture-task');
   console.log(
     'PASS: created through the task drawer, fired on the Windows clock, read pending tasks with the shared tool, resumed the same case conversation and opened both turns.',
   );

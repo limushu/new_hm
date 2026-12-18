@@ -76,6 +76,7 @@ impl ModelDriver for Completions {
                             status: "ready",
                             connection: Some(v.connection),
                             model: Some(v.model),
+                            reasoning_efforts: Vec::new(),
                             window_tokens: v.window_tokens,
                         },
                         None => Access::state("configure"),

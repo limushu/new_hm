@@ -97,6 +97,9 @@ type Props = {
   busy: boolean;
   overlay: boolean;
   add: (part: ContextPart) => void;
+  onMention?: (file: Material) => void;
+  attachedIds?: readonly string[];
+  directWordPreview?: boolean;
   close: () => void;
   openWord: (id: string) => void;
   onFileChanged: (id: string, name?: string) => void;
@@ -114,6 +117,9 @@ export default function CaseInspector({
   provider,
   busy,
   add,
+  onMention,
+  attachedIds,
+  directWordPreview,
   close,
   overlay,
   openCase,
@@ -179,7 +185,9 @@ export default function CaseInspector({
       live = false;
     };
   }, [work.item.id, picked?.id, textPreview]);
-  const chosen = (key: string) => refs.some((p) => p.key === key);
+  const chosen = (key: string) =>
+    refs.some((p) => p.key === key) ||
+    (key.startsWith('file:') && !!attachedIds?.includes(key.slice('file:'.length)));
   function citeButton(key: string, label: string, action: () => void, disabled = false) {
     const used = chosen(key);
     return (
@@ -196,6 +204,7 @@ export default function CaseInspector({
     );
   }
   async function citeFile(file: Material) {
+    if (onMention) return onMention(file);
     const ticket = ++sequence.current;
     setInFlight(file.id);
     setError('');
@@ -322,7 +331,7 @@ export default function CaseInspector({
                 'file:' + picked.id,
                 picked.name,
                 () => void citeFile(picked),
-                !canCiteMaterial(picked.name, originals),
+                !onMention && !canCiteMaterial(picked.name, originals),
               )}
             </div>
             {openCase && (
@@ -364,7 +373,10 @@ export default function CaseInspector({
                   type="button"
                   title={f.name}
                   aria-label={'查看' + f.name}
-                  onClick={() => setSelected(f.id)}
+                  onClick={() => {
+                    if (directWordPreview && /\.docx$/i.test(f.name)) openWord(f.id);
+                    else setSelected(f.id);
+                  }}
                 >
                   <span className="inspector-file-icon" aria-hidden="true">
                     {materialIcon(f)}
@@ -378,7 +390,7 @@ export default function CaseInspector({
                   'file:' + f.id,
                   f.name,
                   () => void citeFile(f),
-                  !canCiteMaterial(f.name, originals),
+                  !onMention && !canCiteMaterial(f.name, originals),
                 )}
                 {fileMenu(f)}
               </div>

@@ -12,6 +12,10 @@ static DIRECTORY: LazyLock<Vec<Entry>> = LazyLock::new(|| {
     .expect("validated assistant capability directory")
 });
 
+pub(in crate::model_chat) fn directory() -> &'static [Entry] {
+    &DIRECTORY
+}
+
 // Reuse the host's manifest, not a per-provider or per-OS list. A new host
 // capability must acquire a user-facing description before this compiles.
 fn label(capability: Capability) -> &'static str {

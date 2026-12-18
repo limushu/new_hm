@@ -125,6 +125,7 @@ mod tests {
                         status: "ready",
                         connection: Some("mine".into()),
                         model: None,
+                        reasoning_efforts: Vec::new(),
                         window_tokens: None,
                     })
                 })

@@ -1,220 +1,86 @@
-//! Business operations shared by native assistant hosts. The SDK can address a
-//! case, a stored library or a reviewed proposal, never a path to a case file.
-use super::{
-    err, expired, extension, hash, store::original_bytes, text, Base, Composition, ModelChat,
-    ResultView,
-};
+//! Application data and confirmed document imports for the desktop assistant.
+pub mod artifact;
+use super::{err, expired};
 use crate::{
     errors::core_error,
-    model_chat::{case_tools, documents},
+    model_chat::{
+        agent::capabilities, attachments, case_tools, originals, workspace::Relative, FileRef,
+    },
     workspace::WorkspaceCell,
 };
-use hm_core::word_comments::Replacement;
 use hm_runtime::platform::DriverResult as Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct Template {
-    base: Base,
-    key: String,
-    digest: String,
-    name: String,
-    pub text: String,
+/// Share the application guide, excluding commands and behaviours of the older chat UI.
+pub fn feature_map() -> Value {
+    let entries = capabilities::directory()
+        .iter()
+        .filter_map(|[id, name, path, note]| match *id {
+            "skills" => Some(json!([
+                id,
+                "技能",
+                "案件助手 → 技能，或输入 /",
+                "按名称和用途查找已安装的技能。"
+            ])),
+            "commands" => Some(json!([
+                id,
+                "会话指令",
+                "案件助手 → 输入 /",
+                "可查看目标、计划、权限、模型等入口。"
+            ])),
+            "permissions" => Some(json!([
+                id,
+                "权限",
+                "案件助手 → 输入框下方的权限菜单",
+                "仅可查看、工作区内修改、完全权限。案卷资料按账户与案件授权。"
+            ])),
+            "chat" => Some(json!([
+                id,
+                name,
+                path,
+                "工作区按案件组织会话，独立对话不关联案件。"
+            ])),
+            "references" => Some(json!([
+                id,
+                "引用材料",
+                "案件助手 → 案卷或输入 @",
+                "引用案卷材料时，@ 路径指向可编辑的文件副本。可直接使用文件工具，案卷原件独立保存。"
+            ])),
+            "register" => Some(json!([
+                id,
+                "案件索引",
+                "工作区",
+                "可按名称查询案件，进入案件后可查阅案卷。"
+            ])),
+            "materials" => Some(json!([
+                id,
+                name,
+                path,
+                "关联案件后，用 mcp__anjian__archive_material 将工作区已有文件的副本归入本案材料。用户确认后返回归档凭据。"
+            ])),
+            "history" => Some(json!([
+                id,
+                "历史会话",
+                "案件助手 → 工作区",
+                "按案件或独立对话查找历史会话。"
+            ])),
+            "models" => Some(json!([id, name, path, "会话使用当前选择的模型连接。"])),
+            "memory" | "evidence" | "word" | "context" | "research" | "sources" => None,
+            _ => Some(json!([id, name, path, note])),
+        })
+        .collect::<Vec<_>>();
+    Value::Array(entries)
 }
-pub struct ReviewedDraft {
-    composition: Composition,
-    digest: String,
-    pub preview: String,
-    pub mixed: Vec<usize>,
-    owner: String,
-    case: String,
-}
+
 fn invalid() -> hm_runtime::platform::DriverError {
-    err("agent_skill_invalid")
+    err("research_arguments_invalid")
 }
 fn bounded(s: &str) -> Result<()> {
     if s.trim().is_empty() || s.chars().count() > 100_000 {
         return Err(err("agent_source_budget"));
     }
     Ok(())
-}
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Skill {
-    pub slug: String,
-    pub description: String,
-    pub instructions: String,
-    pub library: Option<String>,
-}
-
-impl Skill {
-    pub fn markdown(&self) -> Result<String> {
-        let id = &self.slug;
-        if id.is_empty()
-            || id.len() > 64
-            || id.starts_with('-')
-            || id.ends_with('-')
-            || id.contains("--")
-            || !id
-                .bytes()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
-            || ["aux", "prn", "con", "nul"].contains(&id.as_str())
-            || self.description.trim().is_empty()
-            || self.description.chars().count() > 512
-            || self.description.chars().any(char::is_control)
-            || self.instructions.trim().is_empty()
-            || self.instructions.len() > 32000
-            || self.instructions.contains('\0')
-        {
-            return Err(invalid());
-        }
-        let mut md = format!(
-            "---\nname: {id}\ndescription: {}\n---\n\n{}\n",
-            json!(self.description),
-            self.instructions.trim()
-        );
-        if let Some(library) = &self.library {
-            uuid::Uuid::parse_str(library).map_err(|_| invalid())?;
-            md.push_str(&format!("\n## 案笺模板库\n\n用 mcp__anjian__template_library 查询 library 值为 {library} 的已保存底本。沿用此库，无需选目录。仅有一个匹配项时直接使用，多项匹配用 ask_user_question 询问。用 mcp__anjian__read_template 获得本次引用，用 mcp__anjian__case_context 和必要的 case_material 核对当前案件。根据原文和本案事实逐段改写，核对所有旧案字段。用 mcp__anjian__draft_document 保留原格式生成新的本案文件。只有取得材料 ID 才能说明已保存。\n"));
-        }
-        Ok(md)
-    }
-}
-
-impl ModelChat {
-    pub fn library_base(&self, owner: &str, case: &str, id: &str) -> Result<Base> {
-        let ResultView::Collections { rows } = self.collections(owner, case)? else {
-            return Err(expired());
-        };
-        rows.into_iter()
-            .find(|r| r.base.id == id)
-            .map(|r| r.base)
-            .ok_or_else(expired)
-    }
-    pub fn template_catalog(&self, owner: &str, case: &str, id: Option<&str>) -> Result<Value> {
-        let Some(id) = id else {
-            let ResultView::Collections { rows } = self.collections(owner, case)? else {
-                return Err(expired());
-            };
-            return Ok(
-                json!({"libraries": rows.into_iter().map(|r|json!({"library":r.base.id,"title":r.title,"count":r.count})).collect::<Vec<_>>()}),
-            );
-        };
-        let base = self.library_base(owner, case, id)?;
-        let ResultView::Library { rows, .. } = self.browse(owner, case, &base, None)? else {
-            return Err(expired());
-        };
-        Ok(
-            json!({"library": id, "files":rows.into_iter().filter(|r|r.enabled)
-            .map(|r|json!({"key":r.key,"name":r.name,"category":r.category,"draft":matches!(extension(&r.name).as_str(),"docx"|"txt"|"md"|"xlsx"|"pptx")})).collect::<Vec<_>>()}),
-        )
-    }
-    pub fn template(&self, owner: &str, case: &str, library: &str, key: &str) -> Result<Template> {
-        let base = self.library_base(owner, case, library)?;
-        let (name, bytes) = original_bytes(&self.history()?.open()?, owner, case, &base, key)?;
-        let content = text::document(&name, &bytes)?.body().to_string();
-        bounded(&content)?;
-        Ok(Template {
-            base,
-            key: key.to_string(),
-            digest: hash(&bytes),
-            name,
-            text: content,
-        })
-    }
-    pub fn preview_template_edits(
-        &self,
-        owner: &str,
-        case: &str,
-        input: &Template,
-        name: String,
-        changes: Vec<Replacement>,
-    ) -> Result<ReviewedDraft> {
-        if uuid::Uuid::parse_str(case).map_or(true, |id| id.is_nil())
-            || name.trim() != name
-            || name.starts_with('.')
-            || name.chars().count() > 180
-            || name.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|'])
-            || name.chars().any(char::is_control)
-            || extension(&input.name) != extension(&name)
-            || changes.is_empty()
-            || changes.len() > 40
-            || changes.iter().any(|e| {
-                e.before.trim().is_empty()
-                    || !input.text.contains(&e.before)
-                    || e.before == e.after
-                    || e.after.contains('\0')
-                    || e.after.len() > 16384
-            })
-        {
-            return Err(err("agent_asset_name"));
-        }
-        let composition = Composition {
-            base: input.base.clone(),
-            key: input.key.clone(),
-            digest: input.digest.clone(),
-            name,
-            changes,
-        };
-        let (original, bytes) = original_bytes(
-            &self.history()?.open()?,
-            owner,
-            case,
-            &input.base,
-            &input.key,
-        )?;
-        let plan = composition.render(&original, &bytes)?;
-        let preview = text::document(&original, &plan.bytes)?.body().to_owned();
-        bounded(&preview)?;
-        Ok(ReviewedDraft {
-            digest: hash(&plan.bytes),
-            composition,
-            preview,
-            mixed: plan.mixed,
-            owner: owner.into(),
-            case: case.into(),
-        })
-    }
-    /// Re-render under the original version and verify the bytes actually archived.
-    pub fn save_template_edits(
-        &self,
-        workspace: &WorkspaceCell,
-        owner: &str,
-        case: &str,
-        request: &str,
-        draft: ReviewedDraft,
-    ) -> Result<String> {
-        if draft.owner != owner || draft.case != case {
-            return Err(expired());
-        }
-        let c = draft.composition;
-        let id =
-            documents::material_id(case, request, &format!("dsh/{}/{}", c.name, draft.digest))?;
-        let store = workspace.lock()?;
-        let mut db = self.history()?.open()?;
-        let tx = db
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-            .map_err(super::storage)?;
-        let (original, bytes) = original_bytes(&tx, owner, case, &c.base, &c.key)?;
-        let plan = c.render(&original, &bytes)?;
-        if hash(&plan.bytes) != draft.digest {
-            return Err(expired());
-        }
-        store
-            .import_reader_with_id(
-                &documents::target(case),
-                &c.name,
-                &mut plan.bytes.as_slice(),
-                &id,
-            )
-            .map_err(core_error)?;
-        let file = store.material_path(&id).map_err(core_error)?;
-        if std::fs::read(file).map_err(super::storage)? != plan.bytes {
-            return Err(expired());
-        }
-        Ok(id)
-    }
 }
 
 pub fn case_summary(workspace: &WorkspaceCell, case: &str) -> Result<String> {
@@ -255,13 +121,240 @@ pub fn case_summary(workspace: &WorkspaceCell, case: &str) -> Result<String> {
         index.text
     ))
 }
-pub fn case_material(store: &hm_core::Store, case: &str, key: &str) -> Result<String> {
-    let (name, mime, bytes) = store.read_case_attachment(case, key).map_err(core_error)?;
-    let body = if mime.starts_with("text/") {
-        String::from_utf8(bytes).map_err(|_| invalid())?
-    } else {
-        text::document(&name, &bytes)?.body().to_string()
-    };
-    bounded(&body)?;
-    Ok(format!("《{name}》\n{body}"))
+
+/// A query is scoped by the authenticated host. A caller cannot supply another case ID.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceQuery {
+    area: Area,
+    #[serde(default)]
+    query: String,
+    #[serde(default)]
+    offset: usize,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Area {
+    Cases,
+    Overview,
+    Parties,
+    Timeline,
+    Tasks,
+    Schedule,
+    Fees,
+    Records,
+    Materials,
+}
+
+impl WorkspaceQuery {
+    pub fn label(&self) -> &'static str {
+        match self.area {
+            Area::Cases => "案件名称索引",
+            Area::Overview => "本案概况",
+            Area::Parties => "本案当事人",
+            Area::Timeline => "本案时间线",
+            Area::Tasks => "本案未完成待办",
+            Area::Schedule => "本案日程",
+            Area::Fees => "本案费用",
+            Area::Records => "本案工作记录",
+            Area::Materials => "本案材料目录",
+        }
+    }
+
+    // Only the page returned by this method is eligible for disclosure. Never send raw
+    // Workspace, material IDs, contact cards, unrelated proceedings or retired rows.
+    pub fn read(&self, workspace: &WorkspaceCell, case: &str) -> Result<Value> {
+        use crate::model_chat::agent::{CaseReader, Tool};
+        use Area::*;
+        let needle = self.query.trim().to_lowercase();
+        let offset = self.offset;
+        if needle.chars().count() > 160
+            || (!needle.is_empty() && !matches!(self.area, Cases | Materials))
+            || offset > i64::MAX as usize
+        {
+            return Err(err("research_arguments_invalid"));
+        }
+        if !matches!(self.area, Cases) && case == uuid::Uuid::nil().to_string() {
+            return Err(err("当前是独立对话，请先在会话中关联目标案件"));
+        }
+        let data = match self.area {
+            Cases => page(
+                workspace
+                    .lock()?
+                    .workspace()
+                    .map_err(core_error)?
+                    .cases
+                    .into_iter()
+                    .filter(|c| c.deleted_at.is_none() && c.title.to_lowercase().contains(&needle))
+                    .map(|c| json!({"title":c.title})),
+                offset,
+            ),
+            Overview => {
+                let overview = workspace.observe(case, &Tool::Overview, &[])?.text;
+                page(std::iter::once(json!(overview)), offset)
+            }
+            Parties => {
+                let text = workspace
+                    .observe(case, &Tool::Parties { offset }, &[])?
+                    .text;
+                let mut parties: Value = serde_json::from_str(&text).map_err(|_| invalid())?;
+                json!({"rows":parties["parties"].take(),"next_offset":parties["next_offset"]})
+            }
+            _ => {
+                let store = workspace.lock()?;
+                store.case_header(case).map_err(core_error)?;
+                match self.area {
+                    Tasks => {
+                        let pending = store.case_pending_tasks(case, offset).map_err(core_error)?;
+                        let rows = pending.tasks.into_iter().map(|t| json!({
+                            "title":t.title, "planned_date":t.due
+                        })).collect::<Vec<_>>();
+                        json!({"rows":rows, "next_offset":pending.next_offset})
+                    }
+                    Materials => page(
+                        store.case_files(case).map_err(core_error)?.into_iter()
+                            .filter(|f|f.name.to_lowercase().contains(&needle))
+                            .map(|f|json!({"name":f.name,"size_bytes":f.size})), offset
+                    ),
+                    Timeline => page(
+                        store.case_events().map_err(core_error)?.into_iter()
+                            .filter(|e|e.case_id == case)
+                            .map(|e|json!({"date":e.event_date,"title":e.title,"kind":e.kind,"notes":e.notes})), offset
+                    ),
+                    Schedule => page(
+                        store.workspace().map_err(core_error)?.calendar_events.into_iter()
+                            .filter(|e|e.case_id.as_deref() == Some(case))
+                            .map(|e|json!({"title":e.title, "start_date":e.start_date, "start_time":e.start_time,
+                                "end_date":e.end_date,"end_time":e.end_time,"location":e.location,"reminder_minutes":e.reminder_minutes})), offset
+                    ),
+                    Records => page(
+                        store.workspace().map_err(core_error)?.work_records.into_iter()
+                            .filter(|r|r.case_id == case)
+                            .map(|r|json!({"created_at":r.created_at,"body":r.body})), offset
+                    ),
+                    Fees => {
+                        let scoped = store.workspace().map_err(core_error)?;
+                        let agreement = scoped.case_details.into_iter()
+                            .filter(|d|d.case_id==case && scoped.confirmed_fee_cases.iter().any(|id| id==case))
+                            .map(|d|json!({"type":"agreement","amount_cents":d.agreed_fee_cents}));
+                        let plans = scoped.fee_plans.into_iter().filter(|p|p.case_id==case)
+                            .map(|p|json!({"type":"plan","title":p.title,"amount_cents":p.amount_cents,
+                                "due_date":p.due_date,"condition":p.condition,"ready":p.ready}));
+                        let ledger = scoped.ledger_entries.into_iter().filter(|e|e.case_id==case)
+                            .map(|e|json!({"type":"ledger","kind":e.kind,"amount_cents":e.amount_cents,
+                                "date":e.entry_date,"category":e.category,"reimbursement":e.reimbursement}));
+                        page(agreement.chain(plans).chain(ledger),offset)
+                    }
+                    Cases | Overview | Parties => unreachable!(),
+                }
+            }
+        };
+        let result = json!({"area":self.area,"offset":offset,"rows":data["rows"],"next_offset":data["next_offset"]});
+        bounded(&result.to_string())?;
+        Ok(result)
+    }
+}
+
+fn page(items: impl Iterator<Item = Value>, offset: usize) -> Value {
+    const CHUNK: usize = 10;
+    let mut rows = items.skip(offset).take(CHUNK + 1).collect::<Vec<_>>();
+    let next = (rows.len() > CHUNK).then(|| offset.saturating_add(CHUNK));
+    rows.truncate(CHUNK);
+    json!({"rows":rows, "next_offset":next})
+}
+
+/// Lightweight local list. No document is extracted before the user selects it.
+pub struct MaterialChoice {
+    pub key: String,
+    pub name: String,
+    stamp: Option<(u64, std::time::SystemTime)>,
+}
+
+fn stamp(store: &hm_core::Store, key: &str) -> Option<(u64, std::time::SystemTime)> {
+    let meta = store.material_path(key).ok()?.metadata().ok()?;
+    Some((meta.len(), meta.modified().ok()?))
+}
+
+pub fn material_choices(workspace: &WorkspaceCell, case: &str) -> Result<Vec<MaterialChoice>> {
+    let store = workspace.lock()?;
+    Ok(store
+        .case_files(case)
+        .map_err(core_error)?
+        .into_iter()
+        .map(|f| MaterialChoice {
+            stamp: stamp(&store, &f.id),
+            key: f.id,
+            name: f.name,
+        })
+        .collect())
+}
+
+impl MaterialChoice {
+    pub fn available(&self) -> bool {
+        self.stamp.is_some() && check_filename(&self.name).is_ok()
+    }
+    pub fn pin(&self, workspace: &WorkspaceCell, case: &str) -> Result<FileRef> {
+        if !self.available() || stamp(&*workspace.lock()?, &self.key) != self.stamp {
+            return Err(expired());
+        }
+        let pin = pin_material(workspace, case, &self.key)?;
+        if pin.name != self.name || stamp(&*workspace.lock()?, &self.key) != self.stamp {
+            return Err(expired());
+        }
+        Ok(pin)
+    }
+}
+
+fn check_filename(name: &str) -> Result<()> {
+    Relative::parse("", true)?.child(name, true)?;
+    artifact::check_document(name)
+}
+
+/// A reference pins exact archive bytes. It does not run an extractor or an upload.
+pub fn pin_material(workspace: &WorkspaceCell, case: &str, key: &str) -> Result<FileRef> {
+    use attachments::CaseFiles;
+    let (name, file) = workspace.case_file(case, key)?;
+    check_filename(&name)?;
+    let size = file.metadata()?.len();
+    if size == 0 {
+        return Err(err("research_attachment_empty"));
+    }
+    let digest = artifact::digest(&file, size, None)?;
+    Ok(FileRef {
+        id: key.into(),
+        mime: originals::mime(&name)
+            .unwrap_or("application/octet-stream")
+            .into(),
+        size: usize::try_from(size).map_err(|_| err("agent_artifact_too_large"))?,
+        name,
+        digest,
+    })
+}
+
+/// The driver supplies a new private destination. Verify the copied bytes and
+/// live case membership before making its path available to the session.
+pub fn copy_material(
+    workspace: &WorkspaceCell,
+    case: &str,
+    pin: &FileRef,
+    output: &mut std::fs::File,
+) -> Result<()> {
+    use attachments::CaseFiles;
+    use std::io::{Read, Seek};
+    let (name, source) = workspace.case_file(case, &pin.id)?;
+    check_filename(&name)?;
+    let size = source.metadata()?.len();
+    if name != pin.name || size != pin.size as u64 || size == 0 || size == u64::MAX {
+        return Err(err("research_attachment_changed"));
+    }
+    if std::io::copy(&mut source.take(size + 1), output)? != size {
+        return Err(err("research_attachment_changed"));
+    }
+    output.sync_all()?;
+    output.rewind()?;
+    if artifact::digest(output, size, None)? != pin.digest {
+        return Err(err("research_attachment_changed"));
+    }
+    pin.verify_current(&pin_material(workspace, case, &pin.id)?)
 }

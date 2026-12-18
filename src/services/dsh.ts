@@ -1,48 +1,61 @@
 import { Channel } from '@tauri-apps/api/core';
 import { nativeInvoke } from '../platform/ipc';
-import { workspaceChanged } from '../platform/syncActivity';
+import { assistantArchived, workspaceChanged } from '../platform/syncActivity';
 import type { AskUserQuestionItem } from '../../desktop/dsh/ui/slots';
 
+import type { FileRef } from './modelChat';
+export type Artifact = { path: string; name: string; size: number; sha256: string };
+type OutputScope = { caseId: string; route: Route; session?: string; caseTitle?: string };
+type Todo = { content: string; status: string; activeForm?: string };
 export type Route = {
+  kind?: 'site' | 'direct' | 'research';
   provider: string;
   model: string;
   connection: string;
   windowTokens?: number | null;
+  reasoningEffort?: string;
 };
 export type Row = {
   key: string;
   name: string;
-  category?: string;
   available?: boolean;
-  recommended?: boolean;
 };
 export type Decision = {
   type: 'ask';
   id: string;
   call?: string;
-  kind: 'permission' | 'question' | 'approval' | 'templates' | 'material' | 'provide';
+  kind: 'question' | 'approval' | 'material' | 'provide' | 'archive';
   detail: {
     title?: string;
-    session?: string;
     text?: string;
     note?: string;
-    confirm?: string;
     toolName?: string;
     reason?: string;
     args?: unknown;
-    library?: string;
-    existing?: boolean;
     rows?: Row[];
-    duplicates?: number;
-    incomplete?: boolean;
-    skipped?: number;
     questions?: AskUserQuestionItem[];
     sessionId?: string;
   };
 };
 export type Entry = {
   type: 'entry';
-  kind: 'assistant' | 'user' | 'title' | 'plan' | 'error' | 'tool' | 'result' | 'receipt';
+  kind:
+    | 'assistant'
+    | 'user'
+    | 'title'
+    | 'plan'
+    | 'error'
+    | 'tool'
+    | 'result'
+    | 'receipt'
+    | 'artifacts'
+    | 'tasks';
+  attachments?: { key: string; name: string }[];
+  answer?: boolean;
+  paths?: string[];
+  file?: Artifact;
+  historyWarning?: boolean;
+  todos?: Todo[];
   time: number;
   seq?: number;
   text?: string;
@@ -50,16 +63,42 @@ export type Entry = {
   call?: string;
   failed?: boolean;
   material?: string;
+  caseId?: string;
+  archivedName?: string;
   skill?: string;
   library?: string;
-  items?: { content: string; status: string; activeForm?: string }[];
+  items?: Todo[];
+};
+export type Totals = {
+  uncachedInputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  outputTokens: number;
+  reasoningTokens?: number;
+  reasoningCalls?: number;
+  calls: number;
+  childCalls: number;
+  retries: number;
+  tools: number;
+  failures: number;
+};
+export type Usage = {
+  turn: Totals;
+  session: Totals;
+  context: { projectedTokens?: number; pressureTokens?: number; contextWindow?: number };
+  partial: boolean;
 };
 export type EventData =
+  | { type: 'usage'; usage: Usage | null }
   | Decision
   | Entry
   | {
       type:
         | 'phase'
+        | 'permission'
+        | 'goal'
+        | 'plan-mode'
+        | 'skill-catalog'
         | 'command'
         | 'fatal'
         | 'failure'
@@ -74,18 +113,52 @@ export type EventData =
       reason?: string;
     };
 export type History = {
+  skillError?: string | null;
   rows: { session: string; title: string; time: number }[];
-  skills: { name: string; body: string }[];
+  skills: { name: string; description: string; body?: string }[];
 };
-type Session = { id: string; session: string };
+type Session = { id: string; session: string; workspace: string };
+function notifyArchive(e: Entry) {
+  if (e.kind === 'receipt' && e.material && !e.failed)
+    window.dispatchEvent(new Event(assistantArchived));
+}
 export const harness = {
-  async installed() {
-    return nativeInvoke<boolean>('model_dsh_installed').catch(() => false);
+  pinMaterial: (caseId: string, key: string) =>
+    nativeInvoke<FileRef>('dsh_pin_material', { caseId, key }),
+  openFolder: ({ caseId, route }: OutputScope) =>
+    nativeInvoke<boolean>('dsh_output', { caseId, route, action: 'folder' }),
+  revealLocal: ({ caseId, route }: OutputScope, path: string) =>
+    nativeInvoke<boolean>('dsh_output', { caseId, route, path, action: 'revealLocal' }),
+  inspectOutput: ({ caseId, route }: OutputScope, path: string) =>
+    nativeInvoke<Artifact>('dsh_output', { caseId, route, action: 'inspect', path }),
+  useOutput: (
+    { caseId, route }: OutputScope,
+    file: Artifact,
+    action: 'open' | 'reveal' | 'export',
+  ) => nativeInvoke<boolean>('dsh_output', { caseId, route, file, action }),
+  archiveOutput: async ({ caseId, route, session, caseTitle }: OutputScope, file: Artifact) => {
+    const receipt = await nativeInvoke<Entry>('archive_assistant_output', {
+      caseId,
+      route,
+      session,
+      caseTitle,
+      file,
+    });
+    notifyArchive(receipt);
+    return receipt;
   },
-  history: (caseId: string, route: Route) =>
-    nativeInvoke<History>('dsh_history', { caseId, route }),
+  pickFiles: () => nativeInvoke<string[]>('dsh_pick_files', {}),
+  async installed() {
+    return nativeInvoke<boolean>('model_dsh_installed');
+  },
+  history: (caseId: string, route: Route, historyOnly = false) =>
+    nativeInvoke<History>('dsh_history', { caseId, route, historyOnly }),
   load: (caseId: string, route: Route, session: string) =>
-    nativeInvoke<{ rows: Entry[] }>('dsh_history', { caseId, route, session }),
+    nativeInvoke<{ rows: Entry[]; view: EventData[]; workspace: string }>('dsh_history', {
+      caseId,
+      route,
+      session,
+    }),
   open(
     caseId: string,
     route: Route,
@@ -94,7 +167,10 @@ export const harness = {
   ) {
     const onEvent = new Channel<EventData>();
     onEvent.onmessage = (e) => {
-      if (e.type === 'entry' && e.material) window.dispatchEvent(new Event(workspaceChanged));
+      if (e.type === 'entry' && e.material && !e.failed) {
+        window.dispatchEvent(new Event(workspaceChanged));
+        notifyArchive(e);
+      }
       receive(e);
     };
     return nativeInvoke<Session>('dsh_open', { caseId, route, session, onEvent });

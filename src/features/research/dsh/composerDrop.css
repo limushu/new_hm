@@ -1,0 +1,20 @@
+.dsh [data-composer-drop='true']::after {
+  content: '松开以添加到本次消息';
+  position: absolute;
+  inset: 4px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  border: 1px dashed var(--dsw-alias-button-info-fill);
+  border-radius: calc(var(--dsw-radius-panel) - 4px);
+  color: var(--text);
+  background: color-mix(
+    in srgb,
+    var(--dsw-alias-button-info-fill) 9%,
+    var(--dsw-specific-input-major)
+  );
+  font-size: var(--dsh-content-font-size);
+  font-weight: 500;
+  text-align: center;
+}

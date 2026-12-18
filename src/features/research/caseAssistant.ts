@@ -61,6 +61,7 @@ export type ContextPart = {
   missing?: number;
 };
 export type ComposerDraft = {
+  localPaths?: string[];
   question: string;
   refs: ContextPart[];
   reviewId?: string;
@@ -68,6 +69,7 @@ export type ComposerDraft = {
 };
 export type CaseChatEntry = Pick<SessionSummary, 'provider' | 'connection'> & {
   sessionId?: string;
+  harnessSession?: string;
   browse?: boolean;
 };
 export type AssistantNavigation = {

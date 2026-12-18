@@ -54,6 +54,26 @@ pub async fn success(mut res: Response) -> DriverResult<Response> {
     let details = serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null);
     Err(remote(status.as_u16(), details["error"]["code"].as_str()))
 }
+/// Some ChatGPT plan connections return valid Responses SSE without declaring
+/// a media type. The stream consumer must still validate the events and completion.
+pub fn validate_stream_type(response: &Response) -> DriverResult<()> {
+    if let Some(header) = response.headers().get(reqwest::header::CONTENT_TYPE) {
+        let mime = header
+            .to_str()
+            .unwrap_or("")
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim();
+        if !mime.eq_ignore_ascii_case("text/event-stream")
+            && !mime.eq_ignore_ascii_case("application/octet-stream")
+        {
+            return Err(error("research_protocol_invalid"));
+        }
+    }
+    Ok(())
+}
+
 #[derive(Default)]
 struct Events {
     pending: Vec<u8>,
@@ -166,22 +186,7 @@ impl Events {
         Ok(())
     }
     async fn read(&mut self, mut response: Response, sink: &Sink<'_>) -> DriverResult<Finish> {
-        // The plan endpoint can stream valid Responses events without a Content-Type.
-        // Only a terminal event can confirm the reply.
-        if let Some(header) = response.headers().get(reqwest::header::CONTENT_TYPE) {
-            let mime = header
-                .to_str()
-                .unwrap_or("")
-                .split(';')
-                .next()
-                .unwrap_or("")
-                .trim();
-            if !mime.eq_ignore_ascii_case("text/event-stream")
-                && !mime.eq_ignore_ascii_case("application/octet-stream")
-            {
-                return Err(error("research_protocol_invalid"));
-            }
-        }
+        validate_stream_type(&response)?;
         let mut size = 0;
         while let Some(chunk) = response
             .chunk()

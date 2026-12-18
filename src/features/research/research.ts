@@ -8,6 +8,7 @@ export type ModelProfile = {
   endpoint: string;
   connection: string;
   windowTokens?: number | null;
+  reasoningEfforts?: string[];
 };
 export const labels: Record<Provider, string> = {
   zhihe: '智合 · 数字员工',
@@ -37,6 +38,7 @@ export const modelProfile = (provider: ModelProvider) =>
               model: s.model,
               endpoint: '',
               windowTokens: s.windowTokens,
+              reasoningEfforts: s.reasoningEfforts,
             }
           : null,
       )
