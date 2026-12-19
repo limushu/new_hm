@@ -9,6 +9,10 @@ export function materialIcon(item: Material) {
   return <FileText />;
 }
 
+export function isWordFile(name: string) {
+  return /\.docx?$/i.test(name);
+}
+
 export function fileSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(0)} KB`;

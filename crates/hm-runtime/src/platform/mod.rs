@@ -28,7 +28,7 @@ pub use sync::{
 mod capabilities;
 mod ports;
 mod sandbox;
-pub use ports::{ExternalOpenDriver, HostDriver, LocalFilesystemDriver};
+pub use ports::{ExternalOpenDriver, HostDriver, LocalFilesystemDriver, MaterialPrintDriver};
 pub use sandbox::SandboxPlatform;
 
 #[cfg(test)]

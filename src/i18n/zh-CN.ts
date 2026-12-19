@@ -289,6 +289,10 @@ export const operationMessages: Record<string, string> = {
   model_profile_unavailable: '无法访问本机模型登录资料，请检查当前用户的数据目录是否可写。',
   model_upload_batch_large: '本轮上传的原文件合计超过 16 MiB，请分次发送。',
   automation_model_unsupported: '此连接需要交互操作。请为定时任务选择可独立执行的模型。',
+  material_print_invalid: '请选择本案中的 1 至 500 份文件。',
+  material_print_busy: '上一次打印正在提交，请稍候。',
+  material_print_no_default: '未找到默认打印机，请先在 Windows 中设置。',
+  material_print_changed: '材料、打印机或打印设置已变化，请关闭后重新核对。',
   word_review_file_large: '这份 Word 超过本机可处理的 32 MiB，请按章节拆分。',
   word_review_legacy_format:
     '无法提取这份旧版 Word 的正文。请确认是 Word 97–2003 格式或另存为 DOCX。',

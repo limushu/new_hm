@@ -1,3 +1,13 @@
+.word-legacy {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 20px clamp(16px, 5%, 48px);
+  line-height: 1.8;
+  user-select: text;
+}
 .word-workspace[open] {
   display: flex;
   flex-direction: column;

@@ -200,6 +200,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             ipc::case_system::save_resource_metadata,
+            ipc::case_system::change_material_tags,
             ipc::case_system::save_object_property,
             ipc::case_system::delete_object_property,
             ipc::case_system::apply_object_properties,
@@ -316,6 +317,8 @@ pub fn run() {
             subsystems::documents::open_word_document,
             subsystems::documents::save_word_document,
             subsystems::documents::open_material,
+            subsystems::documents::prepare_material_print,
+            subsystems::documents::print_materials,
             subsystems::documents::export_material,
             subsystems::recording::save_recording,
             subsystems::documents::create_text_document,

@@ -38,6 +38,7 @@ fn label(capability: Capability) -> &'static str {
         SessionFiles => "会话工作区（需先选择目录）",
         FileExport => "导出文件",
         ExternalOpen => "外部打开",
+        MaterialPrint => "材料打印（用户确认）",
         RevealFile => "打开所在目录",
         ChooseApplication => "打开方式",
         RecordAudio => "录音",

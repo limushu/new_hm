@@ -2,7 +2,7 @@ use super::{
     normalized_resource_tags, Importance, ResourceMetadata, ResourceRef, ResourceResolver,
 };
 use crate::{Result, Store};
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 
 impl Store {
     pub fn resource_metadata(&self) -> Result<Vec<ResourceMetadata>> {
@@ -25,6 +25,77 @@ impl Store {
                 })
             })
             .collect()
+    }
+
+    /// Change a single tag on live files without replacing their other annotations.
+    pub fn change_material_tags(
+        &self,
+        case_id: &str,
+        ids: &[String],
+        tag: &str,
+        remove: bool,
+        resolver: &dyn ResourceResolver,
+    ) -> Result<()> {
+        if ids.is_empty() || ids.len() > 500 {
+            return Err(super::invalid("resource_reference_invalid"));
+        }
+        let tag = normalized_resource_tags(&[tag.to_owned()])?
+            .pop()
+            .ok_or_else(|| super::invalid("resource_tags_invalid"))?;
+        let key = tag.to_lowercase();
+        let tx = self.connection.unchecked_transaction()?;
+        // Validate the whole selection before writing. SQLite total_changes counts
+        // rolled-back writes too, and the workspace uses it to notify sync observers.
+        let mut seen = std::collections::HashSet::new();
+        let mut updates = Vec::new();
+        for id in ids {
+            if !seen.insert(id) {
+                continue;
+            }
+            let resource = ResourceRef {
+                kind: "material".into(),
+                id: id.clone(),
+            };
+            self.validate_case_resource(case_id, &resource, resolver)?;
+            let current: String = tx
+                .query_row(
+                    "SELECT coalesce(r.tags_json, '[]') FROM materials m
+                     LEFT JOIN resource_metadata r ON r.case_id=m.case_id
+                         AND r.resource_kind='material' AND r.resource_id=m.id
+                     WHERE m.case_id=?1 AND m.id=?2 AND m.kind='file' AND m.deleted_at IS NULL",
+                    params![case_id, id],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .ok_or_else(|| super::invalid("resource_reference_invalid"))?;
+            let mut tags: Vec<String> = serde_json::from_str(&current)?;
+            if remove {
+                let before = tags.len();
+                tags.retain(|value| value.to_lowercase() != key);
+                if tags.len() == before {
+                    continue;
+                }
+            } else {
+                if tags.iter().any(|value| value.to_lowercase() == key) {
+                    continue;
+                }
+                tags.push(tag.clone());
+            }
+            updates.push((
+                id,
+                serde_json::to_string(&normalized_resource_tags(&tags)?)?,
+            ));
+        }
+        for (id, tags) in updates {
+            tx.execute(
+                "INSERT INTO resource_metadata(case_id,resource_kind,resource_id,tags_json)
+                 VALUES(?1,'material',?2,?3)
+                 ON CONFLICT(case_id,resource_kind,resource_id) DO UPDATE SET tags_json=excluded.tags_json",
+                params![case_id, id, tags],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     pub fn save_resource_metadata(

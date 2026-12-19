@@ -864,6 +864,44 @@ export async function previewCommand<K extends keyof Commands>(
       );
       break;
     }
+    case 'change_material_tags': {
+      const { caseId, ids, tag, remove } = a as Commands['change_material_tags']['args'];
+      if (!ids.length || ids.length > 500) throw new Error('一次请选择 1 至 500 份材料');
+      const value = tag.trim();
+      if (!value || [...value].length > 40 || /\p{Cc}/u.test(value))
+        throw new Error('标签需为 1 至 40 个字，不能包含控制字符');
+      if (findCase(caseId).deletedAt) throw new Error('案件已删除');
+      const files = new Set(
+        data.materials
+          .filter((m) => m.caseId === caseId && m.kind === 'file' && !m.deletedAt)
+          .map((m) => m.id),
+      );
+      if (ids.some((id) => !files.has(id))) throw new Error('请只选择本案中未删除的文件');
+
+      // Build the complete replacement first so one full tag list rejects the whole batch.
+      const pending = new Set(ids);
+      const key = value.toLowerCase();
+      const matches = (t: string) => t.toLowerCase() === key;
+      const next = data.resourceMetadata.map((item) => {
+        const { resource } = item;
+        if (item.caseId !== caseId || resource.kind !== 'material' || !pending.delete(resource.id))
+          return item;
+        if (remove) return { ...item, tags: item.tags.filter((t) => !matches(t)) };
+        if (item.tags.some(matches)) return item;
+        if (item.tags.length >= 20) throw new Error('每份材料最多设置 20 个标签');
+        return { ...item, tags: [...item.tags, value] };
+      });
+      if (!remove)
+        for (const id of pending)
+          next.push({
+            caseId,
+            resource: { kind: 'material', id },
+            importance: 'normal',
+            tags: [value],
+          });
+      data.resourceMetadata = next;
+      break;
+    }
     case 'save_resource_metadata': {
       const input = a.input as ResourceMetadata;
       if (!resourceIndex(data, input.caseId, true).has(resourceKey(input.resource)))

@@ -2,6 +2,7 @@
   display: flex;
   position: relative;
   isolation: isolate;
+  container: assistant-desk / inline-size;
   width: 100%;
   height: 100%;
   flex: 1 1 0;
@@ -13,6 +14,64 @@
 }
 .assistant-layout > .dsh {
   flex: 1 1 0;
+}
+.assistant-layout:has(> .word-split) {
+  flex-wrap: wrap;
+}
+.assistant-layout:has(> .word-split) > .ca-inspector {
+  display: none;
+}
+.assistant-layout:has(> .word-split) > .dsh {
+  flex: 0 0 clamp(320px, var(--chat-share, 43%), calc(100% - 340px));
+}
+.assistant-layout > .word-split {
+  position: relative;
+  flex: 0 0 8px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  background: var(--surface);
+}
+.assistant-layout > .word-split::after {
+  position: absolute;
+  inset: 0 auto 0 3px;
+  width: 1px;
+  content: '';
+  background: var(--line);
+}
+.assistant-layout > .word-split:is(:hover, :active, :focus-visible)::after {
+  width: 2px;
+  background: var(--accent);
+}
+.assistant-reader:not([hidden]) {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+.assistant-reader > .word-pane[open]:not(:modal) {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  width: 100%;
+  max-width: none;
+  border: 0;
+}
+@container assistant-desk (max-width: 699px) {
+  .assistant-layout:has(> .word-split) > .dsh {
+    flex-basis: 100%;
+    height: 54%;
+  }
+  .assistant-layout > .word-split {
+    display: none;
+  }
+  .assistant-reader:not([hidden]) {
+    flex-basis: 100%;
+    order: -1;
+    height: 46%;
+    border-bottom: 1px solid var(--line);
+  }
 }
 .assistant-layout .dsh-current {
   font-weight: 550;

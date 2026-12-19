@@ -516,6 +516,17 @@ try {
   );
   assert.deepEqual(written['word/styles.xml'], parts['word/styles.xml']);
   await shot('saved');
+  const drawer = page.getByLabel('本案资料栏');
+  if (!(await drawer.isVisible())) await button('案卷').click();
+  await drawer.getByRole('button', { name: /查看本案材料/ }).click();
+  await drawer.getByRole('button', { name: '查看' + outputName }).click();
+  const wordPane = page.getByRole('dialog', { name: 'Word 文档 · ' + outputName });
+  await expect(wordPane.getByLabel('文档缩放')).toBeVisible({ timeout: 35000 });
+  assert.equal(await wordPane.evaluate((node) => node.matches(':modal')), false);
+  await expect(page.getByLabel('向案件助手提问')).toBeInViewport();
+  await shot('word-side');
+  await wordPane.getByRole('button', { name: '关闭 Word 文档' }).click();
+  await expect(wordPane).toHaveCount(0);
   assert.deepEqual(readFileSync(join(workspace(), 'template.docx')), original);
   assert.deepEqual(readFileSync(join(workspace(), outputName)), readFileSync(out));
   await expect(chat.locator('.assistant-usage')).toContainText('80.00%');

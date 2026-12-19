@@ -42,6 +42,16 @@ impl CaseSystem {
     pub fn new(resolver: Box<dyn ResourceResolver>) -> Self {
         Self { resolver }
     }
+    pub fn change_material_tags(
+        &self,
+        store: &Store,
+        case_id: &str,
+        ids: &[String],
+        tag: &str,
+        remove: bool,
+    ) -> Result<()> {
+        store.change_material_tags(case_id, ids, tag, remove, self.resolver.as_ref())
+    }
     pub fn annotate(&self, store: &Store, input: ResourceMetadata) -> Result<()> {
         store.save_resource_metadata(input, self.resolver.as_ref())
     }

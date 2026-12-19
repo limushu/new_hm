@@ -5,12 +5,14 @@ import {
   Copy,
   Download,
   FileText,
+  Eye,
   FolderOpen,
   LoaderCircle,
   RefreshCw,
 } from 'lucide-react';
 import { harness, type Artifact, type Entry, type Route } from '../../../services/dsh';
-import { fileSize } from '../../materials/materialPresentation';
+import type { OpenWord } from '../../materials/WordWorkspace';
+import { fileSize, isWordFile } from '../../materials/materialPresentation';
 import './outputs.css';
 
 export type OutputContext = {
@@ -20,6 +22,7 @@ export type OutputContext = {
   caseTitle?: string;
   workspace?: string;
   materials: Map<string, string>;
+  previewWord: (key: string, file: OpenWord) => void;
   onReceipt: (entry: Entry) => void;
 };
 
@@ -153,6 +156,14 @@ export function OutputCard({ ctx, path, receipts, label, open, compact }: Props)
   const archived = material && ctx.materials.get(material);
   const name = file?.name || path.split('/').at(-1);
   const pending = !!action || checking;
+  const preview =
+    file && isWordFile(file.name)
+      ? () =>
+          ctx.previewWord(JSON.stringify([caseId, session, file.path, file.sha256]), {
+            name: file.name,
+            load: () => harness.previewWord({ caseId, route }, file),
+          })
+      : undefined;
   async function act(op: 'archive' | 'open' | 'reveal' | 'export' | 'copy') {
     if (pending) return;
     setAction(op);
@@ -197,7 +208,7 @@ export function OutputCard({ ctx, path, receipts, label, open, compact }: Props)
         className="dsh-output-link"
         disabled={pending || !file}
         title={path}
-        onClick={() => void act('open')}
+        onClick={preview ?? (() => void act('open'))}
       >
         <FileText size={15} />
         {label || name}
@@ -224,9 +235,15 @@ export function OutputCard({ ctx, path, receipts, label, open, compact }: Props)
       <span className="out-actions">
         {file && (
           <>
+            {preview && (
+              <button type="button" disabled={pending} onClick={preview}>
+                <Eye size={14} />
+                预览
+              </button>
+            )}
             <button type="button" disabled={pending} onClick={() => void act('open')}>
               <FileText size={14} />
-              打开
+              {preview ? '外部打开' : '打开'}
             </button>
             <button type="button" disabled={pending} onClick={() => void act('reveal')}>
               <FolderOpen size={14} />

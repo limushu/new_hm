@@ -14,6 +14,7 @@ export type Capability =
   | 'local-file-picker'
   | 'file-export'
   | 'external-open'
+  | 'material-print'
   | 'reveal-file'
   | 'skill-resources'
   | 'session-files'

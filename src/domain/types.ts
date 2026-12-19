@@ -164,10 +164,13 @@ export interface WordCommentAnchor {
 export type WordSource =
   | { kind: 'caseMaterial'; caseId: string; id: string }
   | { kind: 'chatOutput'; caseId: string; id: string; turn: number; name: string };
+export type WordPreview =
+  | { content: string; digest: string; comments: WordCommentAnchor[] | null }
+  | { legacyText: string };
 export interface Commands {
   open_word_document: {
     args: { source: WordSource };
-    result: { content: string; digest: string; comments: WordCommentAnchor[] | null };
+    result: WordPreview;
   };
   save_word_document: {
     args: { source: WordSource; expected: string; content: string };
@@ -362,6 +365,8 @@ export interface Material {
   deletedAt: string | null;
   trashGroup: string | null;
 }
+export type PrintDocument = { id: string; name: string; digest: string; available: boolean };
+export type PrintSelection = { printer: string; files: PrintDocument[] };
 export interface MaterialTarget {
   stageId?: string | null;
   caseId: string;
@@ -468,7 +473,12 @@ export interface Commands {
     args: { target: MaterialTarget; paths: string[] };
     result: ImportReport;
   };
-  material_preview: { args: { id: string }; result: string };
+  material_preview: { args: { id: string; caseId?: string }; result: string };
+  prepare_material_print: { args: { caseId: string; ids: string[] }; result: PrintSelection };
+  print_materials: {
+    args: PrintSelection & { caseId: string };
+    result: { id: string; submitted: boolean }[];
+  };
   open_material: {
     args: { id: string; action?: 'open' | 'reveal' | 'chooseApplication' };
     result: null;
@@ -558,6 +568,10 @@ export interface Commands {
 
 export interface Commands {
   save_resource_metadata: { args: { input: ResourceMetadata }; result: null };
+  change_material_tags: {
+    args: { caseId: string; ids: string[]; tag: string; remove: boolean };
+    result: null;
+  };
   save_object_property: {
     args: {
       input: {

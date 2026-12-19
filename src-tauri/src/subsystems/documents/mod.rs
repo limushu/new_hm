@@ -147,8 +147,16 @@ pub fn material_preview(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     id: String,
+    case_id: Option<String>,
 ) -> Result<String, DriverError> {
-    let path = access(&state, |s| s.material_path(&id))?;
+    let path = access(&state, |s| {
+        if let Some(case) = case_id.as_deref() {
+            if s.material(&id)?.case_id != case {
+                return Err(hm_core::Error::NotFound);
+            }
+        }
+        s.material_path(&id)
+    })?;
     let extension = path
         .extension()
         .unwrap_or_default()
@@ -187,6 +195,58 @@ pub fn open_material(
         platform.external_open.as_ref(),
     )
 }
+fn print_driver<'a>(
+    window: &tauri::WebviewWindow,
+    platform: &'a NativeDrivers,
+) -> Result<&'a dyn hm_runtime::platform::MaterialPrintDriver, DriverError> {
+    if window.label() != "main" {
+        return Err(DriverError::invalid_state("permission_denied"));
+    }
+    platform.manifest().require(Capability::MaterialPrint)?;
+    platform
+        .material_print
+        .as_deref()
+        .ok_or_else(|| DriverError::unsupported("material-print"))
+}
+
+#[tauri::command(async)]
+pub fn prepare_material_print(
+    window: tauri::WebviewWindow,
+    platform: State<'_, NativeDrivers>,
+    state: State<'_, AppState>,
+    case_id: String,
+    ids: Vec<String>,
+) -> Result<hm_application::material_print::PrintPlan, DriverError> {
+    let driver = print_driver(&window, &platform)?;
+    platform.print_session.prepare(
+        &state.0,
+        driver,
+        super::sync::workspace_owner(window.app_handle())?,
+        case_id,
+        ids,
+    )
+}
+
+#[tauri::command(async)]
+pub fn print_materials(
+    window: tauri::WebviewWindow,
+    platform: State<'_, NativeDrivers>,
+    state: State<'_, AppState>,
+    case_id: String,
+    printer: String,
+    files: Vec<hm_application::material_print::PrintFile>,
+) -> Result<Vec<hm_application::material_print::PrintReceipt>, DriverError> {
+    let driver = print_driver(&window, &platform)?;
+    platform.print_session.submit(
+        &state.0,
+        driver,
+        || super::sync::workspace_owner(window.app_handle()),
+        &case_id,
+        &printer,
+        files,
+    )
+}
+
 #[tauri::command(async)]
 pub fn export_material(
     platform: State<'_, NativeDrivers>,

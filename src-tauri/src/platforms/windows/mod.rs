@@ -2,6 +2,7 @@ pub mod calendar;
 pub mod cloud;
 pub mod identity;
 pub mod personal_wechat;
+pub mod printing;
 pub mod recording;
 pub mod sources;
 pub mod speech;
@@ -106,6 +107,7 @@ pub fn manifest() -> hm_runtime::RuntimeManifest {
             SubsystemId::Documents => {
                 sub.capabilities.push(Capability::SkillResources);
                 sub.capabilities.push(Capability::SessionFiles);
+                sub.capabilities.push(Capability::MaterialPrint);
                 Capability::ChooseApplication
             }
             SubsystemId::Maintenance => Capability::PersonalWechat,

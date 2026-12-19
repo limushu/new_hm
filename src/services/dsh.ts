@@ -1,3 +1,4 @@
+import type { WordPreview } from '../domain/types';
 import { Channel } from '@tauri-apps/api/core';
 import { nativeInvoke } from '../platform/ipc';
 import { assistantArchived, workspaceChanged } from '../platform/syncActivity';
@@ -155,6 +156,8 @@ export const harness = {
     nativeInvoke<boolean>('dsh_output', { caseId, route, action: 'folder' }),
   revealLocal: ({ caseId, route }: OutputScope, path: string) =>
     nativeInvoke<boolean>('dsh_output', { caseId, route, path, action: 'revealLocal' }),
+  previewWord: ({ caseId, route }: OutputScope, file: Artifact) =>
+    nativeInvoke<WordPreview>('dsh_output', { caseId, route, file, action: 'previewWord' }),
   inspectOutput: ({ caseId, route }: OutputScope, path: string) =>
     nativeInvoke<Artifact>('dsh_output', { caseId, route, action: 'inspect', path }),
   useOutput: (

@@ -54,7 +54,7 @@ fn shell_accepts_the_exact_validated_document() {
 // Only adapt an already validated path at the shell boundary. Win32 shell
 // APIs reject the verbatim drive paths returned by std::fs::canonicalize.
 #[cfg(windows)]
-fn shell_path(path: &Path) -> DriverResult<std::borrow::Cow<'_, Path>> {
+pub(super) fn shell_path(path: &Path) -> DriverResult<std::borrow::Cow<'_, Path>> {
     use std::path::{Component, Prefix};
     let candidate = match path.components().next() {
         Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::VerbatimUNC(_, _)) => {

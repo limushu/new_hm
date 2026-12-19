@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -15,9 +15,14 @@ import {
   type AssistantNavigation,
   type CaseWork,
 } from '../caseAssistant';
+import type { LeaveCase } from '../../cases/caseLeave';
+import DocumentSplit from '../../materials/DocumentSplit';
+import { isWordFile } from '../../materials/materialPresentation';
+import type { OpenWord } from '../../materials/WordWorkspace';
 import CaseInspector from '../CaseInspector';
 import './workspace.css';
 
+const WordWorkspace = lazy(() => import('../../materials/WordWorkspace'));
 const MaterialPreview = lazy(() => import('../../materials/Preview'));
 
 type Pane = 'workspaces' | 'files';
@@ -68,7 +73,7 @@ export function usePanes(hasWork: boolean, caseOnly: boolean) {
       /* View state is optional. */
     }
   }
-  return { layout, left, right, modal, set, collapse: () => overlay(undefined) };
+  return { layout, left, right, modal, set, dock, collapse: () => overlay(undefined) };
 }
 
 function elapsed(timestamp: number) {
@@ -316,28 +321,95 @@ export function Workspaces({
   );
 }
 
-// Resolve both the inspector and composer against current case membership.
-// Preview uses the same local viewer/editor as the Materials page.
-export function useCasePreview(work?: CaseWork) {
-  const [selected, setSelected] = useState<string>();
-  const file =
-    selected &&
-    work?.data.materials.find(
-      (m) => m.id === selected && m.caseId === work.item.id && m.kind === 'file' && !m.deletedAt,
-    );
+type Preview = { id: string } | { key: string; file: OpenWord };
+
+// A document temporarily occupies the inspector slot. Revealing the case or
+// history does not change the user's saved pane preferences or remount Word.
+export function useCasePreview(base: ReturnType<typeof usePanes>, work?: CaseWork) {
+  const [selected, select] = useState<Preview>();
+  const [aside, peek] = useState<Pane>();
+  const [guard, setGuard] = useState<LeaveCase | null>(null);
+  const onGuard = useCallback((next: LeaveCase | null) => setGuard(() => next), []);
+  const item =
+    selected && 'id' in selected
+      ? work?.data.materials.find(
+          (m) =>
+            m.id === selected.id && m.caseId === work.item.id && m.kind === 'file' && !m.deletedAt,
+        )
+      : undefined;
+  const word: OpenWord | undefined =
+    selected && 'file' in selected
+      ? selected.file
+      : item && isWordFile(item.name)
+        ? { name: item.name, source: { kind: 'caseMaterial', caseId: item.caseId, id: item.id } }
+        : undefined;
+  const key = selected && 'key' in selected ? selected.key : item?.id;
+  function clear() {
+    base.collapse();
+    peek(undefined);
+    select(undefined);
+  }
+  function change(next?: Preview) {
+    const destination = next && ('id' in next ? next.id : next.key);
+    if (destination && destination === key) {
+      peek(undefined);
+      return;
+    }
+    const apply = () => {
+      base.collapse();
+      peek(undefined);
+      select(next);
+    };
+    if (guard) guard(apply);
+    else apply();
+  }
+  const close = () => change();
+  const panes = word
+    ? {
+        ...base,
+        left: aside === 'workspaces',
+        right: aside === 'files',
+        modal: aside && !base.dock(aside) ? aside : undefined,
+        set: (pane: Pane, value: boolean) => {
+          const show = () => peek(value ? pane : undefined);
+          if (guard)
+            guard(() => {
+              clear();
+              base.set(pane, value);
+            });
+          else show();
+        },
+        collapse: () => peek(undefined),
+      }
+    : base;
   return {
-    open: (id: string) => setSelected(id),
-    view:
-      file && work ? (
-        <Suspense fallback={null}>
-          <MaterialPreview
-            key={file.id}
-            item={file}
-            save={work.save}
-            onClose={() => setSelected(undefined)}
-          />
-        </Suspense>
-      ) : null,
+    panes,
+    close,
+    protectedEdit: !!guard,
+    keepInspector: !!word && !aside && base.right && !base.modal,
+    open: (id: string) => change({ id }),
+    previewWord: (key: string, file: OpenWord) => change({ key, file }),
+    view: word ? (
+      <>
+        {!aside && <DocumentSplit />}
+        <div className="assistant-reader" hidden={!!aside}>
+          <Suspense fallback={<p role="status">正在打开文档…</p>}>
+            <WordWorkspace
+              key={key}
+              file={word}
+              save={work?.save}
+              active={!aside}
+              onGuard={onGuard}
+              onClose={clear}
+            />
+          </Suspense>
+        </div>
+      </>
+    ) : item && work ? (
+      <Suspense fallback={null}>
+        <MaterialPreview key={item.id} item={item} save={work.save} onClose={close} />
+      </Suspense>
+    ) : null,
   };
 }
 

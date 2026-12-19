@@ -20,6 +20,15 @@ pub trait ExternalOpenDriver: Send + Sync {
         Err(super::DriverError::unsupported("choose_application"))
     }
 }
+/// Native document handoff. Submission only acknowledges a system request,
+/// not the outcome of a print job or even acceptance by the spooler.
+pub trait MaterialPrintDriver: Send + Sync {
+    fn default_printer(&self) -> DriverResult<String>;
+    fn supports_print(&self, extension: &str) -> bool;
+    /// Keep the checked version stable through the handoff.
+    fn pin(&self, path: &Path) -> DriverResult<std::fs::File>;
+    fn submit(&self, path: &Path, printer: &str) -> DriverResult<()>;
+}
 /// Legacy directory workflows (backup and receipt attachment).
 /// This contract explicitly requires a local filesystem; document providers do not.
 pub trait LocalFilesystemDriver: Send + Sync {

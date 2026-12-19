@@ -18,6 +18,8 @@ pub struct NativeDrivers {
     pub personal_inbox: Option<Arc<dyn hm_application::automations::personal::PersonalInboxDriver>>,
     pub host: Arc<dyn HostDriver>,
     pub external_open: Box<dyn ExternalOpenDriver>,
+    pub material_print: Option<Box<dyn hm_runtime::platform::MaterialPrintDriver>>,
+    pub print_session: hm_application::material_print::PrintSession,
     pub local_filesystem: Arc<dyn LocalFilesystemDriver>,
     pub documents: Arc<dyn DocumentDriver>,
     pub sync: Arc<dyn hm_runtime::platform::SyncDriver>,
@@ -46,6 +48,11 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         personal_inbox: None,
         host: Arc::new(desktop::DesktopPlatform(app.handle().clone())),
         external_open: Box::new(desktop::DesktopPlatform(app.handle().clone())),
+        #[cfg(windows)]
+        material_print: Some(Box::new(windows::printing::WindowsPrint)),
+        #[cfg(not(windows))]
+        material_print: None,
+        print_session: Default::default(),
         local_filesystem: Arc::new(desktop::DesktopPlatform(app.handle().clone())),
         documents: Arc::new(desktop::documents::DesktopDocuments(app.handle().clone())),
         #[cfg(not(windows))]
@@ -130,6 +137,8 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let mut drivers = NativeDrivers {
         host: Arc::from(tauri_plugin_hm_host::driver(app.handle())),
         external_open: Box::new(mobile::SandboxPlatform),
+        material_print: None,
+        print_session: Default::default(),
         local_filesystem: Arc::new(mobile::SandboxPlatform),
         documents: Arc::from(tauri_plugin_hm_documents::driver(app.handle())),
         #[cfg(target_os = "ios")]

@@ -22,6 +22,7 @@ export type WordInstance = NonNullable<ReturnType<DocxEditorRef['getEditor']>>;
 export default function WordEngine({
   bytes,
   editing,
+  paper = false,
   zoom,
   save,
   onReady,
@@ -29,6 +30,7 @@ export default function WordEngine({
 }: {
   bytes: Uint8Array<ArrayBuffer>;
   editing: boolean;
+  paper?: boolean;
   zoom: string;
   save: () => void;
   onReady: (engine: WordInstance) => void;
@@ -43,7 +45,7 @@ export default function WordEngine({
         fonts={browserFonts}
         localFonts="detect"
         locale="zh-CN"
-        colorMode={theme}
+        colorMode={paper ? 'light' : theme}
         zoomMode={zoom === 'fit' ? fitWidth : { type: 'fixed' }}
         zoom={zoom === 'fit' ? undefined : Number(zoom)}
         onReady={onReady}

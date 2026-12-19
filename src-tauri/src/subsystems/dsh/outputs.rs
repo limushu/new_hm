@@ -230,6 +230,12 @@ pub fn dsh_output(
                 platform.external_open.reveal_file(&target)?;
             }
         }
+        "previewWord" => {
+            let item = file.ok_or_else(invalid)?;
+            let preview = artifact::preview_word(&root, &item, |f| dir.check(f))?;
+            verify_owner(&window, &case_id, &owner)?;
+            return Ok(json!(preview));
+        }
         "export" => {
             platform.manifest().require(Capability::FileExport)?;
             let item = file.ok_or_else(invalid)?;

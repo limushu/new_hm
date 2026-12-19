@@ -1,5 +1,11 @@
 # Windows 案件助手与 DeepSeek Harness
 
+## 2.0.4 文档与材料
+
+- DSH-45。会话用 WordWorkspace 的并排模式展示文档。应用层 documents 按文件类型和当前案件读取，工作区成品通过 artifact 复核版本。预览不调用模型。材料页原有独立查看方式保持不变。
+- MAT-01。标签沿用 resource_metadata。case_system 负责同案校验、标签合并和事务，材料列表与会话案卷共用筛选规则。
+- MAT-02。PDF 和图片通过本地预览生成单独的打印页面。其他文档由 hm-application 的 material_print 核对清单和版本，Windows 驱动负责文件关联和交给本机应用。提交结果不能证明已出纸。
+
 ## 2.0.3 正式版范围
 
 - DSH-36、DSH-37、DSH-40、DSH-41、DSH-42。会话模块按 [上游源码及绑定范围](../../desktop/dsh/ui/NOTICE.md) 接入。问询、审批和计划预览挂在当前会话弹窗内。选项与目标以会话回执为准。目标工具仍由 SDK 检查当前轮权限，不模拟人类发言或自动续问。

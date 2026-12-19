@@ -16,8 +16,8 @@ import {
 } from 'lucide-react';
 import { useBackNavigation } from '../../components/useBackNavigation';
 import Dialog from '../../components/Dialog';
-import { CaseEditorLeave } from '../cases/caseLeave';
-import type { SaveAction, WordSource, WordCommentAnchor } from '../../domain/types';
+import { CaseEditorLeave, type LeaveCase } from '../cases/caseLeave';
+import type { SaveAction, WordPreview, WordSource, WordCommentAnchor } from '../../domain/types';
 import WordComments from './WordComments';
 import FileActions from './FileActions';
 import { useSubsystems } from '../../platform/SubsystemProvider';
@@ -26,7 +26,9 @@ import { errorMessage } from '../../services/errors';
 import { command } from '../../services/repository';
 import './word-workspace.css';
 
-export type OpenWord = { name: string; source: WordSource };
+export type OpenWord =
+  | { name: string; source: WordSource; load?: never }
+  | { name: string; source?: never; load: () => Promise<WordPreview> };
 function encode(buffer: ArrayBuffer) {
   const bytes = new Uint8Array(buffer);
   const chunks: string[] = [];
@@ -40,11 +42,15 @@ export default function WordWorkspace({
   save = command,
   onClose,
   modal = false,
+  active = true,
+  onGuard,
 }: {
   file: OpenWord;
   save?: SaveAction;
   onClose: () => void;
   modal?: boolean;
+  active?: boolean;
+  onGuard?: (guard: LeaveCase | null) => void;
 }) {
   const host = useRef<HTMLDialogElement>(null);
   const [Engine, setEngine] = useState<typeof import('./WordEngine').default>();
@@ -65,6 +71,7 @@ export default function WordWorkspace({
   }, []);
   const writing = useRef(false);
   const revision = useRef(0);
+  const [legacy, setLegacy] = useState<string>();
   const [snapshot, setSnapshot] = useState<{
     bytes: Uint8Array<ArrayBuffer>;
     digest: string;
@@ -102,7 +109,7 @@ export default function WordWorkspace({
     };
   }, [canvas, instance]);
   const { manifest } = useSubsystems();
-  const canOpenFile = file.source.kind === 'caseMaterial' && supports(manifest, 'external-open');
+  const canOpenFile = file.source?.kind === 'caseMaterial' && supports(manifest, 'external-open');
   const [editing, setEditing] = useState(false);
   const ready = !!instance;
   const [dirty, setDirty] = useState(false);
@@ -112,9 +119,13 @@ export default function WordWorkspace({
   const [error, setError] = useState('');
   useEffect(() => {
     let live = true;
-    command('open_word_document', { source: file.source })
+    (file.load ? file.load() : command('open_word_document', { source: file.source }))
       .then((result) => {
         if (live) {
+          if ('legacyText' in result) {
+            setLegacy(result.legacyText);
+            return;
+          }
           setCommentsOpen(!!result.comments?.length && (host.current?.clientWidth ?? 0) > 760);
           setSnapshot({
             bytes: Uint8Array.from(atob(result.content), (ch) => ch.charCodeAt(0)),
@@ -130,10 +141,11 @@ export default function WordWorkspace({
       live = false;
     };
   }, [
-    file.source.kind,
-    file.source.id,
-    file.source.caseId,
-    file.source.kind === 'chatOutput' ? file.source.turn : null,
+    file.source?.kind,
+    file.source?.id,
+    file.source?.caseId,
+    file.load,
+    file.source?.kind === 'chatOutput' ? file.source.turn : null,
     file.name,
   ]);
   useLayoutEffect(() => {
@@ -171,10 +183,15 @@ export default function WordWorkspace({
       if (caseLeave.current === requestLeave) caseLeave.current = null;
     };
   }, [caseLeave, dirty, busy, requestLeave]);
+  useLayoutEffect(() => {
+    if (!onGuard || (!dirty && !busy)) return;
+    onGuard(requestLeave);
+    return () => onGuard(null);
+  }, [onGuard, dirty, busy, requestLeave]);
   const close = () => requestLeave(onClose);
-  useBackNavigation(close, 110, !leave);
+  useBackNavigation(close, 110, active && !leave);
   const persist = useCallback(async () => {
-    if (!snapshot || !dirty || writing.current) return;
+    if (!file.source || !snapshot || !dirty || writing.current) return;
     writing.current = true;
     setBusy(true);
     setError('');
@@ -193,7 +210,8 @@ export default function WordWorkspace({
         setEditing(false);
       }
       const saved = await command('open_word_document', { source: file.source });
-      if (saved.digest !== digest) throw Error('文件有更新，请重新打开查看当前版本。');
+      if ('legacyText' in saved || saved.digest !== digest)
+        throw Error('文件有更新，请重新打开查看当前版本。');
       setSnapshot(
         (previous) =>
           previous && { ...previous, comments: saved.comments === undefined ? [] : saved.comments },
@@ -207,7 +225,7 @@ export default function WordWorkspace({
     }
   }, [snapshot, dirty, save, file.source, instance]);
   useEffect(() => {
-    if (!editing) return;
+    if (!editing || !active) return;
     const shortcut = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault();
@@ -217,7 +235,7 @@ export default function WordWorkspace({
     };
     window.addEventListener('keydown', shortcut, true);
     return () => window.removeEventListener('keydown', shortcut, true);
-  }, [editing, persist]);
+  }, [active, editing, persist]);
   const panel = (
     <dialog
       ref={host}
@@ -235,17 +253,20 @@ export default function WordWorkspace({
         </span>
         <strong title={file.name}>{file.name}</strong>
         {dirty && <small>未保存</small>}
-        <button
-          type="button"
-          className="word-comments-toggle"
-          aria-label={'文档批注（' + (snapshot?.comments?.length ?? 0) + '）'}
-          aria-expanded={commentsOpen}
-          onClick={() => setCommentsOpen((v) => !v)}
-        >
-          <MessageSquareText size={16} />
-          <span>批注</span>
-          {snapshot?.comments?.length || ''}
-        </button>
+        {(!file.source || legacy !== undefined) && <small>只读</small>}
+        {snapshot && (
+          <button
+            type="button"
+            className="word-comments-toggle"
+            aria-label={'文档批注（' + (snapshot?.comments?.length ?? 0) + '）'}
+            aria-expanded={commentsOpen}
+            onClick={() => setCommentsOpen((v) => !v)}
+          >
+            <MessageSquareText size={16} />
+            <span>批注</span>
+            {snapshot?.comments?.length || ''}
+          </button>
+        )}
         {!modal && (
           <button
             type="button"
@@ -257,7 +278,7 @@ export default function WordWorkspace({
             {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
           </button>
         )}
-        {canOpenFile && file.source.kind === 'caseMaterial' && (
+        {canOpenFile && file.source?.kind === 'caseMaterial' && (
           <div className="word-file-menu" ref={fileMenu}>
             <button
               type="button"
@@ -281,13 +302,13 @@ export default function WordWorkspace({
             )}
           </div>
         )}
-        {file.source.kind === 'chatOutput' && (
+        {file.source?.kind === 'chatOutput' && (
           <button
             type="button"
             disabled={!ready || dirty || busy}
             aria-label="另存 Word 到本机"
             onClick={async () => {
-              if (file.source.kind !== 'chatOutput') return;
+              if (file.source?.kind !== 'chatOutput') return;
               const { caseId, id, turn, name } = file.source;
               try {
                 await command('export_chat_document', { caseId, id, turn, name });
@@ -299,29 +320,31 @@ export default function WordWorkspace({
             <Download size={15} />
           </button>
         )}
-        {editing ? (
-          <button
-            type="button"
-            className="word-primary"
-            disabled={!dirty || busy}
-            onClick={() => void persist()}
-          >
-            <Save size={15} />
-            {busy ? '保存中' : '保存'}
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="word-primary"
-            disabled={!ready}
-            onClick={() => {
-              setEditing(true);
-            }}
-          >
-            <Pencil size={15} />
-            编辑
-          </button>
-        )}
+        {file.source &&
+          snapshot &&
+          (editing ? (
+            <button
+              type="button"
+              className="word-primary"
+              disabled={!dirty || busy}
+              onClick={() => void persist()}
+            >
+              <Save size={15} />
+              {busy ? '保存中' : '保存'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="word-primary"
+              disabled={!ready}
+              onClick={() => {
+                setEditing(true);
+              }}
+            >
+              <Pencil size={15} />
+              编辑
+            </button>
+          ))}
         <button type="button" aria-label="关闭 Word 文档" disabled={busy} onClick={close}>
           <X size={17} />
         </button>
@@ -375,12 +398,18 @@ export default function WordWorkspace({
           部分批注格式无法读取，可从文件操作选择 Word 或 WPS 查看原件。
         </p>
       )}
-      {snapshot ? (
+      {legacy !== undefined ? (
+        <>
+          <p className="word-message">旧版 DOC 仅预览正文，原版式可用 Word 或 WPS 查看。</p>
+          <article className="word-legacy">{legacy}</article>
+        </>
+      ) : snapshot ? (
         <div className={'word-desk' + (commentsOpen ? ' has-comments' : '')}>
           <div className="word-canvas" ref={setCanvas}>
             {Engine ? (
               <Engine
                 bytes={snapshot.bytes}
+                paper={!modal}
                 editing={editing}
                 zoom={zoom}
                 onReady={setInstance}

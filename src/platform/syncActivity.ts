@@ -16,6 +16,7 @@ export function isBusinessMutation(name: string) {
     /^(create_|update_|save_|add_|delete_|trash_|restore_|purge_|toggle_|set_case_|import_|archive_)/.test(
       name,
     ) ||
+    name === 'change_material_tags' ||
     name === 'apply_restore_backup' ||
     name === 'apply_chat_word_edit'
   );

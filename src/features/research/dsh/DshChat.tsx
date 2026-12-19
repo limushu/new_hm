@@ -117,7 +117,7 @@ export default function DshChat(props: Props) {
 }
 
 function ChatSession({
-  panes,
+  panes: basePanes,
   scopeKey,
   caseId,
   embedded,
@@ -207,7 +207,8 @@ function ChatSession({
       }
     | undefined
   >(undefined);
-  const { open: previewMaterial, view: materialPreview } = useCasePreview(work);
+  const preview = useCasePreview(basePanes, work);
+  const { panes, open: previewMaterial, view: materialPreview, protectedEdit } = preview;
   const caseTitle = work?.item.id === caseId ? work.item.title : undefined;
   const attachments = paths.length + selected.length;
 
@@ -456,8 +457,8 @@ function ChatSession({
     if (focusRequest) input.current?.focus();
   }, [focusRequest]);
   useEffect(() => {
-    onBusy(busy || switching || !!question || listening);
-  }, [busy, switching, question, listening, onBusy]);
+    onBusy(busy || switching || !!question || listening || protectedEdit);
+  }, [busy, switching, question, listening, protectedEdit, onBusy]);
   useEffect(() => {
     const el = scroller.current;
     if (el && (stick.current || question)) el.scrollTop = el.scrollHeight;
@@ -779,7 +780,8 @@ function ChatSession({
       });
   }
   async function topic(id?: string, preserveDraft = false) {
-    if (busy || question || pendingFiles) return;
+    if (busy || question || pendingFiles || protectedEdit) return;
+    if (materialPreview) preview.close();
     if (direct) {
       navigation.drafts.delete(draftKey);
       if (id) navigation.continueSession?.(id, route.provider, route.connection);
@@ -835,6 +837,7 @@ function ChatSession({
   }, []);
   const current = rows.find((r) => r.kind === 'title')?.text;
   const locked =
+    protectedEdit ||
     switching ||
     sending ||
     (direct && chat.opening) ||
@@ -851,6 +854,7 @@ function ChatSession({
     route,
     session: currentSession,
     workspace: workspace.current,
+    previewWord: preview.previewWord,
     caseTitle,
     materials: new Map(
       (work?.data.materials ?? [])
@@ -1651,7 +1655,7 @@ function ChatSession({
         </div>
       </section>
       {materialPreview}
-      {work && panes.right && (
+      {work && (panes.right || preview.keepInspector) && (
         <CaseFiles
           work={work}
           navigation={navigation}

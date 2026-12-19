@@ -34,6 +34,24 @@ pub fn delete_object_property(
 }
 
 #[tauri::command(async)]
+pub fn change_material_tags(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    system: State<'_, CaseSystem>,
+    case_id: String,
+    ids: Vec<String>,
+    tag: String,
+    remove: bool,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("permission_denied".into());
+    }
+    access(&state, |store| {
+        system.change_material_tags(store, &case_id, &ids, &tag, remove)
+    })
+}
+
+#[tauri::command(async)]
 pub fn save_resource_metadata(
     state: State<'_, AppState>,
     system: State<'_, CaseSystem>,

@@ -34,6 +34,7 @@ const plan = {
 };
 let draftState = 'draft';
 const withAgent = new URLSearchParams(location.search).has('agent');
+const wordPreview = new URLSearchParams(location.search).has('wordPreview');
 let notifyAgent: (value: unknown) => void;
 const agentRows: unknown[] = [];
 const stops = new Map<string, () => void>();
@@ -55,6 +56,7 @@ const samples = [
     deletedAt: '2026-01-01',
   },
 ] as Material[];
+if (wordPreview) samples.push({ ...samples[0], id: 'file-legacy', name: '旧版验收单.doc' });
 Object.assign(window, {
   isTauri: true,
   researchCalls: calls,
@@ -152,7 +154,29 @@ Object.assign(window, {
         calls.push({ name, args });
         if (args.path !== '样案报告.docx' || args.caseId !== 'case-fixture')
           throw Error('文件不可用');
-        return { name: args.path, path: args.path, size: 2400, sha256: 'b'.repeat(64) };
+        const snapshot = wordPreview && Reflect.get(window, 'wordSnapshot');
+        return {
+          name: args.path,
+          path: args.path,
+          size: snapshot ? atob(snapshot.content).length : 2400,
+          sha256: snapshot ? snapshot.digest : 'b'.repeat(64),
+        };
+      }
+      if (wordPreview && name === 'dsh_output') {
+        calls.push({ name, args });
+        const file = args.file as { path: string; name: string; sha256: string; size: number };
+        const snapshot = Reflect.get(window, 'wordSnapshot');
+        if (
+          args.caseId !== 'case-fixture' ||
+          file.path !== '样案报告.docx' ||
+          file.name !== file.path ||
+          file.sha256 !== snapshot.digest ||
+          file.size !== atob(snapshot.content).length
+        )
+          throw { code: 'agent_source_changed' };
+        if (args.action === 'previewWord') return snapshot;
+        if (args.action === 'open') return true;
+        throw Error('未预期的成品操作');
       }
       if (withAgent && name === 'archive_assistant_output') {
         calls.push({ name, args });
@@ -182,12 +206,26 @@ Object.assign(window, {
               ],
             };
       }
-      if (name === 'open_word_document' && (args.source as { id: string }).id === 'file-a')
-        return Reflect.get(window, 'wordSnapshot');
+      if (name === 'open_word_document') {
+        const source = args.source as { kind: string; caseId: string; id: string };
+        if (wordPreview) {
+          calls.push({ name, args });
+          if (source.kind !== 'caseMaterial' || source.caseId !== 'case-fixture')
+            throw Error('材料不在本案');
+          if (source.id === 'file-legacy')
+            return {
+              legacyText: '旧版签收记录\n' + '收货人签字。\n'.repeat(500) + '末段：全部验收完毕',
+            };
+        }
+        if (source.id === 'file-a') return Reflect.get(window, 'wordSnapshot');
+      }
       if (name === 'subsystem_manifest')
         return {
           version: 1,
           subsystems: [
+            ...(wordPreview
+              ? [{ id: 'documents', state: 'ready', capabilities: ['external-open'] }]
+              : []),
             { id: 'recording', state: 'ready', capabilities: ['record-audio'] },
             { id: 'speech', state: 'ready', capabilities: ['transcribe-audio'] },
             { id: 'maintenance', state: 'ready', capabilities: ['personal-wechat'] },

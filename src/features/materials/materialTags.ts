@@ -1,0 +1,87 @@
+import type { Material, Workspace } from '../../domain/types';
+import { matchesScope } from '../../domain/workspace';
+
+export function materialTags(data: Workspace, caseId: string) {
+  return new Map(
+    data.resourceMetadata
+      .filter((m) => m.caseId === caseId && m.resource.kind === 'material')
+      .map((m) => [m.resource.id, m.tags]),
+  );
+}
+
+export function tagChoices(files: Material[], tags: Map<string, string[]>) {
+  const names = new Map<string, string>();
+  for (const file of files) {
+    if (file.kind !== 'file') continue;
+    for (const tag of tags.get(file.id) ?? []) {
+      const key = tag.toLowerCase();
+      if (!names.has(key)) names.set(key, tag);
+    }
+  }
+  return [...names.values()].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+}
+
+export function matchesMaterial(
+  item: Material,
+  tags: Map<string, string[]>,
+  tag: string,
+  query: string,
+) {
+  return (
+    item.name.toLowerCase().includes(query.trim().toLowerCase()) &&
+    (!tag ||
+      (item.kind === 'file' &&
+        tags.get(item.id)?.some((t) => t.toLowerCase() === tag.toLowerCase())))
+  );
+}
+
+interface MaterialFilter {
+  caseId: string;
+  scope: string;
+  stageId: string | null;
+  recordId: string | null;
+  folder: string | null;
+  query: string;
+  tag: string;
+}
+
+export function materialView(data: Workspace, filter: MaterialFilter) {
+  const { caseId, scope, stageId, recordId, folder, query, tag } = filter;
+  const materials = data.materials.filter((m) => m.caseId === caseId && !m.deletedAt);
+  const tags = materialTags(data, caseId);
+  const proceedingId = scope === 'all' ? null : scope;
+  const linked = new Set(
+    data.workLinks
+      .filter(
+        (link) =>
+          link.caseId === caseId &&
+          link.kind === 'material' &&
+          matchesScope(link, { proceedingId, stageId }),
+      )
+      .map((link) => link.resourceId),
+  );
+  const scoped = materials.filter((item) => {
+    if (recordId) return item.recordId === recordId;
+    if (stageId) return linked.has(item.id);
+    return scope === 'all' || (item.proceedingId ?? 'shared') === scope || linked.has(item.id);
+  });
+  // A label or filename searches all folders, within the same matter and work scope.
+  const rows = scoped.filter((item) => {
+    if (tag || query.trim() || stageId) return matchesMaterial(item, tags, tag, query);
+    return (
+      item.parentId === folder ||
+      (!folder &&
+        scope !== 'all' &&
+        scope !== 'shared' &&
+        item.proceedingId !== scope &&
+        linked.has(item.id))
+    );
+  });
+  return {
+    materials,
+    tags,
+    choices: tagChoices(scoped, tags),
+    rows,
+    files: rows.filter((m) => m.kind === 'file'),
+  };
+}

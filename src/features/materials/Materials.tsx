@@ -3,7 +3,7 @@ import ObjectInspector from '../cases/ObjectInspector';
 import { caseSystem } from '../../case-system/modules';
 import { errorMessage } from '../../services/errors';
 import Select from '../../components/Select';
-import { useEffect, useLayoutEffect, useRef, useState, lazy, Suspense } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, lazy, Suspense } from 'react';
 import {
   Folder,
   MoreHorizontal,
@@ -13,6 +13,7 @@ import {
   Mic,
   Upload,
   Link2,
+  Tag,
 } from 'lucide-react';
 import { watchMaterialDrop } from '../../platform/documents';
 import Dialog from '../../components/Dialog';
@@ -25,7 +26,10 @@ import type {
   Workspace,
   WorkScope,
 } from '../../domain/types';
-import { matchesScope, resourceLinks, scopeName as workScopeName } from '../../domain/workspace';
+import { resourceLinks, scopeName as workScopeName } from '../../domain/workspace';
+import { materialView } from './materialTags';
+import { MaterialTagActions, MaterialTagFilter } from './MaterialTagControls';
+import PrintMaterials from './PrintMaterials';
 import ResourceAssociation from '../cases/ResourceAssociation';
 import { proceedingName } from '../../domain/proceedings';
 import { command, nativeRuntime } from '../../services/repository';
@@ -76,10 +80,14 @@ export default function Materials({
   const focused = data.materials.find(
     (m) => m.id === focusId && m.caseId === caseId && !m.deletedAt,
   );
-  const [scope, setScope] = useState(
-    workScope?.proceedingId ?? (focused ? (focused.proceedingId ?? 'shared') : initialScope),
+  const [localScope, setScope] = useState(
+    focused ? (focused.proceedingId ?? 'shared') : initialScope,
   );
-  const [stageId, setStageId] = useState(workScope?.stageId ?? initialStageId);
+  const [localStageId, setStageId] = useState(initialStageId);
+  const scope = workScope ? (workScope.proceedingId ?? 'all') : localScope;
+  const stageId = workScope ? workScope.stageId : localStageId;
+  const [tag, setTag] = useState('');
+  const [selected, setSelected] = useState(() => new Set<string>());
   const filterProp = useRef({ scope: initialScope, stage: initialStageId });
   useEffect(() => {
     if (filterProp.current.scope === initialScope && filterProp.current.stage === initialStageId)
@@ -130,28 +138,30 @@ export default function Materials({
     recordId,
   };
   const programs = data.proceedings.filter((p) => p.caseId === caseId);
-  const materials = data.materials.filter((m) => m.caseId === caseId && !m.deletedAt);
-  const rows = materials.filter(
-    (m) =>
-      (recordId
-        ? m.recordId === recordId
-        : stageId
-          ? resourceLinks(data, 'material', m.id).some((l) =>
-              matchesScope(l, { proceedingId: scope, stageId }),
-            )
-          : scope === 'all' ||
-            m.proceedingId === target.current.proceedingId ||
-            resourceLinks(data, 'material', m.id).some((l) => l.proceedingId === scope)) &&
-      (query || stageId
-        ? m.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())
-        : m.parentId === folder ||
-          (!folder &&
-            scope !== 'all' &&
-            scope !== 'shared' &&
-            m.proceedingId !== scope &&
-            resourceLinks(data, 'material', m.id).some((l) => l.proceedingId === scope))),
+  const { materials, tags, choices, rows, files } = useMemo(
+    () => materialView(data, { caseId, scope, stageId, recordId, folder, query, tag }),
+    [data, caseId, scope, stageId, recordId, folder, query, tag],
   );
-  const current = materials.find((m) => m.id === folder);
+  const byId = useMemo(() => new Map(materials.map((m) => [m.id, m])), [materials]);
+  // Only visible files participate, even on the first frame of a workspace refresh.
+  const selectedFiles = useMemo(
+    () => files.filter((file) => selected.has(file.id)),
+    [files, selected],
+  );
+  const allSelected = files.length > 0 && selectedFiles.length === files.length;
+  useEffect(() => {
+    if (selectedFiles.length !== selected.size)
+      setSelected(new Set(selectedFiles.map((file) => file.id)));
+  }, [selectedFiles, selected]);
+  function checkFile(id: string, checked: boolean) {
+    setSelected((last) => {
+      const next = new Set(last);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+  const current = folder ? byId.get(folder) : undefined;
   const scopeName =
     scope === 'all'
       ? '全案材料'
@@ -164,8 +174,7 @@ export default function Materials({
   while (at && !visited.has(at.id)) {
     visited.add(at.id);
     ancestors.unshift(at);
-    const parentId = at.parentId;
-    at = materials.find((m) => m.id === parentId);
+    at = at.parentId ? byId.get(at.parentId) : undefined;
   }
   function report(result: {
     imported: number;
@@ -290,13 +299,13 @@ export default function Materials({
     else if (externalOpen) await run(() => command('open_material', { id: item.id }));
     else setError('当前设备暂不支持打开此文件格式。');
   }
-  function pathOf(item: Material) {
-    const names = [item.name];
+  function pathOf(item: Material, parentOnly = false) {
+    const names = parentOnly ? [] : [item.name];
     let parent = item.parentId;
     const seen = new Set([item.id]);
     while (parent && !seen.has(parent)) {
       seen.add(parent);
-      const value = materials.find((m) => m.id === parent);
+      const value = byId.get(parent);
       if (!value) break;
       names.unshift(value.name);
       parent = value.parentId;
@@ -309,7 +318,7 @@ export default function Materials({
     while (at && !seen.has(at.id)) {
       if (at.id === parent) return true;
       seen.add(at.id);
-      at = materials.find((m) => m.id === at?.parentId);
+      at = at.parentId ? byId.get(at.parentId) : undefined;
     }
     return false;
   }
@@ -419,15 +428,18 @@ export default function Materials({
         </div>
       )}
       <div className="feature-toolbar material-toolbar">
-        <label className="material-search">
-          <Search />
-          <input
-            aria-label="搜索材料"
-            placeholder="搜索文件名"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
+        <div className="material-filters">
+          <label className="material-search">
+            <Search />
+            <input
+              aria-label="搜索材料"
+              placeholder="搜索文件名"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
+          <MaterialTagFilter choices={choices} value={tag} onChange={setTag} />
+        </div>
         {!stageId && (
           <button type="button" disabled={busy} onClick={() => showEdit('folder')}>
             <Plus />
@@ -480,15 +492,16 @@ export default function Materials({
           });
         }}
       />
-      {(current || query) && (
+      {(current || query || tag) && (
         <div className="materials-scope">
           <nav className="material-breadcrumb" aria-label="材料路径">
             <button
               type="button"
               aria-label="全部材料"
-              aria-current={!current && !query ? 'location' : undefined}
+              aria-current={!current && !query && !tag ? 'location' : undefined}
               onClick={() => {
                 setFolder(null);
+                setTag('');
                 setQuery('');
               }}
             >
@@ -499,9 +512,10 @@ export default function Materials({
                 <ChevronRight aria-hidden="true" />
                 <button
                   type="button"
-                  aria-current={ancestor.id === folder && !query ? 'location' : undefined}
+                  aria-current={ancestor.id === folder && !query && !tag ? 'location' : undefined}
                   onClick={() => {
                     setFolder(ancestor.id);
+                    setTag('');
                     setQuery('');
                   }}
                 >
@@ -509,7 +523,7 @@ export default function Materials({
                 </button>
               </span>
             ))}
-            {query && <span className="material-search-context">搜索结果</span>}
+            {(tag || query) && <span className="material-search-context">跨文件夹筛选</span>}
           </nav>
           <span className="material-count">{rows.length} 项</span>
         </div>
@@ -524,9 +538,44 @@ export default function Materials({
           {notice}
         </p>
       )}
+      {selectedFiles.length > 0 && (
+        <div className="material-batch" role="group" aria-label="已选材料操作">
+          <span aria-live="polite">已选 {selectedFiles.length} 份</span>
+          <Button variant="ghost" onClick={() => setSelected(new Set())}>
+            清空选择
+          </Button>
+          <MaterialTagActions
+            caseId={caseId}
+            files={selectedFiles}
+            choices={choices}
+            tags={tags}
+            activeTag={tag}
+            save={save}
+            changed={setNotice}
+          />
+          <PrintMaterials caseId={caseId} files={selectedFiles} />
+        </div>
+      )}
       <div className="material-list">
-        <div className="material-list-heading">
-          <span>名称</span>
+        <div className={`material-list-heading${files.length ? ' has-files' : ''}`}>
+          <span className="material-name-cell">
+            {files.length > 0 && (
+              <label className="material-check">
+                <input
+                  type="checkbox"
+                  aria-label="全选当前结果中的文件"
+                  checked={allSelected}
+                  ref={(node) => {
+                    if (node) node.indeterminate = selectedFiles.length > 0 && !allSelected;
+                  }}
+                  onChange={(e) =>
+                    setSelected(new Set(e.target.checked ? files.map((f) => f.id) : []))
+                  }
+                />
+              </label>
+            )}
+            {files.length ? `全选 · ${files.length} 份` : '名称'}
+          </span>
           <span>大小</span>
           <span>添加时间</span>
           <span />
@@ -535,6 +584,7 @@ export default function Materials({
           <div
             className={`material-row ${item.id === focusId ? 'is-focused' : ''}`}
             key={item.id}
+            data-selected={item.kind === 'file' && selected.has(item.id)}
             onContextMenu={(event) => {
               event.preventDefault();
               setMenu({
@@ -544,37 +594,63 @@ export default function Materials({
               });
             }}
           >
-            <button
-              type="button"
-              className="material-name"
-              aria-label={item.name}
-              title={query ? pathOf(item) : item.name}
-              onClick={() => {
-                if (tapToOpen || item.kind === 'folder') void open(item);
-              }}
-              onDoubleClick={() => {
-                if (!tapToOpen && item.kind !== 'folder') void open(item);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && item.kind !== 'folder') {
-                  event.preventDefault();
-                  void open(item);
-                }
-              }}
-            >
-              {materialIcon(item)}
-              <span>
-                {item.name}
-                {item.notes && <small>{item.notes}</small>}
-                {resourceLinks(data, 'material', item.id).length > 0 && (
-                  <small className="material-uses">
-                    {resourceLinks(data, 'material', item.id)
-                      .map((l) => `${workScopeName(data, l)}${l.label ? ' · ' + l.label : ''}`)
-                      .join(' / ')}
-                  </small>
-                )}
-              </span>
-            </button>
+            <div className="material-name-cell">
+              {item.kind === 'file' ? (
+                <label className="material-check">
+                  <input
+                    type="checkbox"
+                    aria-label={'选择材料 ' + item.name}
+                    aria-description={
+                      (tag || query) && item.parentId ? pathOf(item, true) : undefined
+                    }
+                    checked={selected.has(item.id)}
+                    onChange={(e) => checkFile(item.id, e.target.checked)}
+                  />
+                </label>
+              ) : (
+                files.length > 0 && <span className="material-check-space" />
+              )}
+              <button
+                type="button"
+                className="material-name"
+                aria-label={item.name}
+                title={query || tag ? pathOf(item) : item.name}
+                onClick={() => {
+                  if (tapToOpen || item.kind === 'folder') void open(item);
+                }}
+                onDoubleClick={() => {
+                  if (!tapToOpen && item.kind !== 'folder') void open(item);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && item.kind !== 'folder') {
+                    event.preventDefault();
+                    void open(item);
+                  }
+                }}
+              >
+                {materialIcon(item)}
+                <span>
+                  {item.name}
+                  {(tag || query) && item.parentId && (
+                    <small className="material-parent">{pathOf(item, true)}</small>
+                  )}
+                  {item.kind === 'file' && !!tags.get(item.id)?.length && (
+                    <small className="material-labels" title={tags.get(item.id)?.join(' · ')}>
+                      <Tag size={13} aria-hidden="true" />
+                      <span>{tags.get(item.id)?.join(' · ')}</span>
+                    </small>
+                  )}
+                  {item.notes && <small>{item.notes}</small>}
+                  {resourceLinks(data, 'material', item.id).length > 0 && (
+                    <small className="material-uses">
+                      {resourceLinks(data, 'material', item.id)
+                        .map((l) => `${workScopeName(data, l)}${l.label ? ' · ' + l.label : ''}`)
+                        .join(' / ')}
+                    </small>
+                  )}
+                </span>
+              </button>
+            </div>
             <small>{item.kind === 'folder' ? '—' : fileSize(item.size)}</small>
             <time>{new Date(item.createdAt).toLocaleDateString('zh-CN')}</time>
             <button
@@ -603,7 +679,7 @@ export default function Materials({
           <div className="materials-empty">
             <Folder />
             <p>
-              {query
+              {query || tag
                 ? '没有匹配的材料'
                 : dragEnabled
                   ? '拖入文件，或添加材料'

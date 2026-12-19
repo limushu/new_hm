@@ -1,0 +1,41 @@
+.material-print .dialog-body section {
+  display: grid;
+  gap: 10px;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.material-print .dialog-body :is(p, h3, ul) {
+  margin: 0;
+  line-height: 1.6;
+}
+.material-print .dialog-body section + section {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  margin-top: 16px;
+}
+.material-print .dialog-body ul {
+  padding: 0;
+  max-height: 26vh;
+  overflow: auto;
+}
+.material-print .dialog-body li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: baseline;
+  padding-block: 4px;
+}
+.material-print .dialog-body small {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+.material-print .paper-preview {
+  width: 100%;
+  height: clamp(160px, 35vh, 460px);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.material-print .ui-button--primary {
+  justify-self: end;
+}

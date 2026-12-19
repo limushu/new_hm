@@ -227,6 +227,20 @@ pub fn read(
     Ok(bytes)
 }
 
+/// Preview only the inspected version, using the same checks as archive and export.
+pub fn preview_word(
+    root: &Path,
+    expected: &Artifact,
+    verify: impl Fn(&File) -> DriverResult<()>,
+) -> DriverResult<crate::documents::WordSnapshot> {
+    let format = crate::documents::WordFormat::from_name(&expected.name)?;
+    let bytes = read(root, expected, |file| {
+        verify(file)?;
+        format.check_size(file.metadata()?.len())
+    })?;
+    format.preview(&bytes)
+}
+
 pub fn archive(
     workspace: &WorkspaceCell,
     case: &str,

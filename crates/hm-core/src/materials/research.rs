@@ -12,6 +12,8 @@ fn too_large() -> Error {
 }
 
 impl Store {
+    pub const MAX_LEGACY_WORD_BYTES: u64 = super::legacy_word::MAX_CONTAINER;
+
     /// Extract the main story only. Binary Word is a read-only input.
     pub fn legacy_word_text(bytes: &[u8]) -> Result<String> {
         super::legacy_word::body(bytes)
@@ -95,7 +97,7 @@ impl Store {
         let f = std::fs::File::open(self.material_path(id)?)?;
         if ext == "doc" {
             let mut bytes = Vec::new();
-            f.take(super::legacy_word::MAX_CONTAINER + 1)
+            f.take(Self::MAX_LEGACY_WORD_BYTES + 1)
                 .read_to_end(&mut bytes)?;
             return Ok((
                 item.name,

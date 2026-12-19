@@ -1,0 +1,134 @@
+.material-filters {
+  display: contents;
+}
+.material-tag-filter {
+  max-width: min(14rem, 100%);
+}
+.materials-touch .material-filters {
+  display: flex;
+  align-items: center;
+  flex: 1 1 100%;
+  min-width: 0;
+  gap: 12px;
+}
+.materials-touch .material-filters .material-search {
+  flex: 1;
+  min-width: 0;
+}
+.materials-touch .material-filters .material-tag-filter {
+  max-width: 50%;
+}
+.materials-touch .material-filters input {
+  min-width: 0;
+}
+.material-tag-filter .select-trigger:not([data-value='']) {
+  color: var(--accent-text);
+}
+.material-tag-filter .select-trigger {
+  gap: 8px;
+  font-size: var(--text-base);
+  color: var(--text);
+}
+.material-tag-filter .select-menu [role='option'] > span {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.inspector-content .material-tag-filter {
+  width: 100%;
+  max-width: 100%;
+  margin-bottom: 8px;
+}
+.material-batch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-block: 4px;
+  background: var(--surface);
+  border-block: 1px solid var(--line);
+}
+.material-batch > span {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.material-batch > button.ui-button {
+  padding-inline: 9px;
+}
+.material-name-cell,
+.material-list .material-check {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.material-name-cell .material-name {
+  flex: 1;
+}
+.material-list .material-check,
+.material-list .material-check-space {
+  flex: none;
+  justify-content: center;
+  width: 32px;
+  margin-right: 5px;
+}
+.material-list label.material-check {
+  min-height: 28px;
+  padding: 0;
+  cursor: pointer;
+}
+.material-list .material-check input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  cursor: inherit;
+  accent-color: var(--primary);
+}
+.material-list .material-row[data-selected='true'] {
+  background: var(--accent-soft);
+}
+.material-name small.material-labels {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+.material-labels svg {
+  flex: none;
+}
+.material-labels > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.material-name small.material-parent {
+  color: var(--muted);
+}
+.materials-touch .material-list .material-list-heading.has-files {
+  display: grid;
+  padding-block: 0;
+}
+.materials-touch .material-check,
+.materials-touch .material-check-space {
+  width: 44px;
+  margin-right: 0;
+}
+.materials-touch .material-list label.material-check {
+  min-height: 44px;
+}
+@media (max-width: 520px) {
+  .material-batch > button.ui-button {
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 380px) {
+  .material-batch > span:first-child {
+    flex-basis: calc(100% - 6rem);
+  }
+  .material-batch > button:last-child {
+    margin-left: auto;
+  }
+}

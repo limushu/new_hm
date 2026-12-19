@@ -12,9 +12,11 @@ import {
   X,
 } from 'lucide-react';
 import type { Material } from '../../domain/types';
+import { matchesMaterial, materialTags, tagChoices } from '../materials/materialTags';
+import { MaterialTagFilter } from '../materials/MaterialTagControls';
 import { readCaseMaterialExcerpt, supportsExcerpt } from '../../services/caseMaterialExcerpt';
 import { errorMessage } from '../../services/errors';
-import { fileSize, materialIcon } from '../materials/materialPresentation';
+import { fileSize, isWordFile, materialIcon } from '../materials/materialPresentation';
 const MaterialContent = lazy(() => import('../materials/MaterialContent'));
 import type { AssistantNavigation, CaseWork, ContextPart } from './caseAssistant';
 import { canCiteMaterial, materialReference } from './materialReference';
@@ -133,6 +135,7 @@ export default function CaseInspector({
       startWithFiles && files.length ? 'files' : 'case',
     ),
     [query, setQuery] = useState(''),
+    [tag, setTag] = useState(''),
     [selected, setSelected] = useState('');
   const [action, setAction] = useState<{ kind: MaterialEditAction; file: Material } | null>(null);
   const fileMenu = (file: Material) => (
@@ -237,9 +240,8 @@ export default function CaseInspector({
       if (ticket === sequence.current) setInFlight('');
     }
   }
-  const filtered = files.filter((f) =>
-    f.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
-  );
+  const tags = materialTags(work.data, work.item.id);
+  const filtered = files.filter((f) => matchesMaterial(f, tags, tag, query));
   return (
     <aside className={'ca-inspector' + (overlay ? ' is-overlay' : '')} aria-label="本案资料栏">
       <header>
@@ -356,7 +358,7 @@ export default function CaseInspector({
                 <FolderOpen size={15} /> 在案卷中打开
               </button>
             )}
-            {/\.docx$/i.test(picked.name) && (
+            {isWordFile(picked.name) && (
               <button className="inspector-back" type="button" onClick={() => openWord(picked.id)}>
                 打开 Word 文档
               </button>
@@ -380,6 +382,7 @@ export default function CaseInspector({
                 onChange={(e) => setQuery(e.target.value)}
               />
             </label>
+            <MaterialTagFilter choices={tagChoices(files, tags)} value={tag} onChange={setTag} />
             {filtered.map((f) => (
               <div className="inspector-file" key={f.id}>
                 <button
@@ -387,7 +390,7 @@ export default function CaseInspector({
                   title={f.name}
                   aria-label={'查看' + f.name}
                   onClick={() => {
-                    if (directWordPreview && /\.docx$/i.test(f.name)) openWord(f.id);
+                    if (directWordPreview && isWordFile(f.name)) openWord(f.id);
                     else setSelected(f.id);
                   }}
                 >

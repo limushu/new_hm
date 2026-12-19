@@ -23,6 +23,7 @@ pub enum Capability {
     SessionFiles,
     FileExport,
     ExternalOpen,
+    MaterialPrint,
     RevealFile,
     ChooseApplication,
     RecordAudio,
