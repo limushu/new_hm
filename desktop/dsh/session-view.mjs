@@ -1,3 +1,42 @@
+import { inboxProjectionDefinition } from './inbox.mjs';
+
+// The SDK persists inbox events even when a turn is stopped. Read the same
+// projection as the agent loop. Keep paths in the host, expose basenames only.
+export function pendingMessages() {
+  let state = inboxProjectionDefinition.init();
+  return {
+    apply(event) {
+      state = inboxProjectionDefinition.apply(state, event);
+    },
+    view(refs) {
+      const items = [];
+      for (const row of state.queues['next-turn']) {
+        if (row.source.kind !== 'user') continue;
+        const lines = row.content
+          .filter((b) => b.type === 'text')
+          .map((b) => b.text)
+          .join('\n')
+          .split('\n');
+        const mentions = [];
+        const files = [];
+        while (/^@"(?:[a-z]:\/|\/)[^"\n]+"$/i.test(lines.at(-1) ?? '')) {
+          const mention = lines.pop();
+          mentions.unshift(mention);
+          files.unshift(mention.slice(2, -1).split('/').at(-1));
+        }
+        if (mentions.length && !refs?.has(row.id)) {
+          refs?.set(row.id, {
+            mentions,
+            attachments: files.map((name, i) => ({ name, key: row.id + ':' + i })),
+          });
+        }
+        items.push({ message: row.id, text: lines.join('\n'), files });
+      }
+      return { type: 'inbox', items };
+    },
+  };
+}
+
 import { join } from 'node:path';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { Context } from '@deepseek-ai/cordis';
@@ -19,6 +58,15 @@ export function sessionView({ type, data, seq, time }) {
   if (type === 'goal/change')
     return {
       type: 'goal',
+      goal: data.goal,
+      // edit preserves the process-local activation. Restoring a session
+      // disarms the live agent even when the durable phase remains active.
+      activation:
+        data.operation === 'edit'
+          ? undefined
+          : data.goal?.phase === 'active'
+            ? 'armed'
+            : 'disarmed',
       text: data.goal?.objective ?? '',
       status: data.goal?.phase ?? 'clear',
       reason: data.goal?.blockedReason?.message,
@@ -83,7 +131,8 @@ export function usageMeter(root, home) {
     if (recorded.has(key)) return recorded.get(key);
     const input = buckets.uncachedInputTokens + buckets.cacheReadTokens + buckets.cacheWriteTokens;
     const pos = samples.findIndex(
-      (s) => (!s.session || s.session === id) && s.input === input && s.output === buckets.outputTokens,
+      (s) =>
+        (!s.session || s.session === id) && s.input === input && s.output === buckets.outputTokens,
     );
     if (pos === -1) return;
     const { reasoning } = samples.splice(pos, 1)[0];

@@ -22,9 +22,9 @@ const MaterialPreview = lazy(() => import('../../materials/Preview'));
 
 type Pane = 'workspaces' | 'files';
 const keys = { workspaces: 'anjian.assistant.workspaces.open', files: 'anjian.caseInspector.open' };
-function initial(pane: Pane) {
+function initial(pane: Pane, preference = keys[pane]) {
   try {
-    return localStorage.getItem(keys[pane]) !== 'false';
+    return localStorage.getItem(preference) !== 'false';
   } catch {
     return true;
   }
@@ -32,9 +32,10 @@ function initial(pane: Pane) {
 export function usePanes(hasWork: boolean, caseOnly: boolean) {
   const layout = useRef<HTMLDivElement>(null);
   const [width, resize] = useState(0);
+  const casePane = 'anjian.assistant.case.overview.open';
   const [open, setOpen] = useState(() => ({
     workspaces: !caseOnly && initial('workspaces'),
-    files: initial('files'),
+    files: initial('files', caseOnly ? casePane : undefined),
   }));
   const [drawer, overlay] = useState<Pane>();
   useLayoutEffect(() => {
@@ -62,7 +63,7 @@ export function usePanes(hasWork: boolean, caseOnly: boolean) {
     // The case history drawer does not change the global workspace preference.
     if (caseOnly && pane === 'workspaces') return;
     try {
-      localStorage.setItem(keys[pane], String(value));
+      localStorage.setItem(caseOnly ? casePane : keys[pane], String(value));
     } catch {
       /* View state is optional. */
     }
@@ -370,6 +371,7 @@ export function CaseFiles({
   );
   return (
     <CaseInspector
+      key={work.item.id}
       work={work}
       options={caseContext(work)}
       files={files}
@@ -381,7 +383,6 @@ export function CaseFiles({
       overlay={modal}
       close={close}
       openCase={navigation.openCase}
-      startWithFiles
       directWordPreview
       openWord={preview}
       add={(part) => {

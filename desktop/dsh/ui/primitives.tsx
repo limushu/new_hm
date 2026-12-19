@@ -69,9 +69,7 @@ export function MarkdownText({
 export function extractMarkdownPlainText(text: string, { mode }: { mode: string }) {
   return text.split(mode === 'first-line' ? /\n/ : /\n\n/)[0].replace(/^[#>*\s]+/, '');
 }
-export function StateDot({ state }: { state: string }) {
-  return <span aria-hidden className={'dsh-dot dsh-' + state} />;
-}
+export { StateDot } from './StateDot';
 export function Tooltip({
   children,
   label,
@@ -80,6 +78,8 @@ export function Tooltip({
   label: string;
   side?: string;
   portal?: boolean;
+  delayMs?: number;
+  disabled?: boolean;
 }) {
   return <span title={label}>{children}</span>;
 }

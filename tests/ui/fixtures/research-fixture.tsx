@@ -58,6 +58,7 @@ const samples = [
 Object.assign(window, {
   isTauri: true,
   researchCalls: calls,
+  emitAgentEvent: (value: unknown) => notifyAgent(value),
   setFixtureWebsiteStatus: (status: 'login' | 'ready') => {
     mainStatus = status;
   },
@@ -79,6 +80,38 @@ Object.assign(window, {
         const message = args.message as { type: string; text: string; id: string };
         if (message.type === 'close') return;
         calls.push({ name, args: message });
+        if (message.type === 'control') {
+          const { operation } = args.message as { operation: string };
+          const rejected = Reflect.get(window, 'rejectControlOnce') ? '状态已变化' : undefined;
+          Reflect.deleteProperty(window, 'rejectControlOnce');
+          notifyAgent({ type: 'controlled', id: message.id, rejected });
+          if (operation === 'cancel' && !rejected) {
+            notifyAgent({
+              type: 'entry',
+              kind: 'boundary',
+              boundary: 'turn/end',
+              turn: 2,
+              finish: 'aborted',
+              time: Date.now(),
+            });
+            notifyAgent({ type: 'status', status: 'idle' });
+          }
+          return;
+        }
+        if (message.type === 'answer') {
+          if (Reflect.get(window, 'failAnswerOnce')) {
+            Reflect.deleteProperty(window, 'failAnswerOnce');
+            throw Error('回答未送达，请重试');
+          }
+          notifyAgent({ type: 'settled', id: message.id });
+          notifyAgent({ type: 'status', status: 'idle' });
+          return;
+        }
+        if (Reflect.get(window, 'failDispatchOnce')) {
+          Reflect.deleteProperty(window, 'failDispatchOnce');
+          throw Error('模拟本地发送失败');
+        }
+        if (Reflect.get(window, 'holdQuery')) return;
         notifyAgent({ type: 'accepted', id: message.id });
         for (const [kind, text] of [
           ['user', message.text],
@@ -115,6 +148,23 @@ Object.assign(window, {
         notifyAgent({ type: 'status', status: 'idle' });
         return;
       }
+      if (withAgent && name === 'dsh_output' && args.action === 'inspect') {
+        calls.push({ name, args });
+        if (args.path !== '样案报告.docx' || args.caseId !== 'case-fixture')
+          throw Error('文件不可用');
+        return { name: args.path, path: args.path, size: 2400, sha256: 'b'.repeat(64) };
+      }
+      if (withAgent && name === 'archive_assistant_output') {
+        calls.push({ name, args });
+        const base = { type: 'entry', kind: 'receipt', time: Date.now(), file: args.file };
+        if (Reflect.get(window, 'declineArchive')) return { ...base, failed: true };
+        return { ...base, material: 'file-a', text: '已归入本案材料' };
+      }
+      if (withAgent && name === 'dsh_pin_material') {
+        if (args.caseId !== 'case-fixture' || args.key !== 'file-a') throw Error('材料不在本案');
+        calls.push({ name, args });
+        return { id: 'file-a', name: '验收条件.docx', digest: 'a'.repeat(64) };
+      }
       if (withAgent && name === 'dsh_history') {
         calls.push({ name, args });
         return args.session
@@ -123,7 +173,13 @@ Object.assign(window, {
               rows: agentRows.length
                 ? [{ session: 'fixture-agent', time: Date.now(), title: '模拟会话' }]
                 : [],
-              skills: [],
+              skills: [
+                {
+                  name: 'sample-only',
+                  description: '虚构报告核查',
+                  body: '技能正文不应出现在菜单',
+                },
+              ],
             };
       }
       if (name === 'open_word_document' && (args.source as { id: string }).id === 'file-a')
@@ -1024,21 +1080,72 @@ if (new URLSearchParams(location.search).has('embedded')) {
   });
 }
 function Fixture() {
+  const [alternate, setAlternate] = useState(false);
+  const second = {
+    ...fixtureCase,
+    id: 'case-other',
+    title: '另一隔离样案',
+    currentProceedingId: 'flow-other',
+  };
+  const twoCases = new URLSearchParams(location.search).has('twoCases');
   const [calendarEvents, setCalendarEvents] = useState(emptyWorkspace.calendarEvents);
   const [tasks, setTasks] = useState(emptyWorkspace.tasks);
   const [workRecords, setRecords] = useState(emptyWorkspace.workRecords);
   const [materials, setMaterials] = useState(samples);
   return (
     <SubsystemProvider>
+      {twoCases && <button onClick={() => setAlternate((v) => !v)}>切换样案</button>}
       <CaseResearch
         embedded={new URLSearchParams(location.search).has('embedded')}
-        item={new URLSearchParams(location.search).has('general') ? undefined : fixtureCase}
+        item={
+          new URLSearchParams(location.search).has('general')
+            ? undefined
+            : alternate
+              ? second
+              : fixtureCase
+        }
         data={{
           ...emptyWorkspace,
           cases: [
             fixtureCase,
+            ...(twoCases ? [second] : []),
             { ...fixtureCase, id: 'case-deleted', title: '回收站案件', deletedAt: 'yesterday' },
           ],
+          caseParties: twoCases
+            ? [
+                {
+                  id: 'a1',
+                  caseId: fixtureCase.id,
+                  name: '模拟委托单位',
+                  side: 'client',
+                  serviceType: '代理',
+                  contactId: null,
+                },
+                {
+                  id: 'b1',
+                  caseId: second.id,
+                  name: '乙案专属当事人',
+                  side: 'opponent',
+                  serviceType: '',
+                  contactId: null,
+                },
+              ]
+            : [],
+          proceedingPartyRoles: twoCases
+            ? [{ partyId: 'a1', proceedingId: 'flow-fixture', role: '被告' }]
+            : [],
+          caseDetails: twoCases
+            ? [
+                {
+                  caseId: fixtureCase.id,
+                  notes: '仅本案可见的核对说明',
+                } as (typeof emptyWorkspace.caseDetails)[number],
+                {
+                  caseId: second.id,
+                  notes: '另一份案件摘要',
+                } as (typeof emptyWorkspace.caseDetails)[number],
+              ]
+            : [],
           proceedings: [
             {
               id: 'flow-fixture',
@@ -1047,6 +1154,7 @@ function Fixture() {
               stage: '立案',
               caseNumber: '示例案128',
               court: '示例法院',
+              judge: '示例承办法官',
             } as (typeof emptyWorkspace.proceedings)[number],
           ],
           materials,

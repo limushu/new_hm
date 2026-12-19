@@ -169,6 +169,26 @@ export default function CaseInspector({
     );
   const textPreview = !!picked && supportsExcerpt(picked.name) && !/\.pdf$/i.test(picked.name);
   const status = work.data.statuses.find((s) => s.id === work.item.statusId);
+  const parties = work.data.caseParties.filter((p) => p.caseId === work.item.id);
+  const roles = new Map(
+    work.data.proceedingPartyRoles
+      .filter((r) => current && r.proceedingId === current.id)
+      .map((r) => [r.partyId, r.role]),
+  );
+  const details = [
+    ['当前流程', current?.name],
+    ['阶段', current?.stage],
+    ['案号', current?.caseNumber],
+    ['法院', current?.court],
+    ['承办法官', current?.judge],
+    ...(['client', 'opponent', 'other'] as const).map((side) => [
+      { client: '委托方', opponent: '对方', other: '其他参与人' }[side],
+      parties
+        .filter((p) => p.side === side)
+        .map((p) => (roles.get(p.id) ? p.name + '（' + roles.get(p.id) + '）' : p.name))
+        .join('、'),
+    ]),
+  ].filter(([, value]) => !!value);
   useEffect(() => {
     let live = true;
     setExcerpt('');
@@ -278,21 +298,14 @@ export default function CaseInspector({
               </button>
             )}
             {status && <span className="inspector-status">{status.name}</span>}
-            {current && (
+            {details.length > 0 && (
               <dl>
-                {[
-                  ['当前流程', current.name],
-                  ['阶段', current.stage],
-                  ['案号', current.caseNumber],
-                  ['法院', current.court],
-                ]
-                  .filter(([, v]) => !!v)
-                  .map(([k, v]) => (
-                    <div key={k}>
-                      <dt>{k}</dt>
-                      <dd>{v}</dd>
-                    </div>
-                  ))}
+                {details.map(([k, v]) => (
+                  <div key={k}>
+                    <dt>{k}</dt>
+                    <dd>{v}</dd>
+                  </div>
+                ))}
               </dl>
             )}
             {options.map((part) => (

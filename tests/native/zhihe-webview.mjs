@@ -63,8 +63,8 @@ async function openFixtureHome(view, url) {
 let submittedQuestions;
 export async function verifyWebReply(page, dialog, root, unified = false) {
   if (unified) {
-    await dialog.getByTitle('切换模型').click();
-    await dialog.getByRole('option').filter({ hasText: '智合 · 主站普通对话' }).click();
+    await dialog.locator('[data-model-seat] button').first().click();
+    await page.getByRole('menuitem').filter({ hasText: '智合 · 主站普通对话' }).click();
   } else {
     await dialog.getByRole('button', { name: /连接 · / }).click();
     await dialog.getByRole('button', { name: '服务选项' }).click();

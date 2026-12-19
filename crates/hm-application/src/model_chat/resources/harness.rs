@@ -1,5 +1,6 @@
 //! Application data and confirmed document imports for the desktop assistant.
 pub mod artifact;
+pub mod filing;
 use super::{err, expired};
 use crate::{
     errors::core_error,
@@ -51,13 +52,13 @@ pub fn feature_map() -> Value {
                 id,
                 "案件索引",
                 "工作区",
-                "可按名称查询案件，进入案件后可查阅案卷。"
+                "按名称查询案件及 case_id。create_case 可新建案件，archive_material 可指定目标案件。"
             ])),
             "materials" => Some(json!([
                 id,
                 name,
                 path,
-                "关联案件后，用 mcp__anjian__archive_material 将工作区已有文件的副本归入本案材料。用户确认后返回归档凭据。"
+                "archive_material 复制文件或目录到目标案件材料，本案可省略 case_id。create_case 也可同时复制材料。"
             ])),
             "history" => Some(json!([
                 id,
@@ -182,12 +183,11 @@ impl WorkspaceQuery {
             Cases => page(
                 workspace
                     .lock()?
-                    .workspace()
+                    .case_index()
                     .map_err(core_error)?
-                    .cases
                     .into_iter()
-                    .filter(|c| c.deleted_at.is_none() && c.title.to_lowercase().contains(&needle))
-                    .map(|c| json!({"title":c.title})),
+                    .filter(|(_, title)| title.to_lowercase().contains(&needle))
+                    .map(|(id, title)| json!({"case_id":id,"title":title})),
                 offset,
             ),
             Overview => {

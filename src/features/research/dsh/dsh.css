@@ -1,8 +1,43 @@
 /* Adapted from DeepSeek Harness InputBar, MenuView and PermissionSelect.
    Copyright (c) 2026 DeepSeek. MIT, see desktop/dsh/LICENSE. */
+/* Menus and permission dialogs render in the current modal or body. Share theme
+   tokens with that portal, and keep sizing and positioning on the chat. */
+:root:has(.dsh),
 .dsh {
+  --dsw-alias-bg-base: var(--bg);
+  --dsw-alias-bg-layer-1: var(--surface);
+  --dsw-alias-bg-layer-2: var(--surface-soft);
+  --dsw-alias-bg-layer-3: var(--surface-strong);
+  --dsw-alias-bg-mask-1: rgb(0 0 0 / 44%);
+  --dsw-alias-bg-skeleton: var(--hover);
+  --dsw-alias-border-l3: var(--line);
+  --dsw-alias-button-primary-fill: var(--text);
+  --dsw-alias-button-primary-hover: var(--muted);
+  --dsw-alias-button-tool-bar-fill: var(--surface-strong);
+  --dsw-alias-button-tool-bar-hover: var(--hover);
+  --dsw-alias-interactive-bg-active: var(--accent-soft);
+  --dsw-alias-interactive-bg-hover-danger: color-mix(in srgb, var(--red-text) 12%, transparent);
+  --dsw-alias-label-primary-dimmed: var(--muted);
+  --dsw-alias-label-shimmer: var(--text);
+  --dsw-alias-markdown-code-block: var(--surface-strong);
+  --dsw-alias-menu-group-header-fill: var(--dsw-specific-menu);
+  --dsw-alias-menu-icon: var(--muted);
+  --dsw-alias-state-business-tertiary: var(--accent-soft);
+  --dsw-alias-state-warn-label: var(--dsw-alias-state-warn-primary);
+  --dsw-alias-toast-action: var(--accent-text);
+  --dsw-alias-toast-bg: var(--popup);
+  --dsw-alias-toast-label: var(--text);
+  --dsw-elevation-prominent: var(--dsw-elevation-panel);
+  --dsw-focus-ring-color: var(--accent-line);
+  --dsw-focus-ring-width: 2px;
+  --dsw-font-family: system-ui, 'Microsoft YaHei UI', sans-serif;
+  --dsw-font-markdown-code-block-small: 12px/18px Consolas, monospace;
+  --dsw-font-xs-13: 13px/20px var(--dsw-font-family);
+  --dsw-mask-blur: 4px;
+  --dsw-menu-surface-fill: var(--dsw-specific-menu);
+  --dsw-shadow-lv3: var(--dsw-elevation-panel);
   --dsw-alias-label-primary: var(--text);
-  --dsw-alias-label-primary-foreground: var(--text);
+  --dsw-alias-label-primary-foreground: rgb(15, 17, 21);
   --dsw-alias-label-secondary: var(--muted);
   --dsw-alias-label-tertiary: var(--muted);
   --dsw-alias-label-dimmed: var(--muted);
@@ -10,6 +45,10 @@
   --dsw-alias-label-on-color: white;
   --dsw-alias-state-business-primary: var(--accent-text);
   --dsw-alias-state-error-primary: var(--danger, #c16057);
+  --dsw-alias-state-success-primary: var(--green-text);
+  --dsw-alias-state-idle-primary: var(--muted);
+  --dsw-alias-state-warn-secondary: var(--line-strong);
+  --dsw-shadow-lv2: var(--dsw-elevation-panel);
   --dsw-alias-state-warn-primary: #b67726;
   --dsw-alias-state-warn-tertiary: var(--accent-soft);
   --dsw-specific-sidebar-nav-item-active-accent: var(--accent-soft);
@@ -23,6 +62,7 @@
   --dsw-alias-button-info-fill: #78a8ff;
   --dsw-alias-button-info-hover: #8eb5ff;
   --dsw-specific-input-major: #2c2c2f;
+  --dsw-specific-bubble: var(--dsw-specific-input-major);
   --dsw-specific-menu: rgba(39, 40, 44, 0.96);
   --dsh-popup-surface: rgba(48, 49, 54, 0.95);
   --dsh-menu-hover: rgba(255, 255, 255, 0.08);
@@ -46,6 +86,8 @@
   --dsh-composer-card-max-width: calc(var(--dsh-chat-content-width) + 32px);
   --dsh-composer-text-max-height: 180px;
   --dsh-content-font-size: 14px;
+}
+.dsh {
   isolation: isolate;
   position: relative;
   width: 100%;
@@ -61,6 +103,10 @@
 }
 :root[data-theme='light'] .dsh {
   background: var(--bg);
+}
+:root[data-theme='light']:has(.dsh),
+:root[data-theme='light'] .dsh {
+  --dsw-alias-label-primary-foreground: rgb(255, 255, 255);
   --dsw-alias-button-info-fill: #356be5;
   --dsw-alias-button-info-hover: #2057ce;
   --dsw-specific-input-major: var(--surface);
@@ -72,7 +118,16 @@
   --dsw-specific-selector: var(--surface-soft);
   --dsw-alias-border-l1: var(--line);
 }
-.dsh button {
+.dsh [data-model-seat],
+.dsh [data-permission-seat] {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+.dsh [data-model-seat] {
+  max-width: min(360px, 33cqw);
+}
+:where(.dsh) button {
   font: inherit;
   cursor: pointer;
   box-shadow: none;
@@ -85,7 +140,7 @@
   outline: 2px solid var(--accent-line);
   outline-offset: 2px;
 }
-.dsh :is(header, .dsh-tool, .dsh-receipt, .dsh-status, .dsh-plan div, .dsh-wait, .dsh-options) {
+.dsh :is(header, .dsh-receipt, .dsh-status, .dsh-plan div, .dsh-wait, .dsh-options) {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -209,7 +264,6 @@
   max-width: 85%;
   padding: 10px 16px;
 }
-.dsh-tool,
 .dsh-status,
 .dsh-plan {
   font-size: var(--text-sm);
@@ -249,7 +303,8 @@
   justify-content: flex-end;
 }
 .dsh-bottom:not(.dsh-awaiting) > :last-child,
-.dsh-goal {
+.dsh [data-goal-bar],
+.dsh [data-queue-dock] {
   flex: none;
 }
 .dsh-awaiting {
@@ -310,7 +365,7 @@
   width: 16px;
   height: 16px;
 }
-.dsh-bottom :is(button[title='切换模型'], .dsh-mode) {
+.dsh-bottom .dsh-mode {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -327,20 +382,16 @@
   font-weight: 500;
   line-height: 20px;
 }
-.dsh-bottom button[title='切换模型'] {
-  padding-inline-start: 8px;
-  max-width: min(38cqw, 220px);
-}
-.dsh-bottom :is(button[title='切换模型'], .dsh-mode):not(:disabled):hover {
+.dsh-bottom .dsh-mode:not(:disabled):hover {
   background: var(--dsh-menu-hover);
 }
-.dsh-bottom :is(button[title='切换模型'], .dsh-mode:not(.dsh-planning)) > svg:last-child {
+.dsh-bottom .dsh-mode:not(.dsh-planning) > svg:last-child {
   transition: transform 120ms ease;
   width: 12px;
   height: 12px;
   color: var(--dsh-menu-subtle);
 }
-.dsh-bottom :is(button[title='切换模型'], .dsh-mode)[aria-expanded='true'] > svg:last-child {
+.dsh-bottom .dsh-mode[aria-expanded='true'] > svg:last-child {
   transform: rotate(180deg);
 }
 .dsh .dsh-button {
@@ -401,8 +452,7 @@
   font-weight: 600;
   margin: 0;
 }
-.dsh-decision > small,
-.dsh-tool small {
+.dsh-decision > small {
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -506,28 +556,6 @@
 .dsh .dsh-user {
   background: var(--dsw-specific-input-major);
 }
-.dsh .dsh-tool {
-  gap: 8px;
-  min-width: 0;
-  flex-wrap: wrap;
-  font-size: 14px;
-}
-.dsh-tool + .dsh-tool {
-  margin-top: -7px;
-}
-.dsh .dsh-tool-summary {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text);
-}
-.dsh .dsh-tool small {
-  flex-basis: 100%;
-  padding-left: 24px;
-  color: var(--red-text);
-}
 .dsh .dsh-status {
   margin-top: 2px;
   padding-top: 14px;
@@ -542,7 +570,7 @@
   max-height: 25vh;
   margin-top: 8px;
 }
-.dsh .dsh-task-dock {
+.dsh [data-testid='todo-panel'] {
   display: flex;
   flex-direction: column;
   flex: 0 1 auto;
@@ -550,163 +578,21 @@
   max-height: max(36px, 29cqh);
   margin-bottom: 5px;
 }
-.dsh-task-dock > div {
+.dsh [data-testid='todo-panel'] > div {
   min-height: 0;
 }
-.dsh-task-dock [aria-expanded] {
+.dsh [data-testid='todo-panel'] [aria-expanded] {
   flex: none;
 }
-.dsh-task-dock ul {
+.dsh [data-testid='todo-panel'] ul {
   min-height: 0;
   overscroll-behavior: contain;
 }
-.dsh .dsh-task-dock [data-status='completed'] svg {
-  color: var(--green-text);
-}
-.dsh .dsh-task-dock [data-status='in_progress'] {
-  color: var(--text);
-}
-.dsh .dsh-task-dock [data-status='pending'] svg {
-  color: var(--icon-muted);
-}
-.dsh .dsh-task-dock [data-status] span:last-child {
+.dsh [data-testid='todo-panel'] [data-status] span:last-child {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-.dsh-goal {
-  width: calc(100% - 2 * var(--dsh-composer-side-clearance));
-  max-width: var(--dsh-composer-card-max-width);
-  margin: 0 auto 7px;
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  font-size: 13px;
-  color: var(--muted);
-}
-.dsh-goal span {
-  flex: 1;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.dsh-goal button {
-  color: var(--text);
-  background: none;
-  border: none;
-  padding: 4px;
-}
-.dsh-picker {
-  position: absolute;
-  z-index: 8;
-  box-sizing: border-box;
-  inset: auto 0 calc(100% + 4px);
-  padding: 4px;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
-  border-radius: var(--dsw-radius-lg);
-  box-shadow: var(--dsw-elevation-panel);
-  background: var(--dsw-specific-menu);
-  backdrop-filter: var(--dsw-menu-backdrop-filter);
-  max-height: min(var(--dsh-picker-room, 50vh), 400px);
-}
-.dsh-picker::-webkit-scrollbar {
-  width: 6px;
-}
-.dsh-picker::-webkit-scrollbar-thumb {
-  background: var(--line-strong);
-  border: 2px solid transparent;
-  background-clip: content-box;
-  border-radius: 6px;
-}
-.dsh-picker::-webkit-scrollbar-track {
-  margin-block: 12px;
-}
-.dsh .assistant-effort {
-  color: var(--dsh-menu-subtle);
-  font-size: 12px;
-  flex-shrink: 0;
-  font-weight: 400;
-}
-.dsh-picker-models .dsh-menu-alias {
-  max-width: none;
-  margin-right: 6px;
-}
-.dsh-picker-models,
-.dsh-picker-permission {
-  right: auto;
-  background: var(--dsh-popup-surface);
-  width: max-content;
-  max-width: min(100%, 360px);
-  min-width: min(144px, 100%);
-}
-.dsh-picker-permission {
-  width: min(144px, 100%);
-}
-.dsh-picker .dsh-menu-section {
-  color: var(--dsh-menu-subtle);
-  min-height: 23px;
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 16px;
-  padding: 5px 8px 2px;
-}
-.dsh-picker .dsh-menu-section:not(:first-child) {
-  margin-top: 3px;
-}
-.dsh .dsh-picker button {
-  display: flex;
-  align-items: center;
-  justify-content: start;
-  gap: 6px;
-  width: 100%;
-  min-height: 34px;
-  min-width: 0;
-  padding: 6px 8px;
-  border: none;
-  border-radius: var(--dsw-radius-md);
-  background: transparent;
-  text-align: left;
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 20px;
-}
-.dsh-picker button .dsh-menu-label {
-  flex: 0 0 auto;
-  max-width: 40%;
-}
-.dsh-picker button .dsh-menu-alias {
-  flex: 0 0 auto;
-  max-width: 20%;
-  color: var(--dsh-menu-subtle);
-  font-size: 12px;
-  line-height: 18px;
-}
-.dsh-picker button .dsh-menu-description {
-  flex: 1;
-  text-align: right;
-  color: var(--dsh-menu-subtle);
-  font-size: 12px;
-  line-height: 18px;
-}
-.dsh-picker button:not(:has(svg)) .dsh-menu-description {
-  text-align: left;
-}
-:is(.dsh-picker-models, .dsh-picker-permission) button .dsh-menu-label,
-.dsh-picker button .dsh-menu-label:last-child {
-  flex: 1;
-  max-width: none;
-}
-.dsh-picker .dsh-menu-check {
-  margin-left: auto;
-}
-.dsh .dsh-picker button[aria-selected='true']:not(:disabled) {
-  background: var(--dsh-menu-hover);
 }
 @container (max-width: 460px) {
   .dsh .dsh-mode span {
@@ -715,13 +601,8 @@
   .dsh .dsh-mode {
     padding-inline: 3px;
   }
-  .dsh .dsh-bottom button[title='切换模型'] {
-    max-width: 32cqw;
-    padding-inline: 2px;
-  }
 }
 @container (max-width: 360px) {
-  .dsh .dsh-bottom button[title='切换模型'] svg,
   .dsh .dsh-mode svg:not(:first-child) {
     display: none;
   }

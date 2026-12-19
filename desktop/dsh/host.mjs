@@ -1,6 +1,6 @@
 // 案笺 Windows adapter. HarnessClient owns execution, tools, scheduling and session persistence.
 import { formatFileMention } from '@deepseek-ai/dsh-file-reference/grammar';
-import { sessionView, usageMeter } from './session-view.mjs';
+import { sessionView, usageMeter, pendingMessages } from './session-view.mjs';
 import { HarnessClient } from '@deepseek-ai/dsh-sdk-client';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -13,7 +13,33 @@ const send = (type, value) => process.stdout.write(JSON.stringify({ type, ...val
 const key = randomUUID() + randomUUID();
 const pending = new Map();
 const activity = new Set();
+// session.event can reach this process before session/query returns the
+// corresponding messageId. Pair by that ID only, even for identical prompts.
+const admissions = new Set();
 const referencedInputs = new Map();
+const inbox = pendingMessages();
+const earlyUserEntries = new Map();
+function publishUser(entry) {
+  const ref = referencedInputs.get(entry.message);
+  if (ref) {
+    referencedInputs.delete(entry.message);
+    const suffix = ref.mentions.join('\n');
+    const text = entry.text.endsWith(suffix)
+      ? entry.text.slice(0, -suffix.length).replace(/\n$/, '')
+      : entry.text;
+    send('entry', { ...entry, text, attachments: ref.attachments });
+  } else if (admissions.size) earlyUserEntries.set(entry.message, entry);
+  else send('entry', entry);
+}
+function settleAdmission(id, message, ref) {
+  admissions.delete(id);
+  if (message && ref) referencedInputs.set(message, ref);
+  for (const [key, row] of earlyUserEntries) {
+    if (key !== message && admissions.size) continue;
+    earlyUserEntries.delete(key);
+    publishUser(row);
+  }
+}
 const text = { type: 'string' };
 const tool = (name, description, properties = {}, required = Object.keys(properties)) => ({
   name,
@@ -35,13 +61,23 @@ const tools = [
   tool('features', '查看案笺的页面与功能入口。功能地图仅用于导航。'),
   tool(
     'workspace',
-    '案笺工作区是应用内案件和材料。按案名查案件用 area=cases，按文件名查本案材料用 area=materials，关键词放 query。area=overview 查看当前案件。用 next_offset 翻页。',
+    '案笺工作区是应用内案件和材料。查案名及 case_id 用 area=cases，按文件名查本案材料用 area=materials，关键词放 query。area=overview 查看当前案件。用 next_offset 翻页。',
     {
       area: { type: 'string', enum: [...areas.keys()] },
       query: { type: 'string', description: '仅 cases 和 materials 支持按名称搜索。' },
       offset: { type: 'integer', minimum: 0 },
     },
     ['area'],
+  ),
+  tool(
+    'create_case',
+    '在案笺新建案件。建案并复制材料时一并传入 path（文件或整个目录），保留原件和子目录，确认一次。任何会话都可用，返回 case_id，当前会话仍关联原案。',
+    {
+      title: text,
+      case_type: { type: 'string', enum: ['civil', 'other'] },
+      path: text,
+    },
+    ['title'],
   ),
   tool('case_context', '请求用户同意提供当前案件摘要、时间线和材料目录。'),
   tool(
@@ -51,8 +87,9 @@ const tools = [
   ),
   tool(
     'archive_material',
-    '“归档到案件”“放进案卷”“存到本案”均指将成果文件归入当前案件的「材料」。传入工作区中成品的相对或绝对路径，案笺确认一次并返回材料回执。模板库只管理底本。归档后界面直接提供材料入口，无需链接工作副本。',
-    { path: text },
+    '归档到案件是将文件或文件夹复制到该案「材料」。path 用本地绝对路径或工作区相对路径。仅本案可省略 case_id，其他案件用 workspace 或 create_case 返回的 case_id。保留原件和子目录。',
+    { path: text, case_id: text },
+    ['path'],
   ),
 ];
 
@@ -67,6 +104,56 @@ const server = createServer((req, res) =>
     res.end();
   }),
 );
+// Reuse the private loopback transport for UI-only commands. Model/MCP
+// credentials cannot authorize this channel. Never replay a lost edit.
+const controlKey = randomUUID() + randomUUID();
+const controls = new Map();
+let controlLink;
+server.on('upgrade', (req, socket) => {
+  if (
+    req.url !== '/controls' ||
+    req.headers.origin ||
+    controlLink ||
+    req.headers.authorization !== 'Bearer ' + controlKey
+  )
+    return socket.destroy();
+  controlLink = socket;
+  socket.on('error', () => socket.destroy());
+  socket.on('close', () => {
+    controlLink = undefined;
+    for (const finish of controls.values()) finish(false);
+  });
+  socket.write(
+    'HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: anjian\r\n\r\n',
+  );
+  const lines = createInterface({ input: socket });
+  lines.on('error', () => socket.destroy());
+  lines.on('line', (line) => {
+    try {
+      const { id, accepted } = JSON.parse(line);
+      controls.get(id)?.(accepted === true);
+    } catch {
+      socket.destroy();
+    }
+  });
+});
+function control({ id, message, operation, text }) {
+  const ref = referencedInputs.get(message);
+  const action = { kind: operation };
+  if (operation === 'edit') {
+    action.content = [{ type: 'text', text: [text, ...(ref?.mentions ?? [])].join('\n') }];
+  }
+  if (!controlLink || controls.has(id))
+    return send('controlled', { id, rejected: '会话连接不可用' });
+  const timer = setTimeout(() => controls.get(id)?.(false), 8000);
+  controls.set(id, (accepted) => {
+    controls.delete(id);
+    clearTimeout(timer);
+    if (accepted && operation === 'remove') referencedInputs.delete(message);
+    send('controlled', { id, rejected: accepted ? undefined : '这条消息的状态已变化' });
+  });
+  controlLink.write(JSON.stringify({ id, message, action }) + '\n');
+}
 function cancel(id) {
   const p = pending.get(id);
   if (!p) return;
@@ -86,9 +173,7 @@ function ask(kind, detail, signal) {
 async function mcp({ method, params, id }, res) {
   if (id == null) return res.writeHead(202).end();
   const available = tools.filter(
-    (t) =>
-      config.caseAttached ||
-      !['archive_material', 'case_material', 'case_context'].includes(t.name),
+    (t) => config.caseAttached || !['case_material', 'case_context'].includes(t.name),
   );
   const reply = { jsonrpc: '2.0', id };
   if (method === 'initialize')
@@ -131,7 +216,9 @@ async function handle(req, res) {
   )
     return res.writeHead(400).end();
   const id = randomUUID();
-  const session = config.responses ? body.prompt_cache_key ?? req.headers['session-id'] : undefined;
+  const session = config.responses
+    ? (body.prompt_cache_key ?? req.headers['session-id'])
+    : undefined;
   pending.set(id, { kind: 'model', res, observe: meter.observe(session) });
   res.once('close', () => cancel(id));
   send('phase', { text: '正在等待模型响应…' });
@@ -173,7 +260,12 @@ function toolOutcome(name, message) {
   const body = message.content?.find((b) => b.type === 'text')?.text ?? '';
   if (name === 'pwsh' || name === 'bash') {
     const code = /\n\[exit code: (-?\d+)\]$/.exec(body)?.[1];
-    if (code) return { failed: code !== '0' || !!message.isError, text: '退出码 ' + code };
+    if (code)
+      return {
+        failed: code !== '0' || !!message.isError,
+        code: Number(code),
+        text: '退出码 ' + code,
+      };
     if (/\[timed out after \d+ms\]$/.test(body)) return { failed: true, text: '执行超时' };
   }
   if (message.isError) return { failed: true, text: safe(body).slice(0, 600) };
@@ -201,7 +293,8 @@ function present({ method, params }) {
   if (method !== 'session.event') return;
   if (meter.push(params.sessionId, params.event)) send('usage', meter.view());
   const { type, data, seq, time } = params.event;
-  const entry = (kind, extra) => send('entry', { kind, seq, time, ...extra });
+  const entry = (kind, extra) =>
+    send('entry', { kind, seq, time, turn: data.turn, step: data.step, ...extra });
   const main = params.sessionId === config.session;
   if (type === 'tool/call') {
     let args;
@@ -227,6 +320,11 @@ function present({ method, params }) {
     return entry('result', { call, failed: false, ...toolOutcome(info.name, data.message) });
   }
   if (!main) return;
+  inbox.apply(params.event);
+  // Lifecycle only. Model inputs, tool payloads and private reasoning are not
+  // part of the transcript. The Web reducers receive the original coordinates.
+  if (['turn/start', 'step/start', 'step/end', 'turn/end'].includes(type))
+    entry('boundary', { boundary: type, finish: data.reason?.kind });
   const view = sessionView(params.event);
   if (view) return send(view.type, view);
   if (type === 'todo/write') return entry('plan', { items: data.todos });
@@ -236,16 +334,11 @@ function present({ method, params }) {
   if ((type === 'user/message' && data.source?.kind === 'user') || type === 'assistant/message') {
     const blocks = (data.message ?? data).content.filter((b) => b.type === 'text');
     const content = blocks.map((b) => b.text).join('\n');
-    if (type === 'user/message') {
-      for (const [id, ref] of referencedInputs) {
-        if (ref.serialized !== content) continue;
-        referencedInputs.delete(id);
-        return entry('user', { text: ref.text, attachments: ref.attachments });
-      }
-    }
-    if (content) entry(type.split('/')[0], { text: content });
+    if (type === 'user/message')
+      return publishUser({ kind: 'user', seq, time, message: data.id, text: content });
+    if (content) entry(type.split('/')[0], { text: content, message: data.message?.id });
   }
-  if (type === 'turn/end' && data.reason?.kind !== 'completed')
+  if (type === 'turn/end' && !['completed', 'aborted'].includes(data.reason?.kind))
     entry('error', {
       text:
         data.reason?.message ??
@@ -277,7 +370,10 @@ async function start({
     : {};
   config = { session, model, responses, caseAttached };
   meter = usageMeter(session, home);
-  if (resume) await meter.restore(home);
+  if (resume) {
+    await meter.restore(home, inbox.apply);
+    inbox.view(referencedInputs);
+  }
   await new Promise((ok, fail) => server.once('error', fail).listen(0, '127.0.0.1', ok));
   const origin = 'http://127.0.0.1:' + server.address().port;
   const api = responses ? 'openai-responses' : 'openai-completions';
@@ -302,6 +398,15 @@ async function start({
     patch,
     JSON.stringify([
       // Keep the shipped Standard child plugins intact. Model and MCP are host services.
+      {
+        insert: [
+          {
+            id: 'anjian-session-controls',
+            name: new URL('./session-controls.mjs', import.meta.url).href,
+            config: { port: server.address().port, sessionId: session },
+          },
+        ],
+      },
       { id: 'llm-pi-ai', config: { providers } },
       {
         id: 'mcp-manager',
@@ -330,6 +435,7 @@ async function start({
     env: {
       ...process.env,
       ANJIAN_SESSION: key,
+      ANJIAN_CONTROL: controlKey,
       DSH_TELEMETRY_MODE: 'OFF',
       DSH_TELEMETRY_DISABLED: '1',
     },
@@ -364,6 +470,7 @@ async function start({
 async function receive(m) {
   if (m.type === 'start') return start(m);
   if (m.type === 'close') return close();
+  if (m.type === 'control') return control(m);
   if (m.type === 'query') {
     if (/^\s*\/(?:usage|context)(?:\s|$)/i.test(m.text)) {
       send('usage', meter.view());
@@ -372,6 +479,8 @@ async function receive(m) {
       return;
     }
     activity.add(m.id);
+    admissions.add(m.id);
+    let messageId;
     send('status', { status: 'running' });
     try {
       const paths = m.paths ?? [];
@@ -381,26 +490,30 @@ async function receive(m) {
         return mention;
       });
       const serialized = [m.text, ...mentions].filter(Boolean).join('\n');
-      if (paths.length)
-        referencedInputs.set(m.id, {
-          serialized,
-          text: m.text,
-          attachments: paths.map((path, index) => ({
-            key: m.id + ':' + index,
-            name: path.split(/[\\/]/).at(-1),
-          })),
-        });
+      const ref = paths.length
+        ? {
+            mentions,
+            attachments: paths.map((path, index) => ({
+              key: m.id + ':' + index,
+              name: path.split(/[\\/]/).at(-1),
+            })),
+          }
+        : undefined;
       const receipt = await client.request('session/query', {
         sessionId: config.session,
         contentBlocks: [{ type: 'text', text: serialized }],
       });
+      messageId = receipt.messageId;
       send('accepted', {
         id: m.id,
         message: receipt.messageId,
         command: receipt.execution?.commandId,
+        rejected:
+          receipt.execution?.result.kind === 'error' ? receipt.execution.result.text : undefined,
       });
+      settleAdmission(m.id, messageId, ref);
     } catch (e) {
-      referencedInputs.delete(m.id);
+      settleAdmission(m.id);
       activity.delete(m.id);
       send('failure', { id: m.id, text: safe(e) });
       return;
@@ -410,9 +523,14 @@ async function receive(m) {
     } catch (error) {
       send('entry', { kind: 'error', time: Date.now(), text: safe(error) });
     } finally {
-      referencedInputs.delete(m.id);
       activity.delete(m.id);
-      if (!activity.size) send('status', { status: 'idle' });
+      if (!activity.size) {
+        const snapshot = inbox.view(referencedInputs);
+        const ids = new Set(snapshot.items.map((row) => row.message));
+        for (const id of referencedInputs.keys()) if (!ids.has(id)) referencedInputs.delete(id);
+        send('inbox', snapshot);
+        send('status', { status: 'idle' });
+      }
     }
     return;
   }
@@ -436,14 +554,35 @@ async function receive(m) {
   pending.delete(m.id);
   p.resolve(m.value);
   if (p.kind === 'question') {
-    const text = p.detail.questions
-      .map((q) => {
-        const a = m.value.answers?.find((answer) => answer.id === q.id);
-        const answer = [...(a?.selected ?? []), a?.custom].filter(Boolean).join('、');
-        return q.question + '\n' + (m.value.cancelled ? '已取消' : answer || '已跳过');
-      })
-      .join('\n');
-    if (text) send('entry', { kind: 'user', text, answer: true, time: Date.now() });
+    const time = Date.now();
+    const questions = p.detail.questions.map(({ id, question, header }) => ({
+      id,
+      question,
+      header,
+    }));
+    const text = questions.map((q) => q.question).join('\n');
+    const reply = m.value.cancelled
+      ? undefined
+      : {
+          callId: p.detail.callId ?? m.id,
+          outcome: 'answered',
+          time,
+          questions,
+          text,
+          answers: (m.value.answers ?? []).map(({ id, selected, custom }) => ({
+            id,
+            selected: selected ?? [],
+            custom,
+          })),
+        };
+    if (text)
+      send('entry', {
+        kind: 'user',
+        text: reply ? text : text + '\n已取消',
+        answer: true,
+        reply,
+        time,
+      });
   }
   send('settled', { id: m.id });
 }
@@ -462,6 +601,7 @@ function fail(e) {
 async function close() {
   if (closing) return;
   closing = true;
+  controlLink?.destroy();
   server.close();
   server.closeAllConnections();
   for (const id of pending.keys()) cancel(id);

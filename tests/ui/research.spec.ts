@@ -1,14 +1,14 @@
 import { expect, test, type Page } from '@playwright/test';
 async function openServices(page: Page) {
   if (await page.getByRole('dialog', { name: '模型与服务', exact: true }).isVisible()) return;
-  await page.getByTitle('切换模型').click();
-  await page.getByRole('option').filter({ hasText: '模型与服务' }).click();
+  await page.locator('[data-model-seat] button').first().click();
+  await page.getByRole('menuitem').filter({ hasText: '模型与服务' }).click();
 }
 test('ChatGPT 套餐连接独立保存代理，在同一案件切换智合时隔离消息', async ({ page }) => {
   await page.goto('/tests/ui/fixtures/research.html?agent&embedded&newUser');
   const choose = async (service: string) => {
-    await page.getByTitle('切换模型').click();
-    await page.getByRole('option').filter({ hasText: service }).first().click();
+    await page.locator('[data-model-seat] button').first().click();
+    await page.getByRole('menuitem').filter({ hasText: service }).first().click();
   };
   await choose('ChatGPT');
   const settings = page.getByRole('dialog', { name: 'ChatGPT 账号' });
@@ -20,7 +20,7 @@ test('ChatGPT 套餐连接独立保存代理，在同一案件切换智合时隔
   await expect(settings).not.toBeVisible();
   await choose('ChatGPT');
   const ask = page.getByLabel('向案件助手提问');
-  await expect(page.getByTitle('切换模型')).toContainText('plan-model');
+  await expect(page.locator('[data-model-seat] button').first()).toContainText('plan-model');
   await ask.fill('只给套餐模型的提问');
   await ask.press('Enter');
   await expect(page.locator('.dsh-answer')).toContainText('测试答复');
@@ -51,183 +51,150 @@ test('ChatGPT 套餐连接独立保存代理，在同一案件切换智合时隔
   });
   expect(JSON.stringify(site)).not.toContain('只给套餐模型的提问');
 });
-test('主模型可以单独委托远端研究并继续留在当前案件对话', async ({ page }) => {
-  await page.goto('/tests/ui/fixtures/research.html?newUser', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: '案件助手', exact: true }).click();
-  const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
-  await chat.getByRole('checkbox', { name: '先检索类案' }).check();
-  await chat.getByRole('button', { name: '连接研究服务' }).click();
-  await chat.getByLabel('普通对话问题').fill('研究验收单的证明力');
-  await chat.getByRole('button', { name: '发送给DeepSeek' }).click();
-  await expect(chat.locator('.ca-answer')).toBeVisible();
-  expect(
-    await page.evaluate(
-      () =>
-        Reflect.get(window, 'researchCalls')
-          .filter((c: { name: string }) => c.name === 'model_send')
-          .at(-1).args,
-    ),
-  ).toMatchObject({
-    provider: 'deepseek',
-    researchProvider: 'zhihe-main',
-    researchFirst: true,
-    caseId: 'case-fixture',
-  });
-  await expect(chat.getByRole('checkbox', { name: '先检索类案' })).not.toBeChecked();
-});
-test('普通对话切换模型不会带走前一个服务的内容，中断时保留可辨认的部分答复', async ({ page }) => {
-  await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: '案件助手', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: '案件助手', exact: true });
-  const choose = async (label: string) => {
-    await openServices(page);
-    await page.getByRole('combobox', { name: '研究服务', exact: true }).click();
-    await page.getByRole('option', { name: label, exact: true }).click();
-  };
-  const site = dialog.getByRole('region', { name: '智合普通对话' });
-  await site.getByRole('button', { name: '打开智合官方登录页' }).click();
-  await site.getByLabel('普通对话问题').fill('只给智合的代号');
-  await site.getByRole('button', { name: '发送给智合' }).click();
-  await expect(site.locator('.ca-answer')).toHaveText('收到');
-  await choose('DeepSeek');
-  const api = dialog.getByRole('region', { name: 'DeepSeek普通对话' });
-  await expect(api.locator('.research-turn')).toHaveCount(0);
-  await api.getByLabel('普通对话问题').fill('只给第二个模型');
-  await api.getByRole('button', { name: '发送给DeepSeek' }).click();
-  await expect(api.locator('.ca-answer')).toHaveText('第一段。第二段。');
-  await api.getByRole('button', { name: '模型上下文，8%' }).click();
-  await expect(api.getByRole('region', { name: '上下文用量明细' })).toContainText(
-    '480 输入 + 160 输出 tokens',
+async function selectService(page: Page, service: string) {
+  await page.locator('[data-model-seat] button').first().click();
+  await page.getByRole('menuitem').filter({ hasText: service }).first().click();
+}
+const activity = (page: Page) =>
+  page.evaluate(
+    () => Reflect.get(window, 'researchCalls') as { name: string; args: Record<string, unknown> }[],
   );
-  await page.keyboard.press('Escape');
-  await page.evaluate(() => Reflect.set(window, 'researchStreamMode', 'fail'));
-  await api.getByLabel('继续追问').fill('中断测试');
-  await api.getByRole('button', { name: '发送给DeepSeek' }).click();
-  await expect(api.locator('.research-turn').last()).toContainText('仅收到部分答复');
-  await expect(api.locator('.ca-answer').last()).toHaveText('第一段。');
+async function emit(page: Page, event: Record<string, unknown>) {
+  await page.evaluate((e) => Reflect.get(window, 'emitAgentEvent')(e), event);
+}
+const queries = async (page: Page) =>
+  (await activity(page)).filter((c) => c.name === 'dsh_dispatch' && c.args.type === 'query');
+
+test('在当前案件显式选择数字员工检索，回到原模型保留原草稿与会话', async ({ page }) => {
+  await page.goto('/tests/ui/fixtures/research.html?agent&embedded&newUser');
+  const ask = page.getByLabel('向案件助手提问');
+  await ask.fill('只在主模型中保存');
+  await ask.press('Enter');
+  await expect(page.locator('.dsh-answer')).toContainText('测试答复');
+  await ask.fill('待核验的原草稿');
+  await selectService(page, '智合 · 数字员工');
+  await expect(page.getByRole('button', { name: 'dispatch_task' })).toBeVisible();
+  expect((await activity(page)).filter((c) => c.name === 'research_call')).toHaveLength(0);
+  await ask.fill('研究验收单的证明力');
+  await ask.press('Enter');
+  await expect(page.locator('.dsh-answer')).toContainText('虚构研究答复');
+  const tools = (await activity(page)).filter((c) => c.name === 'research_call');
+  expect(tools).toHaveLength(1);
+  expect(JSON.stringify(tools[0].args)).toContain('研究验收单的证明力');
+  expect(JSON.stringify(tools[0].args)).not.toMatch(/只在主模型|待核验的原草稿|青榆供货案/);
+  await selectService(page, 'DeepSeek');
+  await expect(ask).toHaveValue('待核验的原草稿');
+  await expect(page.locator('.dsh-answer')).toContainText('测试答复');
+  await expect(page.locator('.dsh-current')).toContainText('青榆供货案');
+  expect(await queries(page)).toHaveLength(1);
+});
+
+test('服务切换隔离，连接中断保留已接收答复并明确标记失败', async ({ page }) => {
+  await page.goto('/tests/ui/fixtures/research.html?agent&embedded');
+  const ask = page.getByLabel('向案件助手提问');
+  await page.getByRole('button', { name: '登录智合' }).click();
+  await expect(page.getByRole('button', { name: '主站对话', exact: true })).toBeVisible();
+  await ask.fill('只给智合的代号');
+  await ask.press('Enter');
+  await expect(page.locator('.dsh-answer')).toContainText('收到');
+  await selectService(page, 'DeepSeek');
+  await page.evaluate(() => Reflect.set(window, 'holdQuery', true));
+  await ask.fill('中断测试');
+  await ask.press('Enter');
+  await expect.poll(async () => (await queries(page)).length).toBe(1);
+  const [query] = await queries(page);
+  expect(JSON.stringify(query)).not.toContain('只给智合的代号');
+  await emit(page, { type: 'accepted', id: query.args.id, message: 'one' });
+  await emit(page, {
+    type: 'entry',
+    kind: 'user',
+    message: 'one',
+    text: '中断测试',
+    time: Date.now(),
+  });
+  await emit(page, {
+    type: 'entry',
+    kind: 'assistant',
+    message: 'two',
+    text: '第一段。',
+    time: Date.now(),
+  });
+  await emit(page, { type: 'fatal', text: '模拟连接中断' });
+  await expect(page.locator('.dsh-answer').last()).toContainText('第一段。');
+  await expect(page.getByText(/模拟连接中断|服务异常|连接失败|未能完成/).first()).toBeVisible();
+  await selectService(page, '智合 · 主站普通对话');
+  await expect(page.locator('.dsh-answer')).toContainText('收到');
+  await expect(page.locator('.dsh')).not.toContainText('中断测试');
+  expect((await activity(page)).filter((c) => c.name === 'model_send')).toHaveLength(1);
+});
+
+test('成品须核对本案和文件版本，取消后可重试，仅成功回执显示归档', async ({ page }) => {
+  await page.goto('/tests/ui/fixtures/research.html?agent&embedded&newUser');
+  const ask = page.getByLabel('向案件助手提问');
+  await ask.fill('制作隔离样案报告');
+  expect(await queries(page)).toEqual([]);
+  await ask.press('Enter');
+  await expect(page.locator('.dsh-answer')).toContainText('测试答复');
+  await emit(page, {
+    type: 'entry',
+    kind: 'artifacts',
+    paths: ['样案报告.docx'],
+    time: Date.now(),
+  });
+  const button = page.getByRole('button', { name: /归入「青榆供货案/ });
+  await expect(button).toBeEnabled();
+  const archived = async () =>
+    (await activity(page)).filter((c) => c.name === 'archive_assistant_output');
+  expect(await archived()).toEqual([]);
+  await page.evaluate(() => Reflect.set(window, 'declineArchive', true));
+  await button.click();
+  await expect(page.locator('.dsh-receipt')).toHaveCount(0);
+  await expect(button).toBeEnabled();
+  await page.evaluate(() => Reflect.set(window, 'declineArchive', false));
+  await button.click();
+  await expect(page.locator('.dsh-receipt')).toContainText('已归入「青榆供货案（演示）」材料');
   await expect(
-    api.locator('.research-turn').last().getByRole('button', { name: '提取待办' }),
-  ).toHaveCount(0);
-  const requests = await page.evaluate(() =>
-    (Reflect.get(window, 'researchCalls') as { name: string; args: Record<string, unknown> }[])
-      .filter((c) => c.name === 'model_send')
-      .map((c) => c.args),
-  );
-  expect(requests).toHaveLength(3);
-  expect(requests[1]).toMatchObject({ provider: 'deepseek', conversationId: null, history: [] });
-  expect(JSON.stringify(requests.slice(1))).not.toContain('只给智合的代号');
-  await choose('智合 · 主站普通对话');
-  await expect(site.getByRole('button', { name: /模型上下文，本机 / })).toBeVisible();
-  await expect(site.locator('.research-turn')).toHaveCount(1);
-  await expect(site.locator('.research-turn')).toContainText('只给智合的代号');
-});
-test('确认发送、服务隔离与归档', async ({ page }) => {
-  await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: '案件助手', exact: true }).click();
-  const d = page.getByRole('dialog', { name: '案件助手', exact: true });
-  await openServices(page);
-  await page.getByRole('combobox', { name: '研究服务', exact: true }).click();
-  await page.getByRole('option', { name: '智合 · 数字员工', exact: true }).click();
-  await d.getByRole('button', { name: '梳理争点', exact: true }).click();
-  await d.getByText('添加材料摘录', { exact: true }).click();
-  await d.getByPlaceholder('也可以粘贴其他材料的相关段落').fill('第一轮的脱敏摘录');
-  const logs = () =>
-    page.evaluate(
-      () =>
-        Reflect.get(window, 'researchCalls') as { name: string; args: Record<string, unknown> }[],
-    );
-  await d.getByRole('button', { name: '预览本次提问' }).click();
-  expect(await logs()).toEqual([]);
-  await expect(d.locator('.research-preview')).toContainText('第一轮的脱敏摘录');
-  await d.getByRole('button', { name: '确认发送' }).click();
-  await expect(d.locator('.research-turn')).toContainText('虚构研究答复');
-  expect(JSON.stringify((await logs())[0])).not.toContain('不应披露的案名');
-  await d.getByRole('button', { name: '保存到本案材料' }).click();
-  expect((await logs())[1].name).toBe('create_text_document');
-  await openServices(page);
-  await page.getByRole('combobox', { name: '研究服务', exact: true }).click();
-  await page.getByRole('option', { name: 'DeepSeek', exact: true }).click();
-  await openServices(page);
-  await page.getByRole('button', { name: '材料研究模式' }).click();
-  await expect(d.locator('.research-turn')).toHaveCount(0);
-  await d.getByPlaceholder('例如：本案的主要争点是什么？哪些事实还需要举证？').fill('另一个问题');
-  await d.getByRole('button', { name: '预览本次提问' }).click();
-  await d.getByRole('button', { name: '确认发送' }).click();
-  await expect.poll(async () => (await logs()).length).toBe(3);
-  expect((await logs())[2].args).toMatchObject({
-    provider: 'deepseek',
-    history: [],
-    input: { question: '另一个问题', files: [] },
+    page.locator('.dsh-receipt').getByRole('button', { name: '查看归档件' }),
+  ).toBeVisible();
+  expect(await archived()).toHaveLength(2);
+  expect((await archived())[1].args).toMatchObject({
+    caseId: 'case-fixture',
+    session: 'fixture-agent',
+    caseTitle: '青榆供货案（演示）',
+    file: { name: '样案报告.docx', sha256: 'b'.repeat(64) },
   });
-  await d.getByRole('button', { name: '用 智合 · 数字员工 复核' }).click();
-  await expect(d.getByRole('status')).toContainText('确认后才会发送');
-  expect((await logs()).length).toBe(3);
-  await d.getByRole('button', { name: '预览本次提问' }).click();
-  await expect(d.locator('.research-preview')).toContainText('请复核这份初稿');
-  expect((await logs()).length).toBe(3);
+  expect(await queries(page)).toHaveLength(1);
 });
-test('本案材料、停止、手动重发和重启恢复', async ({ page }) => {
+
+test('窄屏只引用本案材料，拒收保留原草稿，手动重发并恢复历史不重发', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const open = async () => {
-    await page.getByRole('button', { name: '案件助手', exact: true }).click();
-    const d = page.getByRole('dialog', { name: '案件助手', exact: true });
-    await openServices(page);
-    await page.getByRole('combobox', { name: '研究服务', exact: true }).click();
-    await page.getByRole('option', { name: 'DeepSeek', exact: true }).click();
-    await openServices(page);
-    await page.getByRole('button', { name: '材料研究模式' }).click();
-    return d;
-  };
-  const logs = () =>
-    page.evaluate(
-      () =>
-        Reflect.get(window, 'researchCalls') as {
-          name: string;
-          args: { input: { files: { name: string }[] }; history: unknown[] };
-        }[],
-    );
-  await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
-  let d = await open();
-  await d.getByLabel('研究问题', { exact: true }).fill('核对验收条款');
-  await d.getByText('附加本案材料', { exact: true }).click();
-  await d.getByRole('checkbox', { name: /验收条件/ }).check();
-  await expect(d.getByRole('checkbox', { name: /不要发送|已删除材料/ })).toHaveCount(0);
-  await d.getByRole('button', { name: '预览本次提问' }).click();
-  await expect(d.locator('.research-preview')).toContainText('验收条件.docx');
-  expect(await logs()).toEqual([]);
-  await page.evaluate(() => Reflect.set(window, 'researchStreamMode', 'hold'));
-  await d.getByRole('button', { name: '确认发送' }).click();
-  await expect(d.locator('.research-turn')).toContainText('第一段。');
-  await d.getByRole('button', { name: '停止生成' }).click();
-  await expect(d.locator('.research-turn')).toContainText('已停止接收');
-  expect((await logs())[0].args.input.files.map((f) => f.name)).toEqual(['验收条件.docx']);
-  expect(JSON.stringify(await logs())).not.toContain('不应披露的案名');
-  await page.reload();
-  d = await open();
-  await expect(d.locator('.research-turn')).toContainText('第一段。');
-  expect(await logs()).toEqual([]);
-  await d.getByRole('button', { name: '重新准备这条提问' }).click();
-  await d.getByRole('button', { name: '预览本次提问' }).click();
-  await page.evaluate(() => Reflect.set(window, 'researchStreamMode', 'fail'));
-  await d.getByRole('button', { name: '确认发送' }).click();
-  await expect(d.locator('.research-turn').last()).toContainText('模拟连接中断');
-  expect((await logs()).length).toBe(1);
-  expect((await logs())[0].args.history).toEqual([]);
-  await page.evaluate(() => Reflect.set(window, 'researchStreamMode', 'normal'));
-  await d.getByRole('button', { name: '重新准备这条提问' }).click();
-  await d.getByRole('button', { name: '预览本次提问' }).click();
-  await d.getByRole('button', { name: '确认发送' }).click();
-  await expect(d.locator('.research-turn').last()).toContainText('第一段。第二段。');
-  await d.getByLabel('研究问题', { exact: true }).fill('继续这一点');
-  await d.getByRole('button', { name: '预览本次提问' }).click();
-  await expect(d.locator('.research-preview')).toContainText('随本次发送的历史 · 1 轮');
-  await d.getByRole('button', { name: '确认发送' }).click();
-  await expect.poll(async () => (await logs()).length).toBe(3);
-  expect((await logs())[2].args.history).toHaveLength(1);
-  await expect(d.getByRole('button', { name: '新对话' })).toBeEnabled();
-  await d.getByRole('button', { name: '新对话' }).click();
-  await page.getByRole('button', { name: '清除本机对话' }).click();
-  await expect(d.locator('.research-turn')).toHaveCount(0);
+  await page.goto('/tests/ui/fixtures/research.html?agent&embedded&newUser');
+  const ask = page.getByLabel('向案件助手提问');
+  await ask.fill('@');
+  await expect(page.getByRole('option').filter({ hasText: /不要发送|已删除材料/ })).toHaveCount(0);
+  await page.getByRole('option').filter({ hasText: '验收条件.docx' }).click();
+  await expect(page.getByTitle('预览 验收条件.docx')).toBeVisible();
+  await ask.fill('核对验收条款');
+  await page.evaluate(() => Reflect.set(window, 'failDispatchOnce', true));
+  await ask.press('Enter');
+  await expect.poll(async () => (await queries(page)).length).toBe(1);
+  await expect(ask).toHaveValue('核对验收条款');
+  await expect(page.getByTitle('预览 验收条件.docx')).toBeVisible();
+  await ask.press('Enter');
+  await expect(page.locator('.dsh-answer')).toContainText('测试答复');
+  const requests = await queries(page);
+  expect(requests).toHaveLength(2);
+  for (const request of requests)
+    expect(request.args).toMatchObject({
+      text: '核对验收条款',
+      attachments: [{ id: 'file-a', digest: 'a'.repeat(64) }],
+    });
+  expect(JSON.stringify(requests)).not.toMatch(/虚构材料摘录|青榆供货案/);
+  await selectService(page, '智合 · 数字员工');
+  await expect(page.locator('.dsh-answer')).toHaveCount(0);
+  await selectService(page, 'DeepSeek');
+  await expect(page.locator('.dsh-answer')).toContainText('测试答复');
+  expect(await queries(page)).toHaveLength(2);
 });
 
 test('主站的本机草稿可以独立保存，不转发给数字员工', async ({ page }) => {

@@ -13,7 +13,14 @@ const home = join(root, 'state'),
   cwd = join(root, 'work'),
   bridge = join(root, 'bridge');
 for (const dir of [home, cwd, bridge]) mkdirSync(dir);
-for (const name of ['catalog.mjs', 'session-view.mjs', 'host.mjs', 'skills'])
+for (const name of [
+  'catalog.mjs',
+  'session-view.mjs',
+  'inbox.mjs',
+  'session-controls.mjs',
+  'host.mjs',
+  'skills',
+])
   cpSync(resolve('desktop/dsh', name), join(bridge, name), { recursive: true });
 const env = Object.fromEntries(
   [
@@ -39,9 +46,10 @@ Object.assign(env, {
   DSH_BUNDLED_SKILL_DIR: join(bridge, 'skills'),
 });
 const config = { env, cwd, windowsHide: true };
-function catalog(id) {
+function catalog(id, state = home) {
   const c = spawnSync(node, [join(bridge, 'catalog.mjs'), ...(id ? [id] : [])], {
     ...config,
+    env: { ...env, DSH_HOME: state },
     encoding: 'utf8',
     timeout: 40000,
   });
@@ -146,6 +154,11 @@ async function run({
   effort,
   resume = false,
   steps = [],
+  repeatWhileRunning = false,
+  mutations = false,
+  cancelActive = false,
+  editItem,
+  state = home,
   windowTokens = 120000,
   text = '核对资料',
   paths = [],
@@ -165,14 +178,26 @@ async function run({
   });
   const requests = [],
     entries = [],
+    receipts = [],
     asked = [],
+    goals = [],
+    modes = [],
     tools = [],
     issues = [];
+  const acknowledgements = [],
+    snapshots = [];
+  let held;
+  function releaseModel() {
+    const { id, data } = held;
+    send({ type: 'headers', id, status: 200, contentType: 'text/event-stream' });
+    send({ type: 'chunk', id, data });
+    send({ type: 'end', id });
+  }
   const query = { type: 'query', id: randomUUID(), text, paths };
   send({
     type: 'start',
     session,
-    home,
+    home: state,
     cwd,
     model,
     caseAttached,
@@ -184,8 +209,43 @@ async function run({
   });
   for await (const line of createInterface({ input: p.stdout })) {
     const e = JSON.parse(line);
-    if (e.type === 'ready') send(query);
+    if (e.type === 'ready') {
+      if (editItem)
+        send({
+          type: 'control',
+          id: 'edit-again',
+          operation: 'edit',
+          message: editItem,
+          text: '恢复后修改',
+        });
+      else send(query);
+    }
+    if (e.type === 'inbox') snapshots.push(e.items);
     if (e.type === 'entry') entries.push(e);
+    if (e.type === 'accepted') {
+      receipts.push(e);
+      if (cancelActive && receipts.length === 2)
+        send({ type: 'control', id: 'stop', operation: 'cancel' });
+      if (mutations && receipts.length === 4) {
+        for (const [i, operation] of ['edit', 'remove', 'steer', 'remove'].entries()) {
+          send({
+            type: 'control',
+            id: String(i),
+            operation,
+            message: receipts[[1, 2, 3, 2][i]].message,
+            text: '已更改补充',
+          });
+        }
+      }
+    }
+    if (e.type === 'controlled') {
+      acknowledgements.push(e);
+      if (editItem) send(query);
+      if (acknowledgements.length === 4) releaseModel();
+    }
+
+    if (e.type === 'goal') goals.push(e.status);
+    if (e.type === 'permission' || e.type === 'plan-mode') modes.push([e.type, e.text]);
     if (e.type === 'usage') lastUsage = e.usage;
     if (e.type === 'ask') {
       asked.push(e.kind);
@@ -217,21 +277,49 @@ async function run({
     if (e.type === 'model') {
       const n = requests.length;
       requests.push(e);
+      if (repeatWhileRunning && n === 0) {
+        send({ ...query, id: randomUUID() });
+        send({ ...query, id: randomUUID() });
+      }
       if (n > steps.length + 2) {
         issues.push('unexpected extra requests');
         p.kill();
         break;
       }
+      const step = typeof steps[n] === 'function' ? steps[n](e.body) : steps[n];
       const response = '答复' + n;
       const payload = responses
         ? responsesStream(model, n, response)
-        : stream(model, n, response, steps[n]);
+        : stream(model, n, response, step);
+      if (cancelActive && n === 0) {
+        send({ ...query, id: randomUUID(), text: '保留下一条' });
+        continue;
+      }
+      if (mutations && n === 0) {
+        held = { id: e.id, data: Buffer.from(payload).toString('base64') };
+        for (let i = 0; i < 3; i++) send({ ...query, id: randomUUID(), text: '相同的补充' });
+        continue;
+      }
       send({ type: 'headers', id: e.id, status: 200, contentType: 'text/event-stream' });
       send({ type: 'chunk', id: e.id, data: Buffer.from(payload).toString('base64') });
       send({ type: 'end', id: e.id });
     }
     if (e.type === 'fatal' || e.type === 'failure' || e.kind === 'error') issues.push(e.text);
     if (!closing && (e.type === 'failure' || (e.type === 'status' && e.status === 'idle'))) {
+      if (cancelActive === true && requests.length === 1 && receipts.length === 2) {
+        send({ ...query, id: randomUUID(), text: '手动继续' });
+        continue;
+      }
+      // An interrupted process leaves the last committed events. In contrast,
+      // a clean SDK dispose writes an explicit cancellation for remaining rows.
+      if (cancelActive === 'pause') {
+        // Wait for the SDK's asynchronous JSONL writer before copying the isolated snapshot.
+        for (let i = 0; i < 6; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          if (catalog(session, state).find((e) => e.type === 'inbox')?.items.length === 1) break;
+        }
+        cpSync(join(state, 'sessions'), join(root, 'snapshot', 'sessions'), { recursive: true });
+      }
       closing = true;
       send({ type: 'close' });
     }
@@ -240,8 +328,107 @@ async function run({
   clearTimeout(timer);
   assert.equal(exit, 0, err.slice(-420) + ' ' + issues.join(' '));
   assert.deepEqual(issues, []);
-  return { requests, entries, tools, session, lastUsage, asked };
+  return {
+    snapshots,
+    acknowledgements,
+    requests,
+    entries,
+    tools,
+    session,
+    lastUsage,
+    asked,
+    goals,
+    receipts,
+    modes,
+  };
 }
+const pinned = join(cwd, '排队 模拟.docx');
+writeFileSync(pinned, 'not inlined');
+const changed = await run({ mutations: true, paths: [pinned] });
+assert.deepEqual(
+  changed.acknowledgements.sort((a, b) => Number(a.id) - Number(b.id)).map((r) => !r.rejected),
+  [true, true, true, false],
+);
+const echoes = changed.entries.filter((e) => e.kind === 'user');
+assert.ok(!echoes.some((e) => e.message === changed.receipts[2].message));
+assert.equal(echoes.find((e) => e.message === changed.receipts[1].message)?.text, '已更改补充');
+assert.ok(echoes.some((e) => e.message === changed.receipts[3].message));
+assert.ok(
+  changed.requests.some(
+    (e) =>
+      JSON.stringify(e.body).includes('已更改补充') &&
+      JSON.stringify(e.body).includes('排队 模拟.docx'),
+  ),
+);
+console.log('Real Web queue controls passed on the SDK agent.');
+const cancelled = await run({ cancelActive: true, paths: [pinned] });
+assert.deepEqual(
+  cancelled.snapshots[0].map((e) => [e.text, ...e.files]),
+  [['保留下一条', '排队 模拟.docx']],
+);
+assert.deepEqual(cancelled.snapshots.at(-1), []);
+assert.equal(cancelled.acknowledgements[0]?.rejected, undefined);
+assert.equal(cancelled.acknowledgements.length, 1);
+assert.equal(cancelled.requests.length, 3);
+assert.ok(cancelled.entries.some((e) => e.text === '保留下一条'));
+console.log(
+  'Cancelled active turn and retained follow-up',
+  cancelled.entries.filter((e) => e.boundary === 'turn/end').map((e) => e.finish),
+);
+const paused = await run({ cancelActive: 'pause', paths: [pinned] });
+assert.deepEqual(catalog(paused.session).find((e) => e.type === 'inbox').items, []);
+const snapshot = join(root, 'snapshot');
+const queued = catalog(paused.session, snapshot).find((e) => e.type === 'inbox');
+assert.equal(queued.items.length, 1);
+assert.equal(queued.items[0].message, paused.receipts[1].message);
+assert.deepEqual(queued.items[0].files, ['排队 模拟.docx']);
+const resumed = await run({
+  resume: true,
+  state: snapshot,
+  session: paused.session,
+  editItem: queued.items[0].message,
+  text: '继续进行',
+});
+assert.equal(resumed.acknowledgements.length, 1);
+assert.equal(resumed.acknowledgements[0].rejected, undefined);
+assert.ok(
+  resumed.entries.some(
+    (e) => e.text === '恢复后修改' && e.attachments?.[0]?.name === '排队 模拟.docx',
+  ),
+);
+assert.equal(resumed.requests.length, 2);
+assert.deepEqual(catalog(paused.session, snapshot).find((e) => e.type === 'inbox').items, []);
+console.log('Pending file mention restored and edited after cold resume.');
+const goalRun = await run({
+  caseAttached: false,
+  text: '核对隔离样案清单，完成后更新目标。',
+  steps: [
+    { name: 'create_goal', args: { objective: '核对隔离样案中的模拟清单', max_goal_rounds: 2 } },
+    {
+      name: 'ask_user_question',
+      args: {
+        questions: [
+          { id: 'mode', question: '请选择操作', options: [{ label: '查询' }, { label: '归档' }] },
+        ],
+      },
+    },
+    { name: 'get_goal', args: {} },
+    ({ messages }) => {
+      const { goal } = JSON.parse(messages.findLast((m) => m.role === 'tool').content);
+      return {
+        name: 'update_goal',
+        args: { goal_id: goal.id, revision: goal.revision, action: 'complete' },
+      };
+    },
+  ],
+});
+assert.deepEqual(goalRun.asked, ['question']);
+assert.equal(goalRun.goals.at(-1), 'complete');
+assert.ok(!goalRun.entries.some((e) => e.kind === 'result' && e.failed));
+const independentTools = goalRun.requests[0].body.tools.map((t) => t.function.name);
+assert.ok(independentTools.includes('mcp__anjian__create_case'));
+assert.ok(independentTools.includes('mcp__anjian__archive_material'));
+assert.ok(!independentTools.includes('mcp__anjian__case_material'));
 const session = randomUUID();
 const file = join(cwd, '测试 样本.docx');
 writeFileSync(file, 'RAW_CANARY_BODY_DO_NOT_INLINE');
@@ -348,3 +535,35 @@ for (const command of ['/usage', '/context']) {
   assert.equal(result.lastUsage.session.calls, 4);
 }
 console.log('Usage and context are local.');
+
+const repeated = await run({
+  text: '隔离会话中的同一条消息',
+  repeatWhileRunning: true,
+  paths: [file],
+});
+const admitted = repeated.entries.filter((row) => row.kind === 'user' && !row.answer);
+assert.equal(repeated.receipts.length, 3);
+assert.equal(admitted.length, 3);
+assert.equal(new Set(admitted.map((row) => row.message)).size, 3);
+for (const receipt of repeated.receipts) {
+  const entry = admitted.find((e) => e.message === receipt.message);
+  assert.equal(entry?.attachments?.[0]?.key, receipt.id + ':0');
+  assert.equal(entry.text, '隔离会话中的同一条消息');
+}
+assert.ok(repeated.entries.some((row) => row.boundary === 'turn/start'));
+assert.ok(repeated.entries.some((row) => row.boundary === 'turn/end'));
+console.log('SDK echoed three distinct IDs for identical queued submissions.');
+
+const readOnly = await run({ text: '/permission read-only' });
+assert.equal(readOnly.requests.length, 0);
+assert.deepEqual(readOnly.modes.at(-1), ['permission', 'read-only']);
+const planMode = await run({ text: '/plan' });
+assert.equal(planMode.requests.length, 0);
+assert.deepEqual(planMode.modes.at(-1), ['plan-mode', 'on']);
+const exitPlan = await run({ session: planMode.session, resume: true, text: '/plan off' });
+assert.equal(exitPlan.requests.length, 0);
+assert.deepEqual(exitPlan.modes.at(-1), ['plan-mode', 'off']);
+const noGoal = await run({ text: '/goal edit 不存在的测试目标' });
+assert.equal(noGoal.requests.length, 0);
+assert.ok(noGoal.receipts[0].rejected);
+console.log('SDK permission, plan entry and exit, and rejected goal edit require no model calls.');

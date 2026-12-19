@@ -1,5 +1,6 @@
 //! The Windows composition boundary for the standard DSH SDK. Each running
 //! SDK process belongs to exactly one window, account, model and case.
+mod filing;
 mod inference;
 pub mod outputs;
 mod runtime;
@@ -368,6 +369,23 @@ pub async fn dsh_dispatch(window: WebviewWindow, id: String, message: Value) -> 
                 let _ = copy.keep();
             }
             Ok(())
+        }
+        Some("control") => {
+            let operation = message["operation"].as_str().unwrap_or_default();
+            if operation != "cancel"
+                && (!matches!(operation, "edit" | "remove" | "steer")
+                    || !message["message"]
+                        .as_str()
+                        .is_some_and(|s| !s.is_empty() && s.len() <= 256)
+                    || (operation == "edit"
+                        && !message["text"]
+                            .as_str()
+                            .is_some_and(|s| !s.trim().is_empty() && s.len() <= 256 * 1024)))
+            {
+                return Err(error("research_arguments_invalid"));
+            }
+            host.send(json!({"type":"control","id":request,"operation":operation,
+                "message":message["message"],"text":message["text"]}))
         }
         Some("answer") => {
             if let Some(pending) = host.pending.lock().map_err(closed)?.remove(request) {

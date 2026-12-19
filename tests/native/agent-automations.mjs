@@ -92,7 +92,7 @@ export async function verifyAgentAutomations(page, invoke, caseId) {
   const chat = page.getByRole('tabpanel', { name: '案件助手', exact: true });
   await expect(chat.locator('.dsh-answer')).toHaveCount(2);
   await expect(chat.locator('.dsh-answer').last()).toContainText('核对完成');
-  await expect(chat.getByTitle('切换模型')).toContainText('fixture-task');
+  await expect(chat.locator('[data-model-seat] button').first()).toContainText('fixture-task');
   console.log(
     'PASS: created through the task drawer, fired on the Windows clock, read pending tasks with the shared tool, resumed the same case conversation and opened both turns.',
   );

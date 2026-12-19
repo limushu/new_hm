@@ -1,13 +1,1 @@
-type BusyEnterBehavior = 'steer' | 'queue'
-type InputSubmitMode = BusyEnterBehavior
-type ComposerSubmitGesture = 'enter' | 'accelerated'
-export function resolveSubmitMode(
-  preferred: BusyEnterBehavior,
-  running: boolean,
-  gesture: ComposerSubmitGesture,
-  steeringAvailable: boolean,
-): InputSubmitMode {
-  if (!running || !steeringAvailable) return 'queue'
-  if (gesture === 'enter') return preferred
-  return preferred === 'queue' ? 'steer' : 'queue'
-}
+export { resolveSubmitMode, DEFAULT_BUSY_ENTER_BEHAVIOR } from '@deepseek-ai/dsh-client-ui-conversation/src/client/input/submission-policy.ts';

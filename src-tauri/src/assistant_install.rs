@@ -25,6 +25,14 @@ fn write_bindings(folder: &Path) -> io::Result<()> {
     let bindings = folder.join("bridge");
     fs::create_dir_all(&bindings)?;
     fs::write(bindings.join("host.mjs"), HOST)?;
+    fs::write(
+        bindings.join("inbox.mjs"),
+        include_str!("../../desktop/dsh/inbox.mjs"),
+    )?;
+    fs::write(
+        bindings.join("session-controls.mjs"),
+        include_str!("../../desktop/dsh/session-controls.mjs"),
+    )?;
     fs::write(bindings.join("catalog.mjs"), CATALOG)?;
     fs::write(
         bindings.join("session-view.mjs"),

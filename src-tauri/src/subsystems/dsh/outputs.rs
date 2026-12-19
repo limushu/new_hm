@@ -30,12 +30,12 @@ fn invalid() -> super::DriverError {
 // Pin directory identities against moves for the duration of each operation.
 // Reject junctions before opening their children. This also covers a swapped
 // account or case directory above the actual working directory.
-struct Root {
+pub(super) struct Root {
     base: PathBuf,
     _pins: Vec<File>,
 }
 impl Root {
-    fn pin(path: &Path) -> Result<Self> {
+    pub(super) fn pin(path: &Path) -> Result<Self> {
         if !path.is_absolute() {
             return Err(invalid());
         }
@@ -63,7 +63,7 @@ impl Root {
         })
     }
 
-    fn check(&self, file: &File) -> Result<()> {
+    pub(super) fn check(&self, file: &File) -> Result<()> {
         let mut info = BY_HANDLE_FILE_INFORMATION::default();
         // SAFETY: the File owns the live handle and the output struct is writable.
         if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0

@@ -38,7 +38,9 @@ for (const mode of ['--install-assistant-runtime', '--reuse-assistant-runtime'])
   assert.equal(setup.status, 0, mode + ' failed: ' + String(setup.error ?? setup.stderr));
   console.log(mode, Date.now() - started, 'ms');
 }
-assert.ok(existsSync(join(root, 'dsh/engine/app/bridge/session-view.mjs')));
+for (const name of ['session-view.mjs', 'session-controls.mjs', 'inbox.mjs']) {
+  assert.ok(existsSync(join(root, 'dsh/engine/app/bridge', name)));
+}
 if (process.argv.includes('--bridge')) {
   const bridge = spawnSync(
     process.execPath,
@@ -196,6 +198,18 @@ const tool = (name, args) => ({
   name: name.startsWith('!') ? name.slice(1) : 'mcp__anjian__' + name,
   args,
 });
+const filingTitle = '隔离样案 · 甲诉乙';
+const filingPath = join(root, '外部样本', filingTitle);
+const originals = new Map();
+let targetId;
+for (let i = 0; i < 22; i++) {
+  const dir = join(filingPath, i < 11 ? '手续' : '庭审', '附件');
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, '材料' + (i % 11) + '.txt');
+  const bytes = Buffer.from('测试原件' + i + '正文'.repeat(200) + '末段-' + i);
+  originals.set(path, bytes);
+  writeFileSync(path, bytes);
+}
 const response = (data) => {
   // SDK skill discovery can append a system reminder after a tool receipt.
   const last = data.messages.findLast((m) => m.role === 'tool') ?? data.messages.at(-1);
@@ -300,6 +314,41 @@ const response = (data) => {
     case 12:
       assert(!last.content.includes('借款合同纠纷'));
       return '未提供案情。';
+    case 13:
+      assert(tools.includes('mcp__anjian__create_case'));
+      return tool('create_case', { title: filingTitle, path: filingPath });
+    case 14:
+      assert.match(last.content, /取消/);
+      return '取消后未写入。';
+    case 15:
+      return tool('create_case', { title: filingTitle, path: filingPath });
+    case 16: {
+      const result = JSON.parse(last.content);
+      assert.equal(result.created, true);
+      assert.equal(result.archived, true);
+      assert.equal(result.verified_count, 22);
+      assert.equal(result.failed_count, 0);
+      assert.equal(result.title, filingTitle);
+      targetId = result.case_id;
+      assert(targetId && targetId !== caseId);
+      assert(!contents.includes('末段-21'));
+      return '已建案并归入目标材料。';
+    }
+    case 17:
+      return tool('workspace', { area: 'cases', query: filingTitle });
+    case 18: {
+      const result = JSON.parse(last.content);
+      assert.equal(result.rows.length, 1);
+      assert.equal(result.rows[0].case_id, targetId);
+      return tool('archive_material', { case_id: result.rows[0].case_id, path: filingPath });
+    }
+    case 19: {
+      const result = JSON.parse(last.content);
+      assert.equal(result.verified_count, 22);
+      assert.equal(result.case_id, targetId);
+      assert.equal(result.created, false);
+      return '已核对目标案。';
+    }
     default:
       throw Error('unexpected duplicate request');
   }
@@ -395,22 +444,43 @@ try {
     for (let i = 0; i < 240; i++) {
       if (await target.isVisible()) return;
       if (process.exitCode) throw Error('Fixture model failed');
-      if (await button('仅允许这一次').isVisible()) {
+      if (await button('允许一次').isVisible()) {
         assert([2, 6].includes(round));
-        await button('仅允许这一次').click();
+        await button('允许一次').click();
       }
       await page.waitForTimeout(220);
     }
     throw Error('Waiting for ' + target);
   };
+  // The native dialog makes body portals inert. A real click must work in this layer.
+  const permission = chat.locator('[data-permission-seat] button').first();
+  await permission.click();
+  await page.getByText('完全权限', { exact: true }).click();
+  const risk = page
+    .locator('[aria-modal=true]')
+    .filter({ has: page.getByRole('checkbox') })
+    .last();
+  await expect(risk.getByRole('button', { name: '启用完全权限' })).toBeDisabled();
+  await risk.getByText(/我已了解风险/).click();
+  await expect(risk.getByRole('button', { name: '启用完全权限' })).toBeEnabled();
+  await risk.getByRole('button', { name: '取消' }).click();
+  await expect(permission).toContainText('工作区内修改');
+  assert.equal(round, 0);
   await send('请先问我按什么整理，再创建可调用底本的技能。');
   const option = chat.getByRole('radio', { name: '按文种' });
   await option.waitFor({ timeout: 100000 });
   await shot('question');
+  const annual = chat.getByRole('radio', { name: '按年度' });
+  await annual.click();
+  await expect(annual).toBeChecked();
   await option.click();
-  if (await button('提交').isVisible()) await button('提交').click();
+  await expect(option).toBeChecked();
+  await expect(annual).not.toBeChecked();
+  await shot('question-selected');
+  await button('提交').click();
   await allowOnce(chat.getByText('技能已保存，可以在案件中使用。', { exact: true }));
   await idle();
+  await expect(chat.getByRole('group', { name: '问题与回答' })).toContainText('按文种');
   await button('技能').click();
   await expect(chat.getByRole('option').filter({ hasText: 'defence-brief' })).toBeVisible({
     timeout: 25000,
@@ -470,6 +540,56 @@ try {
   await button('不提供').click();
   await expect(chat).toContainText('未提供案情。');
   assert.equal(round, 13);
+  await idle();
+  const originalCase = join(root, 'data/materials', id);
+  const before = readdirSync(originalCase);
+  const rootBefore = readdirSync(join(root, 'data/materials'));
+  await send('在另一案件里建案，先测试取消。');
+  const decision = chat.locator('.dsh-decision');
+  await expect(decision).toContainText('22 份材料', { timeout: 20000 });
+  await decision.getByRole('button', { name: '取消' }).click();
+  await expect(chat).toContainText('取消后未写入。');
+  await idle();
+  assert.deepEqual(readdirSync(join(root, 'data/materials')), rootBefore);
+  await send('新建隔离样案，复制整个外部目录，原件不动。');
+  await expect(decision).toContainText(filingTitle, { timeout: 20000 });
+  await expect(decision).toContainText('庭审/附件/材料10.txt');
+  await shot('create-case');
+  await button('新建并归档').click();
+  await expect(chat).toContainText('已建案并归入目标材料。', { timeout: 25000 });
+  await idle();
+  await expect(chat.locator('.dsh-receipt').last()).toContainText('22/22');
+  await send('查询已建案件，核对重复导入。');
+  await button('同意提供').click();
+  await expect(decision).toContainText(targetId, { timeout: 15000 });
+  await button('确认归档').click();
+  await expect(chat).toContainText('已核对目标案。', { timeout: 25000 });
+  await idle();
+  assert.equal(round, 20);
+  assert.deepEqual(readdirSync(originalCase), before);
+  const target = join(root, 'data/materials', targetId);
+  const copies = readdirSync(target, { recursive: true })
+    .filter((x) => x.endsWith('.txt'))
+    .map((x) => readFileSync(join(target, x)));
+  assert.equal(copies.length, 22);
+  for (const [path, bytes] of originals) {
+    assert.deepEqual(readFileSync(path), bytes);
+    assert.ok(copies.some((content) => content.equals(bytes)));
+  }
+  console.log(
+    'PASS: case creation from a different case, cancel, explicit target, 22 originals, copies and retry.',
+  );
+  await expect(chat.getByRole('button', { name: '查看案件材料' }).last()).toBeEnabled();
+  if (!process.argv.includes('--website')) {
+    await chat.getByRole('button', { name: '查看案件材料' }).last().click();
+    await expect(page.getByRole('tab', { name: '材料', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(page.getByText('庭审', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('手续', { exact: true }).first()).toBeVisible();
+    await shot('target-materials');
+  }
   if (process.argv.includes('--website')) {
     await idle();
     const { verifyWebReply } = await import('./zhihe-webview.mjs');

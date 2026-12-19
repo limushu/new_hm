@@ -1,13 +1,18 @@
+import { zh as skillWords } from '@deepseek-ai/dsh-client-ui-skill/src/client/locales.ts';
+import { messageText } from './conversation';
+import { ToolRow } from '../../../../desktop/dsh/ui/ToolRow';
+import { useClipboardCopy } from '../../../../desktop/dsh/ui/use-clipboard-copy';
+import {
+  classifyTool,
+  toolRowModel,
+} from '@deepseek-ai/dsh-client-ui-tool/src/client/tool/models/tool-call-model.ts';
+import { terminalExitLabel } from '@deepseek-ai/dsh-client-ui-tool/src/client/tool/models/terminal-card-model.ts';
+import type { ChatView } from './conversation';
 import {
   Check,
   Copy,
   BookOpenCheck,
   FileText,
-  Circle,
-  LoaderCircle,
-  ListChecks,
-  ChevronDown,
-  ChevronUp,
   Terminal,
   Search,
   Globe2,
@@ -15,15 +20,24 @@ import {
   BookOpen,
   Wrench,
 } from 'lucide-react';
-import { useId, useState } from 'react';
-import css from './TodoPanel.module.css';
+import { toolTitleKey } from '@deepseek-ai/dsh-client-ui-tool/src/client/tool/models/tool-call-model.ts';
+import { zh } from '@deepseek-ai/dsh-client-ui-conversation/src/client/locales.ts';
+import {
+  TodoPanel as NativeTodoPanel,
+  type TodoPanelProps,
+} from '../../../../desktop/dsh/ui/TodoPanel';
 import type { Entry } from '../../../services/dsh';
+import { QuestionReplyBubble } from '../../../../desktop/dsh/ui/QuestionReplyView';
+import { questionText } from '../../../../desktop/dsh/ui/Question';
+import { UserMessageBubble } from '../../../../desktop/dsh/ui/UserMessageBubble';
 import { MarkdownText } from '../../../../desktop/dsh/ui/primitives';
 import { OutputCard, outputPath, outputMarkdown, type OutputContext } from './Outputs';
 export const labels: Record<string, string> = {
+  skill: skillWords['row.title'],
   case_context: '查阅案件摘要',
   case_material: '查阅本案材料',
-  archive_material: '归入本案材料',
+  create_case: '新建案件',
+  archive_material: '归入案件材料',
   load_workspace_dependencies: '加载工作区依赖',
   present: '交付文件',
   template_library: '查询模板库',
@@ -32,163 +46,54 @@ export const labels: Record<string, string> = {
   select_templates: '查找并选择模板',
   save_skill: '保存技能',
   features: '核对案笺功能',
-  skill: '加载技能',
-  web_fetch: '读取网页',
-  read: '读取文件',
-  write: '写入文件',
-  edit: '编辑文件',
-  ls: '列出目录',
-  grep: '搜索内容',
-  glob: '搜索文件',
   workspace: '查询工作区',
-  job_output: '读取任务输出',
-  job_stop: '停止后台任务',
   office_render: '渲染文档',
   document_render: '渲染文档',
   document_convert: '转换文档',
-  subagent: '启动子任务',
-  wait_agent: '等待子任务',
-  web_search: '搜索网页',
-  powershell: '运行命令',
-  pwsh: '执行命令',
-  bash: '执行命令',
 };
 
-const exitCode = /^(?:退出码|exit code)\s*[:：]?\s*-?\d+$/i;
-
-function failureHint(detail: string) {
-  if (!detail) return '工具没有返回具体原因。';
-  if (exitCode.test(detail)) return '这条命令没有成功执行。仅凭退出码无法判断具体原因。';
-  if (/超时|timed? out|timeout/i.test(detail)) return '工具未在限定时间内完成操作。';
-  if (/permission denied|access denied|eacces/i.test(detail)) return '这一步需要的访问权限不足。';
-  if (/sheet applies only to spreadsheets/i.test(detail))
-    return '助手为当前文档指定了工作表。这个选项仅适用于电子表格。';
-  if (/sheet applies only to CSV conversion/i.test(detail)) return '指定工作表只适用于转换为 CSV。';
-  if (/enoent|no such file|file not found/i.test(detail)) return '工具找不到指定的文件或目录。';
-  return '工具执行这一步时遇到了错误。';
+const dictionary: Record<string, string> = zh;
+export function toolName(name: string) {
+  const key = toolTitleKey(name);
+  return labels[name] ?? (key === 'tool.title.generic' ? name : dictionary[key]) ?? name;
 }
 
-function ToolFailure({ detail }: { detail: string }) {
-  const [expanded, setExpanded] = useState(false);
-  const id = useId();
+function CopyAnswer({ text }: { text: string }) {
+  const { copied, onCopy } = useClipboardCopy(text);
   return (
-    <>
-      <button
-        type="button"
-        className="dsh-failure-toggle"
-        aria-expanded={expanded}
-        aria-controls={expanded ? id : undefined}
-        onClick={() => setExpanded((value) => !value)}
-      >
-        未成功{expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-      </button>
-      {expanded && (
-        <div id={id} className="dsh-failure-detail">
-          {failureHint(detail)}
-          {detail && <div>{detail}</div>}
-        </div>
-      )}
-    </>
+    <button type="button" title="复制回答" aria-label="复制回答" onClick={onCopy}>
+      {copied ? <Check size={16} /> : <Copy size={16} />}
+    </button>
   );
 }
 
-// Projection of the SDK todo stream. Layout follows ui-conversation/TodoPanel (MIT).
-export function TodoPanel({
-  items,
-  running,
-  waiting,
-  defaultCollapsed = false,
-}: {
-  items: NonNullable<Entry['items']>;
-  running: boolean;
-  waiting: boolean;
-  defaultCollapsed?: boolean;
-}) {
-  const [collapsed, setCollapsed] = useState(defaultCollapsed);
-  const done = items.filter((i) => i.status === 'completed').length;
-  const active = items.filter((i) => i.status === 'in_progress').length;
-  const pending = items.length - done - active;
-  if (!items.length) return null;
-  const activeLabel = waiting ? '等待' : running ? '进行中' : '未完成';
-  const summary = [
-    done && done + ' 已完成',
-    (running || waiting) && active && active + ' ' + activeLabel,
-    (running || waiting) && pending && pending + ' 待处理',
-    !running && !waiting && pending + active && pending + active + ' 未完成',
-  ]
-    .filter(Boolean)
-    .join(' · ');
-  return (
-    <section className={css.root + ' dsh-task-dock'} aria-label="任务">
-      <div className={css.body}>
-        <button
-          type="button"
-          className={css.header}
-          aria-expanded={!collapsed}
-          onClick={() => setCollapsed((v) => !v)}
-        >
-          <span className={css.lead}>
-            <ListChecks size={16} />
-          </span>
-          <span className={css.title}>任务</span>
-          <span className={css.progress}>{summary}</span>
-          <span className={css.chevron}>
-            {collapsed ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-          </span>
-        </button>
-        {!collapsed && (
-          <ul className={css.list}>
-            {items.map((x, i) => (
-              <li
-                key={i}
-                className={css.item}
-                data-status={
-                  x.status === 'in_progress' && (!running || waiting) ? 'pending' : x.status
-                }
-              >
-                <span
-                  className={css.glyph}
-                  aria-label={
-                    x.status === 'completed'
-                      ? '已完成'
-                      : x.status === 'in_progress'
-                        ? activeLabel
-                        : running || waiting
-                          ? '待处理'
-                          : '未完成'
-                  }
-                >
-                  {x.status === 'completed' ? (
-                    <Circle fill="currentColor" size={8} />
-                  ) : x.status === 'in_progress' && running && !waiting ? (
-                    <LoaderCircle className="dsh-loading" size={13} />
-                  ) : (
-                    <Circle size={9} />
-                  )}
-                </span>
-                <span className={css.content} title={x.content}>
-                  {x.content}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </section>
+const translateTodo: TodoPanelProps['t'] = (key, values) =>
+  (dictionary[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => String(values?.[k] ?? ''));
+
+export function TodoPanel({ items }: { items: NonNullable<Entry['items']> }) {
+  const todos = items.flatMap(({ content, status }) =>
+    status === 'completed' || status === 'in_progress' || status === 'pending'
+      ? [{ content, status } as const]
+      : [],
   );
+  return <NativeTodoPanel todos={todos} t={translateTodo} />;
 }
+
 export function Transcript({
   rows,
+  view,
   open,
+  openFiling,
   running,
   ctx,
 }: {
   rows: Entry[];
+  view: ChatView;
   open?: (id: string) => void;
+  openFiling?: (caseId: string) => void;
   running: boolean;
   ctx: OutputContext;
 }) {
-  const [copied, setCopied] = useState<number>();
   const results = new Map(rows.filter((e) => e.kind === 'result').map((e) => [e.call, e]));
   const receipts = rows.filter((e) => e.kind === 'receipt' && e.file && e.material).reverse();
   // Retain the SDK's delivery once, even if the final reply also links to it.
@@ -217,11 +122,10 @@ export function Transcript({
   return (
     <>
       {rows.map((e, i) => {
-        if (e.kind === 'title' || e.kind === 'result' || e.kind === 'plan') return null;
+        if (e.kind === 'boundary' || e.kind === 'title' || e.kind === 'result' || e.kind === 'plan')
+          return null;
         if (e.kind === 'tasks')
-          return e.todos?.length ? (
-            <TodoPanel key={i} items={e.todos} running={false} waiting={false} defaultCollapsed />
-          ) : null;
+          return e.todos?.length ? <TodoPanel key={i} items={e.todos} /> : null;
         if (e.kind === 'artifacts') {
           const paths = (e.paths ?? [])
             .map((p) => outputPath(p, false))
@@ -234,48 +138,51 @@ export function Transcript({
         }
         if (e.kind === 'tool') {
           const result = results.get(e.call);
-          const active = !result && running && i > lastUser;
+          const block = view.tools.get(e);
           const name = e.name?.replace(/^mcp__anjian__/, '') ?? '';
-          const label = labels[name] ?? name;
+          const model = block ? toolRowModel(name, block) : undefined;
+          const variant = model?.variant ?? classifyTool(name);
           const Icon =
             name === 'skill'
               ? BookOpen
-              : /pwsh|shell|command|exec/.test(name)
+              : variant === 'bash'
                 ? Terminal
-                : /read/.test(name)
+                : variant === 'read'
                   ? FileText
-                  : /write|edit/.test(name)
+                  : variant === 'write' || variant === 'edit'
                     ? FilePenLine
-                    : /web/.test(name)
+                    : name === 'web_search' || name === 'web_fetch'
                       ? Globe2
-                      : /grep|glob|search/.test(name)
+                      : variant === 'search'
                         ? Search
                         : Wrench;
-          const detail = result?.text?.trim() ?? '';
-          const status = !result
-            ? active
-              ? '执行中'
-              : '已中断'
-            : result.failed
-              ? ''
-              : !detail || exitCode.test(detail)
-                ? '已完成'
-                : detail;
-          const content = e.text?.trim();
+          const code =
+            result?.code ??
+            Number(/^(?:退出码|exit code)\s*[:：]?\s*(-?\d+)$/i.exec(result?.text ?? '')?.[1]);
+          const terminal = Number.isInteger(code)
+            ? ({ card: { exitCode: code } } as Parameters<typeof terminalExitLabel>[0])
+            : undefined;
+          const exitLabel = terminalExitLabel(terminal, translateTodo);
+          const state =
+            !result && (!running || i <= lastUser)
+              ? 'stopped'
+              : exitLabel
+                ? 'error'
+                : (model?.state ?? (result?.failed ? 'error' : result ? 'ok' : 'running'));
+          const output = model?.output ?? result?.text ?? null;
+          const summary = e.text || (code === 0 ? '' : !result?.failed ? output : null) || '';
           return (
-            <div className="dsh-tool" key={i}>
-              {active ? <LoaderCircle className="dsh-loading" size={16} /> : <Icon size={16} />}
-              <span>
-                {label}
-                {status && status !== label && ' · ' + status}
-              </span>
-              {result?.failed && <ToolFailure key={e.call} detail={detail} />}
-              {content && content !== label && content !== detail && content !== status && (
-                <span className="dsh-tool-summary" title={content}>
-                  · {content}
-                </span>
-              )}
-            </div>
+            <ToolRow
+              key={e.call ?? i}
+              state={state}
+              variant={variant}
+              icon={<Icon size={16} />}
+              toolName={name}
+              title={toolName(name)}
+              summaryText={summary}
+              exitLabel={exitLabel}
+              outputText={exitLabel || code === 0 ? null : output}
+            />
           );
         }
         if (
@@ -304,7 +211,15 @@ export function Transcript({
           return (
             <div key={i} className="dsh-receipt">
               {e.material ? <FileText size={18} /> : <BookOpenCheck size={18} />}
-              <span>{e.text}</span>
+              <span>
+                {e.text}
+                {e.historyWarning && '（会话记录未保存）'}
+              </span>
+              {e.filing && e.caseId && openFiling && (
+                <button type="button" disabled={running} onClick={() => openFiling(e.caseId!)}>
+                  查看案件材料
+                </button>
+              )}
             </div>
           );
         if (e.kind === 'error')
@@ -313,22 +228,25 @@ export function Transcript({
               {e.text}
             </p>
           );
+        if (e.kind === 'user' && e.answer && e.reply)
+          return <QuestionReplyBubble key={i} data={e.reply} t={questionText} />;
+        const body = messageText(view, e);
         if (e.kind === 'user')
           return (
-            <div key={i} className="dsh-user">
-              {e.text?.replace(/^\/dsh-doc(?=\s|$)/, '/助手使用说明')}
+            <UserMessageBubble key={i} className="dsh-user">
+              {body.replace(/^\/dsh-doc(?=\s|$)/, '/助手使用说明')}
               {e.attachments?.map((attachment) => (
                 <span key={attachment.key} className="dsh-mention-chip">
                   <FileText size={14} />
                   {attachment.name}
                 </span>
               ))}
-            </div>
+            </UserMessageBubble>
           );
         return (
           <div key={i} className="dsh-answer">
             <MarkdownText
-              text={ctx.route.kind ? (e.text ?? '') : outputMarkdown(e.text ?? '')}
+              text={ctx.route.kind ? body : outputMarkdown(body)}
               fileLink={
                 ctx.route.kind
                   ? undefined
@@ -349,15 +267,7 @@ export function Transcript({
                     }
               }
             />
-            <button
-              title="复制回答"
-              aria-label="复制回答"
-              onClick={() =>
-                void navigator.clipboard.writeText(e.text ?? '').then(() => setCopied(i))
-              }
-            >
-              {copied === i ? <Check size={16} /> : <Copy size={16} />}
-            </button>
+            <CopyAnswer text={body} />
           </div>
         );
       })}

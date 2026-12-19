@@ -13,7 +13,7 @@ fn arg<'a>(v: &'a Value, k: &str) -> Result<&'a str> {
         .ok_or_else(|| error("research_arguments_invalid"))
 }
 impl Host {
-    async fn review(&self, call: &str, kind: &str, detail: Value) -> Result<Value> {
+    pub(super) async fn review(&self, call: &str, kind: &str, detail: Value) -> Result<Value> {
         self.verify()?;
         let (tx, rx) = oneshot::channel();
         let id = Uuid::new_v4().to_string();
@@ -23,7 +23,9 @@ impl Host {
         self.event(json!({"type":"settled","id":id}));
         self.verify()?;
         if answer["allow"] != true {
-            return Err(error(if kind == "archive" {
+            return Err(error(if kind == "filing" {
+                "用户已取消，未新建案件或写入材料"
+            } else if kind == "archive" {
                 "用户已取消归档，未写入案件材料"
             } else {
                 "用户未授权提供本次数据"
@@ -128,7 +130,21 @@ impl Host {
                 "navigation": harness::feature_map(),
             }),
             "workspace" => self.workspace_query(id, args).await?,
-            "archive_material" => self.archive_material(id, arg(&args, "path")?).await?,
+            "create_case" => self.file_case(id, true, args).await?,
+            "archive_material" => {
+                let path = arg(&args, "path")?;
+                // Keep the single-output receipt linked to its conversation file.
+                let candidate = self.cwd.join(path);
+                if args.as_object().is_some_and(|o| o.len() == 1)
+                    && candidate.starts_with(&self.cwd)
+                    && !candidate.is_dir()
+                    && self.case != Uuid::nil().to_string()
+                {
+                    self.archive_material(id, path).await?
+                } else {
+                    self.file_case(id, false, args).await?
+                }
+            }
             "case_context" => {
                 self.case_title()?;
                 let text = self.summary()?;

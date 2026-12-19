@@ -559,6 +559,12 @@ export default function App() {
         <CaseResearch
           drafts={chatDrafts}
           entry={generalEntry}
+          onOpenCase={(id, target, material) => {
+            if (!activeCases.some((c) => c.id === id)) return;
+            navigateCase(id, target, material);
+            setGeneralEntry(undefined);
+            setAssistant(false);
+          }}
           onEnterCase={(id, entry) => {
             if (!activeCases.some((c) => c.id === id)) throw Error('这个案件目前不在工作区。');
             navigateCase(id, 'conversations', undefined, entry);

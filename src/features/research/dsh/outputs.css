@@ -87,7 +87,7 @@
 .dsh .dsh-output [role='status'] {
   color: var(--muted);
 }
-.dsh .dsh-content > .dsh-task-dock {
+.dsh .dsh-content > [data-testid='todo-panel'] {
   width: 100%;
   max-width: 100%;
   margin: 0;

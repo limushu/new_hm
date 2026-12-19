@@ -24,6 +24,15 @@ pub struct PendingTaskPage {
 }
 
 impl Store {
+    /// Only identifiers and display names. Listing cases should not load the dossiers.
+    pub fn case_index(&self) -> Result<Vec<(String, String)>> {
+        let mut query = self.connection.prepare(
+            "SELECT id,title FROM cases WHERE deleted_at IS NULL ORDER BY title COLLATE NOCASE,id",
+        )?;
+        let rows = query.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Only the application gets the local identity and revision for a pending row.
     pub fn case_pending_tasks(&self, case: &str, offset: usize) -> Result<PendingTaskPage> {
         const LIMIT: usize = 10;

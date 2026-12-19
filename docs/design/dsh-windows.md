@@ -1,5 +1,12 @@
 # Windows 案件助手与 DeepSeek Harness
 
+## 2.0.3 正式版范围
+
+- DSH-36、DSH-37、DSH-40、DSH-41、DSH-42。会话模块按 [上游源码及绑定范围](../../desktop/dsh/ui/NOTICE.md) 接入。问询、审批和计划预览挂在当前会话弹窗内。选项与目标以会话回执为准。目标工具仍由 SDK 检查当前轮权限，不模拟人类发言或自动续问。
+- DSH-38、DSH-39。公共建案与归档用例在 hm-application 的 model_chat/resources/harness/filing 中。Windows 适配器在 src-tauri/src/subsystems/dsh/filing.rs 核实目标案、原件与确认。新案和指定目标案都不更改当前会话归属。
+- DSH-43。SDK 的 session/query 和 session/wait 负责接收和等待。desktop/dsh/session-controls.mjs 使用同版 SessionCommandController 处理编辑、删除、插话和停止，限本进程根会话。停止保留未开始的消息。会话进程正常关闭时，SDK 会取消剩余排队消息，重开不再发送。恢复界面通过同版 inbox 投影读取待发消息，模型连接不因查看历史或排队操作发起请求。
+- DSH-44。CaseInspector 复用案件、当事人、流程、任务与材料记录，案件视图默认打开概览。资料引用依然由用户选择。
+
 ## 2.0.2 正式版范围
 
 - DSH-30。ChatGPT 驱动在 src-tauri/src/subsystems/model_chat/chatgpt.rs 读取模型支持的思考档位。每个连接与模型在本机保存选择，桌面路由复核档位。desktop/dsh/host.mjs 通过标准 SDK 的模型配置传递选择，恢复默认时解除显式设置。沿用原会话、模型和缓存标识。

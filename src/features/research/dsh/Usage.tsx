@@ -1,3 +1,4 @@
+import { contextOccupancy } from '@deepseek-ai/dsh-client-ui-conversation/src/client/context-occupancy.ts';
 import { useState } from 'react';
 import { ChartNoAxesColumn, Database, CircleGauge } from 'lucide-react';
 import Dialog from '../../../components/Dialog';
@@ -34,10 +35,10 @@ export function UsageBar({ data, open, show, account, limit }: Props) {
   // The SDK uses a fallback window when a provider reports no limit.
   // Do not present a guessed capacity as a measured provider limit.
   const windowTokens = limit;
-  const percent =
-    occupied != null && windowTokens
-      ? ((occupied / windowTokens) * 100).toFixed(1) + '%'
-      : undefined;
+  const occupancy = windowTokens
+    ? contextOccupancy({ ...context, contextWindow: windowTokens })
+    : null;
+  const percent = occupancy ? occupancy.percent + '%' : undefined;
   return (
     <>
       <div className="assistant-usage">

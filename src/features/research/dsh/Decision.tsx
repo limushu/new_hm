@@ -1,4 +1,10 @@
 import { useState, useCallback } from 'react';
+import {
+  ApprovalPanel,
+  ApprovalCard,
+  zh,
+  type ApprovalKey,
+} from '../../../../desktop/dsh/ui/Approval';
 import { Question } from '../../../../desktop/dsh/ui/Question';
 import type { Decision } from '../../../services/dsh';
 
@@ -34,25 +40,60 @@ export function DecisionCard({
   );
   if (kind === 'question')
     return (
+      <Question
+        sessionId={d.sessionId!}
+        requestId={id}
+        questions={d.questions!}
+        send={send}
+        append={append}
+      />
+    );
+  if (kind === 'approval') {
+    const t = (key: ApprovalKey, values?: Record<string, string>) =>
+      zh[key].replace(/\{(\w+)\}/g, (_, k) => String(values?.[k] ?? ''));
+    return (
       <>
-        <Question
-          sessionId={d.sessionId!}
-          questions={d.questions!}
-          answer={submit}
-          append={append}
+        <ApprovalPanel
+          t={t}
+          matched={{
+            key: id,
+            callId: d.callId ?? id,
+            reason: d.reason,
+            displayReason: d.displayReason,
+            toolName: d.toolName ?? '',
+            answerable: true,
+            answer: async (decision) => {
+              setError('');
+              try {
+                await send(id, { allow: decision === 'allowed-once' });
+              } catch (e) {
+                setError(String(e));
+                throw e;
+              }
+            },
+          }}
+          resolveReason={(reason) => reason['zh-CN'] ?? reason.zh ?? reason.en}
+          renderFactorySlot={(_, props) => (
+            <ApprovalCard
+              {...props}
+              t={t}
+              renderSlot={() => (d.args ? <pre>{JSON.stringify(d.args, null, 2)}</pre> : null)}
+            />
+          )}
         />
         {error && <p role="alert">{error}</p>}
       </>
     );
+  }
   const heading = d.title ?? '允许执行 ' + d.toolName + ' 吗？';
   const text = d.text ?? (d.args ? JSON.stringify(d.args, null, 2) : d.reason);
   const note =
     kind === 'provide' ? '仅向 ' + model + ' 提供本次请求的内容。' : (d.note ?? d.reason);
   const button = {
     archive: '归入本案材料',
+    filing: d.action ?? '确认归档',
     material: '使用文件副本并继续',
     provide: '同意提供',
-    approval: '仅允许这一次',
   }[kind];
   return (
     <section className="dsh-decision" role="group" aria-label={heading}>

@@ -1,6 +1,6 @@
 // The picker must work before the first prompt. Use the upstream providers and
 // registry here too, without starting a conversation or connecting a model.
-import { sessionView, usageMeter } from './session-view.mjs';
+import { sessionView, usageMeter, pendingMessages } from './session-view.mjs';
 import { Context } from '@deepseek-ai/cordis';
 import SkillRegistry from '@deepseek-ai/dsh-skill';
 import * as Filesystem from '@deepseek-ai/dsh-skill-filesystem';
@@ -13,11 +13,14 @@ const ctx = new Context();
 async function readView(id) {
   const meter = usageMeter(id);
   const latest = new Map();
+  const inbox = pendingMessages();
   await meter.restore(process.env.DSH_HOME, (event) => {
+    inbox.apply(event);
     const row = sessionView(event);
+    if (row?.type === 'goal') row.activation = 'disarmed';
     if (row) latest.set(row.type === 'entry' ? 'files:' + event.seq : row.type, row);
   });
-  return [...latest.values(), meter.view()];
+  return [...latest.values(), inbox.view(), meter.view()];
 }
 async function readSkills() {
   await ctx.plugin(SkillRegistry);

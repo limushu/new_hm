@@ -24,12 +24,15 @@ export type Decision = {
   type: 'ask';
   id: string;
   call?: string;
-  kind: 'question' | 'approval' | 'material' | 'provide' | 'archive';
+  kind: 'question' | 'approval' | 'material' | 'provide' | 'archive' | 'filing';
   detail: {
     title?: string;
+    action?: string;
     text?: string;
     note?: string;
     toolName?: string;
+    callId?: string;
+    displayReason?: Record<string, string>;
     reason?: string;
     args?: unknown;
     rows?: Row[];
@@ -49,11 +52,20 @@ export type Entry = {
     | 'result'
     | 'receipt'
     | 'artifacts'
-    | 'tasks';
+    | 'tasks'
+    | 'boundary';
+  turn?: number;
+  step?: number;
+  boundary?: 'turn/start' | 'step/start' | 'step/end' | 'turn/end';
+  finish?: string;
+  code?: number;
+  message?: string;
   attachments?: { key: string; name: string }[];
   answer?: boolean;
+  reply?: import('../../desktop/dsh/ui/question-reply').QuestionReplyData;
   paths?: string[];
   file?: Artifact;
+  filing?: boolean;
   historyWarning?: boolean;
   todos?: Todo[];
   time: number;
@@ -88,7 +100,15 @@ export type Usage = {
   context: { projectedTokens?: number; pressureTokens?: number; contextWindow?: number };
   partial: boolean;
 };
+export type GoalSnapshot = {
+  id: string;
+  revision: number;
+  objective: string;
+  phase: 'active' | 'blocked' | 'paused' | 'complete';
+  blockedReason?: { message: string };
+};
 export type EventData =
+  | { type: 'inbox'; items: { message: string; text: string; files: string[] }[] }
   | { type: 'usage'; usage: Usage | null }
   | Decision
   | Entry
@@ -103,6 +123,7 @@ export type EventData =
         | 'fatal'
         | 'failure'
         | 'accepted'
+        | 'controlled'
         | 'settled'
         | 'cancel'
         | 'ready'
@@ -110,6 +131,11 @@ export type EventData =
       id?: string;
       text?: string;
       status?: string;
+      goal?: GoalSnapshot;
+      activation?: 'armed' | 'disarmed';
+      message?: string;
+      command?: string;
+      rejected?: string;
       reason?: string;
     };
 export type History = {
@@ -119,7 +145,7 @@ export type History = {
 };
 type Session = { id: string; session: string; workspace: string };
 function notifyArchive(e: Entry) {
-  if (e.kind === 'receipt' && e.material && !e.failed)
+  if (e.kind === 'receipt' && (e.material || e.filing) && !e.failed)
     window.dispatchEvent(new Event(assistantArchived));
 }
 export const harness = {
@@ -167,7 +193,7 @@ export const harness = {
   ) {
     const onEvent = new Channel<EventData>();
     onEvent.onmessage = (e) => {
-      if (e.type === 'entry' && e.material && !e.failed) {
+      if (e.type === 'entry' && (e.material || e.filing) && !e.failed) {
         window.dispatchEvent(new Event(workspaceChanged));
         notifyArchive(e);
       }

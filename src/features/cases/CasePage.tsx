@@ -68,7 +68,7 @@ interface Props {
   save: SaveAction;
   close: () => void;
   created: (id: string) => void;
-  onCase: (id: string) => void;
+  onCase: (id: string, tab?: string) => void;
   tab: string;
   setTab: (tab: string) => void;
   focusMaterialId?: string;
@@ -879,7 +879,10 @@ export default function CasePage({
                     onEnterCase={onAgentCase}
                     onGeneralAgent={onGeneralAgent}
                     onOpenCase={(id, target = 'overview', material) => {
-                      if (id !== item.id) return;
+                      if (id !== item.id) {
+                        if (data.cases.some((c) => c.id === id && !c.deletedAt)) onCase(id, target);
+                        return;
+                      }
                       if (target === 'materials' && material) {
                         setMaterialScope(caseScope);
                         openMaterial(material);

@@ -31,7 +31,7 @@ fn invalid() -> DriverError {
     err("agent_workspace_path")
 }
 
-fn relative(root: &Path, input: &str) -> DriverResult<String> {
+fn relative(root: &Path, input: &str, document: bool) -> DriverResult<String> {
     let path = if input
         .get(..5)
         .is_some_and(|s| s.eq_ignore_ascii_case("file:"))
@@ -54,7 +54,9 @@ fn relative(root: &Path, input: &str) -> DriverResult<String> {
     // Reuse workspace component checks (including hidden files, device names,
     // streams and parent traversal), with a separate document format policy.
     Relative::parse(text, true)?;
-    check_document(text)?;
+    if document {
+        check_document(text)?;
+    }
     Ok(text.to_owned())
 }
 
@@ -94,7 +96,7 @@ pub fn check_document(text: &str) -> DriverResult<()> {
     Ok(())
 }
 
-fn ordinary(meta: &fs::Metadata) -> bool {
+pub(super) fn ordinary(meta: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -140,13 +142,14 @@ pub(super) fn digest(
     Ok(format!("{:x}", sha.finalize()))
 }
 
-fn snapshot(
+pub(super) fn snapshot(
     root: &Path,
     input: &str,
     verify: impl Fn(&File) -> DriverResult<()>,
     output: Option<&mut Vec<u8>>,
+    document: bool,
 ) -> DriverResult<Artifact> {
-    let path = relative(root, input)?;
+    let path = relative(root, input, document)?;
     let name = path.rsplit('/').next().ok_or_else(invalid)?.to_owned();
     let source = root.join(&path);
     let ancestors = source
@@ -208,7 +211,7 @@ pub fn inspect(
     path: &str,
     verify: impl Fn(&File) -> DriverResult<()>,
 ) -> DriverResult<Artifact> {
-    snapshot(root, path, verify, None)
+    snapshot(root, path, verify, None, true)
 }
 
 pub fn read(
@@ -217,7 +220,7 @@ pub fn read(
     verify: impl Fn(&File) -> DriverResult<()>,
 ) -> DriverResult<Vec<u8>> {
     let mut bytes = Vec::new();
-    let current = snapshot(root, &expected.path, verify, Some(&mut bytes))?;
+    let current = snapshot(root, &expected.path, verify, Some(&mut bytes), true)?;
     if &current != expected {
         return Err(expired());
     }
@@ -231,21 +234,27 @@ pub fn archive(
     expected: &Artifact,
     verify: impl Fn(&File) -> DriverResult<()>,
 ) -> DriverResult<String> {
-    // The idempotency scope is the case, including retries from another session.
-    let id = documents::material_id(
-        case,
-        case,
-        &format!("artifact/{}/{}", expected.name, expected.sha256),
-    )?;
     let bytes = read(root, expected, verify)?;
     let store = workspace.lock()?;
+    archive_bytes(&store, &documents::target(case), expected, &bytes)
+}
+
+pub(super) fn archive_bytes(
+    store: &hm_core::Store,
+    target: &hm_core::MaterialTarget,
+    expected: &Artifact,
+    mut bytes: &[u8],
+) -> DriverResult<String> {
+    // Keep prior receipt IDs for top-level files. The same document can also
+    // exist in different case folders without merging those distinct entries.
+    let case = &target.case_id;
+    let id = documents::material_id(
+        case,
+        target.parent_id.as_ref().unwrap_or(case),
+        &format!("artifact/{}/{}", expected.name, expected.sha256),
+    )?;
     let id = store
-        .import_reader_with_id(
-            &documents::target(case),
-            &expected.name,
-            &mut bytes.as_slice(),
-            &id,
-        )
+        .import_reader_with_id(target, &expected.name, &mut bytes, &id)
         .map_err(core_error)?;
     let path = store.material_path(&id).map_err(core_error)?;
     if digest(&File::open(path)?, expected.size, None)? != expected.sha256 {

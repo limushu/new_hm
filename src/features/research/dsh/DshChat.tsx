@@ -1,27 +1,28 @@
+import { InputControls } from '../../../../desktop/dsh/ui/InputControls';
+import { Models, Permissions, ConfirmAccess } from './Selectors';
+import { useProductIcons } from '../../../../desktop/dsh/ui/icon-sprite';
+import { createConversationView } from './conversation';
+import { PlanChip } from '../../../../desktop/dsh/ui/PlanModeControl';
+import { zh as planWords } from '@deepseek-ai/dsh-client-ui-plan/src/client/locales.ts';
+import { QueueDock, type Echo, type QueueAction } from '../../../../desktop/dsh/ui/QueueDock';
+import { GoalBar, type GoalActionResult } from '../../../../desktop/dsh/ui/GoalBar';
+import { zh as goalWords } from '@deepseek-ai/dsh-client-ui-goal/src/client/locales.ts';
+import type { GoalSnapshot } from '../../../services/dsh';
+import { useTriggers } from './Triggers';
 import { useModelConversation } from '../useModelConversation';
 import { useChatDocuments } from '../chatDocuments';
 import TurnChoice from '../TurnChoice';
 import { providerTranscript } from './providerTranscript';
 import type { Turn } from '../research';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import {
-  ArrowUp,
   BookOpen,
-  ChevronDown,
-  Plus,
-  ShieldCheck,
-  ShieldPlus,
-  ShieldAlert,
-  ClipboardList,
-  Target,
   FileText,
   Library,
   PanelRight,
   LoaderCircle,
-  Square,
   SquarePen,
   X,
-  Settings2,
   FolderOpen,
   PanelLeft,
   History,
@@ -33,26 +34,23 @@ import {
   type Usage,
   type Decision,
   type Entry,
-  type History as Saved,
 } from '../../../services/dsh';
 import type { AssistantNavigation, CaseWork } from '../caseAssistant';
 import type { FileRef, ModelChoice } from '../../../services/modelChat';
-import { resolveSubmitMode } from '../../../../desktop/dsh/ui/submission-policy';
+import {
+  resolveSubmitMode,
+  DEFAULT_BUSY_ENTER_BEHAVIOR,
+} from '../../../../desktop/dsh/ui/submission-policy';
+import { SubmitMachine } from '@deepseek-ai/dsh-client-ui-conversation/src/client/input/machine.ts';
+import { StopSequence } from '@deepseek-ai/dsh-client-ui-conversation/src/client/stop-sequence.ts';
 import bar from '../../../../desktop/dsh/ui/InputBar.module.css';
 import { UsageBar } from './Usage';
-import Dialog from '../../../components/Dialog';
 import { DecisionCard } from './Decision';
 import { VoiceInput } from '../../../components/VoiceTextArea';
 import { modelChat, type ResourceCollection, type SkillBase } from '../../../services/modelChat';
 import ResourceLibrary from '../ResourceLibrary';
 import { Transcript, TodoPanel } from './Transcript';
-import {
-  ComposerMenu,
-  menuItems,
-  downloadConversation,
-  type MenuItem,
-  actions,
-} from './ComposerMenu';
+import { skillItems, downloadConversation, type MenuItem, actions } from './ComposerMenu';
 import './dsh.css';
 import { useComposerDrop } from './ComposerDrop';
 import { Activity } from './Activity';
@@ -97,11 +95,6 @@ const reason: Record<string, string> = {
   dsh_session_busy: '上一轮正在退出，请稍后重试。',
   dsh_session_closed: '当前会话已关闭，请从历史记录恢复。',
 };
-const presets = [
-  { name: 'read-only', label: '仅可查看', icon: ShieldCheck },
-  { name: 'workspace-write', label: '工作区内修改', icon: ShieldPlus },
-  { name: 'danger-full-access', label: '完全权限', icon: ShieldAlert },
-];
 const effortLabels: Record<string, string> = {
   none: '关闭',
   minimal: '最低',
@@ -146,10 +139,8 @@ function ChatSession({
   models,
   choose,
 }: Props & { panes: ReturnType<typeof usePanes> }) {
-  const [panel, show] = useState<
-    'models' | 'skills' | 'menu' | 'commands' | 'permission' | 'references' | 'library'
-  >();
-  const [cursor, hover] = useState(0);
+  useProductIcons();
+  const [panel, show] = useState<'library'>();
   const [usage, setUsage] = useState<Usage | null>();
   const [detail, showDetail] = useState<'usage' | 'context'>();
   const [switching, setSwitching] = useState(false);
@@ -170,19 +161,17 @@ function ChatSession({
   });
   const levels = efforts.filter((id) => Object.hasOwn(effortLabels, id));
   const effort = levels.includes(preference) ? preference : '';
-  const effortLabel = effort ? effortLabels[effort] : '默认';
-  const [reading, setReading] = useState(false);
   const [permission, setPermission] = useState('workspace-write');
-  const [risk, setRisk] = useState<{ typed: boolean; acknowledged: boolean }>();
+  const [risk, setRisk] = useState(false);
   const [planning, plan] = useState(false);
-  const [goal, project] = useState<{ text: string; status?: string; reason?: string }>();
+  const [goal, project] = useState<GoalSnapshot>();
+  const [activation, setActivation] = useState<'armed' | 'disarmed'>('disarmed');
   const [revision, refresh] = useState(0);
   const card = useRef<HTMLDivElement>(null);
-  const [saved, setSaved] = useState<Saved>({ rows: [], skills: [] });
   const [libraries, setLibraries] = useState<ResourceCollection[]>([]);
   const [library, openLibrary] = useState<SkillBase>();
   const [listening, listen] = useState(false);
-  const [choices, setChoices] = useState<ModelChoice[]>([]);
+
   const [agentRows, log] = useState<Entry[]>([]);
   const direct = route.kind === 'site' || route.kind === 'direct';
   const draftKey = 'assistant:' + scopeKey;
@@ -197,7 +186,27 @@ function ChatSession({
     () => navigation.drafts.get(draftKey)?.localPaths ?? [],
   );
   const [pendingFiles, setPendingFiles] = useState(0);
-  const pendingAttachments = useRef(new Map<string, { files: FileRef[]; paths: string[] }>());
+  const [machine] = useState(() => new SubmitMachine());
+  const [escapes] = useState(
+    () =>
+      new StopSequence(
+        () => 500,
+        () => {},
+      ),
+  );
+  const [sending, setSending] = useState(false);
+  const pending = useRef<
+    | {
+        id: string;
+        attempt: NonNullable<SubmitMachine['sendingAttempt']>;
+        command: boolean;
+        admittedWhileBusy: boolean;
+        reply?: (result: GoalActionResult) => void;
+        files: FileRef[];
+        paths: string[];
+      }
+    | undefined
+  >(undefined);
   const { open: previewMaterial, view: materialPreview } = useCasePreview(work);
   const caseTitle = work?.item.id === caseId ? work.item.title : undefined;
   const attachments = paths.length + selected.length;
@@ -227,7 +236,6 @@ function ChatSession({
   const transfer = useChatDocuments();
   const draft = direct ? chat.question : agentDraft;
   const edit = direct ? chat.setQuestion : editAgent;
-  const canSubmit = !!draft.trim() || (!route.kind && !!attachments);
   const busy = agentBusy || (direct && !!chat.pending);
   const rows = direct
     ? providerTranscript(chat, transfer)
@@ -243,7 +251,7 @@ function ChatSession({
       : agentRows;
   const pinFile = direct ? modelChat.original : harness.pinMaterial;
   const [questions, ask] = useState<Decision[]>([]);
-  const [queued, queue] = useState<string[]>([]);
+  const [queued, queue] = useState<Echo[]>([]);
   const sidebarLabel = embedded ? '本案会话' : '案件工作区';
   const workspace = useRef<string | undefined>(undefined);
   const live = useRef<Host | undefined>(undefined);
@@ -251,7 +259,6 @@ function ChatSession({
   const session = useRef<string | undefined>(undefined);
   const generation = useRef(0);
   const ready = useRef(false);
-  const inbox = useRef(new Map<string, string>());
   const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (!panes.modal) return;
@@ -365,20 +372,69 @@ function ChatSession({
     if (!live.current) throw Error('会话已结束');
     await harness.dispatch(live.current.id, { type: 'answer', id, value });
   }, []);
+  const stoppedTurn = useRef<number | undefined>(undefined);
+  const afterOpen = useRef<((ok: boolean) => void) | undefined>(undefined);
+  const controls = useRef(new Map<string, (rejected?: string) => void>());
+  function control(operation: QueueAction['kind'] | 'cancel', message?: string, text?: string) {
+    const host = live.current;
+    if (!host || !ready.current) return Promise.reject(Error('连接未就绪'));
+    const id = crypto.randomUUID();
+    return new Promise<void>((resolve, reject) => {
+      const finish = (rejected?: string) => {
+        controls.current.delete(id);
+        if (rejected) reject(Error(rejected));
+        else resolve();
+      };
+      controls.current.set(id, finish);
+      void harness
+        .dispatch(host.id, { type: 'control', id, operation, message, text })
+        .catch(() => finish('消息未送达'));
+    });
+  }
+  async function updateQueue(message: string, action: QueueAction) {
+    const text = action.kind === 'edit' ? action.content[0].text : undefined;
+    if (!ready.current && session.current) {
+      await new Promise<void>((resolve, reject) => {
+        if (afterOpen.current) return reject(Error('正在恢复会话'));
+        afterOpen.current = (ok) => (ok ? resolve() : reject(Error('会话未能恢复')));
+        if (!live.current) openHost();
+      });
+    }
+    await control(action.kind, message, text);
+    queue((list) =>
+      list.flatMap((row) =>
+        row.message !== message ? [row] : text !== undefined ? [{ ...row, text }] : [],
+      ),
+    );
+  }
   function close() {
+    afterOpen.current?.(false);
+    afterOpen.current = undefined;
+    for (const finish of controls.current.values()) finish('会话已关闭');
     generation.current++;
     const run = live.current;
     if (!recorded.current) session.current = undefined;
     live.current = undefined;
     ready.current = false;
     const stopped = run ? harness.close(run.id) : Promise.resolve();
-    inbox.current.clear();
-    pendingAttachments.current.clear();
+    machine.dispatch({ type: 'release' });
+    escapes.reset();
+    pending.current?.reply?.({ ok: false, error: { message: '会话已关闭', code: 'closed' } });
+    pending.current = undefined;
+    setSending(false);
+    setActivation('disarmed');
     return stopped;
   }
   function stop() {
     if (direct) {
       chat.stop();
+      return;
+    }
+    if (ready.current && live.current) {
+      const g = generation.current;
+      void control('cancel').catch(() => {
+        if (g === generation.current) report('停止请求未送达，请重试。');
+      });
       return;
     }
     close();
@@ -423,121 +479,114 @@ function ChatSession({
     el.style.height = 'auto';
     el.style.height = Math.min(180, Math.max(36, el.scrollHeight)) + 'px';
   }, [draft, question, panel]);
-  useEffect(() => {
-    let current = true;
-    if (panel === 'skills' || panel === 'commands' || panel === 'menu' || panel === 'library') {
-      if (panel === 'library') {
-        void modelChat
-          .resources(caseId, { action: 'collections' })
-          .then((v) => {
-            if (v.kind === 'collections') setLibraries(v.rows);
-          })
-          .catch((e) => report(String(e)));
-        return;
-      }
-      if (route.kind) {
-        setReading(false);
-        return;
-      }
-      setReading(true);
-      void harness
-        .history(caseId, route)
-        .then((s) => {
-          if (current) {
-            setSaved(s);
-            if (s.skillError && (panel === 'commands' || panel === 'skills')) report(s.skillError);
-          }
-        })
-        .catch((e) => {
-          if (current) report(String(e));
-        })
-        .finally(() => {
-          if (current) setReading(false);
-        });
-      return () => {
-        current = false;
-      };
-    }
-    setReading(panel === 'models');
-    if (panel === 'models') {
-      setChoices([]);
-      void models(route.provider)
-        .then((v) => {
-          if (current) setChoices(v);
-        })
-        .catch((e) => {
-          if (current) report(String(e));
-        })
-        .finally(() => {
-          if (current) setReading(false);
-        });
-    }
-    return () => {
-      current = false;
-    };
-  }, [panel, caseId, route.connection, revision]);
   function failed(e: unknown) {
     const text = String(e);
     setOutcome('failed');
     report(reason[text] ?? errorMessage(e));
-    const missed = Array.from(pendingAttachments.current.values());
-    if (missed.length) {
-      setSelected((prev) => [
-        ...new Map([...missed.flatMap((m) => m.files), ...prev].map((f) => [f.id, f])).values(),
-      ]);
-      setPaths((prev) => [...new Set([...missed.flatMap((m) => m.paths), ...prev])]);
-    }
+    if (pending.current) settle(pending.current.id, false);
     setBusy(false);
     setPhase('');
     ask([]);
     queue([]);
-    const restore = [...inbox.current.values()].join('\n');
-    if (restore) edit((s) => s || restore);
     close();
   }
-  function deliver(id: string, text: string) {
-    if (!live.current) return;
+  function settle(id: string, ok: boolean, message = '指令未送达') {
+    const request = pending.current;
+    if (!request || id !== request.id) return;
+    request.reply?.(ok ? { ok: true } : { ok: false, error: { message, code: 'command' } });
+    const effects = machine.dispatch({ type: 'sink-settled', attempt: request.attempt, ok });
+    pending.current = undefined;
+    setSending(false);
+    for (const effect of effects) {
+      if (effect.type !== 'commit-draft' || request.command) continue;
+      edit('');
+      if (request.files.length)
+        setSelected((list) => list.filter((file) => !request.files.some((f) => f.id === file.id)));
+      if (request.paths.length)
+        setPaths((list) => list.filter((path) => !request.paths.includes(path)));
+    }
+  }
+  function deliver() {
+    const request = pending.current;
+    if (!live.current || !request) return;
     const g = generation.current;
-    const refs = pendingAttachments.current.get(id);
     void harness
       .dispatch(live.current.id, {
         type: 'query',
-        id,
-        text,
-        attachments: refs?.files ?? [],
-        paths: refs?.paths ?? [],
+        id: request.id,
+        text: request.attempt.draftSnapshot,
+        attachments: request.files,
+        paths: request.paths,
       })
       .catch((e) => {
-        if (g === generation.current) failed(e);
+        if (g !== generation.current || pending.current?.id !== request.id) return;
+        receive({ type: 'failure', id: request.id, text: reason[String(e)] ?? errorMessage(e) });
       });
   }
   function receive(e: EventData) {
+    if (e.type === 'inbox') {
+      queue((list) => [
+        ...list.filter((item) => !item.message),
+        ...e.items.map((item) => ({
+          ...item,
+          placement: 'queued' as const,
+          requestId: list.find((row) => row.message === item.message)?.requestId ?? item.message,
+        })),
+      ]);
+      return;
+    }
+    if (e.type === 'controlled') {
+      if (e.id) controls.current.get(e.id)?.(e.rejected);
+      return;
+    }
     if (e.type === 'usage') {
       setUsage(e.usage);
       return;
     }
     if (e.type === 'ready') {
       ready.current = true;
-      for (const [id, text] of inbox.current) deliver(id, text);
-      setPhase('正在处理…');
+      afterOpen.current?.(true);
+      afterOpen.current = undefined;
+      if (pending.current) {
+        deliver();
+        setPhase('正在处理…');
+      } else setPhase('');
     } else if (e.type === 'accepted') {
-      inbox.current.delete(e.id!);
-      pendingAttachments.current.delete(e.id!);
+      if (e.id) {
+        if (e.id !== pending.current?.id) return;
+        queue((list) =>
+          list.flatMap((row) =>
+            row.requestId !== e.id
+              ? [row]
+              : e.message && !e.rejected
+                ? [{ ...row, message: e.message }]
+                : [],
+          ),
+        );
+        if (e.rejected && !pending.current?.reply) report(e.rejected);
+        settle(e.id, !e.rejected, e.rejected);
+      }
     } else if (e.type === 'permission' && e.text) setPermission(e.text);
     else if (e.type === 'plan-mode') plan(e.text === 'on');
-    else if (e.type === 'goal')
-      project(
-        e.text && e.status !== 'clear' && e.status !== 'complete'
-          ? { text: e.text, status: e.status, reason: e.reason }
-          : undefined,
-      );
-    else if (e.type === 'skill-catalog') refresh((n) => n + 1);
+    else if (e.type === 'goal') {
+      project(e.goal);
+      if (e.activation) setActivation(e.activation);
+    } else if (e.type === 'skill-catalog') refresh((n) => n + 1);
     else if (e.type === 'entry') {
       recorded.current = true;
       rememberSession(session.current);
+      if (e.kind === 'assistant' && e.turn !== undefined && e.turn === stoppedTurn.current) return;
+      if (e.kind === 'boundary' && e.boundary === 'turn/end' && e.finish === 'aborted') {
+        stoppedTurn.current = e.turn;
+        setOutcome('stopped');
+      }
+      if (e.kind === 'boundary' && e.boundary === 'turn/start') {
+        stoppedTurn.current = undefined;
+        setOutcome('idle');
+      }
       if (e.kind === 'error') setOutcome('failed');
-      if (e.kind === 'user' && !e.answer)
-        queue((q) => q.filter((t, i) => t !== e.text || i !== q.indexOf(e.text!)));
+      if (e.kind === 'user' && e.message)
+        queue((q) => q.filter((item) => item.message !== e.message));
       if (
         e.kind === 'assistant' ||
         e.kind === 'tool' ||
@@ -548,11 +597,13 @@ function ChatSession({
       log((items) => [...items, e]);
     } else if (e.type === 'status') {
       if (e.status === 'running') setBusy(true);
-      if (e.status === 'idle' && !inbox.current.size) {
+      if (e.status === 'idle' && !pending.current) {
         setBusy(false);
-        setOutcome((previous) => (previous === 'failed' ? 'failed' : 'finished'));
+        setOutcome((previous) =>
+          previous === 'failed' || previous === 'stopped' ? previous : 'finished',
+        );
         setPhase('');
-        queue([]);
+        queue((q) => q.filter((item) => !!item.message && item.placement === 'queued'));
       }
     } else if (e.type === 'ask') {
       show(undefined);
@@ -570,9 +621,26 @@ function ChatSession({
             ? items
             : [...items, { type: 'entry', kind: 'assistant', time: Date.now(), text: e.text }],
         );
+    } else if (e.type === 'failure' && e.id && e.id !== pending.current?.id) return;
+    else if (e.type === 'failure' && pending.current?.admittedWhileBusy) {
+      const id = pending.current.id;
+      queue((list) => list.filter((item) => item.requestId !== id));
+      report(e.text ?? '这条消息未送达。');
+      settle(id, false, e.text);
     } else if (e.type === 'fatal' || e.type === 'failure') failed(e.text ?? '本轮未完成。');
   }
-  function submit(accelerated = false, command?: string) {
+  function commandResult(command: string): Promise<GoalActionResult> {
+    return new Promise((resolve) => {
+      if (!pending.current) submit(false, command, resolve);
+      if (pending.current?.reply !== resolve)
+        resolve({ ok: false, error: { message: '指令尚未提交，请稍后重试', code: 'busy' } });
+    });
+  }
+  function submit(
+    accelerated = false,
+    command?: string,
+    reply?: (result: GoalActionResult) => void,
+  ) {
     if (!route.connection && !research) {
       onServices();
       return;
@@ -598,7 +666,7 @@ function ChatSession({
         const request = draft.trim();
         edit('');
         setBusy(true);
-        queue([request]);
+        queue([{ requestId: crypto.randomUUID(), text: request, placement: 'transcript' }]);
         void research
           .send(request)
           .catch((e) => {
@@ -621,30 +689,70 @@ function ChatSession({
       report('请回到所选材料所属的案件。');
       return;
     }
-    const mode = resolveSubmitMode('queue', busy, accelerated ? 'accelerated' : 'enter', false);
-    if (mode !== 'queue') return;
-    const id = crypto.randomUUID();
-    inbox.current.set(id, text);
-    if (includeFiles && attachments) {
-      pendingAttachments.current.set(id, { files: selected, paths });
-      setSelected([]);
-      setPaths([]);
-    }
+    const mode = resolveSubmitMode(
+      DEFAULT_BUSY_ENTER_BEHAVIOR,
+      busy,
+      accelerated ? 'accelerated' : 'enter',
+      false,
+    );
+    const files = includeFiles ? selected : [];
+    const localPaths = includeFiles ? paths : [];
+    const [effect] = machine.dispatch({
+      type: 'enter',
+      mode,
+      draft: text,
+      occurrences: [],
+      quotes: [],
+      attachmentIds: [
+        ...files.map((f) => f.id),
+        ...localPaths,
+      ] as import('@deepseek-ai/dsh-client-ui-conversation/src/client/contract/input.ts').DraftAttachmentId[],
+    });
+    // Unclaimed slash commands are resolved by the SDK's session/query.
+    const sink =
+      effect?.type === 'adjudicate'
+        ? machine.dispatch({
+            type: 'adjudicated',
+            attempt: effect.attempt,
+            outcome: undefined,
+          })[0]
+        : effect;
+    if (sink?.type !== 'default-sink') return;
+    pending.current = {
+      id: crypto.randomUUID(),
+      attempt: sink.attempt,
+      command: !!command,
+      admittedWhileBusy: busy,
+      reply,
+      files,
+      paths: localPaths,
+    };
+    setSending(true);
     if (!busy) {
       setSince(Date.now());
       setOutcome('idle');
     }
     stick.current = true;
-    if (!command) edit('');
     report('');
     show(undefined);
     setBusy(true);
-    queue((q) => [...q, text]);
+    const echo: Echo = {
+      requestId: pending.current.id,
+      text: text.replace(/^\/dsh-doc(?=\s|$)/, '/助手使用说明'),
+      files: [
+        ...files.map((file) => file.name),
+        ...localPaths.map((path) => path.split(/[\\/]/).at(-1) || path),
+      ],
+      placement: busy || queued.length ? 'queued' : 'transcript',
+    };
+    if (!command) queue((q) => [...q, echo]);
     if (ready.current) {
-      deliver(id, text);
+      deliver();
       return;
     }
-    if (live.current || inbox.current.size > 1) return;
+    if (!live.current && !afterOpen.current) openHost();
+  }
+  function openHost() {
     setPhase('正在准备会话…');
     const g = ++generation.current;
     const early: EventData[] = [];
@@ -683,6 +791,7 @@ function ChatSession({
     close();
     const g = generation.current;
     session.current = id;
+    stoppedTurn.current = undefined;
     setUsage(undefined);
     showDetail(undefined);
     setSince(0);
@@ -724,21 +833,17 @@ function ChatSession({
   useEffect(() => {
     if (!route.kind && initialResume.current) void topic(initialResume.current, true);
   }, []);
-  const toggle = (p: typeof panel) => {
-    show(panel === p ? undefined : p);
-    hover(
-      p === 'permission'
-        ? Math.max(
-            0,
-            presets.findIndex((o) => o.name === permission),
-          )
-        : 0,
-    );
-  };
   const current = rows.find((r) => r.kind === 'title')?.text;
   const locked =
-    switching || (direct && chat.opening) || busy || !!question || listening || !!pendingFiles;
-  const popup = panel && panel !== 'library' ? panel : undefined;
+    switching ||
+    sending ||
+    (direct && chat.opening) ||
+    busy ||
+    !!question ||
+    listening ||
+    !!pendingFiles;
+  const [conversationView] = useState(createConversationView);
+  const view = useMemo(() => conversationView(agentRows), [agentRows, conversationView]);
   const { history, active: lastPlan } = turnView(rows, since, busy);
   const currentSession = direct ? (chat.handle ?? undefined) : session.current;
   const ctx = {
@@ -756,191 +861,133 @@ function ChatSession({
       if (currentSession === session.current) log((prev) => [...prev, entry]);
     },
   };
-  const preset = presets.find((o) => o.name === permission);
-  const ModeIcon = preset?.icon ?? ShieldCheck;
   const empty = !rows.length && !queued.length && !busy && !error && !question;
-  const modeName = preset?.label ?? '会话权限';
-  const commandFragment = /^\s*\/([^\s/]*$)/.exec(draft)?.[1];
-  const refFragment = /(?:^|\s)@([^\s@]*)$/.exec(draft)?.[1];
-  const entries = (): MenuItem[] => {
-    switch (popup) {
-      case 'permission':
-        return presets.map((o) => ({
-          ...o,
-          section: '权限',
-          description: '',
-          active: o.name === permission,
-        }));
-      case 'models':
-        return [
-          ...(levels.length
-            ? ['', ...levels].map((id) => ({
-                section: '思考强度',
-                name: id,
-                label: id ? effortLabels[id] : '模型默认',
-                description: id,
-                active: id === effort,
-                disabled: locked,
-              }))
-            : []),
-          ...choices.map((m) => ({
-            section: '模型',
-            name: m.id,
-            label: m.name,
-            description: '',
-            active: m.id === route.model,
-          })),
-          ...services
-            .filter((s) => s.id !== route.provider)
-            .map((s) => ({
-              name: s.id,
-              label: s.name,
-              section: '服务',
+  const references = (): MenuItem[] => {
+    return [
+      ...(work?.data.materials ?? [])
+        .filter((m) => m.caseId === caseId && !m.deletedAt && m.kind === 'file')
+        .map((m) => ({
+          section: '材料',
+          name: m.id,
+          label: m.name,
+          description: '本案材料',
+          icon: FileText,
+        })),
+      ...(embedded ? [] : navigation.cases).map((c) => ({
+        section: '案件',
+        name: c.id,
+        label: c.title,
+        description: c.detail,
+        icon: FolderOpen,
+        disabled: locked,
+      })),
+    ];
+  };
+  const commands = (): MenuItem[] =>
+    [
+      ...actions.map((o) => ({
+        ...o,
+        disabled: locked && ['plan', 'compact', 'permission'].includes(o.name),
+      })),
+      ...(embedded
+        ? []
+        : [
+            {
+              section: '工作区',
+              name: 'cases',
+              label: '关联案件',
               description: '',
-              disabled: s.disabled || locked,
-            })),
-          {
-            section: '模型',
-            name: 'settings',
-            label: '模型与服务',
-            description: '',
-            icon: Settings2,
-          },
-        ];
-      case 'references': {
-        const match = (v: string) => v.toLowerCase().includes((refFragment ?? '').toLowerCase());
-        return [
-          ...(work?.data.materials ?? [])
-            .filter(
-              (m) => m.caseId === caseId && !m.deletedAt && m.kind === 'file' && match(m.name),
-            )
-            .map((m) => ({
-              section: '材料',
-              name: m.id,
-              label: m.name,
-              description: '本案材料',
-              icon: FileText,
-            })),
-          ...(embedded ? [] : navigation.cases)
-            .filter((c) => match(c.title + c.detail))
-            .map((c) => ({
-              section: '案件',
-              name: c.id,
-              label: c.title,
-              description: c.detail,
               icon: FolderOpen,
               disabled: locked,
-            })),
-        ];
-      }
-      case 'menu':
-        return [
-          ...menuItems(saved.skills, false, '').map((o) => ({
-            ...o,
-            disabled:
-              o.section === '指令' && !['export', 'usage', 'context'].includes(o.name) && locked,
-          })),
-          ...(embedded
-            ? []
-            : [
-                {
-                  section: '工作区',
-                  name: 'cases',
-                  label: '关联案件',
-                  description: '',
-                  icon: FolderOpen,
-                  disabled: locked,
-                },
-              ]),
-          { section: '工作区', name: 'skills', label: '技能', description: '', icon: BookOpen },
-          { section: '工作区', name: 'library', label: '模板库', description: '', icon: Library },
-        ];
-      case 'skills':
-      case 'commands':
-        return menuItems(saved.skills, popup === 'skills', commandFragment ?? '').map((o) => ({
-          ...o,
-          disabled:
-            o.section === '指令' && !['export', 'usage', 'context'].includes(o.name) && locked,
-        }));
-      default:
-        return [];
-    }
-  };
+            },
+          ]),
+      { section: '工作区', name: 'skills', label: '技能', description: '', icon: BookOpen },
+      { section: '工作区', name: 'library', label: '模板库', description: '', icon: Library },
+    ].filter((o) => supports(o.name));
   const supports = (name: string) =>
     !route.kind ||
     ['model', 'export', 'feedback', 'cases', 'library'].includes(name) ||
     (name === 'file' && direct && !!work);
-  const options = entries().filter(
-    (o) => !['commands', 'menu'].includes(popup ?? '') || supports(o.name),
-  );
-  const matchIndex = Math.min(cursor, Math.max(0, options.length - 1));
   const focus = () => requestAnimationFrame(() => input.current?.focus());
-  const withoutToken = () =>
-    commandFragment !== undefined
-      ? ''
-      : refFragment === undefined
-        ? draft
-        : draft.slice(0, -(refFragment.length + 1));
-  function pick(o: MenuItem) {
-    if (o.disabled) return;
-    const prefix = withoutToken();
+  const catalog = useRef<Promise<MenuItem[]> | undefined>(undefined);
+  const triggers = useTriggers(currentSession ?? draftKey, draft, {
+    commands,
+    references,
+    skills: () => {
+      if (route.kind) return Promise.resolve([]);
+      return (catalog.current ??= harness
+        .history(caseId, route)
+        .then((s) => {
+          if (s.skillError) report(s.skillError);
+          return skillItems(s.skills);
+        })
+        .catch((e) => {
+          report(String(e));
+          return [];
+        }));
+    },
+    choose: (item, span) => {
+      if (triggers.valid(span))
+        pick(item, draft.slice(0, span.start) + draft.slice(span.end), span.start);
+    },
+    insert: (text, span) => {
+      if (!triggers.valid(span)) return;
+      edit(draft.slice(0, span.start) + text + draft.slice(span.end));
+      restoreCaret(span.start + text.length);
+    },
+  });
+  useEffect(() => {
+    if (question || switching || panel) triggers.dismiss();
+  }, [question, switching, panel]);
+  useEffect(() => {
+    catalog.current = undefined;
+    if (triggers.slash) triggers.refresh();
+  }, [caseId, currentSession, revision, route.connection]);
+  useEffect(() => {
+    if (!triggers.slash) catalog.current = undefined;
+  }, [triggers.slash]);
+  useEffect(() => {
+    if (!triggers.slash) triggers.refresh();
+  }, [work?.data.materials]);
+  useEffect(() => {
+    if (panel !== 'library') return;
+    let current = true;
+    void modelChat
+      .resources(caseId, { action: 'collections' })
+      .then((v) => {
+        if (current && v.kind === 'collections') setLibraries(v.rows);
+      })
+      .catch((e) => {
+        if (current) report(String(e));
+      });
+    return () => {
+      current = false;
+    };
+  }, [panel, caseId]);
+  function openSource(name: 'skill' | 'command') {
     show(undefined);
-    hover(0);
+    triggers.toggleSource(name, input.current);
     focus();
-    if (o.section === '技能') {
-      edit('/' + (o.name === 'dsh-doc' ? '助手使用说明' : o.name) + ' ' + prefix);
-      return;
-    }
+  }
+  function restoreCaret(at: number) {
+    requestAnimationFrame(() => {
+      input.current?.focus();
+      input.current?.setSelectionRange(at, at);
+    });
+  }
+  function pick(o: MenuItem, prefix = draft, caret?: number) {
+    if (o.disabled) return;
+    show(undefined);
+    focus();
     if (o.section === '材料') {
       edit(prefix);
       attach(o.name, o.label);
+      if (caret !== undefined) restoreCaret(caret);
       return;
     }
     if (o.section === '案件') {
       edit(prefix);
       if (!embedded && o.name !== caseId) navigation.enter(o.name, false);
-      return;
-    }
-    if (o.section === '服务') {
-      if (!locked) selectService(o.name);
-      return;
-    }
-    if (o.section === '思考强度') {
-      if (locked || o.name === effort) return;
-      setSwitching(true);
-      void close()
-        .then(() => {
-          setPreference(o.name);
-          try {
-            if (o.name) localStorage.setItem(effortKey, o.name);
-            else localStorage.removeItem(effortKey);
-          } catch {
-            report('本次选择仅在当前对话生效。');
-          }
-        })
-        .finally(() => setSwitching(false));
-      return;
-    }
-    if (o.section === '模型') {
-      if (o.name === 'settings') {
-        onServices();
-        return;
-      }
-      const next = choices.find((m) => m.id === o.name);
-      if (!locked && next && next.id !== route.model) {
-        setSwitching(true);
-        report('');
-        void close()
-          .then(() => choose(route.provider, next.id, next.connection))
-          .catch((e) => report(String(e)))
-          .finally(() => setSwitching(false));
-      }
-      return;
-    }
-    if (o.section === '权限') {
-      if (o.name === permission) return;
-      if (o.name === 'danger-full-access') setRisk({ typed: false, acknowledged: false });
-      else submit(false, '/permission ' + o.name);
       return;
     }
     edit(prefix);
@@ -956,10 +1003,10 @@ function ChatSession({
         submit(false, planning ? '/plan off' : '/plan');
         break;
       case 'model':
-        show('models');
+        card.current?.querySelector<HTMLButtonElement>('[data-model-seat] button')?.click();
         break;
       case 'permission':
-        toggle('permission');
+        card.current?.querySelector<HTMLButtonElement>('[data-permission-seat] button')?.click();
         break;
       case 'compact':
         submit(false, '/compact');
@@ -986,19 +1033,20 @@ function ChatSession({
         panes.set('workspaces', true);
         break;
       case 'skills':
+        openSource('skill');
+        break;
       case 'library':
-        toggle(o.name);
+        show('library');
         break;
     }
   }
-  function change(value: string) {
-    edit(value);
-    hover(0);
-    if (/^\s*\/[^\s/]*$/.test(value)) show('commands');
-    else if (/(?:^|\s)@[^\s@]*$/.test(value)) show('references');
-    else show(undefined);
+  function change(el: HTMLTextAreaElement, composing: boolean) {
+    edit(el.value);
+    show(undefined);
+    triggers.track(el.value, el.selectionStart, composing);
   }
   function fire(accelerated = false) {
+    if (pending.current) return;
     const slash = /^\/(\w+)(?:\s|$)/.exec(draft.trim())?.[1];
     if (route.kind && slash && actions.some((a) => a.name === slash) && !supports(slash)) {
       report('当前服务不支持此指令。可通过发送栏切换模型与服务。');
@@ -1013,38 +1061,23 @@ function ChatSession({
     }
     if (
       !route.kind &&
-      !popup &&
+      !triggers.open &&
       /^\/(?:permission|权限)\s+danger-full-access$/.test(draft.trim()) &&
       permission !== 'danger-full-access'
     ) {
-      if (!locked) setRisk({ typed: true, acknowledged: false });
+      if (!locked) setRisk(true);
       return;
     }
-    if (
-      popup === 'commands' &&
-      /^\/(goal|plan|compact)$/.test(draft.trim()) &&
-      options[matchIndex]?.name === draft.trim().slice(1)
-    ) {
-      if (!options[matchIndex].disabled) submit(accelerated);
-      return;
-    }
-    if (popup && options[matchIndex]) {
-      pick(options[matchIndex]);
-      return;
-    }
-    if (draft.trim() === '/') {
-      show('commands');
-      return;
-    }
-    if (draft.trim() === '@') {
-      show('references');
+    if (triggers.arbitrate('enter')) return;
+    if (['/', '@'].includes(draft.trim())) {
+      triggers.track(draft, input.current?.selectionStart ?? draft.length);
       return;
     }
     const action = actions.find(
       (o) => '/' + o.name === draft.trim() && !['goal', 'plan', 'compact'].includes(o.name),
     );
     if (action && supports(action.name)) {
-      pick(action);
+      pick(action, '');
       return;
     }
     submit(accelerated);
@@ -1092,28 +1125,14 @@ function ChatSession({
         }}
       >
         {risk && (
-          <Dialog
-            title="确认启用完全权限？"
-            onClose={() => setRisk(undefined)}
-            submitLabel="启用完全权限"
-            submitDisabled={!risk.acknowledged || locked}
-            onSubmit={async () => {
-              if (!risk.acknowledged || locked) return false;
-              submit(false, risk.typed ? undefined : '/permission danger-full-access');
+          <ConfirmAccess
+            locked={locked}
+            cancel={() => setRisk(false)}
+            confirm={() => {
+              setRisk(false);
+              submit(false);
             }}
-          >
-            <p>
-              启用后，助手可以直接修改文件、执行外部命令，并减少对敏感操作的确认。仅在你信任当前任务时启用。
-            </p>
-            <label>
-              <input
-                type="checkbox"
-                checked={risk.acknowledged}
-                onChange={(e) => setRisk({ ...risk, acknowledged: e.target.checked })}
-              />{' '}
-              我已了解风险，并愿意继续
-            </label>
-          </Dialog>
+          />
         )}
         {library && (
           <ResourceLibrary
@@ -1167,8 +1186,7 @@ function ChatSession({
             <button
               disabled={!!question}
               onClick={() => {
-                toggle('skills');
-                focus();
+                openSource('skill');
               }}
               title="技能"
             >
@@ -1234,59 +1252,57 @@ function ChatSession({
           <div className={empty ? 'dsh-content dsh-empty' : 'dsh-content'}>
             {empty && <h2>{title ? '这个案件需要我帮你做什么？' : '有什么可以帮你？'}</h2>}
             <Transcript
+              view={view}
               rows={history}
               ctx={ctx}
               running={busy}
               open={work ? previewMaterial : undefined}
+              openFiling={
+                navigation.openCase ? (id) => navigation.openCase?.(id, 'materials') : undefined
+              }
             />
-            {queued.map((m, i) => (
-              <div key={i} className="dsh-user">
-                {m.replace(/^\/dsh-doc(?=\s|$)/, '/助手使用说明')}
-                <small>{busy && rows.length ? '已排队' : '正在发送…'}</small>
-              </div>
-            ))}
-            {!busy && (
-              <Activity rows={rows} state={outcome} phase="" since={since} waiting={false} />
-            )}
+            {queued
+              .filter((item) => item.placement === 'transcript')
+              .map((item) => (
+                <div key={item.requestId} className="dsh-user">
+                  {[item.text, ...(item.files ?? [])].filter(Boolean).join(' ')}
+                  <small>正在发送…</small>
+                </div>
+              ))}
+            {!busy && <Activity view={view} rows={rows} state={outcome} phase="" since={since} />}
             {direct && chat.connectionError && <p role="alert">{chat.connectionError}</p>}
             {error && <p role="alert">{error}</p>}
           </div>
         </div>
         <div className={question ? 'dsh-bottom dsh-awaiting' : 'dsh-bottom'}>
-          {busy && (
-            <Activity
-              rows={rows}
-              state="running"
-              phase={phase}
-              since={since}
-              waiting={!!question}
+          {busy && !question && !chat.interaction && (
+            <Activity view={view} rows={rows} state="running" phase={phase} since={since} />
+          )}
+          {!question && !route.kind && (
+            <QueueDock
+              pendingSubmissions={queued}
+              running={busy}
+              updateQueue={updateQueue}
+              notify={(_, text) => report(text)}
+              appendToDraft={(text) => {
+                editAgent((d) => [d, text].filter(Boolean).join('\n'));
+                return true;
+              }}
             />
           )}
-          {!question && goal && (
-            <div className="dsh-goal">
-              <Target size={15} />
-              <span title={goal.reason || goal.text}>
-                {goal.status === 'blocked'
-                  ? '目标受阻'
-                  : goal.status === 'paused'
-                    ? '目标已暂停'
-                    : '目标'}{' '}
-                · {goal.text}
-              </span>
-              <button
-                onClick={() =>
-                  submit(false, goal.status === 'active' ? '/goal pause' : '/goal resume')
-                }
-              >
-                {goal.status === 'active' ? '暂停' : '继续'}
-              </button>
-              <button title="查看目标" onClick={() => submit(false, '/goal')}>
-                查看
-              </button>
-            </div>
+          {!question && (
+            <GoalBar
+              goal={goal}
+              activation={activation}
+              t={(key) => goalWords[key]}
+              onPause={() => commandResult('/goal pause')}
+              onClear={() => commandResult('/goal clear')}
+              onResume={() => commandResult('/goal resume')}
+              onEdit={(text) => commandResult('/goal edit ' + text)}
+            />
           )}
           {!question && lastPlan && lastPlan.length > 0 && (
-            <TodoPanel key={since} items={lastPlan} running={busy} waiting={!!question} />
+            <TodoPanel key={since} items={lastPlan} />
           )}
           {direct && chat.otherDraft && (
             <div className="dsh-wait">
@@ -1332,7 +1348,7 @@ function ChatSession({
           ) : question ? (
             <>
               <div className="dsh-wait">
-                <span>
+                <span role="status">
                   等待你回答{questions.length > 1 ? ' · ' + questions.length + ' 项' : ''}
                 </span>
                 <button onClick={stop}>停止任务</button>
@@ -1347,19 +1363,13 @@ function ChatSession({
             </>
           ) : (
             <div className={bar.root}>
-              <div className={bar.card} ref={card} data-composer-drop={dropping || undefined}>
-                {popup && (
-                  <ComposerMenu
-                    items={options}
-                    anchor={card}
-                    index={matchIndex}
-                    hover={hover}
-                    pick={pick}
-                    kind={popup}
-                    dismiss={() => show(undefined)}
-                    loading={reading}
-                  />
-                )}
+              <div
+                className={bar.card}
+                ref={card}
+                data-composer-card=""
+                data-composer-drop={dropping || undefined}
+              >
+                {triggers.view}
                 {(attachments > 0 || pendingFiles > 0) && (
                   <div className="dsh-attachments">
                     {selected.map((f) => (
@@ -1424,6 +1434,8 @@ function ChatSession({
                   aria-label="向案件助手提问"
                   ref={input}
                   value={draft}
+                  readOnly={sending}
+                  onBlur={() => escapes.reset()}
                   rows={1}
                   placeholder={
                     busy
@@ -1434,157 +1446,196 @@ function ChatSession({
                         ? '发消息或创建任务，/ 调用指令，@ 本案材料'
                         : '发消息或创建任务，/ 调用指令，@ 文件或案件'
                   }
-                  onChange={(e) => change(e.target.value)}
+                  onChange={(e) => change(e.target, (e.nativeEvent as InputEvent).isComposing)}
+                  onCompositionEnd={(e) => change(e.currentTarget, false)}
+                  onClick={(e) => {
+                    triggers.track(e.currentTarget.value, e.currentTarget.selectionStart);
+                  }}
+                  onKeyUp={(e) => {
+                    if (
+                      !e.nativeEvent.isComposing &&
+                      ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)
+                    )
+                      triggers.track(e.currentTarget.value, e.currentTarget.selectionStart);
+                  }}
                   onKeyDown={(e) => {
                     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                    if (e.key !== 'Escape') escapes.reset();
+                    if (triggers.open) {
+                      const key =
+                        e.key === 'ArrowUp'
+                          ? 'up'
+                          : e.key === 'ArrowDown'
+                            ? 'down'
+                            : e.key === 'Escape'
+                              ? 'escape'
+                              : e.key === 'Tab'
+                                ? e.shiftKey
+                                  ? 'tabBack'
+                                  : 'tab'
+                                : undefined;
+                      if (key && triggers.arbitrate(key)) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        return;
+                      }
+                    }
                     if (
-                      popup &&
-                      options.length &&
-                      ['ArrowUp', 'ArrowDown', 'Tab'].includes(e.key)
+                      e.key === 'Escape' &&
+                      !e.repeat &&
+                      !triggers.open &&
+                      !panes.modal &&
+                      !route.kind &&
+                      busy &&
+                      live.current &&
+                      !e.ctrlKey &&
+                      !e.metaKey &&
+                      !e.altKey &&
+                      !e.shiftKey
                     ) {
                       e.preventDefault();
-                      if (e.key === 'Tab') pick(options[matchIndex]);
-                      else
-                        hover(
-                          (matchIndex + options.length + (e.key === 'ArrowUp' ? -1 : 1)) %
-                            options.length,
-                        );
+                      e.stopPropagation();
+                      escapes.press({
+                        sessionId: live.current.session as Parameters<
+                          StopSequence['press']
+                        >[0]['sessionId'],
+                        generation: live.current,
+                        turn: since,
+                        region: e.currentTarget,
+                        cancel: stop,
+                      });
                       return;
                     }
+                    if (pending.current) return;
                     if (e.key === 'Enter' && !e.shiftKey && !e.altKey) {
                       e.preventDefault();
                       fire(e.ctrlKey || e.metaKey);
                     }
                   }}
                 />
-                <div className={bar.row}>
-                  <div className={bar.tools}>
-                    <button
-                      className={bar.add}
-                      title="添加"
-                      aria-label="会话工具"
-                      aria-haspopup="listbox"
-                      aria-expanded={popup === 'menu'}
-                      onClick={() => {
-                        toggle('menu');
-                        focus();
-                      }}
-                    >
-                      <Plus size={18} />
-                    </button>
-                    {!route.kind && (
-                      <button
-                        className="dsh-mode"
-                        aria-haspopup="listbox"
-                        aria-expanded={popup === 'permission'}
-                        disabled={locked}
-                        onClick={() => {
-                          toggle('permission');
-                          focus();
-                        }}
-                        title={'权限 · ' + modeName}
-                      >
-                        <ModeIcon size={16} />
-                        <span>{modeName}</span>
-                        <ChevronDown size={13} />
-                      </button>
-                    )}
-                    {direct &&
-                      (chat.status !== 'ready' ? (
-                        <button
-                          className="dsh-mode"
-                          onClick={() =>
-                            route.kind === 'site' ? void chat.connect() : onServices()
-                          }
-                        >
-                          {route.kind === 'site'
-                            ? chat.status === 'unsupported'
-                              ? '此设备不支持智合主站'
-                              : chat.status === 'loading'
-                                ? '正在连接智合…'
-                                : '登录智合'
-                            : '连接设置'}
-                        </button>
-                      ) : (
-                        <button className="dsh-mode" onClick={onServices}>
-                          {route.kind === 'site' ? '主站对话' : '服务设置'}
-                        </button>
-                      ))}
-                    {research && (
-                      <button className="dsh-mode" onClick={onServices}>
-                        {research.tool || '选择工具'}
-                      </button>
-                    )}
-                    {planning && (
-                      <button
-                        className="dsh-mode dsh-planning"
-                        title="退出计划模式"
-                        onClick={() => submit(false, '/plan off')}
-                      >
-                        <ClipboardList size={15} />
-                        <span>计划</span>
-                        <X size={13} />
-                      </button>
-                    )}
-                  </div>
-                  <div className={bar.trailing}>
-                    <button
-                      disabled={locked}
-                      onClick={() => {
-                        toggle('models');
-                        focus();
-                      }}
-                      title="切换模型"
-                      aria-haspopup="listbox"
-                      aria-expanded={popup === 'models'}
-                    >
-                      <span>
-                        {switching
-                          ? '正在切换…'
-                          : route.kind === 'direct'
-                            ? (chat.activeModel ?? route.model)
-                            : route.model}
-                      </span>
-                      {!!levels.length && !switching && (
-                        <small
-                          className="assistant-effort"
-                          aria-label={'思考强度 · ' + effortLabel}
-                        >
-                          {effortLabel}
-                        </small>
+                <InputControls
+                  editor={input}
+                  draft={draft}
+                  empty={!draft.trim() && (Boolean(route.kind) || !attachments)}
+                  running={busy}
+                  sending={sending}
+                  disabled={
+                    switching || listening || Boolean(direct && (chat.opening || chat.uncertain))
+                  }
+                  uploadsPending={!!pendingFiles}
+                  queueEnabled={!route.kind}
+                  commandMenuOpen={triggers.launcher === 'command'}
+                  toggleCommandMenu={() => openSource('command')}
+                  submit={() => fire()}
+                  stopAction={research ? undefined : stop}
+                  modes={
+                    <>
+                      {!route.kind && (
+                        <span data-permission-seat="">
+                          <Permissions
+                            locked={locked}
+                            value={permission}
+                            change={async (id) => {
+                              const result = await commandResult('/permission ' + id);
+                              if (!result.ok) report(result.error.message);
+                              return result.ok;
+                            }}
+                          />
+                        </span>
                       )}
-                      <ChevronDown size={14} />
-                    </button>
-                    <VoiceInput
-                      compact
-                      value={draft}
-                      onValueChange={edit}
-                      onVoiceActivity={listen}
-                      disabled={busy}
-                    />
-                    {busy && !research && (
-                      <button aria-label="停止任务" className={bar.primary} onClick={stop}>
-                        <Square size={15} fill="currentColor" />
-                      </button>
-                    )}
-                    {(!busy || (canSubmit && !route.kind)) && (
-                      <button
-                        className={bar.primary}
-                        disabled={
-                          !canSubmit ||
-                          switching ||
-                          listening ||
-                          !!pendingFiles ||
-                          (direct && (chat.opening || chat.uncertain))
-                        }
-                        onClick={() => fire()}
-                        aria-label={busy ? '排队发送' : '发送'}
-                      >
-                        <ArrowUp size={19} />
-                      </button>
-                    )}
-                  </div>
-                </div>
+                      {direct &&
+                        (chat.status !== 'ready' ? (
+                          <button
+                            className="dsh-mode"
+                            onClick={() =>
+                              route.kind === 'site' ? void chat.connect() : onServices()
+                            }
+                          >
+                            {route.kind === 'site'
+                              ? chat.status === 'unsupported'
+                                ? '此设备不支持智合主站'
+                                : chat.status === 'loading'
+                                  ? '正在连接智合…'
+                                  : '登录智合'
+                              : '连接设置'}
+                          </button>
+                        ) : (
+                          <button className="dsh-mode" onClick={onServices}>
+                            {route.kind === 'site' ? '主站对话' : '服务设置'}
+                          </button>
+                        ))}
+                      {research && (
+                        <button className="dsh-mode" onClick={onServices}>
+                          {research.tool || '选择工具'}
+                        </button>
+                      )}
+                      <PlanChip
+                        useProjection={() => ({ active: planning, pending: false })}
+                        locked={locked}
+                        t={(key) => planWords[key]}
+                        exitPlanMode={async () => {
+                          const result = await commandResult('/plan off');
+                          return result.ok ? null : result.error.message;
+                        }}
+                      />
+                    </>
+                  }
+                  controls={
+                    <>
+                      <span data-model-seat="">
+                        <Models
+                          key={effortKey}
+                          provider={route.provider}
+                          model={route.model}
+                          label={
+                            route.kind === 'direct'
+                              ? (chat.activeModel ?? route.model)
+                              : route.model
+                          }
+                          levels={levels.map((id) => ({ id, name: effortLabels[id] }))}
+                          effort={effort}
+                          locked={locked}
+                          services={services}
+                          selectService={selectService}
+                          settings={onServices}
+                          load={models}
+                          change={async (next) => {
+                            setSwitching(true);
+                            report('');
+                            try {
+                              await close();
+                              await choose(route.provider, next.id, next.connection);
+                            } finally {
+                              setSwitching(false);
+                            }
+                          }}
+                          setEffort={async (next) => {
+                            setSwitching(true);
+                            try {
+                              await close();
+                              setPreference(next);
+                              try {
+                                if (next) localStorage.setItem(effortKey, next);
+                                else localStorage.removeItem(effortKey);
+                              } catch {
+                                report('本次选择仅在当前对话生效。');
+                              }
+                            } finally {
+                              setSwitching(false);
+                            }
+                          }}
+                        />
+                      </span>
+                      <VoiceInput
+                        compact
+                        value={draft}
+                        onValueChange={edit}
+                        onVoiceActivity={listen}
+                        disabled={busy}
+                      />
+                    </>
+                  }
+                />
               </div>
               {!route.kind && (
                 <UsageBar
