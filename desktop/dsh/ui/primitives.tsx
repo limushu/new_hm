@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode, type ButtonHTMLAttributes } from 'react';
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { type ExtraProps } from 'react-markdown';
+import markdown from '@deepseek-ai/dsh-client-ui-primitives/src/client/markdown/MarkdownText.module.css';
 import remarkGfm from 'remark-gfm';
 export {
   Check as IconCheckOutlineRegular,
@@ -36,9 +37,21 @@ function MarkdownLink({ href, children }: { href?: string; children?: ReactNode 
   const links = useContext(FileLinks);
   return links && href ? links.render(href, children) : <>{children}</>;
 }
-function MarkdownTable({ children }: { children?: ReactNode }) {
+function MarkdownTable({ children, node }: ExtraProps & { children?: ReactNode }) {
+  const head = node?.children.find((item) => item.type === 'element' && item.tagName === 'thead');
+  const row = head?.type === 'element' && head.children.find((item) => item.type === 'element');
+  const wide = row && row.children.filter((item) => item.type === 'element').length >= 4;
   return (
-    <div className="dsh-table" tabIndex={0} role="region" aria-label="表格">
+    <div
+      className={clsx(
+        'dsh-table',
+        markdown.tableScroll,
+        wide ? 'md-table-wide' : markdown.tableFill,
+      )}
+      tabIndex={wide ? 0 : undefined}
+      role="region"
+      aria-label="表格"
+    >
       <table>{children}</table>
     </div>
   );
@@ -53,16 +66,18 @@ export function MarkdownText({
 }) {
   return (
     <FileLinks.Provider value={fileLink}>
-      <ReactMarkdown
-        skipHtml
-        remarkPlugins={[remarkGfm]}
-        urlTransform={(url, key, element) =>
-          key === 'href' && element.tagName === 'a' ? (fileLink?.path(url) ?? '') : ''
-        }
-        components={{ img: () => null, a: MarkdownLink, table: MarkdownTable }}
-      >
-        {text}
-      </ReactMarkdown>
+      <div className={markdown.markdown}>
+        <ReactMarkdown
+          skipHtml
+          remarkPlugins={[remarkGfm]}
+          urlTransform={(url, key, element) =>
+            key === 'href' && element.tagName === 'a' ? (fileLink?.path(url) ?? '') : ''
+          }
+          components={{ img: () => null, a: MarkdownLink, table: MarkdownTable }}
+        >
+          {text}
+        </ReactMarkdown>
+      </div>
     </FileLinks.Provider>
   );
 }

@@ -1,3 +1,4 @@
+import flow from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/ChatView.module.css';
 import { zh as skillWords } from '@deepseek-ai/dsh-client-ui-skill/src/client/locales.ts';
 import { messageText } from './conversation';
 import { ToolRow } from '../../../../desktop/dsh/ui/ToolRow';
@@ -30,6 +31,7 @@ import type { Entry } from '../../../services/dsh';
 import { QuestionReplyBubble } from '../../../../desktop/dsh/ui/QuestionReplyView';
 import { questionText } from '../../../../desktop/dsh/ui/Question';
 import { UserMessageBubble } from '../../../../desktop/dsh/ui/UserMessageBubble';
+import reply from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/AssistantMarkdown.module.css';
 import { MarkdownText } from '../../../../desktop/dsh/ui/primitives';
 import { OutputCard, outputPath, outputMarkdown, type OutputContext } from './Outputs';
 export const labels: Record<string, string> = {
@@ -176,7 +178,7 @@ export function Transcript({
               key={e.call ?? i}
               state={state}
               variant={variant}
-              icon={<Icon size={16} />}
+              icon={<Icon size={14} />}
               toolName={name}
               title={toolName(name)}
               summaryText={summary}
@@ -233,7 +235,11 @@ export function Transcript({
         const body = messageText(view, e);
         if (e.kind === 'user')
           return (
-            <UserMessageBubble key={i} className="dsh-user">
+            <UserMessageBubble
+              key={i}
+              className={`dsh-user ${flow.flowItem}`}
+              data-chat-flow-kind="user"
+            >
               {body.replace(/^\/dsh-doc(?=\s|$)/, '/助手使用说明')}
               {e.attachments?.map((attachment) => (
                 <span key={attachment.key} className="dsh-mention-chip">
@@ -244,30 +250,38 @@ export function Transcript({
             </UserMessageBubble>
           );
         return (
-          <div key={i} className="dsh-answer">
-            <MarkdownText
-              text={ctx.route.kind ? body : outputMarkdown(body)}
-              fileLink={
-                ctx.route.kind
-                  ? undefined
-                  : {
-                      path: outputPath,
-                      render: (path, label) =>
-                        output(
-                          path,
-                          label,
-                          delivered.get(i)?.some((raw) => {
-                            const target = outputPath(raw, false)?.toLowerCase();
-                            return (
-                              target === path.toLowerCase() ||
-                              target?.endsWith('/' + path.toLowerCase())
-                            );
-                          }),
-                        ),
-                    }
-              }
-            />
-            <CopyAnswer text={body} />
+          <div
+            key={i}
+            data-chat-group-part="response"
+            className={`dsh-answer ${reply.root} ${flow.flowItem}`}
+          >
+            <div className={reply.body}>
+              <MarkdownText
+                text={ctx.route.kind ? body : outputMarkdown(body)}
+                fileLink={
+                  ctx.route.kind
+                    ? undefined
+                    : {
+                        path: outputPath,
+                        render: (path, label) =>
+                          output(
+                            path,
+                            label,
+                            delivered.get(i)?.some((raw) => {
+                              const target = outputPath(raw, false)?.toLowerCase();
+                              return (
+                                target === path.toLowerCase() ||
+                                target?.endsWith('/' + path.toLowerCase())
+                              );
+                            }),
+                          ),
+                      }
+                }
+              />
+            </div>
+            <div className={reply.actions}>
+              <CopyAnswer text={body} />
+            </div>
           </div>
         );
       })}

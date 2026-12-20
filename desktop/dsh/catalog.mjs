@@ -1,6 +1,6 @@
 // The picker must work before the first prompt. Use the upstream providers and
 // registry here too, without starting a conversation or connecting a model.
-import { sessionView, usageMeter, pendingMessages } from './session-view.mjs';
+import { restoreView, usageMeter, pendingMessages } from './session-view.mjs';
 import { Context } from '@deepseek-ai/cordis';
 import SkillRegistry from '@deepseek-ai/dsh-skill';
 import * as Filesystem from '@deepseek-ai/dsh-skill-filesystem';
@@ -10,18 +10,6 @@ import { dirname, join } from 'node:path';
 import { writeSync } from 'node:fs';
 const require = createRequire(import.meta.url);
 const ctx = new Context();
-async function readView(id) {
-  const meter = usageMeter(id);
-  const latest = new Map();
-  const inbox = pendingMessages();
-  await meter.restore(process.env.DSH_HOME, (event) => {
-    inbox.apply(event);
-    const row = sessionView(event);
-    if (row?.type === 'goal') row.activation = 'disarmed';
-    if (row) latest.set(row.type === 'entry' ? 'files:' + event.seq : row.type, row);
-  });
-  return [...latest.values(), inbox.view(), meter.view()];
-}
 async function readSkills() {
   await ctx.plugin(SkillRegistry);
   await ctx.plugin(Filesystem, {
@@ -42,7 +30,14 @@ async function readSkills() {
 }
 try {
   const id = process.argv[2];
-  writeSync(1, JSON.stringify(id ? await readView(id) : await readSkills()));
+  writeSync(
+    1,
+    JSON.stringify(
+      id
+        ? await restoreView(process.env.DSH_HOME, usageMeter(id), pendingMessages())
+        : await readSkills(),
+    ),
+  );
 } finally {
   await ctx.fiber.dispose();
 }

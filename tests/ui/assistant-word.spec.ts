@@ -187,6 +187,12 @@ test('会话生成的 DOCX 可以直接预览该版本，外部打开须单独�
       paths: ['样案报告.docx'],
       time: Date.now(),
     });
+    emit({
+      type: 'entry',
+      kind: 'assistant',
+      text: '请查阅 [样案报告.docx](样案报告.docx)。',
+      time: Date.now(),
+    });
   });
   const card = page.getByRole('group', { name: '样案报告.docx' });
   await card.getByRole('button', { name: '预览' }).click();
@@ -208,6 +214,11 @@ test('会话生成的 DOCX 可以直接预览该版本，外部打开须单独�
   ).toBe(false);
   await pane.getByRole('button', { name: '关闭 Word 文档' }).click();
   await expect(ask).toHaveValue('请补充结论');
+  await page.locator('.dsh-answer').getByRole('button', { name: '样案报告.docx' }).click();
+  await expectDocx(pane);
+  await expectSideBySide(page, pane);
+  await pane.getByRole('button', { name: '关闭 Word 文档' }).click();
+  await expect(ask).toHaveValue('请补充结论');
   await card.getByRole('button', { name: /打开/ }).click();
-  await expect.poll(actions).toEqual(['previewWord', 'open']);
+  await expect.poll(actions).toEqual(['previewWord', 'previewWord', 'open']);
 });

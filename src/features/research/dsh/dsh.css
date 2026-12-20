@@ -4,13 +4,19 @@
    tokens with that portal, and keep sizing and positioning on the chat. */
 :root:has(.dsh),
 .dsh {
-  --dsw-alias-bg-base: var(--bg);
+  --desk-canvas: #18191b;
+  --desk-rail: #1d1f22;
+  --desk-file: #202225;
+  --desk-border: rgb(255 255 255 / 9%);
+  --desk-selected: color-mix(in srgb, var(--accent-text) 12%, transparent);
+  --desk-action: color-mix(in srgb, var(--accent-text) 80%, var(--dsw-alias-label-primary));
+  --dsw-alias-bg-base: var(--desk-canvas);
   --dsw-alias-bg-layer-1: var(--surface);
   --dsw-alias-bg-layer-2: var(--surface-soft);
   --dsw-alias-bg-layer-3: var(--surface-strong);
   --dsw-alias-bg-mask-1: rgb(0 0 0 / 44%);
   --dsw-alias-bg-skeleton: var(--hover);
-  --dsw-alias-border-l3: var(--line);
+  --dsw-alias-border-l3: rgb(255 255 255 / 16%);
   --dsw-alias-button-primary-fill: var(--text);
   --dsw-alias-button-primary-hover: var(--muted);
   --dsw-alias-button-tool-bar-fill: var(--surface-strong);
@@ -19,7 +25,7 @@
   --dsw-alias-interactive-bg-hover-danger: color-mix(in srgb, var(--red-text) 12%, transparent);
   --dsw-alias-label-primary-dimmed: var(--muted);
   --dsw-alias-label-shimmer: var(--text);
-  --dsw-alias-markdown-code-block: var(--surface-strong);
+  --dsw-alias-markdown-code-block: #1b1b1c;
   --dsw-alias-menu-group-header-fill: var(--dsw-specific-menu);
   --dsw-alias-menu-icon: var(--muted);
   --dsw-alias-state-business-tertiary: var(--accent-soft);
@@ -28,66 +34,117 @@
   --dsw-alias-toast-bg: var(--popup);
   --dsw-alias-toast-label: var(--text);
   --dsw-elevation-prominent: var(--dsw-elevation-panel);
-  --dsw-focus-ring-color: var(--accent-line);
+  --dsw-focus-ring-color: var(--accent-text);
   --dsw-focus-ring-width: 2px;
-  --dsw-font-family: system-ui, 'Microsoft YaHei UI', sans-serif;
-  --dsw-font-markdown-code-block-small: 12px/18px Consolas, monospace;
+  /* ui-theme 0.3.0-rc.2, base.css and gradient-shadow-text.css. */
+  --dsh-font-family-text-default:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --dsw-font-family: var(--dsh-font-family-text-default);
+  --dsh-font-family-code-default:
+    'SF Mono', 'JetBrains Mono', 'Fira Code', Consolas, 'Liberation Mono', Menlo, Courier,
+    'PingFang SC', 'Microsoft YaHei';
+  --ds-font-family-code: var(--dsh-font-family-code-default);
+  --ds-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --ds-transition-duration: 0.2s;
+  --dsw-radius-xs: 4px;
+  --dsw-radius-sm: 8px;
+  --dsw-radius-md: 12px;
+  --dsw-radius-lg: 16px;
+  --dsw-radius-xl: 20px;
+  --dsw-radius-panel: 28px;
+  --dsh-content-font-delta: calc(var(--dsh-content-font-size, 14px) - 14px);
+  --dsh-content-font-size-secondary: min(
+    calc(var(--dsh-content-font-size, 14px) - 1px),
+    max(13px, calc(var(--dsh-content-font-size, 14px) - 2px))
+  );
+  --dsh-content-font-delta-secondary: calc(var(--dsh-content-font-size-secondary) - 13px);
+  --dsh-code-font-delta: calc(var(--dsh-code-font-size, 11px) - 11px);
+  --dsw-font-markdown-base: var(--dsh-content-font-size, 14px) /
+    calc(24px + var(--dsh-content-font-delta)) var(--dsw-font-family);
+  --dsw-font-markdown-base-strong: 600 var(--dsh-content-font-size, 14px) /
+    calc(24px + var(--dsh-content-font-delta)) var(--dsw-font-family);
+  --dsw-font-markdown-h1: 700 calc(21px + var(--dsh-content-font-delta)) /
+    calc(30px + var(--dsh-content-font-delta)) var(--dsw-font-family);
+  --dsw-font-markdown-h2: 700 calc(19px + var(--dsh-content-font-delta)) /
+    calc(28px + var(--dsh-content-font-delta)) var(--dsw-font-family);
+  --dsw-font-markdown-h3: 700 calc(18px + var(--dsh-content-font-delta)) /
+    calc(26px + var(--dsh-content-font-delta)) var(--dsw-font-family);
+  --dsw-font-markdown-h4: 600 var(--dsh-content-font-size, 14px) /
+    calc(24px + var(--dsh-content-font-delta)) var(--dsw-font-family);
+  --dsw-font-markdown-table: var(--dsh-content-font-size-secondary, 13px) /
+    calc(22px + var(--dsh-content-font-delta-secondary, 0px)) var(--dsw-font-family);
+  --dsw-font-markdown-table-head: 500 var(--dsh-content-font-size-secondary, 13px) /
+    calc(22px + var(--dsh-content-font-delta-secondary, 0px)) var(--dsw-font-family);
+  --dsw-font-markdown-code: calc(12px + var(--dsh-code-font-delta)) /
+    calc(19px + var(--dsh-code-font-delta)) var(--ds-font-family-code);
+  --dsw-font-markdown-code-block: var(--dsh-code-font-size, 11px) /
+    calc(19px + var(--dsh-code-font-delta)) var(--ds-font-family-code);
+  --dsw-font-markdown-code-block-small: var(--dsh-code-font-size, 11px) /
+    calc(16px + var(--dsh-code-font-delta)) var(--ds-font-family-code);
   --dsw-font-xs-13: 13px/20px var(--dsw-font-family);
   --dsw-mask-blur: 4px;
   --dsw-menu-surface-fill: var(--dsw-specific-menu);
   --dsw-shadow-lv3: var(--dsw-elevation-panel);
-  --dsw-alias-label-primary: var(--text);
+  --dsw-alias-label-primary: #e5e7eb;
+  --dsw-alias-link: var(--desk-action);
+  --dsw-alias-markdown-inline-code: #272a2f;
   --dsw-alias-label-primary-foreground: rgb(15, 17, 21);
-  --dsw-alias-label-secondary: var(--muted);
-  --dsw-alias-label-tertiary: var(--muted);
-  --dsw-alias-label-dimmed: var(--muted);
-  --dsw-alias-label-caption: var(--muted);
-  --dsw-alias-label-on-color: white;
+  --dsw-alias-label-secondary: #c1c5cc;
+  --dsw-alias-label-tertiary: #a3a9b2;
+  --dsw-alias-label-dimmed: #43454a;
+  --dsw-alias-label-caption: #959ca7;
+  --dsw-alias-label-on-color: var(--desk-canvas);
   --dsw-alias-state-business-primary: var(--accent-text);
-  --dsw-alias-state-error-primary: var(--danger, #c16057);
+  --dsw-alias-state-error-primary: #ed9894;
   --dsw-alias-state-success-primary: var(--green-text);
-  --dsw-alias-state-idle-primary: var(--muted);
+  --dsw-alias-state-idle-primary: #626872;
   --dsw-alias-state-warn-secondary: var(--line-strong);
   --dsw-shadow-lv2: var(--dsw-elevation-panel);
   --dsw-alias-state-warn-primary: #b67726;
   --dsw-alias-state-warn-tertiary: var(--accent-soft);
   --dsw-specific-sidebar-nav-item-active-accent: var(--accent-soft);
-  --dsw-alias-border-l2: var(--line-strong);
+  --dsw-alias-border-l2: rgb(255 255 255 / 12%);
   --dsw-alias-border-l4: var(--line);
   --dsw-alias-border-l2-darkmode-thin: var(--line);
   --dsw-alias-scrollbar-bg-l2: var(--line);
   --dsw-alias-scrollbar-hover-l2: var(--line-strong);
   --dsw-alias-interactive-bg-hover: var(--hover);
   --dsw-alias-interactive-bg-hover-solid: var(--hover);
-  --dsw-alias-button-info-fill: #78a8ff;
-  --dsw-alias-button-info-hover: #8eb5ff;
-  --dsw-specific-input-major: #2c2c2f;
-  --dsw-specific-bubble: var(--dsw-specific-input-major);
-  --dsw-specific-menu: rgba(39, 40, 44, 0.96);
-  --dsh-popup-surface: rgba(48, 49, 54, 0.95);
+  --dsw-alias-button-floating-fill: #2c2c2e;
+  --dsw-alias-button-floating-hover: #353638;
+  --dsw-alias-button-info-fill: var(--accent-text);
+  --dsw-alias-button-info-hover: var(--desk-action);
+  --dsw-specific-input-major: #292b2f;
+  --dsw-specific-bubble: color-mix(in srgb, var(--accent-text) 8%, #242629);
+  --dsw-specific-menu: #25272b;
+  --dsh-popup-surface: var(--dsw-specific-menu);
   --dsh-menu-hover: rgba(255, 255, 255, 0.08);
   --dsh-menu-subtle: #adb2b8;
-  --dsh-input-hint: #81858c;
-  --dsw-specific-selector: #353639;
+  --dsh-input-hint: var(--dsw-alias-label-caption);
+  --dsw-specific-selector: #34373d;
   --dsw-alias-border-l1: #ffffff0f;
   --dsw-menu-backdrop-filter: blur(20px);
   --dsh-composer-dock-inset: 8px;
   --dsw-alias-bg-module-platform: var(--surface-soft);
-  --dsw-radius-xs: 4px;
-  --dsw-radius-sm: 6px;
-  --dsw-radius-md: 10px;
-  --dsw-radius-lg: 14px;
-  --dsw-radius-xl: 18px;
-  --dsw-radius-panel: 20px;
-  --dsw-elevation-panel: 0 0 0 1px var(--dsw-alias-border-l1), 0 4px 26px #0002;
-  --dsw-elevation-soft: 0 0 0 1px var(--dsw-alias-border-l1), 0 3px 16px #0001;
+  --dsw-elevation-panel:
+    0 0 0 1px var(--desk-border), 0 6px 22px rgb(0 0 0 / 12%), 0 2px 5px rgb(0 0 0 / 5%);
+  --dsw-elevation-soft:
+    0 0 0 0.5px var(--dsw-alias-border-l2), 0 4px 16px rgb(0 0 0 / 3%), 0 0 24px rgb(0 0 0 / 3%);
   --dsh-chat-content-width: clamp(680px, 64cqw, 880px);
   --dsh-composer-side-clearance: 16px;
   --dsh-composer-card-max-width: calc(var(--dsh-chat-content-width) + 32px);
-  --dsh-composer-text-max-height: 180px;
+  --dsh-composer-text-max-height: 336px;
   --dsh-content-font-size: 14px;
+  --dsh-code-font-size: 11px;
 }
 .dsh {
+  font: var(--dsw-font-markdown-base);
+  font-synthesis: initial;
+  text-rendering: auto;
+  text-autospace: normal;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   isolation: isolate;
   position: relative;
   width: 100%;
@@ -97,26 +154,118 @@
   display: flex;
   flex-direction: column;
   text-align: left;
-  background: #151517;
-  color: var(--text);
+  background: var(--desk-canvas);
+  color: var(--dsw-alias-label-primary);
   container-type: size;
-}
-:root[data-theme='light'] .dsh {
-  background: var(--bg);
 }
 :root[data-theme='light']:has(.dsh),
 :root[data-theme='light'] .dsh {
+  --desk-canvas: #fff;
+  --desk-rail: #f6f7f8;
+  --desk-file: #fafbfc;
+  --desk-border: rgb(24 34 49 / 10%);
+  --desk-selected: color-mix(in srgb, var(--accent-text) 9%, transparent);
   --dsw-alias-label-primary-foreground: rgb(255, 255, 255);
-  --dsw-alias-button-info-fill: #356be5;
-  --dsw-alias-button-info-hover: #2057ce;
-  --dsw-specific-input-major: var(--surface);
-  --dsw-specific-menu: var(--popup);
+  --dsw-alias-label-on-color: #fff;
+  --dsw-alias-button-floating-fill: #fff;
+  --dsw-alias-button-floating-hover: #f1f3f5;
+  --dsw-alias-button-info-fill: var(--desk-action);
+  --dsw-alias-button-info-hover: var(--accent-fill-hover);
+  --dsw-alias-state-error-primary: #ae3938;
+  --dsw-alias-state-idle-primary: #cdd3d9;
+  --dsw-alias-label-primary: #272e37;
+  --dsw-alias-label-secondary: #495462;
+  --dsw-alias-label-tertiary: #5f6976;
+  --dsw-alias-label-caption: #687380;
+  --dsw-alias-label-dimmed: var(--muted);
+  --dsw-alias-markdown-code-block: #f9fafb;
+  --dsw-alias-markdown-inline-code: #f1f3f5;
+  --dsw-alias-link: var(--desk-action);
+  --dsw-alias-border-l2: rgb(0 0 0 / 10%);
+  --dsw-alias-border-l3: rgb(0 0 0 / 12%);
+  --dsw-specific-bubble: color-mix(in srgb, var(--accent-text) 7%, #f7f9fb);
+  --dsw-specific-input-major: #fff;
+  --dsw-specific-menu: #fff;
   --dsh-popup-surface: var(--popup);
   --dsh-menu-hover: rgba(38, 49, 72, 0.06);
   --dsh-menu-subtle: var(--muted);
-  --dsh-input-hint: var(--muted);
-  --dsw-specific-selector: var(--surface-soft);
-  --dsw-alias-border-l1: var(--line);
+  --dsh-input-hint: var(--dsw-alias-label-caption);
+  --dsw-specific-selector: #eff1f3;
+  --dsw-alias-border-l1: rgb(0 0 0 / 4%);
+}
+/* The SDK portals the picker. Keep every label legible and show strength
+   by the number of filled bars, even without colour. */
+button[role='menuitemradio']:has([data-anjian-effort]):focus-visible {
+  outline: 1px solid var(--dsw-focus-ring-color);
+  outline-offset: -1px;
+}
+button:not(:disabled) [data-anjian-effort] {
+  color: var(--dsw-alias-label-primary);
+}
+.dsh [data-model-seat] [data-anjian-effort] {
+  margin-inline-start: 5px;
+}
+.dsh [data-model-seat] button:focus-visible {
+  box-shadow: none;
+}
+button[aria-checked='true']:has([data-anjian-effort]) {
+  background: var(--desk-selected);
+  color: var(--desk-action);
+}
+[data-anjian-effort='minimal'] {
+  --effort-fill: 2px;
+  --effort-tone: 15%;
+}
+[data-anjian-effort='low'] {
+  --effort-fill: 5px;
+  --effort-tone: 32%;
+}
+[data-anjian-effort='medium'] {
+  --effort-fill: 8px;
+  --effort-tone: 56%;
+}
+[data-anjian-effort='high'] {
+  --effort-fill: 11px;
+  --effort-tone: 80%;
+}
+[data-anjian-effort='xhigh'] {
+  --effort-fill: 14px;
+  --effort-tone: 92%;
+}
+[data-anjian-effort='max'] {
+  --effort-fill: 17px;
+  --effort-tone: 100%;
+}
+[data-anjian-effort]:not([data-anjian-effort='default'], [data-anjian-effort='none'])::before {
+  content: '';
+  display: inline-block;
+  width: 17px;
+  height: 12px;
+  vertical-align: -1px;
+  margin-inline-end: 6px;
+  color: color-mix(in srgb, var(--desk-action) var(--effort-tone), var(--dsw-alias-label-tertiary));
+  background: linear-gradient(
+    to right,
+    currentColor var(--effort-fill),
+    var(--dsw-alias-border-l3) 0
+  );
+  mask: repeating-linear-gradient(to right, black 0 2px, transparent 2px 3px);
+  clip-path: polygon(
+    0 100%,
+    0 83%,
+    17% 83%,
+    17% 67%,
+    34% 67%,
+    34% 50%,
+    52% 50%,
+    52% 33%,
+    70% 33%,
+    70% 17%,
+    88% 17%,
+    88% 0,
+    100% 0,
+    100% 100%
+  );
 }
 .dsh [data-model-seat],
 .dsh [data-permission-seat] {
@@ -124,8 +273,10 @@
   display: flex;
   align-items: center;
 }
+/* The SDK measures the expanded controls before collapsing the model to
+   its icon. A percentage cap here hides overflow from that measurement. */
 .dsh [data-model-seat] {
-  max-width: min(360px, 33cqw);
+  flex: none;
 }
 :where(.dsh) button {
   font: inherit;
@@ -137,8 +288,8 @@
   opacity: 0.48;
 }
 .dsh :is(button, textarea, input):focus-visible {
-  outline: 2px solid var(--accent-line);
-  outline-offset: 2px;
+  outline: 2px solid var(--dsw-focus-ring-color);
+  outline-offset: -1px;
 }
 .dsh :is(header, .dsh-receipt, .dsh-status, .dsh-plan div, .dsh-wait, .dsh-options) {
   display: flex;
@@ -149,7 +300,7 @@
   padding: 7px 14px;
   min-height: 52px;
   flex: none;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--desk-border);
   gap: 4px;
 }
 .dsh :is(header, .dsh-answer, .dsh-receipt, .dsh-panel, .dsh-wait) button {
@@ -194,7 +345,7 @@
 .dsh-panel {
   position: absolute;
   inset: 55px auto auto 12px;
-  z-index: 5;
+  z-index: 10;
   width: min(340px, calc(100% - 24px));
   max-height: calc(100% - 70px);
   overflow: auto;
@@ -226,42 +377,67 @@
   color: var(--muted);
 }
 .dsh-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  --dsh-scrollbar-thumb: #3c3c3d;
+  --dsh-scrollbar-thumb-hover: #545557;
 }
-.dsh-content {
-  max-width: calc(var(--dsh-chat-content-width) + 40px);
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 22px 20px;
-  line-height: 1.7;
-  word-break: break-word;
+:root[data-theme='light'] .dsh-scroll {
+  --dsh-scrollbar-thumb: #e5e5e5;
+  --dsh-scrollbar-thumb-hover: #d4d4d4;
 }
-.dsh-answer {
-  overflow-wrap: anywhere;
+.dsh-scroll::-webkit-scrollbar,
+.dsh-scroll *::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
 }
-.dsh-answer :is(p, ul, ol) {
-  margin: 0.3em 0 0.7em;
+.dsh-scroll::-webkit-scrollbar-thumb,
+.dsh-scroll *::-webkit-scrollbar-thumb {
+  background: var(--dsh-scrollbar-thumb);
+  border-radius: 999px;
+}
+.dsh-scroll::-webkit-scrollbar-thumb:hover,
+.dsh-scroll *::-webkit-scrollbar-thumb:hover {
+  background: var(--dsh-scrollbar-thumb-hover);
+}
+.dsh :is(code, pre, [data-terminal], [data-read], [data-diff], [data-search]) {
+  text-autospace: no-autospace;
+}
+.dsh-answer,
+.dsh-answer > div {
+  min-width: 0;
 }
 .dsh-answer pre {
+  max-width: 100%;
+  white-space: pre;
+  padding: 12px 16px;
+  border-radius: var(--dsw-radius-lg);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-markdown-code-block);
+}
+.dsh-answer pre code {
+  font: var(--dsw-font-markdown-code-block);
+}
+.dsh-answer :not(pre) > code {
+  max-width: 100%;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.dsh-answer :is(h1, h2, h3) {
-  font-size: 1.12em;
-  font-weight: 620;
-  margin: 1em 0 0.5em;
+.dsh .dsh-answer button[aria-label='复制回答'] {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 6px;
+  color: var(--dsw-alias-label-tertiary);
 }
 .dsh-user {
   align-self: end;
-  background: var(--surface-strong);
+  background: var(--dsw-specific-bubble);
   white-space: pre-wrap;
-  border-radius: 18px;
-  max-width: 85%;
+  border-radius: var(--dsw-radius-xl);
+  font-size: var(--dsh-content-font-size);
+  line-height: 22px;
+  max-width: min(calc(var(--dsh-chat-content-width) * 0.702), 82%);
+  word-break: break-word;
   padding: 10px 16px;
 }
 .dsh-status,
@@ -291,11 +467,13 @@
 /* The transcript owns the remaining space. The dock is outside that scroller
    and stays on the same baseline for a new session, a reply or a task. */
 .dsh-bottom {
+  position: relative;
+  z-index: 9;
   display: flex;
   flex-direction: column;
-  flex: 0 1 auto;
+  flex: none;
   min-height: 0;
-  padding-bottom: max(8px, var(--safe-bottom, 0px));
+  padding-bottom: var(--safe-bottom, 0px);
   overflow: visible;
 }
 .dsh-bottom:not(.dsh-awaiting) {
@@ -334,10 +512,10 @@
   box-shadow: none;
   font: inherit;
   width: 100%;
-  padding: 4px 12px 0 14px;
+  padding: 4px 8px 0 14px;
   border: none;
   min-height: 36px;
-  max-height: min(var(--dsh-composer-text-max-height), 30cqh);
+  max-height: min(var(--dsh-composer-text-max-height), 45cqh);
   overflow-y: auto;
   overflow-wrap: anywhere;
   scrollbar-width: thin;
@@ -553,9 +731,6 @@
 .dsh .dsh-mode:hover:not(:disabled) {
   color: var(--text);
 }
-.dsh .dsh-user {
-  background: var(--dsw-specific-input-major);
-}
 .dsh .dsh-status {
   margin-top: 2px;
   padding-top: 14px;
@@ -576,7 +751,6 @@
   flex: 0 1 auto;
   min-height: 36px;
   max-height: max(36px, 29cqh);
-  margin-bottom: 5px;
 }
 .dsh [data-testid='todo-panel'] > div {
   min-height: 0;

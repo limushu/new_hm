@@ -153,6 +153,8 @@ export function usageMeter(root, home) {
     pressure = context?.init();
   const period = () => ({
     state: totals?.init(),
+    compaction: { ...totals.wire.view(totals.init()) },
+    compactionCalls: 0,
     calls: 0,
     retries: 0,
     tools: 0,
@@ -161,8 +163,34 @@ export function usageMeter(root, home) {
     reasoningCalls: 0,
     lastReasoning: undefined,
   });
+  function addReasoning(group, tokens) {
+    if (tokens === undefined) return;
+    group.reasoningTokens += tokens;
+    group.reasoningCalls++;
+  }
   function fold(group, event, readReasoning) {
     const { type, data } = event;
+    // The SDK assistant projection only counts assistant settlements. A
+    // compaction can call the same model independently between two attempts.
+    // Keep its usage separate from the replaceable assistant step.
+    if (type === 'compaction/summary' && data.llmStreamCall === true) {
+      const usage = data.usage;
+      const buckets = {
+        uncachedInputTokens: usage?.inputTokens,
+        cacheReadTokens: usage?.cacheReadTokens ?? 0,
+        cacheWriteTokens: usage?.cacheWriteTokens ?? 0,
+        outputTokens: usage?.outputTokens,
+      };
+      if (!Object.values(buckets).every((n) => Number.isSafeInteger(n) && n >= 0)) {
+        partial = true;
+        return;
+      }
+      for (const key of Object.keys(buckets)) group.compaction[key] += buckets[key];
+      group.compactionCalls++;
+      group.calls++;
+      addReasoning(group, readReasoning(buckets));
+      return;
+    }
     if (type === 'tool/result') {
       group.tools++;
       if (data.message?.isError) group.failures++;
@@ -179,10 +207,7 @@ export function usageMeter(root, home) {
       group.reasoningCalls--;
     }
     group.lastReasoning = readReasoning(last.buckets);
-    if (group.lastReasoning !== undefined) {
-      group.reasoningTokens += group.lastReasoning;
-      group.reasoningCalls++;
-    }
+    addReasoning(group, group.lastReasoning);
   }
   function push(id, event) {
     if (!totals || !context) return false;
@@ -210,6 +235,7 @@ export function usageMeter(root, home) {
         [
           'assistant/message',
           'assistant/attempt',
+          'compaction/summary',
           'turn/end',
           'request/context',
           'tool/result',
@@ -230,6 +256,7 @@ export function usageMeter(root, home) {
       outputTokens: 0,
       calls: 0,
       childCalls: 0,
+      compactionCalls: 0,
       reasoningTokens: 0,
       reasoningCalls: 0,
       retries: 0,
@@ -239,9 +266,10 @@ export function usageMeter(root, home) {
     for (const [id, s] of sessions) {
       const group = s[period];
       const buckets = totals.wire.view(group.state);
-      for (const k of Object.keys(buckets)) values[k] += buckets[k];
+      for (const k of Object.keys(buckets)) values[k] += buckets[k] + group.compaction[k];
       for (const k of [
         'calls',
+        'compactionCalls',
         'retries',
         'tools',
         'failures',
@@ -328,4 +356,15 @@ export function usageMeter(root, home) {
         if (samples.length > 128) samples.shift();
       }),
   };
+}
+
+export async function restoreView(home, meter, inbox, refs) {
+  const latest = new Map();
+  await meter.restore(home, (event) => {
+    inbox.apply(event);
+    const row = sessionView(event);
+    if (row?.type === 'goal') row.activation = 'disarmed';
+    if (row) latest.set(row.type === 'entry' ? 'files:' + event.seq : row.type, row);
+  });
+  return [...latest.values(), inbox.view(refs), meter.view()];
 }

@@ -1,3 +1,11 @@
+import skeleton from '@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/ConversationRoot.module.css';
+import {
+  scrollMetrics,
+  useScrollFollow,
+} from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/use-scroll-follow.ts';
+import { zh as chatWords } from '@deepseek-ai/dsh-client-ui-chat/src/client/locale.ts';
+import { IconChevronDownOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/src/client/icons/index.tsx';
+import flow from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/ChatView.module.css';
 import { InputControls } from '../../../../desktop/dsh/ui/InputControls';
 import { Models, Permissions, ConfirmAccess } from './Selectors';
 import { useProductIcons } from '../../../../desktop/dsh/ui/icon-sprite';
@@ -55,10 +63,14 @@ import './dsh.css';
 import { useComposerDrop } from './ComposerDrop';
 import { Activity } from './Activity';
 import { restoredRows, turnView } from './turns';
+import { AssistantConnections } from '../../../services/assistantConnections';
+import { effortLabels, effortPreferenceKey, savedEffort } from '../assistantStartup';
 import { errorMessage } from '../../../services/errors';
 import { CaseFiles, useCasePreview, usePanes, Workspaces } from './Workspace';
 
 type Props = {
+  connections?: AssistantConnections;
+  prepare: boolean;
   scopeKey: string;
   sessionKey: string;
   caseId: string;
@@ -85,7 +97,12 @@ type Props = {
   onServices: () => void;
   work?: CaseWork;
   models: (service: string) => Promise<ModelChoice[]>;
-  choose: (service: string, model: string, connection: string) => Promise<void>;
+  choose: (
+    service: string,
+    model: string,
+    connection: string,
+    directSession?: string,
+  ) => Promise<void>;
 };
 const reason: Record<string, string> = {
   dsh_runtime_install: '本机运行环境不可用，请使用完整安装包修复。',
@@ -94,15 +111,6 @@ const reason: Record<string, string> = {
   dsh_runtime_exit: '助手已退出，可重新打开会话后继续。',
   dsh_session_busy: '上一轮正在退出，请稍后重试。',
   dsh_session_closed: '当前会话已关闭，请从历史记录恢复。',
-};
-const effortLabels: Record<string, string> = {
-  none: '关闭',
-  minimal: '最低',
-  low: '低',
-  medium: '中',
-  high: '高',
-  xhigh: '极高',
-  max: '最大',
 };
 type Host = { id: string; session: string };
 // Keep workspace and pane preferences mounted across service changes.
@@ -118,6 +126,8 @@ export default function DshChat(props: Props) {
 
 function ChatSession({
   panes: basePanes,
+  connections: sharedConnections,
+  prepare,
   scopeKey,
   caseId,
   embedded,
@@ -146,19 +156,12 @@ function ChatSession({
   const [switching, setSwitching] = useState(false);
   // Effort is a local preference scoped to this account and model. It is
   // not part of the chat identity, history lookup, or message text.
-  const effortKey = JSON.stringify([
-    'assistant.effort',
-    route.provider,
-    route.connection,
-    route.model,
-  ]);
-  const [preference, setPreference] = useState(() => {
-    try {
-      return localStorage.getItem(effortKey) ?? '';
-    } catch {
-      return '';
-    }
-  });
+  const effortKey = effortPreferenceKey(route);
+  const [overrides, setOverrides] = useState<Record<string, string>>({});
+  const preference = useMemo(() => {
+    if (Object.hasOwn(overrides, effortKey)) return overrides[effortKey];
+    return savedEffort(effortKey);
+  }, [effortKey, overrides]);
   const levels = efforts.filter((id) => Object.hasOwn(effortLabels, id));
   const effort = levels.includes(preference) ? preference : '';
   const [permission, setPermission] = useState('workspace-write');
@@ -255,6 +258,7 @@ function ChatSession({
   const [queued, queue] = useState<Echo[]>([]);
   const sidebarLabel = embedded ? '本案会话' : '案件工作区';
   const workspace = useRef<string | undefined>(undefined);
+  const [connections] = useState(() => sharedConnections ?? new AssistantConnections(harness));
   const live = useRef<Host | undefined>(undefined);
   const recorded = useRef(false);
   const session = useRef<string | undefined>(undefined);
@@ -275,7 +279,15 @@ function ChatSession({
     return () => el?.removeEventListener('keydown', escape);
   }, [panes.modal]);
   const scroller = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
+  // Same threshold as ui-chat useChatReading. The case owns the scrollport
+  // while the SDK tracks whether the reader is following the latest reply.
+  const follow = useScrollFollow(true, 24 + 1);
+  const [followingTail, setFollowingTail] = useState(true);
+  const returnToBottom = useCallback(() => {
+    const el = scroller.current;
+    if (el) follow.toBottom(el, scrollMetrics(el), 'instant');
+    setFollowingTail(true);
+  }, [follow]);
   const question = questions[0];
   useEffect(() => {
     const key = draftKey;
@@ -370,8 +382,8 @@ function ChatSession({
     requestAnimationFrame(() => input.current?.focus());
   }, []);
   const answer = useCallback(async (id: string, value: unknown) => {
-    if (!live.current) throw Error('会话已结束');
-    await harness.dispatch(live.current.id, { type: 'answer', id, value });
+    if (!connections.current) throw Error('会话已结束');
+    await harness.dispatch(connections.current.id, { type: 'answer', id, value });
   }, []);
   const stoppedTurn = useRef<number | undefined>(undefined);
   const afterOpen = useRef<((ok: boolean) => void) | undefined>(undefined);
@@ -408,23 +420,32 @@ function ChatSession({
       ),
     );
   }
-  function close() {
+  function close(switchTopic = false) {
+    const keep =
+      switchTopic &&
+      prepare &&
+      recorded.current &&
+      ready.current &&
+      !pending.current &&
+      !busy &&
+      !question &&
+      !queued.length &&
+      !controls.current.size &&
+      activation !== 'armed';
     afterOpen.current?.(false);
     afterOpen.current = undefined;
     for (const finish of controls.current.values()) finish('会话已关闭');
     generation.current++;
-    const run = live.current;
     if (!recorded.current) session.current = undefined;
     live.current = undefined;
     ready.current = false;
-    const stopped = run ? harness.close(run.id) : Promise.resolve();
     machine.dispatch({ type: 'release' });
     escapes.reset();
     pending.current?.reply?.({ ok: false, error: { message: '会话已关闭', code: 'closed' } });
     pending.current = undefined;
     setSending(false);
     setActivation('disarmed');
-    return stopped;
+    return connections.leave(keep, switchTopic);
   }
   function stop() {
     if (direct) {
@@ -451,7 +472,7 @@ function ChatSession({
       close();
       onBusy(false);
     },
-    [onBusy],
+    [onBusy, route.connection, route.model],
   );
   useEffect(() => {
     if (focusRequest) input.current?.focus();
@@ -460,25 +481,30 @@ function ChatSession({
     onBusy(busy || switching || !!question || listening || protectedEdit);
   }, [busy, switching, question, listening, protectedEdit, onBusy]);
   useEffect(() => {
-    const el = scroller.current;
-    if (el && (stick.current || question)) el.scrollTop = el.scrollHeight;
-  }, [rows, phase, question, queued, error]);
+    if (follow.active || question) returnToBottom();
+  }, [rows, phase, question, queued, error, follow, returnToBottom]);
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
     // Keep the last message above the dock when a task expands or the draft grows.
     // A reader who has scrolled up keeps their own position.
     const observer = new ResizeObserver(() => {
-      if (stick.current && el.clientHeight) el.scrollTop = el.scrollHeight;
+      if (el.clientHeight && (follow.active || follow.nearBottom(scrollMetrics(el))))
+        returnToBottom();
     });
+    const unbind = follow.bind(el);
     observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
+    if (el.firstElementChild) observer.observe(el.firstElementChild);
+    return () => {
+      unbind();
+      observer.disconnect();
+    };
+  }, [follow, returnToBottom]);
   useEffect(() => {
     const el = input.current;
     if (!el || CSS.supports('field-sizing', 'content')) return;
     el.style.height = 'auto';
-    el.style.height = Math.min(180, Math.max(36, el.scrollHeight)) + 'px';
+    el.style.height = Math.max(36, el.scrollHeight) + 'px';
   }, [draft, question, panel]);
   function failed(e: unknown) {
     const text = String(e);
@@ -525,6 +551,13 @@ function ChatSession({
       });
   }
   function receive(e: EventData) {
+    if (e.type === 'prepared') {
+      if (e.view.length) {
+        log((entries) => restoredRows(entries, e.view));
+        for (const row of e.view) if (row.type !== 'entry') receive(row);
+      }
+      return;
+    }
     if (e.type === 'inbox') {
       queue((list) => [
         ...list.filter((item) => !item.message),
@@ -545,6 +578,11 @@ function ChatSession({
       return;
     }
     if (e.type === 'ready') {
+      const host = connections.current;
+      if (!host) return;
+      live.current = host;
+      workspace.current = host.workspace;
+      session.current = host.session;
       ready.current = true;
       afterOpen.current?.(true);
       afterOpen.current = undefined;
@@ -660,7 +698,7 @@ function ChatSession({
       if (direct && (chat.uncertain || chat.opening)) return;
       show(undefined);
       report('');
-      stick.current = true;
+      follow.setFollowing(true);
       setSince(Date.now());
       setOutcome('idle');
       if (research) {
@@ -733,7 +771,7 @@ function ChatSession({
       setSince(Date.now());
       setOutcome('idle');
     }
-    stick.current = true;
+    follow.setFollowing(true);
     report('');
     show(undefined);
     setBusy(true);
@@ -753,31 +791,35 @@ function ChatSession({
     }
     if (!live.current && !afterOpen.current) openHost();
   }
-  function openHost() {
-    setPhase('正在准备会话…');
-    const g = ++generation.current;
-    const early: EventData[] = [];
-    void harness
-      .open(
-        caseId,
-        effort ? { ...route, reasoningEffort: effort } : route,
-        session.current,
-        (e) => {
-          if (g !== generation.current) return;
-          if (live.current) receive(e);
-          else early.push(e);
-        },
-      )
-      .then((host) => {
-        if (g !== generation.current) return harness.close(host.id);
-        live.current = host;
-        workspace.current = host.workspace;
-        session.current = host.session;
-        for (const event of early) receive(event);
-      })
-      .catch((e) => {
-        if (g === generation.current) failed(e);
-      });
+  function openHost(warm = false) {
+    if (!warm) setPhase('正在准备会话…');
+    const g = generation.current;
+    connections.connect(
+      caseId,
+      effort ? { ...route, reasoningEffort: effort } : route,
+      session.current,
+      (e) => {
+        if (g !== generation.current) return;
+        if (e.type === 'fatal' && connections.warming) {
+          // A background start must not replace a readable transcript with
+          // an error or retry a user's message. Keep the cold path available.
+          void connections.leave();
+          const id = session.current;
+          if (id)
+            void harness
+              .load(caseId, route, id)
+              .then(({ view }) => {
+                if (g === generation.current && !connections.current && !pending.current)
+                  receive({ type: 'prepared', view });
+              })
+              .catch(() => {});
+          return;
+        }
+        receive(e);
+      },
+      warm,
+      scopeKey,
+    );
   }
   async function topic(id?: string, preserveDraft = false) {
     if (busy || question || pendingFiles || protectedEdit) return;
@@ -790,7 +832,8 @@ function ChatSession({
     }
     if (research) research.clear();
     else rememberSession(id);
-    close();
+    close(true);
+    workspace.current = undefined;
     const g = generation.current;
     session.current = id;
     stoppedTurn.current = undefined;
@@ -813,20 +856,21 @@ function ChatSession({
     queue([]);
     ask([]);
     setPhase('');
-    stick.current = true;
+    follow.setFollowing(true);
     if (id) {
       setSwitching(true);
       try {
-        const result = await harness.load(caseId, route, id);
+        const result = await harness.load(caseId, route, id, prepare);
         if (g === generation.current) {
           workspace.current = result.workspace;
           log(restoredRows(result.rows, result.view));
           for (const event of result.view) if (event.type !== 'entry') receive(event);
+          if (prepare) openHost(true);
         }
       } catch (e) {
         if (g === generation.current) failed(e);
       } finally {
-        setSwitching(false);
+        if (g === generation.current) setSwitching(false);
       }
     }
     input.current?.focus();
@@ -849,6 +893,20 @@ function ChatSession({
   const view = useMemo(() => conversationView(agentRows), [agentRows, conversationView]);
   const { history, active: lastPlan } = turnView(rows, since, busy);
   const currentSession = direct ? (chat.handle ?? undefined) : session.current;
+  useEffect(() => {
+    if (!prepare || !route.connection) {
+      if (connections.warming) void connections.leave();
+      return;
+    }
+    // Start the local runtime while the user is composing. Never allocate a
+    // visible session, resume a goal or submit a query just for opening the tab.
+    if (switching) return;
+    const g = generation.current;
+    const timer = setTimeout(() => {
+      if (g === generation.current && !pending.current && !connections.current) openHost(true);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [prepare, route.connection, route.model, effort, currentSession, switching]);
   const ctx = {
     caseId,
     route,
@@ -1244,41 +1302,63 @@ function ChatSession({
             )}
           </aside>
         )}
-        <div
-          className="dsh-scroll"
-          ref={scroller}
-          onClick={() => show(undefined)}
-          onScroll={(e) => {
-            const el = e.currentTarget;
-            stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 90;
-          }}
-        >
-          <div className={empty ? 'dsh-content dsh-empty' : 'dsh-content'}>
-            {empty && <h2>{title ? '这个案件需要我帮你做什么？' : '有什么可以帮你？'}</h2>}
-            <Transcript
-              view={view}
-              rows={history}
-              ctx={ctx}
-              running={busy}
-              open={work ? previewMaterial : undefined}
-              openFiling={
-                navigation.openCase ? (id) => navigation.openCase?.(id, 'materials') : undefined
-              }
-            />
-            {queued
-              .filter((item) => item.placement === 'transcript')
-              .map((item) => (
-                <div key={item.requestId} className="dsh-user">
-                  {[item.text, ...(item.files ?? [])].filter(Boolean).join(' ')}
-                  <small>正在发送…</small>
-                </div>
-              ))}
-            {!busy && <Activity view={view} rows={rows} state={outcome} phase="" since={since} />}
-            {direct && chat.connectionError && <p role="alert">{chat.connectionError}</p>}
-            {error && <p role="alert">{error}</p>}
+        <div className={flow.frame}>
+          <div className={flow.root} data-chat-following-tail={followingTail ? '' : undefined}>
+            <div
+              tabIndex={-1}
+              className={`dsh-scroll ${flow.scroll}`}
+              ref={scroller}
+              onClick={() => show(undefined)}
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                const active = follow.sample(scrollMetrics(el));
+                if (active !== followingTail) setFollowingTail(active);
+              }}
+            >
+              <div className={`dsh-content ${flow.column}${empty ? ' dsh-empty' : ''}`}>
+                {empty && <h2>{title ? '这个案件需要我帮你做什么？' : '有什么可以帮你？'}</h2>}
+                <Transcript
+                  view={view}
+                  rows={history}
+                  ctx={ctx}
+                  running={busy}
+                  open={work ? previewMaterial : undefined}
+                  openFiling={
+                    navigation.openCase ? (id) => navigation.openCase?.(id, 'materials') : undefined
+                  }
+                />
+                {queued
+                  .filter((item) => item.placement === 'transcript')
+                  .map((item) => (
+                    <div key={item.requestId} className="dsh-user">
+                      {[item.text, ...(item.files ?? [])].filter(Boolean).join(' ')}
+                      <small>正在发送…</small>
+                    </div>
+                  ))}
+                {!busy && (
+                  <Activity view={view} rows={rows} state={outcome} phase="" since={since} />
+                )}
+                {direct && chat.connectionError && <p role="alert">{chat.connectionError}</p>}
+                {error && <p role="alert">{error}</p>}
+              </div>
+            </div>
           </div>
+          {!followingTail && (
+            <div className={flow.toBottomSlot}>
+              <button
+                type="button"
+                className={flow.toBottom}
+                aria-label={chatWords['chat.toBottom']}
+                onClick={returnToBottom}
+              >
+                <IconChevronDownOutlineRegular size={16} />
+              </button>
+            </div>
+          )}
         </div>
-        <div className={question ? 'dsh-bottom dsh-awaiting' : 'dsh-bottom'}>
+        <div
+          className={question ? 'dsh-bottom dsh-awaiting' : 'dsh-bottom ' + skeleton.composerStack}
+        >
           {busy && !question && !chat.interaction && (
             <Activity view={view} rows={rows} state="running" phase={phase} since={since} />
           )}
@@ -1598,7 +1678,7 @@ function ChatSession({
                           }
                           levels={levels.map((id) => ({ id, name: effortLabels[id] }))}
                           effort={effort}
-                          locked={locked}
+                          locked={locked || !!queued.length || (direct && chat.uncertain)}
                           services={services}
                           selectService={selectService}
                           settings={onServices}
@@ -1608,7 +1688,12 @@ function ChatSession({
                             report('');
                             try {
                               await close();
-                              await choose(route.provider, next.id, next.connection);
+                              await choose(
+                                route.provider,
+                                next.id,
+                                next.connection,
+                                direct ? currentSession : undefined,
+                              );
                             } finally {
                               setSwitching(false);
                             }
@@ -1617,7 +1702,7 @@ function ChatSession({
                             setSwitching(true);
                             try {
                               await close();
-                              setPreference(next);
+                              setOverrides((saved) => ({ ...saved, [effortKey]: next }));
                               try {
                                 if (next) localStorage.setItem(effortKey, next);
                                 else localStorage.removeItem(effortKey);
@@ -1642,13 +1727,15 @@ function ChatSession({
                 />
               </div>
               {!route.kind && (
-                <UsageBar
-                  data={usage}
-                  open={detail}
-                  show={showDetail}
-                  account={route.provider === 'chatgpt'}
-                  limit={route.windowTokens}
-                />
+                <div className={bar.dock}>
+                  <UsageBar
+                    data={usage}
+                    open={detail}
+                    show={showDetail}
+                    account={route.provider === 'chatgpt'}
+                    limit={route.windowTokens}
+                  />
+                </div>
               )}
             </div>
           )}

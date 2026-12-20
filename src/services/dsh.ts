@@ -91,6 +91,7 @@ export type Totals = {
   reasoningCalls?: number;
   calls: number;
   childCalls: number;
+  compactionCalls?: number;
   retries: number;
   tools: number;
   failures: number;
@@ -109,6 +110,7 @@ export type GoalSnapshot = {
   blockedReason?: { message: string };
 };
 export type EventData =
+  | { type: 'prepared'; view: EventData[] }
   | { type: 'inbox'; items: { message: string; text: string; files: string[] }[] }
   | { type: 'usage'; usage: Usage | null }
   | Decision
@@ -180,19 +182,33 @@ export const harness = {
   async installed() {
     return nativeInvoke<boolean>('model_dsh_installed');
   },
+  async historyScope(caseId: string, route: Route) {
+    const { scope, canPrepare } = await nativeInvoke<{ scope: string; canPrepare?: boolean }>(
+      'dsh_history',
+      {
+        caseId,
+        route,
+        scopeOnly: true,
+      },
+    );
+    if (!scope) throw Error('无法确认当前会话所属账号。');
+    return { historyScope: scope, canPrepare };
+  },
   history: (caseId: string, route: Route, historyOnly = false) =>
     nativeInvoke<History>('dsh_history', { caseId, route, historyOnly }),
-  load: (caseId: string, route: Route, session: string) =>
+  load: (caseId: string, route: Route, session: string, transcriptOnly = false) =>
     nativeInvoke<{ rows: Entry[]; view: EventData[]; workspace: string }>('dsh_history', {
       caseId,
       route,
       session,
+      transcriptOnly,
     }),
   open(
     caseId: string,
     route: Route,
     session: string | undefined,
     receive: (value: EventData) => void,
+    prepare = false,
   ) {
     const onEvent = new Channel<EventData>();
     onEvent.onmessage = (e) => {
@@ -202,7 +218,7 @@ export const harness = {
       }
       receive(e);
     };
-    return nativeInvoke<Session>('dsh_open', { caseId, route, session, onEvent });
+    return nativeInvoke<Session>('dsh_open', { caseId, route, session, onEvent, prepare });
   },
   dispatch(id: string, message: object) {
     return nativeInvoke<void>('dsh_dispatch', { id, message });

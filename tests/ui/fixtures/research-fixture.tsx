@@ -1,6 +1,7 @@
 import SubsystemProvider from '../../../src/platform/SubsystemProvider';
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { useAssistantStandby } from '../../../src/features/research/assistantStartup';
 import CaseResearch from '../../../src/features/research/CaseResearch';
 import '../../../src/styles.css';
 import '../../../src/themes.css';
@@ -23,16 +24,22 @@ const calls: unknown[] = [];
 const savedTurns: SessionTurn[] = [];
 let note: { text: string; enabled: boolean } | undefined;
 let mainStatus = 'closed';
+const legacyChat = new URLSearchParams(location.search).has('legacyChat');
 const effortFixture = new URLSearchParams(location.search).has('efforts');
+const planConnection = (model: string | null) =>
+  model === 'gpt-6-sol' ? 'second-connection' : 'plan-connection';
 const plan = {
   account: null as string | null,
   connected: effortFixture,
   proxy: null as string | null,
   detectedProxy: 'http://127.0.0.1:7888',
-  models: [] as { slug: string; display_name: string }[],
+  models: effortFixture
+    ? ['gpt-6.3-astra', 'gpt-6-sol'].map((slug) => ({ slug, display_name: slug }))
+    : [],
   selected: (effortFixture ? 'gpt-6.3-astra' : null) as string | null,
 };
 let draftState = 'draft';
+const canPrepare = new URLSearchParams(location.search).has('warm');
 const withAgent = new URLSearchParams(location.search).has('agent');
 const wordPreview = new URLSearchParams(location.search).has('wordPreview');
 let notifyAgent: (value: unknown) => void;
@@ -75,13 +82,18 @@ Object.assign(window, {
           args: { route: args.route, session: args.session, caseId: args.caseId },
         });
         notifyAgent = (args.onEvent as { onmessage: (value: unknown) => void }).onmessage;
-        notifyAgent({ type: 'ready' });
+        notifyAgent(args.prepare ? { type: 'prepared', view: [] } : { type: 'ready' });
         return { session: 'fixture-agent', id: 'instance', workspace: 'fixture-work' };
       }
       if (withAgent && name === 'dsh_dispatch') {
         const message = args.message as { type: string; text: string; id: string };
         if (message.type === 'close') return;
         calls.push({ name, args: message });
+        if (message.type === 'activate') {
+          notifyAgent({ type: 'ready' });
+          return;
+        }
+        if (message.type === 'park') return;
         if (message.type === 'control') {
           const { operation } = args.message as { operation: string };
           const rejected = Reflect.get(window, 'rejectControlOnce') ? '状态已变化' : undefined;
@@ -188,6 +200,13 @@ Object.assign(window, {
         if (args.caseId !== 'case-fixture' || args.key !== 'file-a') throw Error('材料不在本案');
         calls.push({ name, args });
         return { id: 'file-a', name: '验收条件.docx', digest: 'a'.repeat(64) };
+      }
+      if (withAgent && name === 'dsh_history' && args.scopeOnly) {
+        const { provider } = args.route as { provider: string };
+        return {
+          canPrepare,
+          scope: JSON.stringify([provider, Reflect.get(window, 'testAccount') ?? 'initial']),
+        };
       }
       if (withAgent && name === 'dsh_history') {
         calls.push({ name, args });
@@ -362,6 +381,14 @@ Object.assign(window, {
             text: note?.text ?? null,
           }));
       }
+      if (legacyChat && name === 'model_history_open') {
+        calls.push({ name, args });
+        return [{ question: '旧会话问题', answer: '原来保存的回复', refs: [] }];
+      }
+      if (legacyChat && name === 'model_switch') {
+        calls.push({ name, args });
+        return;
+      }
       if (name === 'model_history_open') return savedTurns.slice();
       if (name === 'model_pending_turn') return null;
       if (name === 'model_compact') {
@@ -479,6 +506,12 @@ Object.assign(window, {
           },
         ]);
       if (name === 'chatgpt_settings' || name === 'chatgpt_models') return { ...plan };
+      if (name === 'chatgpt_select_model') {
+        if (args.connection !== planConnection(plan.selected)) throw Error('模型连接已变化');
+        calls.push({ name, args });
+        plan.selected = args.selected as string;
+        return;
+      }
       if (name === 'chatgpt_configure') {
         plan.proxy = args.proxy as string | null;
         if (args.selected) plan.selected = args.selected as string;
@@ -490,7 +523,7 @@ Object.assign(window, {
           status: plan.connected ? 'ready' : 'configure',
           model: plan.selected,
           reasoningEfforts: effortFixture ? ['low', 'medium', 'high', 'xhigh', 'max'] : undefined,
-          connection: plan.connected ? 'plan-connection' : null,
+          connection: plan.connected ? planConnection(plan.selected) : null,
         };
       if (name === 'model_connect' && args.provider === 'chatgpt') {
         Object.assign(plan, {
@@ -692,7 +725,11 @@ Object.assign(window, {
       if (name === 'research_status') return { installed: true, configured: true };
       if (name === 'research_models') return ['synthetic-chat', 'fixture-review'];
       if (name === 'model_choices' && args.provider === 'chatgpt' && effortFixture)
-        return [{ id: plan.selected, name: plan.selected, connection: 'plan-connection' }];
+        return ['gpt-6.3-astra', 'gpt-6-sol'].map((id) => ({
+          id,
+          name: id,
+          connection: planConnection(id),
+        }));
       if (name === 'model_choices')
         return ['synthetic-chat', 'fixture-review'].map((id) => ({
           id,
@@ -1130,10 +1167,29 @@ function Fixture() {
   const [tasks, setTasks] = useState(emptyWorkspace.tasks);
   const [workRecords, setRecords] = useState(emptyWorkspace.workRecords);
   const [materials, setMaterials] = useState(samples);
+  const standby = new URLSearchParams(location.search).has('standby');
+  const [entered, setEntered] = useState(!standby);
+  const connections = useAssistantStandby(
+    standby ? (alternate ? second.id : fixtureCase.id) : undefined,
+    entered,
+  );
+  if (!entered)
+    return (
+      <>
+        <button onClick={() => setAlternate((v) => !v)}>切换样案</button>
+        <button onClick={() => setEntered(true)}>打开本案助手</button>
+      </>
+    );
   return (
     <SubsystemProvider>
       {twoCases && <button onClick={() => setAlternate((v) => !v)}>切换样案</button>}
       <CaseResearch
+        connections={standby ? connections : undefined}
+        entry={
+          legacyChat
+            ? { provider: 'chatgpt', connection: 'plan-connection', sessionId: 'saved-chat' }
+            : undefined
+        }
         embedded={new URLSearchParams(location.search).has('embedded')}
         item={
           new URLSearchParams(location.search).has('general')

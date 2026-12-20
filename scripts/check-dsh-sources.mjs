@@ -80,7 +80,23 @@ const components = [
 ];
 for (const [module, path, start, end, localEnd] of components) {
   const file = path.split('/').at(-1);
-  const original = source(module, path + '.tsx');
+  let original = source(module, path + '.tsx');
+  // Only these three display spans expose the existing level as a CSS hook.
+  // Still compare the complete selector, including labels, choice order and events.
+  if (file === 'ModelSelect') {
+    for (const [name, label, effort] of [
+      ['triggerEffort', 'effortLabel', 'effectiveEffort'],
+      ['cellValue', 'effortLabel', 'effectiveEffort'],
+      ['modelName', 'level.label', 'level.effort'],
+    ]) {
+      const span = `<span className={css.${name}}>{${label}}</span>`;
+      assert.ok(original.includes(span), name);
+      original = original.replace(
+        span,
+        span.replace('>{', ` data-anjian-effort={${effort} ?? 'default'}>{`),
+      );
+    }
+  }
   const actual = local(file + '.tsx');
   assert.equal(local(file + '.module.css'), source(module, path + '.module.css'), file + ' styles');
   assert.equal(

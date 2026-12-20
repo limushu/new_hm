@@ -159,6 +159,65 @@ test('浅色主题从智合新建会话后可重新打开同案历史', async ({
   await page.screenshot({ path: info.outputPath('light.png') });
 });
 
+test('从已保存的案件进入助手时复用本案准备，切案不沿用原来的连接', async ({ page }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem('anjian.assistant.primaryProvider', 'chatgpt'),
+  );
+  await page.goto(
+    '/tests/ui/fixtures/research.html?agent&embedded&efforts&warm&standby&twoCases&newUser',
+  );
+  const events = () =>
+    page.evaluate(() =>
+      Reflect.get(window, 'researchCalls').flatMap(
+        (event: { name: string; args: { type?: string; caseId?: string } }) =>
+          event.name === 'dsh_open'
+            ? [event.args.caseId]
+            : event.name === 'dsh_dispatch'
+              ? [event.args.type]
+              : [],
+      ),
+    );
+  await expect.poll(async () => (await events()).length).toBe(1);
+  const [initial] = await events();
+  expect(initial).toBeTruthy();
+  expect(initial).not.toBe('case-other');
+  await page.getByText('切换样案').click();
+  await expect.poll(events).toEqual([initial, 'case-other']);
+  await page.getByText('打开本案助手').click();
+  const ask = composer(page);
+  await ask.fill('请整理本案材料');
+  expect(await events()).toEqual([initial, 'case-other']);
+  await ask.press('Enter');
+  await expect(page.locator('.dsh-answer')).toContainText('测试答复');
+  expect(await events()).toEqual([initial, 'case-other', 'activate', 'query']);
+});
+
+test('案件助手预热只准备本地环境，回车才激活并发送一次', async ({ page }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem('anjian.assistant.primaryProvider', 'chatgpt'),
+  );
+  await page.goto('/tests/ui/fixtures/research.html?agent&embedded&efforts&warm');
+  const ask = composer(page);
+  await ask.fill('保留正在输入的草稿');
+  const events = () =>
+    page.evaluate(() =>
+      Reflect.get(window, 'researchCalls').flatMap(
+        (event: { name: string; args: { type?: string } }) =>
+          event.name === 'dsh_open'
+            ? ['open']
+            : event.name === 'dsh_dispatch'
+              ? [event.args.type]
+              : [],
+      ),
+    );
+  await expect.poll(events).toEqual(['open']);
+  await expect(ask).toHaveValue('保留正在输入的草稿');
+  await expect(page.locator('.dsh-answer')).toHaveCount(0);
+  await ask.press('Enter');
+  await expect(page.locator('.dsh-answer')).toContainText('测试答复');
+  expect(await events()).toEqual(['open', 'activate', 'query']);
+});
+
 test('切换思考强度保留会话与草稿，子任务和推理不重复计数', async ({ page }) => {
   await page.addInitScript(() =>
     localStorage.setItem('anjian.assistant.primaryProvider', 'chatgpt'),
@@ -201,6 +260,164 @@ test('切换思考强度保留会话与草稿，子任务和推理不重复计�
   expect(opens.map((c) => c.args.route.reasoningEffort)).toEqual(['max', 'low', undefined]);
   expect(opens.slice(1).map((c) => c.args.session)).toEqual(['fixture-agent', 'fixture-agent']);
   expect(calls.filter((c) => c.name === 'dsh_dispatch')).toHaveLength(3);
+});
+
+test('本案切模型只换下一问的路由，保留原会话和草稿，推理等级不串用', async ({ page }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem('anjian.assistant.primaryProvider', 'chatgpt'),
+  );
+  await page.goto('/tests/ui/fixtures/research.html?agent&embedded&efforts');
+  const picker = page.locator('[data-model-seat] button').first();
+  const ask = composer(page);
+  const send = async (text: string, n: number) => {
+    await ask.fill(text);
+    await ask.press('Enter');
+    await expect(page.locator('.dsh-answer')).toHaveCount(n);
+  };
+  const choose = async (id: string) => {
+    await picker.click();
+    await page.getByRole('menuitem', { name: /^模型 / }).click();
+    await page.getByRole('menuitemradio').filter({ hasText: id }).click();
+    await expect(picker).toContainText(id);
+    await expect(picker).toBeEnabled();
+  };
+  await picker.click();
+  await page.getByRole('menuitem', { name: /推理等级/ }).click();
+  await page.getByRole('menuitemradio').filter({ hasText: '最大' }).first().click();
+  await send('请保留第一轮', 1);
+  await ask.fill('我还没有发送');
+  await choose('gpt-6-sol');
+  await expect(page.locator('.dsh-answer')).toHaveCount(1);
+  await expect(ask).toHaveValue('我还没有发送');
+  await send('第二轮', 2);
+  await choose('gpt-6.3-astra');
+  await send('第三轮', 3);
+  const calls = (await page.evaluate(() => Reflect.get(window, 'researchCalls'))) as {
+    name: string;
+    args: {
+      session?: string;
+      route: { model: string; connection: string; reasoningEffort?: string };
+    };
+  }[];
+  const opens = calls.filter((c) => c.name === 'dsh_open').map((c) => c.args);
+  expect(opens.map((c) => c.session)).toEqual([undefined, 'fixture-agent', 'fixture-agent']);
+  expect(opens.map((c) => c.route.connection)).toEqual([
+    'plan-connection',
+    'second-connection',
+    'plan-connection',
+  ]);
+  expect(opens.map((c) => c.route.reasoningEffort)).toEqual(['max', undefined, 'max']);
+  expect(calls.filter((c) => c.name === 'dsh_dispatch')).toHaveLength(3);
+});
+
+test('主办模型从连接设置更改后，原对话、草稿和材料保留并按原 ID 续接', async ({ page }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem('anjian.assistant.primaryProvider', 'chatgpt'),
+  );
+  await page.goto('/tests/ui/fixtures/research.html?agent&embedded&efforts');
+  const picker = page.locator('[data-model-seat] button').first();
+  const ask = composer(page);
+  await ask.fill('原会话');
+  await ask.press('Enter');
+  await expect(page.locator('.dsh-answer')).toHaveCount(1);
+  await ask.fill('@');
+  await page.getByRole('option').filter({ hasText: '验收条件.docx' }).click();
+  await ask.fill('请继续');
+  await picker.click();
+  await page.getByRole('menuitem', { name: '模型与服务' }).click();
+  await page.getByRole('button', { name: '连接设置' }).click();
+  const settings = page.getByRole('dialog', { name: 'ChatGPT 账号' });
+  await settings.getByRole('combobox', { name: 'ChatGPT 主办模型' }).click();
+  await page.getByRole('option', { name: 'gpt-6-sol' }).click();
+  await settings.getByRole('button', { name: '保存连接' }).click();
+  await expect(settings).not.toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(picker).toContainText('gpt-6-sol');
+  await expect(page.locator('.dsh-answer')).toHaveCount(1);
+  await expect(ask).toHaveValue('请继续');
+  await ask.press('Enter');
+  await expect(page.locator('.dsh-answer')).toHaveCount(2);
+  const calls = (await page.evaluate(() => Reflect.get(window, 'researchCalls'))) as {
+    name: string;
+    args: unknown;
+  }[];
+  const opens = calls.filter((c) => c.name === 'dsh_open');
+  expect(opens).toHaveLength(2);
+  expect(opens[1].args).toMatchObject({
+    session: 'fixture-agent',
+    route: { model: 'gpt-6-sol', connection: 'second-connection' },
+  });
+  const messages = calls.filter((c) => c.name === 'dsh_dispatch');
+  expect(messages).toHaveLength(2);
+  expect(JSON.stringify(messages[1].args)).toContain('file-a');
+});
+test('旧版自动化会话换模型时更新原记录，不开新助手会话', async ({ page }) => {
+  await page.goto('/tests/ui/fixtures/research.html?agent&embedded&efforts&legacyChat');
+  const picker = page.locator('[data-model-seat] button').first();
+  await expect(page.locator('.dsh-answer')).toContainText('原来保存的回复');
+  await composer(page).fill('保留旧会话草稿');
+  await picker.click();
+  await page.getByRole('menuitem', { name: /^模型 / }).click();
+  await page.getByRole('menuitemradio').filter({ hasText: 'gpt-6-sol' }).click();
+  await expect(picker).toContainText('gpt-6-sol');
+  await expect(page.locator('.dsh-answer')).toContainText('原来保存的回复');
+  await expect(composer(page)).toHaveValue('保留旧会话草稿');
+  const calls = (await page.evaluate(() => Reflect.get(window, 'researchCalls'))) as {
+    name: string;
+    args: unknown;
+  }[];
+  const changes = calls.filter((c) => c.name === 'model_switch');
+  expect(changes).toHaveLength(1);
+  expect(changes[0].args).toMatchObject({
+    edit: {
+      session: 'saved-chat',
+      caseId: 'case-fixture',
+      connection: 'plan-connection',
+      targetConnection: 'second-connection',
+      model: 'gpt-6-sol',
+    },
+  });
+  expect(calls.filter((c) => ['model_send', 'dsh_dispatch', 'dsh_open'].includes(c.name))).toEqual(
+    [],
+  );
+});
+
+test('独立对话切模型和账号边界分开，其他账号不带入原会话及草稿', async ({ page }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem('anjian.assistant.primaryProvider', 'chatgpt'),
+  );
+  await page.goto('/tests/ui/fixtures/research.html?agent&general&efforts');
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const picker = page.locator('[data-model-seat] button').first();
+  const ask = composer(page);
+  await ask.fill('独立会话测试');
+  await ask.press('Enter');
+  await expect(page.locator('.dsh-answer')).toHaveCount(1);
+  await ask.fill('我的草稿');
+  await picker.click();
+  await page.getByRole('menuitem', { name: /^模型 / }).click();
+  await page.getByRole('menuitemradio').filter({ hasText: 'gpt-6-sol' }).click();
+  await expect(picker).toContainText('gpt-6-sol');
+  await expect(page.locator('.dsh-answer')).toHaveCount(1);
+  await expect(ask).toHaveValue('我的草稿');
+  await picker.click();
+  await page.getByRole('menuitem', { name: '模型与服务' }).click();
+  await page.getByRole('button', { name: '连接设置' }).click();
+  const settings = page.getByRole('dialog', { name: 'ChatGPT 账号' });
+  await page.evaluate(() => Reflect.set(window, 'testAccount', 'different'));
+  await settings.getByRole('button', { name: '保存连接' }).click();
+  await expect(settings).not.toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(ask).toHaveValue('');
+  await expect(page.locator('.dsh-answer')).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () =>
+        Reflect.get(window, 'researchCalls').filter(
+          (c: { name: string }) => c.name === 'dsh_dispatch',
+        ).length,
+    ),
+  ).toEqual(1);
 });
 
 async function openDecision(page: Page, questions: unknown[], failAnswerOnce = false) {
@@ -366,6 +583,162 @@ test('SDK 接收前冻结发送，拒收保留原稿，重试后只有对应的�
   await expect(input).toBeEditable();
 });
 
+test('会话排版沿用上游正文、工具行、气泡和输入区，宽表格与长代码不挤出窄屏', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 1280, height: 1080 });
+  await page.addInitScript(() =>
+    localStorage.setItem('anjian.assistant.primaryProvider', 'chatgpt'),
+  );
+  await page.goto('/tests/ui/fixtures/research.html?agent&embedded&newUser&efforts');
+  const picker = page.locator('[data-model-seat] button').first();
+  const menu = page.getByRole('menuitem', { name: /推理等级/ });
+  await expect(picker).toContainText('gpt-6.3-astra');
+  await picker.click();
+  await menu.click();
+  await page.getByRole('menuitemradio', { name: '高', exact: true }).click();
+  await expect(picker).toContainText('高');
+  const input = composer(page);
+  await input.fill('请按材料清单整理可复用的模板，列出待核对的项目。');
+  await input.press('Enter');
+  await expect(page.locator('.dsh-answer')).toContainText('测试答复');
+  await page.evaluate(() => {
+    const emit = Reflect.get(window, 'emitAgentEvent');
+    const row = (kind: string, values: object) =>
+      emit({ type: 'entry', kind, time: Date.now(), ...values });
+    row('artifacts', { paths: ['样案报告.docx'] });
+    row('tool', { name: 'skill', text: 'office', call: 'office' });
+    row('result', { call: 'office', text: '已加载' });
+    row('tool', { name: 'pwsh', text: '核对副本并检查原件是否发生变化', call: 'check' });
+    row('result', { call: 'check', code: 0 });
+    row('assistant', {
+      text: [
+        '已核对 **21 份底本**，可从 `catalog.json` 查看每份文件的来源和状态。',
+        '## 1. 模板库',
+        '- **文书模板** 包含 6 份可用文档封面，均已删除样案中的姓名和联系方式。\n- **演示主题** 共有 7 份，保留原版式和页眉页脚。\n- 另有 2 份仅供参考，6 份 WPS 文件需要先转换格式。',
+        '### 2. 核对结果',
+        '| 类型 | 数量 | 用途 | 处理建议 |\n| --- | --- | --- | --- |\n| Word | 6 | 法律文书 | 使用副本 |\n| PPT | 7 | 汇报 | 检查备注 |',
+        '原件保持不变。详情见 [样案报告.docx](样案报告.docx)。',
+      ].join('\n\n'),
+    });
+  });
+  const answer = page.locator('.dsh-answer').last();
+  const first = page.locator('[data-tool="skill"]');
+  const second = page.locator('[data-tool="pwsh"]');
+  await expect(first).toBeVisible();
+  await expect(answer.locator('table')).toBeVisible();
+  const link = answer.getByRole('button', { name: '样案报告.docx' });
+  await expect(link).toBeEnabled();
+  await expect(page.locator('.assistant-usage')).toContainText('80.00%');
+  await expect(first.getByText('office')).toHaveCSS('font-size', '13px');
+  for (const theme of ['dark', 'light']) {
+    await page.evaluate((value) => (document.documentElement.dataset.theme = value), theme);
+    const actionTone = await page
+      .locator('.dsh-output .out-primary')
+      .evaluate((el) => getComputedStyle(el).color);
+    await expect(link).toHaveCSS('color', actionTone);
+    expect(actionTone).not.toBe(await answer.evaluate((el) => getComputedStyle(el).color));
+    await expect(link).toHaveCSS('font-size', '14px');
+    await input.focus();
+    await page.screenshot({ path: info.outputPath(theme + '.png') });
+    const high = picker.locator('[data-anjian-effort="high"]');
+    const ink = await high.evaluate((el) => getComputedStyle(el).color);
+    expect(ink).not.toBe(await picker.evaluate((el) => getComputedStyle(el).color));
+    await picker.click();
+    await expect(menu.locator('[data-anjian-effort]')).toHaveCSS('color', ink);
+    await menu.click();
+    const choices = page.getByRole('menuitemradio');
+    await expect(choices).toHaveCount(6);
+    const selected = choices.filter({ has: page.locator('[data-anjian-effort="high"]') });
+    await expect(selected).toHaveAttribute('aria-checked', 'true');
+    await expect(selected.locator('[data-anjian-effort]')).toHaveCSS('color', ink);
+    const marks = await choices.locator('[data-anjian-effort]').evaluateAll((els) =>
+      els.map((el) => {
+        const icon = getComputedStyle(el, '::before');
+        return { label: getComputedStyle(el).color, bar: icon.backgroundImage, tone: icon.color };
+      }),
+    );
+    expect(new Set(marks.map((m) => m.label)).size).toBe(1);
+    expect(new Set(marks.map((m) => m.bar)).size).toBe(6);
+    expect(new Set(marks.slice(1).map((m) => m.tone)).size).toBe(5);
+    expect(await high.evaluate((el) => getComputedStyle(el, '::before').backgroundImage)).toBe(
+      marks[3].bar,
+    );
+    await page.screenshot({ path: info.outputPath('effort-' + theme + '.png') });
+    await selected.click();
+    const body = answer.locator('p').first();
+    await expect(body).toHaveCSS('font-family', /Segoe UI.*Microsoft YaHei/);
+    await expect(body).toHaveCSS('font-size', '14px');
+    await expect(body).toHaveCSS('line-height', '24px');
+    await expect(body).toHaveCSS(
+      'color',
+      theme === 'dark' ? 'rgb(229, 231, 235)' : 'rgb(39, 46, 55)',
+    );
+    await expect(body.locator('strong')).toHaveCSS('font-weight', '600');
+    await expect(body.locator('code')).toHaveCSS('font-family', /Consolas/);
+    await expect(body.locator('code')).toHaveCSS('font-size', '12.25px');
+    await expect(answer.locator('h2')).toHaveCSS('font-size', '19px');
+    await expect(answer.locator('h3')).toHaveCSS('font-size', '18px');
+    await expect(answer.locator('li').nth(1)).toHaveCSS('margin-top', '6px');
+    await expect(answer.locator('td').first()).toHaveCSS('line-height', '22px');
+    await expect(answer.locator('td').first()).toHaveCSS('font-size', '13px');
+    await expect(page.locator('.dsh-user').first()).toHaveCSS('line-height', '22px');
+    await expect(input).toHaveCSS('font-size', '14px');
+    await expect(input).toHaveCSS('line-height', '24px');
+    const tool = (await first.boundingBox())!;
+    const next = (await second.boundingBox())!;
+    expect(next.y - tool.y - tool.height).toBeCloseTo(4, 0);
+    expect((await answer.boundingBox())!.y - next.y - next.height).toBeCloseTo(12, 0);
+  }
+  await page.setViewportSize({ width: 420, height: 780 });
+  await page.evaluate(() =>
+    Reflect.get(
+      window,
+      'emitAgentEvent',
+    )({
+      type: 'entry',
+      kind: 'assistant',
+      time: Date.now(),
+      text: '`' + 'segment/'.repeat(42) + '`\n\n```\n' + 'result '.repeat(35) + '\n```',
+    }),
+  );
+  await expect(page.locator('.dsh-answer pre')).toBeVisible();
+  await expect(input).toBeInViewport();
+  const voice = page.locator('[data-composer-card] .chat-voice').first();
+  for (const width of [320, 375, 420]) {
+    await page.setViewportSize({ width, height: 780 });
+    await expect
+      .poll(async () => {
+        const model = await picker.boundingBox();
+        const mic = await voice.boundingBox();
+        return !!model && !!mic && model.x + model.width <= mic.x && mic.x + mic.width <= width;
+      })
+      .toBe(true);
+    await expect(picker).toBeInViewport();
+  }
+  await input.focus();
+  await page.screenshot({ path: info.outputPath('narrow.png') });
+  const latest = page.getByRole('button', { name: '回到底部' });
+  await page.locator('.dsh-scroll').evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await expect(latest).toBeInViewport();
+  const arrow = (await latest.boundingBox())!;
+  expect(arrow.y + arrow.height).toBeLessThan(
+    (await page.locator('[data-composer-card]').boundingBox())!.y,
+  );
+  await page.screenshot({ path: info.outputPath('scroll.png') });
+  await latest.click();
+  await expect(latest).toHaveCount(0);
+  await expect(page.locator('.dsh-answer pre')).toBeInViewport();
+  expect(
+    await page.locator('.dsh-scroll').evaluate((node) => node.scrollWidth - node.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  expect(
+    await page.locator('.dsh-table').evaluate((node) => node.scrollWidth > node.clientWidth),
+  ).toBe(true);
+});
+
 test('SDK 任务清单可展开，结束后只跟随原对话，目标错误保留上游原因', async ({ page }) => {
   await page.goto('/tests/ui/fixtures/research.html?agent&embedded&newUser');
   const input = composer(page);
@@ -397,6 +770,10 @@ test('SDK 任务清单可展开，结束后只跟随原对话，目标错误保�
   await expect(tasks).toHaveCount(1);
   await tasks.getByRole('button').click();
   await expect(tasks.getByText('核对成品清单')).toBeVisible();
+  const panel = (await tasks.boundingBox())!;
+  const card = (await page.locator('[data-composer-card]').boundingBox())!;
+  expect(card.y - panel.y - panel.height).toBeCloseTo(6, 0);
+  expect(panel.x - card.x).toBeCloseTo(16, 0);
   await page.evaluate(() => {
     const emit = Reflect.get(window, 'emitAgentEvent');
     emit({

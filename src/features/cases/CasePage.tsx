@@ -6,6 +6,7 @@ import RetainedView from '../../components/RetainedView';
 import Select from '../../components/Select';
 import { nativeRuntime } from '../../services/repository';
 import CaseResearch from '../research/CaseResearch';
+import { useAssistantStandby } from '../research/assistantStartup';
 import type { CaseChatEntry, ComposerDraft } from '../research/caseAssistant';
 import CaseOverview from './CaseOverview';
 import CaseChronicle from './CaseChronicle';
@@ -120,6 +121,10 @@ export default function CasePage({
   const compact = inChat && !showDetails && saved && title.trim() === item.title;
   const [visitedChat, setVisitedChat] = useState(inChat);
   if (inChat && !visitedChat) setVisitedChat(true);
+  const assistantConnections = useAssistantStandby(
+    draft || chatEntry ? undefined : item.id,
+    visitedChat || inChat,
+  );
   const tabs = [
     { id: 'overview', label: '脉络', Icon: LayoutDashboard },
     { id: 'materials', label: '材料', Icon: Files },
@@ -867,6 +872,7 @@ export default function CasePage({
                   hidden={!inChat}
                 >
                   <CaseResearch
+                    connections={assistantConnections}
                     key={chatEntry?.harnessSession}
                     embedded
                     visible={inChat}

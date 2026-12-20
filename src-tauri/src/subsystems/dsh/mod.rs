@@ -1,6 +1,7 @@
 //! The Windows composition boundary for the standard DSH SDK. Each running
 //! SDK process belongs to exactly one window, account, model and case.
 mod filing;
+mod history_index;
 mod inference;
 pub mod outputs;
 mod runtime;
@@ -36,6 +37,7 @@ struct Host {
     case: String,
     route: Route,
     efforts: Vec<String>,
+    image_input: bool,
     session: String,
     home: PathBuf,
     cwd: PathBuf,
@@ -43,6 +45,7 @@ struct Host {
     output: Channel<Value>,
     input: Mutex<Option<ChildStdin>>,
     active: AtomicBool,
+    suspended: AtomicBool,
     pending: Senders,
     cancellations: Senders,
 }
@@ -176,9 +179,23 @@ pub fn dsh_history(
     route: Route,
     session: Option<String>,
     history_only: Option<bool>,
+    scope_only: Option<bool>,
+    transcript_only: Option<bool>,
 ) -> Result<Value> {
     let (owner, root, dir) = scope(&window, &case_id, &route)?;
-    let mut rows = Vec::new();
+    if scope_only == Some(true) {
+        // The UI keys by case and this account digest. No log read or SDK start.
+        // This digest never authorizes opening a transcript: scope() checks each request.
+        let account = dir
+            .dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or_else(|| error("model_connection_required"))?;
+        let key = Sha256::digest(format!("anjian-history-v1\0{owner}\0{account}"));
+        verify_owner(&window, &case_id, &owner)?;
+        return Ok(json!({"scope":format!("{key:x}"), "canPrepare":true}));
+    }
+    let rows;
     let mut skills = Vec::new();
     let mut view = Vec::new();
     let mut skill_error = None;
@@ -187,36 +204,12 @@ pub fn dsh_history(
         rows = entries(&dir.resolve(&session)?)?;
         // The only source for the resumed permission, plan and goal is the SDK log.
         // Conversation text remains readable if that log is unavailable.
-        view = runtime::inspect(&window, &root, &case_id, Some(&session)).unwrap_or_default();
-    } else {
-        let mut seen = std::collections::HashSet::new();
-        for f in std::iter::once(&dir.dir)
-            .chain(dir.legacy.iter())
-            .flat_map(fs::read_dir)
-            .flatten()
-            .flatten()
-        {
-            let p = f.path();
-            if p.extension().and_then(|s| s.to_str()) != Some("jsonl") {
-                continue;
-            }
-            let Some(id) = p.file_stem().and_then(|s| s.to_str()) else {
-                continue;
-            };
-            if valid_id(id).is_err() || !seen.insert(id.to_owned()) {
-                continue;
-            }
-            let log = entries(&p)?;
-            if let Some(title) = log
-                .iter()
-                .find(|e| e["kind"] == "title")
-                .or_else(|| log.iter().find(|e| e["kind"] == "user"))
-            {
-                let time = log.last().and_then(|e| e["time"].as_i64()).unwrap_or(0);
-                rows.push(json!({"session":id,"title":title["text"],"time":time}));
-            }
+        // A prepared host returns this projection from its single meter restore.
+        if transcript_only != Some(true) {
+            view = runtime::inspect(&window, &root, &case_id, Some(&session)).unwrap_or_default();
         }
-        rows.sort_by_key(|r| std::cmp::Reverse(r["time"].as_i64().unwrap_or(0)));
+    } else {
+        rows = history_index::list(&dir)?;
         if history_only != Some(true) {
             match runtime::inspect(&window, &root, &case_id, None) {
                 Ok(catalog) => skills = catalog,
@@ -236,6 +229,7 @@ pub fn dsh_open(
     route: Route,
     session: Option<String>,
     on_event: Channel<Value>,
+    prepare: Option<bool>,
 ) -> Result<Value> {
     let (owner, root, dir) = scope(&window, &case_id, &route)?;
     let resume = session.is_some();
@@ -250,10 +244,12 @@ pub fn dsh_open(
     fs::create_dir_all(&dir.dir).map_err(closed)?;
     let id = Uuid::new_v4().to_string();
     let cwd = root.join("work").join(&case_id);
+    let (efforts, image_input) = inference::model_capabilities(&window, &route)?;
     let host = Arc::new(Host {
         id: id.clone(),
         owner,
-        efforts: inference::reasoning_choices(&window, &route)?,
+        efforts,
+        image_input,
         route,
         session: session.clone(),
         home: root.join("home"),
@@ -264,6 +260,7 @@ pub fn dsh_open(
         output: on_event,
         input: Mutex::default(),
         active: AtomicBool::new(true),
+        suspended: AtomicBool::new(prepare == Some(true)),
         pending: Mutex::default(),
         cancellations: Mutex::default(),
     });
@@ -276,7 +273,7 @@ pub fn dsh_open(
         hosts.insert(id.clone(), host.clone());
     }
     std::thread::spawn(move || {
-        if let Err(e) = host.run(resume) {
+        if let Err(e) = host.run(resume, prepare == Some(true)) {
             if host.active.load(Ordering::SeqCst) {
                 host.event(json!({"type":"fatal","text":e.code}));
             }
@@ -364,11 +361,20 @@ pub async fn dsh_dispatch(window: WebviewWindow, id: String, message: Value) -> 
                 copies.push(folder);
             }
             host.verify()?;
+            host.suspended.store(false, Ordering::SeqCst);
             host.send(json!({"type":"query","paths":paths,"id":request,"text":message["text"]}))?;
             for copy in copies {
                 let _ = copy.keep();
             }
             Ok(())
+        }
+        Some("park") => {
+            host.suspended.store(true, Ordering::SeqCst);
+            Ok(())
+        }
+        Some("activate") => {
+            host.suspended.store(false, Ordering::SeqCst);
+            host.send(json!({"type":"activate"}))
         }
         Some("control") => {
             let operation = message["operation"].as_str().unwrap_or_default();
@@ -437,14 +443,14 @@ impl Host {
             }
         }
     }
-    fn run(self: &Arc<Self>, resume: bool) -> Result<()> {
+    fn run(self: &Arc<Self>, resume: bool, prepare: bool) -> Result<()> {
         let mut child = self.spawn()?;
         *self.input.lock().map_err(closed)? = child.stdin.take();
         let output = child.stdout.take().ok_or_else(|| closed(()))?;
         let result = (|| {
             self.verify()?;
-            self.send(json!({"type":"start","session":self.session,"resume":resume,"home":self.home,"cwd":self.cwd,"caseAttached":self.case!=Uuid::nil().to_string(),
-                "efforts":self.efforts,"effort":self.route.reasoning_effort,"model":self.route.model,"responses":self.route.provider=="chatgpt","window":self.route.window_tokens}))?;
+            self.send(json!({"type":"start","prepare":prepare,"session":self.session,"resume":resume,"home":self.home,"cwd":self.cwd,"caseAttached":self.case!=Uuid::nil().to_string(),
+                "imageInput":self.image_input,"efforts":self.efforts,"effort":self.route.reasoning_effort,"model":self.route.model,"responses":self.route.provider=="chatgpt","window":self.route.window_tokens}))?;
             for line in BufReader::new(output).lines() {
                 let mut message: Value =
                     serde_json::from_str(&line.map_err(closed)?).map_err(closed)?;
@@ -455,6 +461,11 @@ impl Host {
                 let id = message["id"].as_str().unwrap_or_default().to_owned();
                 match message["type"].as_str() {
                     Some("entry") => self.record(message)?,
+                    // A cold reader or idle writer cannot start a model call
+                    // or operate on a case while another topic is visible.
+                    Some("model" | "tool") if self.suspended.load(Ordering::SeqCst) => {
+                        return Err(closed(()));
+                    }
                     Some("model" | "tool") => {
                         let (tx, rx) = oneshot::channel();
                         self.cancellations

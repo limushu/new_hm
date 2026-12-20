@@ -1,6 +1,5 @@
 // 案笺 Windows adapter. HarnessClient owns execution, tools, scheduling and session persistence.
 import { formatFileMention } from '@deepseek-ai/dsh-file-reference/grammar';
-import { sessionView, usageMeter, pendingMessages } from './session-view.mjs';
 import { HarnessClient } from '@deepseek-ai/dsh-sdk-client';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -17,7 +16,7 @@ const activity = new Set();
 // corresponding messageId. Pair by that ID only, even for identical prompts.
 const admissions = new Set();
 const referencedInputs = new Map();
-const inbox = pendingMessages();
+let inbox, sessionView;
 const earlyUserEntries = new Map();
 function publishUser(entry) {
   const ref = referencedInputs.get(entry.message);
@@ -340,13 +339,16 @@ function present({ method, params }) {
   }
   if (type === 'turn/end' && !['completed', 'aborted'].includes(data.reason?.kind))
     entry('error', {
-      text:
+      text: safe(
         data.reason?.message ??
-        data.reason?.error?.message ??
-        '这一步未完成，原因是 ' + data.reason?.kind,
+          data.reason?.error?.message ??
+          '这一步未完成，原因是 ' + data.reason?.kind,
+      ),
     });
 }
+let activate;
 async function start({
+  prepare,
   home,
   cwd,
   session,
@@ -356,6 +358,7 @@ async function start({
   resume,
   caseAttached,
   efforts = [],
+  imageInput = false,
   effort,
 }) {
   // A model with an off level can emit "none" in the absence of a choice.
@@ -369,11 +372,6 @@ async function start({
       }
     : {};
   config = { session, model, responses, caseAttached };
-  meter = usageMeter(session, home);
-  if (resume) {
-    await meter.restore(home, inbox.apply);
-    inbox.view(referencedInputs);
-  }
   await new Promise((ok, fail) => server.once('error', fail).listen(0, '127.0.0.1', ok));
   const origin = 'http://127.0.0.1:' + server.address().port;
   const api = responses ? 'openai-responses' : 'openai-completions';
@@ -389,7 +387,13 @@ async function start({
       // The Responses wire accepts explicit strict:false for schemas with optional fields.
       ...(responses ? { compat: { supportsStrictMode: true } } : {}),
       models: [
-        { id: model, name: model, ...reasoning, ...(window ? { contextWindow: window } : {}) },
+        {
+          id: model,
+          name: model,
+          input: imageInput === true ? ['text', 'image'] : ['text'],
+          ...reasoning,
+          ...(window ? { contextWindow: window } : {}),
+        },
       ],
     },
   };
@@ -453,9 +457,25 @@ async function start({
     };
   });
   const events = client.subscribe();
+  // Let the SDK load its preset in parallel with the local history readers.
+  const projections = await import('./session-view.mjs');
+  sessionView = projections.sessionView;
+  meter = projections.usageMeter(session, home);
+  inbox = projections.pendingMessages();
   (async () => {
     for await (const notification of events) present(notification);
   })().catch(fail);
+  // Loading SDK modules and reading the local log can overlap. Do not
+  // initialize the session (including scheduled work) on a history click.
+  const view = resume ? await projections.restoreView(home, meter, inbox, referencedInputs) : [];
+  if (closing) return;
+  if (prepare) {
+    await new Promise((resolve) => {
+      activate = resolve;
+      send('prepared', { view });
+    });
+    if (closing) return;
+  }
   const { serverInfo } = await client.initialize({
     cwd,
     provider,
@@ -470,6 +490,11 @@ async function start({
 async function receive(m) {
   if (m.type === 'start') return start(m);
   if (m.type === 'close') return close();
+  if (m.type === 'activate') {
+    activate?.();
+    activate = undefined;
+    return;
+  }
   if (m.type === 'control') return control(m);
   if (m.type === 'query') {
     if (/^\s*\/(?:usage|context)(?:\s|$)/i.test(m.text)) {
@@ -537,7 +562,12 @@ async function receive(m) {
   const p = pending.get(m.id);
   if (!p) return;
   if (p.kind === 'model') {
-    if (m.type === 'headers') return p.res.writeHead(m.status, { 'content-type': m.contentType });
+    if (m.type === 'headers') {
+      const headers = { 'content-type': m.contentType };
+      if (m.status >= 400 && Number.isSafeInteger(m.retryAfterMs) && m.retryAfterMs > 0)
+        headers['retry-after-ms'] = String(m.retryAfterMs);
+      return p.res.writeHead(m.status, headers);
+    }
     if (m.type === 'chunk') {
       if (!p.started) send('phase', { text: '正在接收模型回复…' });
       p.started = true;
@@ -589,6 +619,7 @@ async function receive(m) {
 function safe(e) {
   return String(e?.message ?? e)
     .replaceAll(key, '***')
+    .replace('模型服务额度已用完 (insufficient_quota)', '模型服务额度已用完')
     .replace(/DeepSeek Harness|\bDSH\b/gi, '助手')
     .slice(0, 1200);
 }

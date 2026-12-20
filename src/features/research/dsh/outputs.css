@@ -14,7 +14,7 @@
   box-sizing: border-box;
   border: 1px solid var(--line);
   border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-specific-menu);
+  background: var(--desk-file);
   padding: 13px 14px 10px;
   margin-block: 7px;
   font-size: var(--text-sm);
@@ -37,16 +37,26 @@
 }
 .dsh .out-path {
   color: var(--muted);
+  font-size: 12px;
+  margin-inline-start: 33px;
   user-select: text;
 }
 .dsh .out-receipt,
 .dsh .out-summary > svg {
-  color: var(--accent-text);
+  color: var(--desk-action);
+}
+.dsh .out-summary > svg {
+  box-sizing: content-box;
+  padding: 5px;
+  border-radius: 7px;
+  background: var(--desk-selected);
 }
 .dsh .dsh-output .out-actions {
   flex-wrap: wrap;
   gap: 3px;
-  margin: 4px -5px -2px;
+  margin: 5px -5px -2px;
+  padding-top: 7px;
+  border-top: 1px solid var(--desk-border);
 }
 .dsh .dsh-output .out-actions button,
 .dsh .dsh-answer button.dsh-output-link {
@@ -59,7 +69,7 @@
   border-radius: 8px;
   padding: 5px 9px;
   background: transparent;
-  color: var(--text);
+  color: var(--dsw-alias-label-secondary);
   font-size: var(--text-sm);
   white-space: normal;
   text-align: start;
@@ -67,15 +77,23 @@
 }
 .dsh .dsh-output .out-actions button.out-primary {
   margin-inline-start: auto;
-  color: var(--accent-text);
-  background: var(--accent-soft);
+  color: var(--desk-action);
+  background: var(--desk-selected);
   font-weight: 500;
 }
 .dsh .dsh-answer button.dsh-output-link {
-  color: var(--accent-text);
-  padding: 1px 3px;
+  color: var(--dsw-alias-link);
+  padding: 0 3px;
   min-height: 24px;
-  text-decoration: underline;
+  font: inherit;
+  font-weight: 500;
+  vertical-align: bottom;
+  margin-inline: -3px;
+}
+.dsh .dsh-answer button.dsh-output-link:not(:disabled):hover {
+  background: transparent;
+  color: var(--dsw-alias-link);
+  text-decoration: underline dotted;
   text-underline-offset: 3px;
 }
 .dsh .dsh-output .out-actions button:not(:disabled):hover {
@@ -92,39 +110,6 @@
   max-width: 100%;
   margin: 0;
   flex: none;
-}
-.dsh .dsh-table {
-  max-width: 100%;
-  overflow-x: auto;
-  margin: 10px 0 15px;
-  border-radius: 9px;
-  border: 1px solid var(--line);
-}
-.dsh .dsh-table table {
-  width: 100%;
-  border-spacing: 0;
-  border-collapse: separate;
-  font-size: var(--text-sm);
-  line-height: 1.6;
-}
-.dsh .dsh-table :is(th, td) {
-  min-width: 6em;
-  max-width: 34em;
-  text-align: left;
-  vertical-align: top;
-  padding: 9px 12px;
-  overflow-wrap: anywhere;
-  word-break: normal;
-}
-.dsh .dsh-table th {
-  background: var(--dsw-specific-menu);
-  font-weight: 550;
-}
-.dsh .dsh-table td {
-  border-top: 1px solid var(--line);
-}
-.dsh .dsh-table :is(th, td) + :is(th, td) {
-  border-inline-start: 1px solid var(--line);
 }
 .dsh .dsh-tool .dsh-failure-toggle {
   display: inline-flex;

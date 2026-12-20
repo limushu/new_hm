@@ -1,5 +1,18 @@
 # Windows 案件助手与 DeepSeek Harness
 
+## 2.0.5 会话、启动与显示
+
+- DSH-46。会话由工作区持有人、案件、服务账号和 SDK 会话编号定位。模型连接仍用于每次推理鉴权。CaseResearch 通过 dsh_history 的 scopeOnly 分支取本机账号分区摘要，该分支不读取会话文件。DshChat 等待旧写入进程释放会话，下次提问时按原编号恢复。原生层每次打开都校验权限和历史文件。旧自动化记录使用 hm-application 的 switch_model 更改原记录的连接。
+- DSH-47。ChatGPT 驱动优先使用模型目录声明的 input_modalities。旧目录缺少声明时只为已知 OpenAI 型号提供兼容值。host.mjs 注册输入类型，读图和图片编码由标准 SDK 处理。附件引用不预先附加正文或图片数据。
+- DSH-48。session-view.mjs 单独累计有用量回执的压缩调用，按会话、事件序号去重。模型驱动识别明确的额度耗尽错误，并将服务端建议的等待时间转成毫秒传给 SDK。重试由 SDK 决定。服务端回执不能换算为套餐扣额。
+- DSH-49。会话选择由 DshChat 管理，显示消息先读经本机账号和案件核验的会话记录。history_index 按路径、修改时间和长度复用标题与时间，最多留存 2,048 条摘要，标题合计上限 8 MiB。侧栏只列摘要。冷恢复时 host.mjs 在本地启动 SDK，同步从一次日志读取恢复权限、目标、排队、文件和用量。预备阶段不执行 initialize、resumeSession 或 query，实际提问或操作队列时再激活。
+- AssistantConnections 在当前账号和案件界面内复用上一次已空闲的会话，最长 90 秒。每个会话独占进程、消息通道和记录。待答问询、排队、进行中的任务及已激活的目标不进入复用范围。切换模型、推理等级和账号或卸载时释放旧连接。原生层在预备和停放期间不向外转发模型或工具请求。切回后由用户下一次发送解除停放。
+- DSH-50。会话的列宽、消息间距、回答、表格、任务与输入区间隔、用量按钮由同版 UI 组件的样式控制。dsh.css 将上游文字与颜色变量限制在会话及其弹出层。primitives.tsx 保留受限的 Markdown 渲染，文件预览和归档继续由 Outputs 和原生文件接口核对版本与权限。此次排版调整不改变模型请求。
+- DSH-51。ModelSelect 给已有的三个等级文本位置提供样式标记，颜色按等级标识和主题选择。等级清单、默认值和请求参数继续由原选择器与模型连接提供。scripts/check-dsh-sources.mjs 对照锁定的上游版本逐一检查这三处标记和选择器正文。
+- DSH-52 的预备时机在 [assistantStartup.ts](../../src/features/research/assistantStartup.ts)。已保存案件停留 240 毫秒，独立入口等待 2.5 秒。草稿案件、已指定历史、未配置或不支持该能力的连接跳过。仅在页面可见时尝试一次。未接手的预备进程空闲 90 秒后退出，换案、页面隐藏或卸载也释放。准备与使用时核对账号分区、案件、服务、连接、模型、上下文窗口及推理等级。预备失败后保留原来的前台启动路径。
+- DSH-53 的配色集中于 dsh.css，随应用主题和强调色变化。workspace.css 与 outputs.css 分别处理侧栏和文件卡。模型名称折叠沿用上游 observeControlRow 按实际宽度测量。推理强度按文字、刻度和色调区分，默认与关闭保留中性文字。
+- 离线复现入口为 tests/ui/assistant-unified.spec.ts、tests/ui/assistant-word.spec.ts、tests/native/dsh.mjs、tests/native/dsh-bridge.mjs 和 tests/native/dsh-usage.test.mjs。连接过期、跨模型和消息隔离还可单独运行 src/services/assistantConnections.test.ts。使用隔离账号、合成图片、模拟上游和打包同版 SDK，不校验真实套餐扣额。
+
 ## 2.0.4 文档与材料
 
 - DSH-45。会话用 WordWorkspace 的并排模式展示文档。应用层 documents 按文件类型和当前案件读取，工作区成品通过 artifact 复核版本。预览不调用模型。材料页原有独立查看方式保持不变。

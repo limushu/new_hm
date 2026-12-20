@@ -216,7 +216,7 @@ const response = (data) => {
   const contents = JSON.stringify(data.messages);
   const n = round++;
   console.log('Model request', n, last.role);
-  assert.equal(data.model, 'fixture-law');
+  assert.equal(data.model, n === 9 || n === 10 ? 'fixture-review' : 'fixture-law');
   assert(!/未入选的旧案资料|不公开的模板|其它诉讼模板|旧版模板|禁止纳入/.test(contents));
   const tools = data.tools.map((t) => t.function.name);
   assert(tools.includes('skill') && tools.includes('write'));
@@ -353,11 +353,20 @@ const response = (data) => {
       throw Error('unexpected duplicate request');
   }
 };
+let firstPrompt;
 const loopback = createServer(async (req, res) => {
   if (req.url === '/v1/models')
     return res
       .writeHead(200, { 'content-type': 'application/json' })
-      .end(JSON.stringify({ data: [{ id: 'fixture-law' }] }));
+      .end(JSON.stringify({ data: [{ id: 'fixture-law' }, { id: 'fixture-review' }] }));
+  if (firstPrompt) {
+    console.log(
+      'Local send to first model request (ms)',
+      firstPrompt.scope,
+      Math.round(performance.now() - firstPrompt.start),
+    );
+    firstPrompt = undefined;
+  }
   try {
     let raw = '';
     req.setEncoding('utf8');
@@ -369,7 +378,7 @@ const loopback = createServer(async (req, res) => {
         'data: ' +
           JSON.stringify({
             id: 'chatcmpl_' + round,
-            model: 'fixture-law',
+            model: JSON.parse(raw).model,
             created: 1700000000,
             object: 'chat.completion.chunk',
             choices: [{ index: 0, delta, finish_reason: reason }],
@@ -430,6 +439,27 @@ try {
     .getByRole('dialog', { name: '欢迎使用案笺' })
     .getByRole('button', { name: '开始使用' })
     .click();
+  const threads = async (scope = id) => {
+    const route = await invoke('research_model_profile', { provider: 'compatible' });
+    const { rows } = await invoke('dsh_history', {
+      caseId: scope,
+      route: { provider: 'compatible', model: route.model, connection: route.connection },
+      historyOnly: true,
+    });
+    return rows.map((row) => row.session).sort();
+  };
+  // Opt in to the slower timing check. The ordinary path still exercises
+  // immediate entry, including the foreground / background startup race.
+  let primed;
+  async function checkStandby(scope, delay, label) {
+    if (!process.argv.includes('--startup')) return;
+    const count = round;
+    await page.waitForTimeout(delay);
+    assert.deepEqual(await threads(scope), []);
+    assert.equal(round, count);
+    primed = label;
+  }
+  await checkStandby('00000000-0000-0000-0000-000000000000', 6500, 'general');
   await page.keyboard.press('Control+Shift+J');
   const chat = page.locator('.dsh:visible').last();
   const button = (name) => chat.getByRole('button', { name, exact: true }).last();
@@ -437,6 +467,10 @@ try {
   const send = async (text) => {
     const input = chat.getByLabel('向案件助手提问');
     await input.fill(text);
+    if (primed) {
+      firstPrompt = { scope: primed, start: performance.now() };
+      primed = undefined;
+    }
     await input.press('Enter');
   };
   const idle = () => expect(button('新会话')).toBeEnabled({ timeout: 18000 });
@@ -489,6 +523,7 @@ try {
   await button('关闭案件助手').click();
   await page.getByRole('button', { name: '案件', exact: true }).first().click();
   await page.getByText('示例 · 借款合同纠纷', { exact: true }).first().click();
+  await checkStandby(id, 4100, 'case');
   await page.getByRole('tab', { name: '案件助手', exact: true }).click();
   await send('请使用答辩状模板，为我当前案件写答辩状并归档到本案');
   await allowOnce(button('同意提供'));
@@ -543,10 +578,35 @@ try {
     .first()
     .click();
   await expect(chat).toContainText('已生成本案答辩状', { timeout: 25000 });
-  await send('刚才的内容保存了吗？');
+  const switchModel = async (model) => {
+    const picker = chat.locator('[data-model-seat] button').first();
+    await picker.click();
+    await page.getByRole('menuitem', { name: /^模型 / }).click();
+    await page.getByRole('menuitemradio', { name: model }).click();
+    await expect(picker).toContainText(model);
+    await expect(picker).toBeEnabled();
+  };
+  const threadIds = await threads();
+  assert.equal(threadIds.length, 1);
+  const input = chat.getByLabel('向案件助手提问');
+  await input.fill('刚才的内容保存了吗？');
+  await switchModel('fixture-review');
+  await expect(input).toHaveValue('刚才的内容保存了吗？');
+  await expect(chat).toContainText('已生成本案答辩状');
+  assert.deepEqual(await threads(), threadIds);
+  assert.equal(round, 9);
+  await input.press('Enter');
   await button('同意提供').click();
   await expect(chat).toContainText('已恢复本轮记录', { timeout: 26000 });
   await idle();
+  assert.equal(round, 11);
+  assert.deepEqual(await threads(), threadIds);
+  await switchModel('fixture-law');
+  assert.equal(round, 11);
+  assert.deepEqual(await threads(), threadIds);
+  console.log(
+    'Model changes kept the original SDK thread, prior answer and draft without sending.',
+  );
   await send('请读取案件摘要');
   await button('不提供').click();
   await expect(chat).toContainText('未提供案情。');

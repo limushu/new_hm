@@ -70,6 +70,7 @@ export type ComposerDraft = {
 export type CaseChatEntry = Pick<SessionSummary, 'provider' | 'connection'> & {
   sessionId?: string;
   harnessSession?: string;
+  historyScope?: string;
   browse?: boolean;
 };
 export type AssistantNavigation = {

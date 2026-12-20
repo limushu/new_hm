@@ -1,5 +1,6 @@
 import { assistantArchived } from './platform/syncActivity';
 import CaseResearch from './features/research/CaseResearch';
+import { useAssistantStandby } from './features/research/assistantStartup';
 import AssistantMark from './components/AssistantMark';
 import {
   generalChatId,
@@ -240,6 +241,12 @@ export default function App() {
     ? data.cases.find((c) => c.id === opened && !c.deletedAt) ||
       (draft?.id === opened ? draft : null)
     : null;
+  const generalConnections = useAssistantStandby(
+    loading || welcome || openItem || generalEntry || page === 'settings'
+      ? undefined
+      : generalChatId,
+    assistant,
+  );
   function closeCase() {
     setOpened(null);
     setDraft(null);
@@ -557,6 +564,7 @@ export default function App() {
       )}
       {assistant && (
         <CaseResearch
+          connections={generalConnections}
           drafts={chatDrafts}
           entry={generalEntry}
           onOpenCase={(id, target, material) => {

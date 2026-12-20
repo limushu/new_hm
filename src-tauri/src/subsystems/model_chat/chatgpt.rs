@@ -26,6 +26,12 @@ struct Profile {
 pub(crate) struct Model {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reasoning_efforts: Option<Vec<String>>,
+    #[serde(
+        default,
+        alias = "inputModalities",
+        skip_serializing_if = "Option::is_none"
+    )]
+    input_modalities: Option<Vec<String>>,
     slug: String,
     display_name: String,
     #[serde(default, alias = "context_length")]
@@ -39,6 +45,8 @@ struct CatalogItem {
         alias = "supported_reasoning_efforts"
     )]
     supported_reasoning_levels: Option<serde_json::Value>,
+    #[serde(default, alias = "inputModalities")]
+    input_modalities: Option<Vec<String>>,
     slug: String,
     display_name: String,
     #[serde(default, alias = "context_length")]
@@ -77,7 +85,44 @@ fn catalog_levels(raw: &serde_json::Value) -> Vec<String> {
         .map(String::from)
         .collect()
 }
+impl From<CatalogItem> for Model {
+    fn from(m: CatalogItem) -> Self {
+        Self {
+            reasoning_efforts: m.supported_reasoning_levels.as_ref().map(catalog_levels),
+            input_modalities: m.input_modalities,
+            slug: m.slug,
+            display_name: m.display_name,
+            context_window: m.context_window,
+        }
+    }
+}
+
+// Only for OpenAI routes with no explicit input modalities. Never infer
+// vision from a provider-compatible alias, a prefix or reasoning levels.
+pub(crate) fn openai_image_input(model: &str) -> bool {
+    matches!(
+        model,
+        "gpt-6.3-astra"
+            | "gpt-6.2-sol"
+            | "gpt-6.2-astra"
+            | "gpt-6.1-sol"
+            | "gpt-6-astra"
+            | "gpt-6-sol"
+            | "gpt-5.5"
+            | "gpt-5.4"
+            | "gpt-5.4-mini"
+            | "gpt-5.3-codex"
+    )
+}
+
 impl Model {
+    fn image_input(&self) -> bool {
+        self.input_modalities.as_ref().map_or_else(
+            || openai_image_input(&self.slug),
+            |inputs| inputs.iter().any(|input| input == "image"),
+        )
+    }
+
     fn levels(&self) -> Vec<String> {
         if let Some(levels) = &self.reasoning_efforts {
             return levels
@@ -99,10 +144,14 @@ impl Model {
     }
 }
 impl Profile {
-    fn efforts(&self) -> Vec<String> {
+    fn selected_model(&self) -> Option<&Model> {
         self.models
             .iter()
             .find(|m| Some(&m.slug) == self.selected.as_ref())
+    }
+
+    fn efforts(&self) -> Vec<String> {
+        self.selected_model()
             .map(Model::levels)
             .filter(|v| v.iter().any(|l| l != "none"))
             .unwrap_or_default()
@@ -156,13 +205,20 @@ pub(crate) struct ChatGpt {
     gate: Mutex<()>,
 }
 impl ChatGpt {
-    pub(crate) fn assistant_efforts(&self, connection: &str, model: &str) -> Result<Vec<String>> {
+    pub(crate) fn assistant_capabilities(
+        &self,
+        connection: &str,
+        model: &str,
+    ) -> Result<(Vec<String>, bool)> {
         let mut p = self.load()?;
         p.select_for_request(Some(model))?;
         if p.connection().as_deref() != Some(connection) {
             return Err(error("research_endpoint_expired"));
         }
-        Ok(p.efforts())
+        Ok((
+            p.efforts(),
+            p.selected_model().is_some_and(Model::image_input),
+        ))
     }
     // Model-specific connections still authorize inference. History belongs
     // to the registered account, regardless of which model is selected.
@@ -329,12 +385,7 @@ impl ChatGpt {
             .models
             .into_iter()
             .filter(|m| m.visibility == "list" && !m.slug.is_empty())
-            .map(|m| Model {
-                reasoning_efforts: m.supported_reasoning_levels.as_ref().map(catalog_levels),
-                slug: m.slug,
-                display_name: m.display_name,
-                context_window: m.context_window,
-            })
+            .map(Model::from)
             .collect();
         p.selected = p
             .selected
@@ -543,6 +594,27 @@ pub async fn chatgpt_other_account(window: tauri::WebviewWindow) -> Result<()> {
 #[cfg(test)]
 mod context_catalog_tests {
     use super::*;
+    #[test]
+    fn chatgpt_image_input_respects_the_catalog_and_exact_legacy_names() {
+        for (slug, modalities, expected) in [
+            ("gpt-6.3-astra", None, true),
+            ("gpt-6.3-astra", Some(vec!["text"]), false),
+            ("gpt-6.3-astra", Some(vec![]), false),
+            ("gpt-6.3-astra-other", None, false),
+            ("future", Some(vec!["text", "image"]), true),
+            ("future", None, false),
+        ] {
+            let mut raw = serde_json::json!({"slug":slug, "display_name":"A", "visibility":"list"});
+            if let Some(inputs) = modalities {
+                raw["input_modalities"] = serde_json::json!(inputs);
+            }
+            let model = Model::from(serde_json::from_value::<CatalogItem>(raw).unwrap());
+            let saved = serde_json::to_value(&model).unwrap();
+            let restored: Model = serde_json::from_value(saved).unwrap();
+            assert_eq!(restored.image_input(), expected, "{slug}");
+        }
+    }
+
     #[test]
     fn chatgpt_efforts_follow_the_selected_catalog_and_legacy_metadata() {
         let mut p: Profile = serde_json::from_value(serde_json::json!({"models":[

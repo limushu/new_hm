@@ -1,3 +1,4 @@
+import stats from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/StatsPills.module.css';
 import { contextOccupancy } from '@deepseek-ai/dsh-client-ui-conversation/src/client/context-occupancy.ts';
 import { useState } from 'react';
 import { ChartNoAxesColumn, Database, CircleGauge } from 'lucide-react';
@@ -42,23 +43,41 @@ export function UsageBar({ data, open, show, account, limit }: Props) {
   return (
     <>
       <div className="assistant-usage">
-        <button type="button" title="本次提问含子任务，点击查看明细" onClick={() => show('usage')}>
-          <ChartNoAxesColumn size={14} />
-          {current?.calls ? current.calls + ' 次调用' : '用量'}
-          {!!current?.calls && (
-            <>
-              <span>未缓存 {number(current.uncachedInputTokens)}</span>
-            </>
-          )}
-          <Database size={14} />
-          缓存命中 {hit(current)}
-          {data?.partial ? ' *' : ''}
-        </button>
-        <button type="button" title="查看当前主会话的上下文" onClick={() => show('context')}>
-          <CircleGauge size={14} />
-          上下文 {number(occupied)}
-          {percent ? ' · ' + percent : ''}
-        </button>
+        <div className={stats.anchor}>
+          <button
+            className={stats.pill}
+            aria-haspopup="dialog"
+            aria-expanded={open === 'usage'}
+            type="button"
+            title="本次提问含子任务，点击查看明细"
+            onClick={() => show('usage')}
+          >
+            <ChartNoAxesColumn size={14} />
+            {current?.calls ? current.calls + ' 次调用' : '用量'}
+            {!!current?.calls && (
+              <>
+                <span>未缓存 {number(current.uncachedInputTokens)}</span>
+              </>
+            )}
+            <Database size={14} />
+            缓存命中 {hit(current)}
+            {data?.partial ? ' *' : ''}
+          </button>
+        </div>
+        <div className={stats.anchor}>
+          <button
+            className={stats.pill}
+            aria-haspopup="dialog"
+            aria-expanded={open === 'context'}
+            type="button"
+            title="查看当前主会话的上下文"
+            onClick={() => show('context')}
+          >
+            <CircleGauge size={14} />
+            上下文 {number(occupied)}
+            {percent ? ' · ' + percent : ''}
+          </button>
+        </div>
       </div>
       {open && (
         <Dialog
@@ -84,6 +103,7 @@ export function UsageBar({ data, open, show, account, limit }: Props) {
                         [
                           ['模型调用', (t) => number(t.calls)],
                           ['其中子任务调用', (t) => number(t.childCalls)],
+                          ['其中上下文压缩调用', (t) => number(t.compactionCalls)],
                           ['工具调用 / 失败', (t) => number(t.tools) + ' / ' + number(t.failures)],
                           ['重试事件', (t) => number(t.retries)],
                           ['缓存命中率', hit],
@@ -105,8 +125,9 @@ export function UsageBar({ data, open, show, account, limit }: Props) {
                     </tbody>
                   </table>
                   <p>
-                    推理已计入输出。“部分”表示只有部分请求提供了推理明细。包含子任务。模型调用和
-                    Token 只统计有用量回执的请求。缓存命中率按缓存读取量占总输入的比例计算。
+                    模型调用和 Token
+                    只统计有用量回执的请求。子任务和上下文压缩均已计入总数，子任务也可能触发压缩。
+                    推理已计入输出。“部分”表示只有部分请求提供了推理明细。缓存命中率按缓存读取量占总输入的比例计算。
                   </p>
                 </>
               ) : (

@@ -539,7 +539,7 @@ export function ModelSelect(
         <span className={css.triggerLabel}>
           {currentChoice === undefined ? modelLabel : renderModelLabel(currentChoice.group.provider, currentChoice.model, 'trigger', true)}
         </span>
-        {effortLabel !== undefined && <span className={css.triggerEffort}>{effortLabel}</span>}
+        {effortLabel !== undefined && <span className={css.triggerEffort} data-anjian-effort={effectiveEffort ?? 'default'}>{effortLabel}</span>}
         {busy
           ? <StateDot state="ongoing" />
           : <IconChevronDownOutlineRegular className={clsx(css.chevron, open && css.chevronOpen)} />}
@@ -573,7 +573,7 @@ export function ModelSelect(
               {reasoning !== undefined && (
                 <button ref={itemRef()} type="button" role="menuitem" className={css.cell} onClick={() => { drill(EFFORT_PANE) }}>
                   <span className={css.cellLabel}>{t('menu.effort')}</span>
-                  <span className={css.cellValue}>{effortLabel}</span>
+                  <span className={css.cellValue} data-anjian-effort={effectiveEffort ?? 'default'}>{effortLabel}</span>
                   <IconChevronRightOutlineRegular className={css.cellChevron} />
                 </button>
               )}
@@ -707,7 +707,7 @@ export function ModelSelect(
                       onClick={() => { chooseEffort(level.effort) }}
                     >
                       <span className={css.optionCopy}>
-                        <span className={css.modelName}>{level.label}</span>
+                        <span className={css.modelName} data-anjian-effort={level.effort ?? 'default'}>{level.label}</span>
                       </span>
                       <span className={css.check}>
                         {pending !== null && pending.provider === state.current?.provider

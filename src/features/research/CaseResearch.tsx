@@ -12,6 +12,7 @@ import DshChat from './dsh/DshChat';
 import { harness } from '../../services/dsh';
 import {
   generalChatId,
+  forgetRecentSession,
   type AssistantNavigation,
   type CaseChatEntry,
   type ComposerDraft,
@@ -24,7 +25,6 @@ import {
   modelProfile,
   primaryModels,
   selectDefaultModel,
-  type ModelProfile,
   type ModelProvider,
   primaryTool,
   promptKey,
@@ -37,6 +37,15 @@ import './research.css';
 import './case-assistant.css';
 import './case-workspace.css';
 import type { Route } from '../../services/dsh';
+import type { AssistantConnections } from '../../services/assistantConnections';
+import {
+  assistantScope,
+  bindProfile,
+  chatProvider,
+  primaryPreference,
+  savedPrimary,
+  type AssistantProfile,
+} from './assistantStartup';
 
 function ResearchSurface({
   embedded,
@@ -63,20 +72,9 @@ function ResearchSurface({
   );
 }
 
-function chatProvider(id?: string) {
-  return primaryModels.find((p) => p === id);
-}
-const primaryPreference = 'anjian.assistant.primaryProvider';
-function savedPrimary() {
-  try {
-    return localStorage.getItem(primaryPreference);
-  } catch {
-    return null;
-  }
-}
-
 export default function CaseResearch({
   item: initialCase,
+  connections,
   focusRequest,
   data,
   save,
@@ -90,6 +88,7 @@ export default function CaseResearch({
   visible = true,
 }: {
   item?: CaseFile;
+  connections?: AssistantConnections;
   focusRequest?: number;
   onDismiss?: () => void;
   embedded?: boolean;
@@ -194,9 +193,6 @@ export default function CaseResearch({
     [provider, setProvider] = useState<Provider>(() => chatProvider(entry?.provider) ?? 'zhihe');
   const [website, setWebsite] = useState(!entry || entry.provider === officialChat.id);
   const [mainBusy, setMainBusy] = useState(false);
-  const [continued, setContinued] = useState<{ key: string; connection: string }>();
-  const viewKey = (connection: string) =>
-    continued?.connection === connection ? continued.key : connection;
   const [sdk, setSdk] = useState<boolean>();
   const choseService = useRef(!!entry);
   const [restoring, setRestoring] = useState(true);
@@ -207,7 +203,9 @@ export default function CaseResearch({
     [toolName, setTool] = useState(''),
     [extra, setExtra] = useState('{}');
   const [researchTurns, setResearchTurns] = useState<Turn[]>([]);
-  const [profiles, setProfiles] = useState<Partial<Record<ModelProvider, ModelProfile | null>>>({});
+  const [profiles, setProfiles] = useState<Partial<Record<ModelProvider, AssistantProfile | null>>>(
+    {},
+  );
   const [web, setWeb] = useState(false),
     [link, setLink] = useState(''),
     [pinned, setPinned] = useState('');
@@ -247,10 +245,18 @@ export default function CaseResearch({
           })
         : Promise.resolve([]),
     ])
-      .then(([installed, s, d, o, shared, url, { catalog: drivers, plan }, sessions]) => {
+      .then(async ([installed, s, d, o, shared, url, { catalog: drivers, plan }, sessions]) => {
+        if (!live) return;
+        const availableProfiles = { deepseek: d, openai: o, compatible: shared, chatgpt: plan };
+        const bound = await Promise.all(
+          primaryModels.map(
+            async (id) =>
+              [id, await bindProfile(scopeId, installed, id, availableProfiles[id])] as const,
+          ),
+        );
         if (!live) return;
         setSdk(installed);
-        setProfiles({ deepseek: d, openai: o, compatible: shared, chatgpt: plan });
+        setProfiles(Object.fromEntries(bound));
         setDrivers(Object.fromEntries(drivers));
         const c = {
           zhihe: s.configured ? '数字员工' : '',
@@ -366,18 +372,51 @@ export default function CaseResearch({
     if (!profile) return [];
     return modelChat.choices(service, profile.connection);
   }
-  async function switchAssistantModel(service: string, model: string, connection: string) {
+  async function switchAssistantModel(
+    service: string,
+    model: string,
+    connection: string,
+    directSession?: string,
+  ) {
     const id = chatProvider(service);
     const before = id && profiles[id];
     if (!id || !before || provider !== id) throw Error('请先连接供应商。');
+    if (route.kind === 'direct' && directSession) {
+      const current = await modelChat.status(id, {
+        caseId: scopeId,
+        session: directSession,
+        connection: route.connection,
+      });
+      if (current.status !== 'ready' || current.connection !== route.connection)
+        throw Error('请先重新连接这段对话的原账号。');
+    }
     await selectDefaultModel(id, before, model);
-    const next = await modelProfile(id);
-    if (!next || next.model !== model || next.connection !== connection) {
+    const next = await bindProfile(scopeId, !!sdk, id, await modelProfile(id));
+    if (
+      !next ||
+      next.model !== model ||
+      next.connection !== connection ||
+      next.historyScope !== before.historyScope
+    ) {
       setRevision((n) => n + 1);
       throw Error('模型连接已变化，请重新选择。');
     }
-    if (location.sessionId) navigation.newSession();
-    setContinued({ key: viewKey(before.connection), connection: next.connection });
+    // Older automation transcripts use the provider's own thread store.
+    // Rebind its existing ID there; it cannot be resumed as an SDK session.
+    if (route.kind === 'direct' && directSession) {
+      await modelChat.switchModel({
+        session: directSession,
+        caseId: scopeId,
+        provider: id,
+        connection: route.connection,
+        targetProvider: id,
+        targetConnection: next.connection,
+        model: next.model,
+        confirmTransfer: false,
+      });
+      forgetRecentSession(directSession);
+      navigation.continueSession?.(directSession, id, next.connection);
+    }
     setProfiles((current) => ({ ...current, [id]: next }));
     setConfigured((current) => ({ ...current, [id]: next.model }));
   }
@@ -401,15 +440,14 @@ export default function CaseResearch({
           windowTokens: profile?.windowTokens,
           ...(sdk === false || providerSession ? { kind: 'direct' as const } : {}),
         };
-  const scopeKey = JSON.stringify([
-    scopeId,
-    route.provider,
-    route.kind ?? 'agent',
-    viewKey(route.connection),
-  ]);
+  const scopeKey = assistantScope(scopeId, route, profile?.historyScope, location.sessionId);
   const resume =
     sessions.current.get(scopeKey) ??
-    (entry?.provider === route.provider && entry.connection === route.connection
+    (!route.kind &&
+    entry?.provider === route.provider &&
+    (entry.historyScope
+      ? entry.historyScope === profile?.historyScope
+      : entry.connection === route.connection)
       ? entry.harnessSession
       : undefined);
   async function askResearch(text: string) {
@@ -573,6 +611,8 @@ export default function CaseResearch({
             </p>
           ) : (
             <DshChat
+              connections={connections}
+              prepare={visible && !route.kind && !!profile?.canPrepare}
               key={scopeId}
               scopeKey={scopeKey}
               sessionKey={
@@ -606,7 +646,12 @@ export default function CaseResearch({
                 const next = {
                   provider: route.provider,
                   connection: route.connection,
-                  ...(route.kind ? { sessionId: session } : { harnessSession: session }),
+                  ...(route.kind
+                    ? { sessionId: session }
+                    : {
+                        harnessSession: session,
+                        historyScope: profile?.historyScope,
+                      }),
                 };
                 if (id === generalChatId) onGeneralAgent?.(next);
                 else if (onEnterCase) onEnterCase(id, next);

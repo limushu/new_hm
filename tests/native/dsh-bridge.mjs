@@ -94,7 +94,7 @@ function stream(model, n, text, request) {
     'data: [DONE]\n\n'
   );
 }
-function responsesStream(model, n, text) {
+function responsesStream(model, n, text, request) {
   const id = 'resp_fixture' + n;
   const initial = {
     id,
@@ -120,6 +120,34 @@ function responsesStream(model, n, text) {
     '\ndata: ' +
     JSON.stringify({ type, sequence_number: i++, ...data }) +
     '\n\n';
+  if (request) {
+    const tool = {
+      id: 'fc_fixture' + n,
+      type: 'function_call',
+      call_id: 'call_' + n,
+      name: request.name,
+      arguments: '',
+      status: 'in_progress',
+    };
+    const args = JSON.stringify(request.args);
+    const complete = { ...tool, arguments: args, status: 'completed' };
+    const idx = { item_id: tool.id, output_index: 0 };
+    return (
+      emit('response.created', { response: initial }) +
+      emit('response.output_item.added', { output_index: 0, item: tool }) +
+      emit('response.function_call_arguments.delta', { ...idx, delta: args }) +
+      emit('response.function_call_arguments.done', { ...idx, arguments: args }) +
+      emit('response.output_item.done', { output_index: 0, item: complete }) +
+      emit('response.completed', {
+        response: {
+          ...initial,
+          status: 'completed',
+          output: [complete],
+          usage: { input_tokens: 100, output_tokens: 20, total_tokens: 120 },
+        },
+      })
+    );
+  }
   const idx = { item_id: msg.id, output_index: 0, content_index: 0 };
   return (
     emit('response.created', { response: initial }) +
@@ -150,9 +178,12 @@ async function run({
   model = 'fixture-law',
   caseAttached = true,
   responses = false,
+  imageInput = false,
+  rejection,
   efforts = [],
   effort,
   resume = false,
+  prepare = false,
   steps = [],
   repeatWhileRunning = false,
   mutations = false,
@@ -202,14 +233,27 @@ async function run({
     model,
     caseAttached,
     resume,
+    prepare,
     responses,
+    imageInput,
     window: windowTokens,
     efforts,
     effort,
   });
+  let prepared = false;
   for await (const line of createInterface({ input: p.stdout })) {
     const e = JSON.parse(line);
+    if (e.type === 'prepared') {
+      assert.ok(prepare && !prepared);
+      assert.deepEqual(requests, []);
+      assert.deepEqual(entries, []);
+      assert.deepEqual(tools, []);
+      if (resume) assert.deepEqual(e.view, catalog(session, state));
+      prepared = true;
+      send({ type: 'activate' });
+    }
     if (e.type === 'ready') {
+      assert.equal(prepared, prepare);
       if (editItem)
         send({
           type: 'control',
@@ -277,6 +321,17 @@ async function run({
     if (e.type === 'model') {
       const n = requests.length;
       requests.push(e);
+      if (rejection && n === 0) {
+        send({
+          type: 'headers',
+          id: e.id,
+          status: 429,
+          contentType: 'application/json',
+          retryAfterMs: rejection.wait,
+        });
+        send({ type: 'end', id: e.id, error: rejection.message });
+        continue;
+      }
       if (repeatWhileRunning && n === 0) {
         send({ ...query, id: randomUUID() });
         send({ ...query, id: randomUUID() });
@@ -289,7 +344,7 @@ async function run({
       const step = typeof steps[n] === 'function' ? steps[n](e.body) : steps[n];
       const response = '答复' + n;
       const payload = responses
-        ? responsesStream(model, n, response)
+        ? responsesStream(model, n, response, step)
         : stream(model, n, response, step);
       if (cancelActive && n === 0) {
         send({ ...query, id: randomUUID(), text: '保留下一条' });
@@ -327,7 +382,10 @@ async function run({
   const exit = await done;
   clearTimeout(timer);
   assert.equal(exit, 0, err.slice(-420) + ' ' + issues.join(' '));
-  assert.deepEqual(issues, []);
+  if (rejection) {
+    assert.equal(requests.length, 1, 'unexpected retry after a terminal provider response');
+    assert.ok(issues.length > 0, 'service error must be visible');
+  } else assert.deepEqual(issues, []);
   return {
     snapshots,
     acknowledgements,
@@ -342,6 +400,89 @@ async function run({
     modes,
   };
 }
+// An opt-in size check of the real SDK's serialized inputs using a fake
+// Responses endpoint. Only report dimensions, never credentials or text.
+if (process.argv.includes('--footprint')) {
+  const probe = await run({
+    model: 'gpt-fixture',
+    responses: true,
+    text: '查找样案材料并归档工作区副本',
+    steps: [
+      { name: 'mcp__anjian__workspace', args: { area: 'materials', query: '样案' } },
+      { name: 'mcp__anjian__archive_material', args: { path: '样案副本.docx' } },
+    ],
+  });
+  assert.equal(probe.requests.length, 3);
+  assert.deepEqual(
+    probe.tools.map((t) => t.name),
+    ['workspace', 'archive_material'],
+  );
+  const bytes = (value) => Buffer.byteLength(JSON.stringify(value), 'utf8');
+  const first = probe.requests[0].body;
+  const rows = probe.requests.map(({ body }, index) => {
+    const { tools, input, instructions } = body;
+    const hostTools = tools.filter((t) => t.name?.startsWith('mcp__anjian__'));
+    assert.ok(hostTools.some((t) => t.name === 'mcp__anjian__archive_material'));
+    return {
+      call: index + 1,
+      requestBytes: bytes(body),
+      inputBytes: bytes(input),
+      instructionsBytes: instructions === undefined ? 0 : bytes(instructions),
+      toolCount: tools.length,
+      toolsBytes: bytes(tools),
+      caseToolCount: hostTools.length,
+      caseToolsBytes: bytes(hostTools),
+      sameTools: JSON.stringify(tools) === JSON.stringify(first.tools),
+      sameInstructions: instructions === undefined ? null : instructions === first.instructions,
+      firstInputPreserved:
+        Array.isArray(input) && Array.isArray(first.input)
+          ? JSON.stringify(input.slice(0, first.input.length)) === JSON.stringify(first.input)
+          : null,
+    };
+  });
+  console.log(JSON.stringify(rows, null, 2));
+  process.exit(0);
+}
+
+for (const rejection of [
+  { message: 'HTTP 429 · 模型服务额度已用完 (insufficient_quota)' },
+  { message: 'HTTP 429 · 服务额度不足或请求过于频繁', wait: 30000 },
+])
+  await run({ responses: true, rejection });
+console.log('Quota exhaustion and long rate limits stop after the first request.');
+// Synthetic 4 x 4 black JPEG. Only the SDK's own read_image may attach it.
+const jpeg = Buffer.from(
+  '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAEAAQDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD8qqKKKAP/2Q==',
+  'base64',
+);
+const imagePath = join(cwd, '示例 图片.jpg');
+writeFileSync(imagePath, jpeg);
+for (const imageInput of [true, false]) {
+  const sample = await run({
+    model: 'gpt-6.3-astra',
+    responses: true,
+    imageInput,
+    paths: [imagePath],
+    steps: [{ name: 'read_image', args: { file_path: imagePath } }],
+  });
+  assert.equal(sample.requests.length, 2);
+  assert.ok(!JSON.stringify(sample.requests[0].body.input).includes('data:image/'));
+  const result = sample.requests[1].body.input.find(
+    (x) => x.type === 'function_call_output' && x.call_id === 'call_0',
+  );
+  assert.ok(result);
+  if (imageInput) {
+    assert.ok(Array.isArray(result.output), JSON.stringify(result.output).slice(0, 300));
+    const images = result.output.filter((part) => part.type === 'input_image');
+    assert.equal(images.length, 1);
+    assert.equal(images[0].image_url, 'data:image/jpeg;base64,' + jpeg.toString('base64'));
+  } else {
+    assert.match(JSON.stringify(result.output), /does not declare image input/);
+    assert.ok(!JSON.stringify(sample.requests[1].body.input).includes('data:image/'));
+  }
+}
+console.log('SDK read_image delivers the JPEG to Responses only on an image-enabled route.');
+
 const pinned = join(cwd, '排队 模拟.docx');
 writeFileSync(pinned, 'not inlined');
 const changed = await run({ mutations: true, paths: [pinned] });
@@ -383,6 +524,7 @@ assert.equal(queued.items.length, 1);
 assert.equal(queued.items[0].message, paused.receipts[1].message);
 assert.deepEqual(queued.items[0].files, ['排队 模拟.docx']);
 const resumed = await run({
+  prepare: true,
   resume: true,
   state: snapshot,
   session: paused.session,
@@ -453,6 +595,10 @@ assert.equal(one.entries.find((e) => e.kind === 'user')?.attachments?.length, 1)
 assert.ok(!JSON.stringify(req).includes('RAW_CANARY_BODY_DO_NOT_INLINE'));
 assert.ok(JSON.stringify(req).includes('测试 样本.docx'));
 assert.equal(two.requests.length, 3);
+assert.equal(two.requests[0].body.model, 'fixture-b');
+const resumedHistory = JSON.stringify(two.requests[0].body.messages);
+assert.ok(resumedHistory.includes('测试 样本.docx') && resumedHistory.includes('答复0'));
+assert.ok(!resumedHistory.includes('RAW_CANARY_BODY_DO_NOT_INLINE'));
 assert.deepEqual(
   two.tools.map((t) => t.name),
   ['workspace', 'archive_material'],
@@ -512,6 +658,21 @@ const auto = await run({
 });
 assert.equal(auto.requests[0].body.reasoning, undefined);
 assert.equal(auto.lastUsage.session.calls, 3);
+const switched = await run({
+  responses: true,
+  model: 'gpt-6-sol',
+  session: strong.session,
+  resume: true,
+  text: '核对上一轮',
+  efforts,
+});
+assert.equal(switched.requests.length, 1);
+const switchedBody = switched.requests[0].body;
+assert.equal(switchedBody.model, 'gpt-6-sol');
+assert.equal(switchedBody.prompt_cache_key, strong.session);
+assert.equal(switchedBody.reasoning, undefined);
+assert.ok(JSON.stringify(switchedBody.input).includes('继续'));
+assert.equal(switched.lastUsage.session.calls, 4);
 assert.equal(auto.requests[0].body.prompt_cache_key, strong.session);
 assert.equal(
   new Set(light.requests[0].body.tools.map((t) => t.name)).size,

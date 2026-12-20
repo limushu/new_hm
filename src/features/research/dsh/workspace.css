@@ -9,7 +9,10 @@
   min-width: 0;
   min-height: 0;
   color: var(--text);
-  background: #151517;
+  --text: var(--dsw-alias-label-primary);
+  --muted: var(--dsw-alias-label-tertiary);
+  --line: var(--desk-border);
+  background: var(--desk-canvas);
   overflow: hidden;
 }
 .assistant-layout > .dsh {
@@ -79,8 +82,8 @@
   font-size: var(--text-base);
 }
 .assistant-layout .dsh > header button[aria-expanded='true']:not(:first-child) {
-  color: var(--text);
-  background: var(--hover);
+  color: var(--desk-action);
+  background: var(--desk-selected);
 }
 .assistant-workspaces {
   flex: none;
@@ -89,16 +92,10 @@
   display: flex;
   flex-direction: column;
   padding: 12px 10px;
-  background: #1c1c1e;
+  background: var(--desk-rail);
   font-size: var(--text-sm);
   border-inline-end: 1px solid var(--line);
   overflow: hidden;
-}
-:root[data-theme='light'] .assistant-layout {
-  background: var(--bg);
-}
-:root[data-theme='light'] .assistant-workspaces {
-  background: var(--surface-soft);
 }
 .assistant-workspaces.as-drawer {
   position: absolute;
@@ -136,8 +133,8 @@
   min-height: 36px;
   justify-content: center;
   font-weight: 550;
-  background: var(--surface-strong);
-  border: 1px solid var(--line-strong);
+  background: var(--desk-file);
+  border: 1px solid var(--desk-border);
 }
 .assistant-workspaces .aw-start button:last-child {
   color: var(--muted);
@@ -194,11 +191,12 @@
   font-weight: 550;
 }
 .aw-group[data-current='true'],
-.assistant-workspaces button[aria-current='page'] {
+.assistant-workspaces :is(.aw-start button, .aw-topic, .aw-group button):not(:disabled):hover {
   background: var(--hover);
 }
-.assistant-workspaces :is(.aw-start button, .aw-topic, .aw-group button):not(:disabled):hover {
-  background: var(--surface-strong);
+.assistant-workspaces .aw-list button[aria-current='page'] {
+  color: var(--desk-action);
+  background: var(--desk-selected);
 }
 .assistant-workspaces button span {
   white-space: nowrap;
@@ -249,9 +247,27 @@
   border: 0;
   background: transparent;
 }
-.assistant-layout .ca-inspector:not(.is-overlay) {
+.ca-inline-chat .assistant-layout > .ca-inspector:not(.is-overlay),
+.assistant-layout > .ca-inspector:not(.is-overlay) {
   margin: 0;
-  padding: 4px 12px;
+  padding: 4px 14px;
+  background: var(--desk-rail);
+}
+.assistant-layout > .ca-inspector .inspector-tabs {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  margin-block: 8px 4px;
+  border-radius: 10px;
+}
+.assistant-layout > .ca-inspector .inspector-tabs button[aria-pressed='true'] {
+  background: var(--dsw-specific-input-major);
+  color: var(--desk-action);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 9%);
+}
+.assistant-layout .ca-inspector .inspector-content dl > div {
+  padding-block: 5px;
+}
+.assistant-layout .ca-inspector .inspector-search {
+  background: var(--desk-canvas);
 }
 @container (max-width: 420px) {
   .assistant-layout .dsh > header button > span {
