@@ -4,7 +4,7 @@ async function openServices(page: Page) {
   await page.locator('[data-model-seat] button').first().click();
   await page.getByRole('menuitem').filter({ hasText: '模型与服务' }).click();
 }
-test('ChatGPT 套餐连接独立保存代理，在同一案件切换智合时隔离消息', async ({ page }) => {
+test('ChatGPT 套餐连接独立保存代理，智合接续原对话时不默认转发消息', async ({ page }) => {
   await page.goto('/tests/ui/fixtures/research.html?agent&embedded&newUser');
   const choose = async (service: string) => {
     await page.locator('[data-model-seat] button').first().click();
@@ -29,7 +29,7 @@ test('ChatGPT 套餐连接独立保存代理，在同一案件切换智合时隔
   await expect(page.getByRole('button', { name: '主站对话', exact: true })).toBeVisible();
   await ask.fill('查找类案');
   await ask.press('Enter');
-  await expect(page.locator('.dsh-answer')).toContainText('收到');
+  await expect(page.locator('.dsh-answer')).toHaveText(['测试答复', '收到']);
   const calls = (await page.evaluate(() => Reflect.get(window, 'researchCalls'))) as {
     name: string;
     args?: Record<string, unknown>;
@@ -123,8 +123,8 @@ test('服务切换隔离，连接中断保留已接收答复并明确标记失�
   await expect(page.locator('.dsh-answer').last()).toContainText('第一段。');
   await expect(page.getByText(/模拟连接中断|服务异常|连接失败|未能完成/).first()).toBeVisible();
   await selectService(page, '智合 · 主站普通对话');
-  await expect(page.locator('.dsh-answer')).toContainText('收到');
-  await expect(page.locator('.dsh')).not.toContainText('中断测试');
+  await expect(page.locator('.dsh-answer')).toHaveText(['收到', '第一段。']);
+  await expect(page.locator('.dsh-user')).toHaveText(['只给智合的代号', '中断测试']);
   expect((await activity(page)).filter((c) => c.name === 'model_send')).toHaveLength(1);
 });
 

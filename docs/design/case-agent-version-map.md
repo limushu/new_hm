@@ -2,6 +2,12 @@
 
 了解系统分层、设计选择与任务怎样运行，见[案笺 Agent 架构与运行图](https://github.com/limushu/new_hm/blob/v1.10.29/docs/design/agent-architecture.md#十一windows-11029-的能力边界)。想看检索与原件操作，见[查卷与证据示例](https://github.com/limushu/new_hm/blob/5d328d71f9ef17a092106d6e25382cefb2b05e6b/docs/design/case-agent-flow.md)。
 
+## Windows 2.0.6
+
+| 编号 | 范围与入口 | 验收条件 |
+| --- | --- | --- |
+| DSH-54 | 本案会话、独立对话 → 发送栏切换智合主站与 ChatGPT | 在另有无关智合记录时，从 ChatGPT 切到智合、切回再切出。四轮消息按顺序保留，草稿随对话切换，历史只列一次，重开仍能看到四轮。切换、查看和引用不触发推理。点击「引用上轮问答」可编辑引文，发送前能删除。附件只在原服务恢复。新建、切案、切账号和中断恢复分别检查。 |
+
 ## Windows 2.0.5
 
 | 编号 | 范围与入口 | 验收条件 |

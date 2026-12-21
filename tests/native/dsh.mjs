@@ -665,6 +665,15 @@ try {
     await idle();
     const { verifyWebReply } = await import('./zhihe-webview.mjs');
     await verifyWebReply(page, chat, root, true);
+    await expect(chat).toContainText('已核对目标案。');
+    await chat.locator('[data-model-seat] button').first().click();
+    await page.getByRole('menuitem').filter({ hasText: '自定义模型服务' }).first().click();
+    await expect(input).toHaveValue('未发送的虚构草稿');
+    await expect(chat).toContainText('已核对目标案。');
+    await expect(chat).toContainText('原件字节完整');
+    await expect(chat.locator('.dsh-answer').last()).toContainText('青竹');
+    assert.deepEqual(await threads(), threadIds);
+    assert.equal(round, 20);
     console.log(
       'PASS: same case shell, original upload, website recovery, Word report and transcript archive.',
     );

@@ -1,5 +1,13 @@
 # Windows 案件助手与 DeepSeek Harness
 
+## 2.0.6 跨服务会话 DSH-54
+
+- 同版上游的 ui-model-selection 以当前 sessionId 调用 session-controller 的 selectModel。案笺内同一 SDK 账号切模型沿用原会话。智合主站使用网页连接和独立回执，无法把它的编号传给 SDK 恢复。
+- 公共规则在 src/services/assistantTopics.ts。按案件在本机保存跨服务的会话引用和各段问题计数，按原次序展示。索引不保存问答正文、附件、工具输入或凭据。索引不可读时保留各服务的独立历史。展示旧记录时，SDK 通过原账号分区读取，主站按工作区持有人、案件和连接核对。没有按标题或时间自动合并旧对话。
+- CaseResearch 管理服务和打开目标。useTopic、Workspace 负责当前对话和列表。切换保留草稿，文件引用仅在原连接恢复。SDK 的权限、任务、工具和网页端已提交请求各由原驱动管理。数字员工仍使用智合的研究工具。
+- 跨服务时默认不转发前文。点「引用上轮问答」将最近一问一答的可见文字放入草稿，问题取前 450 字，答复取前 900 字，截断处显示省略号。可以编辑或删除，点击发送才交给选定服务。没有转发附件、工具事件、审批记录或补发旧请求。
+- 验证入口为 tests/ui/assistant-unified.spec.ts、tests/ui/research.spec.ts 和 tests/native/dsh.mjs --website。浏览器使用模拟账号和收发回执，Windows 使用隔离数据、标准 SDK、本机兼容接口和模拟网站。真实服务端的记忆和回复质量未覆盖。
+
 ## 2.0.5 会话、启动与显示
 
 - DSH-46。会话由工作区持有人、案件、服务账号和 SDK 会话编号定位。模型连接仍用于每次推理鉴权。CaseResearch 通过 dsh_history 的 scopeOnly 分支取本机账号分区摘要，该分支不读取会话文件。DshChat 等待旧写入进程释放会话，下次提问时按原编号恢复。原生层每次打开都校验权限和历史文件。旧自动化记录使用 hm-application 的 switch_model 更改原记录的连接。

@@ -28,9 +28,11 @@ function subscribe(notify: () => void) {
     subscribers.delete(notify);
   };
 }
+const lookup = (session: string, turn: number, name: string) =>
+  transfers.get(key(session, turn, name));
 export function useChatDocuments() {
   useSyncExternalStore(subscribe, () => revision);
-  return (session: string, turn: number, name: string) => transfers.get(key(session, turn, name));
+  return lookup;
 }
 export async function archiveChatDocument(
   archive: Archive,

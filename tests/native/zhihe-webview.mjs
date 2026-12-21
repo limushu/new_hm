@@ -221,6 +221,8 @@ export async function verifyWebReply(page, dialog, root, unified = false) {
     const follow = unified ? prompt : chat.getByLabel('继续追问');
     const send = chat.getByRole('button', { name: unified ? '发送' : '发送给智合', exact: true });
     const answers = chat.locator(unified ? '.dsh-answer' : '.ca-answer');
+    const previousAnswers = unified ? await answers.count() : 0;
+    if (unified) assert.ok(previousAnswers > 0);
     const reportCard = unified
       ? chat
           .locator('.dsh-receipt')
@@ -248,7 +250,7 @@ export async function verifyWebReply(page, dialog, root, unified = false) {
     } else await expect(chat.getByRole('button', { name: '移除' + uploadName })).toBeVisible();
     await prompt.fill('请核对上传的 Word 原件');
     await send.click();
-    await expect(answers).toContainText('原件字节完整', { timeout: 25000 });
+    await expect(answers.last()).toContainText('原件字节完整', { timeout: 25000 });
     if (!unified) await expect(chat.getByText('正在取回 · 可继续对话')).toBeVisible();
     await follow.fill('是哪两个字？');
     await send.click();
@@ -262,7 +264,7 @@ export async function verifyWebReply(page, dialog, root, unified = false) {
     assert.ok(submittedQuestions[0].includes('案笺（Anjian）'));
     assert.ok(submittedQuestions[0].endsWith('请核对上传的 Word 原件'));
     assert.ok(submittedQuestions[1].endsWith('是哪两个字？'));
-    await expect(answers).toHaveCount(2);
+    await expect(answers).toHaveCount(previousAnswers + 2);
     deliverFile();
     await expect(reportCard).toBeVisible({ timeout: 80000 });
     const invoke = (name, args = {}) =>
@@ -354,7 +356,7 @@ export async function verifyWebReply(page, dialog, root, unified = false) {
     await expect(dialog).not.toBeVisible();
     await details.getByRole('tab', { name: '案件助手', exact: true }).click();
     await expect(follow).toHaveValue('未发送的虚构草稿');
-    await expect(answers).toHaveCount(2);
+    await expect(answers).toHaveCount(previousAnswers + 2);
   } finally {
     deliverFile();
     await browser.close();

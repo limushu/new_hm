@@ -8,7 +8,13 @@ import {
   X,
 } from 'lucide-react';
 import { modelHistory } from '../../../services/modelChat';
-import { harness, type History, type Route } from '../../../services/dsh';
+import {
+  listTopics,
+  sameAddress,
+  type Address,
+  type Channel,
+  type TopicRow,
+} from '../../../services/assistantTopics';
 import {
   caseContext,
   generalChatId,
@@ -90,19 +96,19 @@ type ListProps = {
   cases: Group[];
   caseOnly: boolean;
   caseId: string;
-  route: Route;
-  active?: string;
+  channels: Channel[];
+  active?: Address;
   title?: string;
   locked: boolean;
   modal: boolean;
   close: () => void;
-  open: (id: string, session?: string) => void;
+  open: (id: string, topic?: TopicRow) => void;
 };
 export function Workspaces({
   cases,
   caseOnly,
   caseId,
-  route,
+  channels,
   active,
   title,
   locked,
@@ -112,7 +118,7 @@ export function Workspaces({
 }: ListProps) {
   const [query, search] = useState('');
   const [expanded, toggle] = useState(() => new Set([caseId]));
-  const [history, save] = useState<Record<string, History['rows']>>({});
+  const [history, save] = useState<Record<string, TopicRow[]>>({});
   const [issue, report] = useState(false);
   const [loading, setLoading] = useState(false);
   const searchBox = useRef<HTMLInputElement>(null);
@@ -138,56 +144,37 @@ export function Workspaces({
     });
   }
   useEffect(() => {
+    if (!ids) {
+      setLoading(false);
+      report(false);
+      return;
+    }
     let current = true;
     const timer = setTimeout(
       async () => {
         setLoading(true);
         report(false);
         // Read local titles only, and only for expanded workspaces unless searching.
-        let batch: Record<string, History['rows']> = {};
-        if (route.kind) {
-          try {
-            const saved = route.kind === 'research' ? [] : await modelHistory.list();
-            const visible = new Set(ids.split(','));
-            for (const row of saved) {
-              if (
-                row.archived ||
-                !visible.has(row.caseId) ||
-                row.provider !== route.provider ||
-                row.connection !== route.connection
-              )
-                continue;
-              (batch[row.caseId] ??= []).push({
-                session: row.id,
-                title: row.title,
-                time: row.updated,
-              });
-            }
-            if (current) save(batch);
-          } catch {
-            if (current) report(true);
-          } finally {
-            if (current) setLoading(false);
-          }
-          return;
-        }
+        let batch: Record<string, TopicRow[]> = {};
+        const saved = channels.some((c) => c.route.kind)
+          ? modelHistory.list()
+          : Promise.resolve([]);
+        // No model calls, SDK starts, or transcript reads when browsing a list.
+        let partial = false;
         for (const id of ids.split(',').filter(Boolean)) {
           if (!current) return;
-          if (id !== caseId && history[id]) continue;
-          try {
-            const { rows } = await harness.history(id, route, true);
-            batch[id] = rows;
-            if (current && (id === caseId || Object.keys(batch).length === 25)) {
-              const fresh = batch;
-              save((prev) => ({ ...prev, ...fresh }));
-              batch = {};
-            }
-          } catch {
-            if (current) report(true);
+          const result = await listTopics(id, channels, saved);
+          batch[id] = result.rows;
+          partial ||= result.partial;
+          if (current && (id === caseId || Object.keys(batch).length === 25)) {
+            const next = batch;
+            save((previous) => ({ ...previous, ...next }));
+            batch = {};
           }
         }
         if (current) {
-          if (Object.keys(batch).length) save((prev) => ({ ...prev, ...batch }));
+          if (Object.keys(batch).length) save((previous) => ({ ...previous, ...batch }));
+          report(partial);
           setLoading(false);
         }
       },
@@ -197,7 +184,7 @@ export function Workspaces({
       current = false;
       clearTimeout(timer);
     };
-  }, [caseId, route.connection, ids, locked, active, title]);
+  }, [caseId, channels, ids, locked, active?.session, active?.channel, title]);
   useEffect(() => {
     if (modal) searchBox.current?.focus();
   }, [modal]);
@@ -208,11 +195,11 @@ export function Workspaces({
       selected && active && title
         ? [
             {
-              session: active,
+              ...active,
               title,
-              time: all.find((t) => t.session === active)?.time ?? Date.now(),
+              time: all.find((t) => sameAddress(t, active))?.time ?? Date.now(),
             },
-            ...all.filter((t) => t.session !== active),
+            ...all.filter((t) => !sameAddress(t, active)),
           ]
         : all;
     const hit = !caseOnly && (group.title + group.detail).toLocaleLowerCase().includes(keyword);
@@ -291,13 +278,15 @@ export function Workspaces({
               {unfolded &&
                 g.visible.map((row) => (
                   <button
-                    key={row.session}
+                    key={JSON.stringify([row.channel, row.session])}
                     className="aw-topic"
                     type="button"
                     disabled={locked}
                     title={row.title}
-                    aria-current={g.selected && row.session === active ? 'page' : undefined}
-                    onClick={() => open(g.id, row.session)}
+                    aria-current={
+                      g.selected && active && sameAddress(row, active) ? 'page' : undefined
+                    }
+                    onClick={() => open(g.id, row)}
                   >
                     <span>{row.title}</span>
                     <small>{elapsed(row.time)}</small>

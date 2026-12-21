@@ -18,7 +18,7 @@ async function change(page: Page, service: string) {
     true,
   );
 }
-test('从本案切换智合再返回使用同一会话界面，隔离服务草稿并恢复原记录', async ({ page }) => {
+test('从本案切换智合再返回，同一对话保留草稿和消息，服务之间不自动转发', async ({ page }) => {
   await page.goto('/tests/ui/fixtures/research.html?agent&embedded&newUser');
   await sameShell(page);
   await expect(page.locator('[data-model-seat] button').first()).toContainText('synthetic-chat');
@@ -27,7 +27,8 @@ test('从本案切换智合再返回使用同一会话界面，隔离服务草�
   await expect(page.locator('.dsh-answer')).toContainText('测试答复');
   await composer(page).fill('不要发给智合');
   await change(page, '智合 · 主站普通对话');
-  await expect(composer(page)).toHaveValue('');
+  await expect(composer(page)).toHaveValue('不要发给智合');
+  await expect(page.locator('.dsh-answer')).toHaveText(['测试答复']);
   await page.getByRole('button', { name: '登录智合' }).click();
   await expect(page.getByRole('button', { name: '主站对话', exact: true })).toBeVisible();
   await composer(page).fill('@');
@@ -35,14 +36,14 @@ test('从本案切换智合再返回使用同一会话界面，隔离服务草�
   await expect(page.getByTitle('预览 验收条件.docx')).toBeVisible();
   await composer(page).fill('请核对');
   await composer(page).press('Enter');
-  await expect(page.locator('.dsh-answer')).toContainText('收到');
+  await expect(page.locator('.dsh-answer')).toHaveText(['测试答复', '收到']);
   await composer(page).fill('智合草稿');
   await change(page, 'DeepSeek');
-  await expect(page.locator('.dsh-answer')).toContainText('测试答复');
-  await expect(composer(page)).toHaveValue('不要发给智合');
+  await expect(page.locator('.dsh-answer')).toHaveText(['测试答复', '收到']);
+  await expect(composer(page)).toHaveValue('智合草稿');
   await change(page, '智合 · 主站普通对话');
   await expect(composer(page)).toHaveValue('智合草稿');
-  await expect(page.locator('.dsh-answer')).toContainText('收到');
+  await expect(page.locator('.dsh-answer')).toHaveText(['测试答复', '收到']);
   await composer(page).press('Enter');
   await expect(page.locator('.dsh-answer').last()).toContainText('青竹');
   await change(page, '智合 · 数字员工');
@@ -71,6 +72,179 @@ test('从本案切换智合再返回使用同一会话界面，隔离服务草�
       .filter((c) => c.name === 'dsh_history')
       .every((c) => !(c.args.route as { kind?: string }).kind),
   ).toBe(true);
+});
+
+test('本案 ChatGPT → 智合 → ChatGPT → 智合，历史只列一次，重开不重发', async ({ page }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem('anjian.assistant.primaryProvider', 'chatgpt'),
+  );
+  await page.goto('/tests/ui/fixtures/research.html?agent&embedded&efforts&topics');
+  const prompt = composer(page);
+  const users = page.locator('.dsh-user');
+  const answers = page.locator('.dsh-answer');
+  const nav = page.getByRole('navigation', { name: '本案会话' });
+  const events = () =>
+    page.evaluate(
+      () =>
+        Reflect.get(window, 'researchCalls') as { name: string; args: Record<string, unknown> }[],
+    );
+  const post = async (text: string, n: number) => {
+    await prompt.fill(text);
+    await prompt.press('Enter');
+    await expect(answers).toHaveCount(n);
+    await expect(prompt).toHaveValue('');
+  };
+  await post('核对演示订单', 1);
+  await prompt.fill('再查一下交货日');
+  await change(page, '智合 · 主站普通对话');
+  await expect(prompt).toHaveValue('再查一下交货日');
+  await expect(users).toHaveText(['核对演示订单']);
+  await page.getByRole('button', { name: '登录智合' }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByRole('button', { name: '主站对话', exact: true })).toBeVisible();
+  expect((await events()).filter((c) => c.name === 'model_send')).toHaveLength(0);
+  await post('再查一下交货日', 2);
+  await change(page, 'ChatGPT');
+  await expect(answers).toHaveText(['测试答复', '收到']);
+  await post('列出待核事项', 3);
+  await change(page, '智合 · 主站普通对话');
+  await expect(page.getByRole('button', { name: '主站对话', exact: true })).toBeVisible();
+  await post('查找合同条款', 4);
+  const order = ['核对演示订单', '再查一下交货日', '列出待核事项', '查找合同条款'];
+  await expect(users).toHaveText(order);
+  await expect(answers).toHaveText(['测试答复', '收到', '测试答复', '青竹']);
+  const calls = await events();
+  expect(calls.filter((c) => c.name === 'model_send').map((c) => c.args.conversationId)).toEqual([
+    null,
+    'fixture-main',
+  ]);
+  expect(calls.filter((c) => c.name === 'dsh_open').map((c) => c.args.session)).toEqual([
+    undefined,
+    'fixture-agent',
+  ]);
+  expect(calls.filter((c) => c.name === 'dsh_dispatch' && c.args.type === 'query')).toHaveLength(2);
+  const index = await page.evaluate(() =>
+    localStorage.getItem('anjian.assistant.topics.v1.case-fixture'),
+  );
+  expect(index).toContain('fixture-agent');
+  expect(index).not.toMatch(/演示订单|交货日|待核事项|查找合同|测试答复|青竹/);
+  await page.reload();
+  await page.getByRole('button', { name: '展开本案会话' }).click();
+  await expect(nav.locator('.aw-topic')).toHaveCount(2);
+  await nav.getByText('模拟会话', { exact: true }).click();
+  await expect(users).toHaveText(order);
+  await expect(answers).toHaveText(['测试答复', '收到', '测试答复', '青竹']);
+  await expect(nav.locator('.aw-topic')).toHaveCount(2);
+  await nav.getByText('另一个网页会话', { exact: true }).click();
+  await expect(users).toHaveText(['另一段会话的提问']);
+  await page.getByRole('button', { name: '新会话', exact: true }).last().click();
+  await expect(users).toHaveCount(0);
+  await change(page, 'ChatGPT');
+  await expect(answers).toHaveCount(0);
+  expect(
+    (await events()).filter((c) => c.name === 'model_send' || c.name === 'dsh_dispatch'),
+  ).toHaveLength(0);
+});
+
+test('智合切 ChatGPT，需本人引用上一轮才进入可编辑草稿，切换和引用均不调用模型', async ({
+  page,
+}) => {
+  await page.goto('/tests/ui/fixtures/research.html?agent&embedded&efforts');
+  const prompt = composer(page);
+  await page.getByRole('button', { name: '登录智合' }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByRole('button', { name: '主站对话', exact: true })).toBeVisible();
+  await prompt.fill('演示第一轮');
+  await prompt.press('Enter');
+  await expect(page.locator('.dsh-answer')).toHaveCount(1);
+  await prompt.fill('演示第二轮');
+  await prompt.press('Enter');
+  await expect(page.locator('.dsh-answer')).toHaveCount(2);
+  await prompt.fill('请接着核对');
+  await change(page, 'ChatGPT');
+  await expect(prompt).toHaveValue('请接着核对');
+  await expect(page.getByText('ChatGPT 还看不到上一轮')).toBeVisible();
+  await page.getByRole('button', { name: '引用上轮问答' }).click();
+  const quoted = await prompt.inputValue();
+  expect(quoted).toContain('演示第二轮');
+  expect(quoted).toContain('青竹');
+  expect(quoted).not.toContain('演示第一轮');
+  expect(quoted.endsWith('请接着核对')).toBeTruthy();
+  const requests = () =>
+    page.evaluate(() =>
+      Reflect.get(window, 'researchCalls').filter(
+        (c: { name: string; args: { type: string } }) =>
+          c.name === 'dsh_dispatch' && c.args.type === 'query',
+      ),
+    );
+  expect(await requests()).toEqual([]);
+  await prompt.fill(quoted.replace('青竹', '[已编辑]'));
+  await prompt.press('Enter');
+  await expect(page.locator('.dsh-answer')).toHaveCount(3);
+  const sent = await requests();
+  expect(sent).toHaveLength(1);
+  expect(sent[0].args.text).toBe(quoted.replace('青竹', '[已编辑]'));
+  await expect(page.getByRole('button', { name: '引用上轮问答' })).toHaveCount(0);
+  await change(page, '智合 · 主站普通对话');
+  await page.getByRole('button', { name: '引用上轮问答' }).click();
+  const second = await prompt.inputValue();
+  expect(second).toContain('请接着核对');
+  expect(second).not.toContain('演示第二轮');
+  expect(second).not.toContain('[已编辑]');
+  await prompt.clear();
+  expect(await requests()).toHaveLength(1);
+});
+
+test('同一草稿换服务时附件留在原连接，新建会话和换案都不带入旧附件', async ({ page }) => {
+  await page.goto('/tests/ui/fixtures/research.html?agent&embedded&newUser&twoCases');
+  const input = composer(page);
+  await input.fill('@');
+  await page.getByRole('option').filter({ hasText: '验收条件.docx' }).click();
+  const attachment = page.getByTitle('预览 验收条件.docx');
+  await expect(attachment).toBeVisible();
+  await input.fill('尚未发送的问题');
+  await change(page, '智合 · 主站普通对话');
+  await expect(input).toHaveValue('尚未发送的问题');
+  await expect(attachment).toHaveCount(0);
+  await change(page, 'DeepSeek');
+  await expect(attachment).toBeVisible();
+  await change(page, '智合 · 主站普通对话');
+  await page.getByRole('button', { name: '新会话', exact: true }).last().click();
+  await change(page, 'DeepSeek');
+  await expect(input).toHaveValue('');
+  await expect(attachment).toHaveCount(0);
+  await input.fill('只属于第一案');
+  await change(page, '智合 · 主站普通对话');
+  await page.getByRole('button', { name: '切换样案' }).click();
+  await expect(page.locator('.dsh-current')).not.toContainText('青榆供货案');
+  await expect(input).toHaveValue('');
+  await expect(attachment).toHaveCount(0);
+  expect(
+    await page.evaluate(() =>
+      Reflect.get(window, 'researchCalls').filter(
+        (c: { name: string }) => c.name === 'model_send' || c.name === 'dsh_dispatch',
+      ),
+    ),
+  ).toHaveLength(0);
+});
+
+test('独立对话从智合切到 ChatGPT，在同一时间线续问并保留草稿', async ({ page }) => {
+  await page.goto('/tests/ui/fixtures/research.html?agent&general&efforts');
+  await page.getByRole('button', { name: '案件助手', exact: true }).click();
+  const input = composer(page);
+  await page.getByRole('button', { name: '登录智合' }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByRole('button', { name: '主站对话', exact: true })).toBeVisible();
+  await input.fill('独立提问');
+  await input.press('Enter');
+  await expect(page.locator('.dsh-answer')).toHaveText(['收到']);
+  await input.fill('第二问');
+  await page.locator('[data-model-seat] button').first().click();
+  await page.getByRole('menuitem').filter({ hasText: 'ChatGPT' }).first().click();
+  await expect(input).toHaveValue('第二问');
+  await input.press('Enter');
+  await expect(page.locator('.dsh-answer')).toHaveText(['收到', '测试答复']);
+  await expect(page.locator('.dsh-user')).toHaveText(['独立提问', '第二问']);
 });
 test('从保存的智合偏好启动，窄窗口也保留同一输入区', async ({ page }) => {
   await page.setViewportSize({ width: 720, height: 760 });

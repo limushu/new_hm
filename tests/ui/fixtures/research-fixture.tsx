@@ -43,7 +43,11 @@ const canPrepare = new URLSearchParams(location.search).has('warm');
 const withAgent = new URLSearchParams(location.search).has('agent');
 const wordPreview = new URLSearchParams(location.search).has('wordPreview');
 let notifyAgent: (value: unknown) => void;
-const agentRows: unknown[] = [];
+const topicFixture = new URLSearchParams(location.search).has('topics');
+const agentRows: unknown[] = topicFixture
+  ? JSON.parse(sessionStorage.getItem('sample.agent') ?? '[]')
+  : [];
+if (topicFixture) savedTurns.push(...JSON.parse(sessionStorage.getItem('sample.site') ?? '[]'));
 const stops = new Map<string, () => void>();
 const samples = [
   {
@@ -133,6 +137,7 @@ Object.assign(window, {
         ]) {
           const row = { kind, text, type: 'entry', time: Date.now() };
           agentRows.push(row);
+          if (topicFixture) sessionStorage.setItem('sample.agent', JSON.stringify(agentRows));
           notifyAgent(row);
         }
         if (effortFixture) {
@@ -213,9 +218,11 @@ Object.assign(window, {
         return args.session
           ? { rows: agentRows, view: [], workspace: 'fixture-work' }
           : {
-              rows: agentRows.length
-                ? [{ session: 'fixture-agent', time: Date.now(), title: '模拟会话' }]
-                : [],
+              rows:
+                agentRows.length &&
+                (!topicFixture || (args.route as { provider: string }).provider === 'chatgpt')
+                  ? [{ session: 'fixture-agent', time: Date.now(), title: '模拟会话' }]
+                  : [],
               skills: [
                 {
                   name: 'sample-only',
@@ -333,8 +340,8 @@ Object.assign(window, {
         }
         return structuredClone(info);
       }
-      if (name === 'model_history_list')
-        return savedTurns.length
+      if (name === 'model_history_list') {
+        const records = savedTurns.length
           ? [
               {
                 id: 'fixture-main',
@@ -350,6 +357,20 @@ Object.assign(window, {
               },
             ]
           : [];
+        return topicFixture
+          ? [
+              ...records,
+              {
+                id: 'other-web',
+                caseId: 'case-fixture',
+                provider: 'zhihe-main',
+                connection: 'official-web',
+                title: '另一个网页会话',
+                updated: 1000,
+              },
+            ]
+          : records;
+      }
       if (name === 'case_chat_notes') {
         const request = args.request as {
           turn?: number;
@@ -389,6 +410,8 @@ Object.assign(window, {
         calls.push({ name, args });
         return;
       }
+      if (name === 'model_history_open' && args.id === 'other-web')
+        return [{ question: '另一段会话的提问', answer: '不相关的回复', refs: [] }];
       if (name === 'model_history_open') return savedTurns.slice();
       if (name === 'model_pending_turn') return null;
       if (name === 'model_compact') {
@@ -710,6 +733,7 @@ Object.assign(window, {
           requestId: String(request.requestId),
           steps,
         });
+        if (topicFixture) sessionStorage.setItem('sample.site', JSON.stringify(savedTurns));
         const docs =
           Reflect.get(window, 'fixtureDelivery') && savedTurns.length === 1
             ? ['验收条件.docx']

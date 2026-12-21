@@ -9,7 +9,7 @@ import flow from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/ChatView.modul
 import { InputControls } from '../../../../desktop/dsh/ui/InputControls';
 import { Models, Permissions, ConfirmAccess } from './Selectors';
 import { useProductIcons } from '../../../../desktop/dsh/ui/icon-sprite';
-import { createConversationView } from './conversation';
+import { createConversationView, historyView } from './conversation';
 import { PlanChip } from '../../../../desktop/dsh/ui/PlanModeControl';
 import { zh as planWords } from '@deepseek-ai/dsh-client-ui-plan/src/client/locales.ts';
 import { QueueDock, type Echo, type QueueAction } from '../../../../desktop/dsh/ui/QueueDock';
@@ -18,6 +18,8 @@ import { zh as goalWords } from '@deepseek-ai/dsh-client-ui-goal/src/client/loca
 import type { GoalSnapshot } from '../../../services/dsh';
 import { useTriggers } from './Triggers';
 import { useModelConversation } from '../useModelConversation';
+import { useTopic, type TopicNavigation } from './useTopic';
+import { sameAddress, lastExchange, type Channel } from '../../../services/assistantTopics';
 import { useChatDocuments } from '../chatDocuments';
 import TurnChoice from '../TurnChoice';
 import { providerTranscript } from './providerTranscript';
@@ -43,7 +45,7 @@ import {
   type Decision,
   type Entry,
 } from '../../../services/dsh';
-import type { AssistantNavigation, CaseWork } from '../caseAssistant';
+import { storedTurn, type AssistantNavigation, type CaseWork } from '../caseAssistant';
 import type { FileRef, ModelChoice } from '../../../services/modelChat';
 import {
   resolveSubmitMode,
@@ -72,6 +74,7 @@ type Props = {
   connections?: AssistantConnections;
   prepare: boolean;
   scopeKey: string;
+  topicNavigation: TopicNavigation;
   sessionKey: string;
   caseId: string;
   embedded: boolean;
@@ -87,7 +90,7 @@ type Props = {
     tool: string;
   };
 
-  openWorkspace: (id: string, session?: string) => void;
+  openWorkspace: (id: string, session?: string, target?: Channel) => void;
   title?: string;
   route: Route;
   efforts?: string[];
@@ -129,6 +132,7 @@ function ChatSession({
   connections: sharedConnections,
   prepare,
   scopeKey,
+  topicNavigation,
   caseId,
   embedded,
   resume,
@@ -178,15 +182,18 @@ function ChatSession({
   const [agentRows, log] = useState<Entry[]>([]);
   const direct = route.kind === 'site' || route.kind === 'direct';
   const draftKey = 'assistant:' + scopeKey;
-  const [agentDraft, editAgent] = useState(() => navigation.drafts.get(draftKey)?.question ?? '');
+  const carried = topicNavigation.initial;
+  const currentFiles = carried?.files.get(topicNavigation.channel.key);
+  const localDraft = carried || navigation.fresh ? undefined : navigation.drafts.get(draftKey);
+  const [agentDraft, editAgent] = useState(() => carried?.draft ?? localDraft?.question ?? '');
   const [agentBusy, setBusy] = useState(false);
   const [since, setSince] = useState(0);
   const [outcome, setOutcome] = useState<'idle' | 'failed' | 'stopped' | 'finished'>('idle');
   const [selected, setSelected] = useState<FileRef[]>(
-    () => navigation.drafts.get(draftKey)?.refs.flatMap((r) => (r.file ? [r.file] : [])) ?? [],
+    () => currentFiles?.selected ?? localDraft?.refs.flatMap((r) => (r.file ? [r.file] : [])) ?? [],
   );
   const [paths, setPaths] = useState<string[]>(
-    () => navigation.drafts.get(draftKey)?.localPaths ?? [],
+    () => currentFiles?.paths ?? localDraft?.localPaths ?? [],
   );
   const [pendingFiles, setPendingFiles] = useState(0);
   const [machine] = useState(() => new SubmitMachine());
@@ -680,6 +687,7 @@ function ChatSession({
     command?: string,
     reply?: (result: GoalActionResult) => void,
   ) {
+    if (thread.loading) return;
     if (!route.connection && !research) {
       onServices();
       return;
@@ -824,6 +832,7 @@ function ChatSession({
   async function topic(id?: string, preserveDraft = false) {
     if (busy || question || pendingFiles || protectedEdit) return;
     if (materialPreview) preview.close();
+    if (!preserveDraft) thread.reset();
     if (direct) {
       navigation.drafts.delete(draftKey);
       if (id) navigation.continueSession?.(id, route.provider, route.connection);
@@ -879,8 +888,30 @@ function ChatSession({
   useEffect(() => {
     if (!route.kind && initialResume.current) void topic(initialResume.current, true);
   }, []);
-  const current = rows.find((r) => r.kind === 'title')?.text;
+  const currentSession = direct ? (chat.handle ?? undefined) : session.current;
+  const thread = useTopic(topicNavigation, {
+    caseId,
+    session: currentSession,
+    rows,
+    workspace: workspace.current,
+    draft,
+    selected,
+    paths,
+    transfer,
+    opening: switching || (direct && chat.opening),
+    saved: !direct || (!chat.pending && !chat.uncertain && chat.turns.every(storedTurn)),
+    report,
+  });
+  const previous = thread.parts.at(-1);
+  const quotation =
+    previous && previous.channel !== topicNavigation.channel.key && !busy && !thread.loading
+      ? lastExchange(previous.rows)
+      : undefined;
+  const recipient =
+    services.find((item) => item.id === route.provider)?.name.split(' · ')[0] ?? route.model;
+  const current = thread.parts.length ? thread.title : rows.find((r) => r.kind === 'title')?.text;
   const locked =
+    thread.loading ||
     protectedEdit ||
     switching ||
     sending ||
@@ -892,7 +923,6 @@ function ChatSession({
   const [conversationView] = useState(createConversationView);
   const view = useMemo(() => conversationView(agentRows), [agentRows, conversationView]);
   const { history, active: lastPlan } = turnView(rows, since, busy);
-  const currentSession = direct ? (chat.handle ?? undefined) : session.current;
   useEffect(() => {
     if (!prepare || !route.connection) {
       if (connections.warming) void connections.leave();
@@ -923,7 +953,14 @@ function ChatSession({
       if (currentSession === session.current) log((prev) => [...prev, entry]);
     },
   };
-  const empty = !rows.length && !queued.length && !busy && !error && !question;
+  const empty =
+    !thread.parts.length &&
+    !thread.loading &&
+    !rows.length &&
+    !queued.length &&
+    !busy &&
+    !error &&
+    !question;
   const references = (): MenuItem[] => {
     return [
       ...(work?.data.materials ?? [])
@@ -1077,10 +1114,10 @@ function ChatSession({
         edit(prefix + '关于本次对话的反馈：');
         break;
       case 'export':
-        if (!rows.length) report('当前会话还没有可导出的内容。');
+        if (!rows.length && !thread.parts.length) report('当前会话还没有可导出的内容。');
         else
           try {
-            downloadConversation(rows);
+            downloadConversation(thread.parts.length ? thread.parts.flatMap((p) => p.rows) : rows);
           } catch (e) {
             report(String(e));
           }
@@ -1159,18 +1196,27 @@ function ChatSession({
           cases={navigation.cases}
           caseOnly={embedded}
           caseId={caseId}
-          active={currentSession}
-          route={route}
-          title={current ?? rows.find((r) => r.kind === 'user')?.text}
+          active={thread.active}
+          channels={topicNavigation.channels}
+          title={thread.title}
           locked={locked}
           modal={panes.modal === 'workspaces'}
           close={() => panes.set('workspaces', false)}
-          open={(id, topicId) => {
+          open={(id, selectedTopic) => {
             if (locked || (embedded && id !== caseId)) return;
             show(undefined);
             panes.collapse();
-            if (id !== caseId) openWorkspace(id, topicId);
-            else if (!topicId || topicId !== currentSession) void topic(topicId);
+            const target = topicNavigation.channels.find((c) => c.key === selectedTopic?.channel);
+            if (
+              id === caseId &&
+              selectedTopic &&
+              thread.active &&
+              sameAddress(selectedTopic, thread.active)
+            )
+              return;
+            if (id !== caseId || (target && target.key !== topicNavigation.channel.key))
+              openWorkspace(id, selectedTopic?.session, target);
+            else void topic(selectedTopic?.session);
           }}
         />
       )}
@@ -1317,16 +1363,59 @@ function ChatSession({
             >
               <div className={`dsh-content ${flow.column}${empty ? ' dsh-empty' : ''}`}>
                 {empty && <h2>{title ? '这个案件需要我帮你做什么？' : '有什么可以帮你？'}</h2>}
-                <Transcript
-                  view={view}
-                  rows={history}
-                  ctx={ctx}
-                  running={busy}
-                  open={work ? previewMaterial : undefined}
-                  openFiling={
-                    navigation.openCase ? (id) => navigation.openCase?.(id, 'materials') : undefined
-                  }
-                />
+                {thread.loading && <span role="status">正在读取本机对话…</span>}
+                {thread.parts.length ? (
+                  thread.parts.map((part, index) => {
+                    const here = part.channel === topicNavigation.channel.key;
+                    const source = here
+                      ? topicNavigation.channel
+                      : topicNavigation.channels.find((c) => c.key === part.channel);
+                    if (!source) return null;
+                    const running = here && index === thread.parts.length - 1 && busy;
+                    return (
+                      <Transcript
+                        key={JSON.stringify([part.channel, part.session, index])}
+                        rows={turnView(part.rows, since, running).history}
+                        view={
+                          here
+                            ? view
+                            : historyView(thread.frames.get(part.channel)?.rows ?? part.rows)
+                        }
+                        ctx={
+                          here
+                            ? ctx
+                            : {
+                                ...ctx,
+                                route: source.route,
+                                session: part.session,
+                                workspace: part.workspace,
+                                onReceipt: (entry) => thread.receipt(part, entry),
+                              }
+                        }
+                        running={running}
+                        open={work ? previewMaterial : undefined}
+                        openFiling={
+                          navigation.openCase
+                            ? (id) => navigation.openCase?.(id, 'materials')
+                            : undefined
+                        }
+                      />
+                    );
+                  })
+                ) : (
+                  <Transcript
+                    view={view}
+                    rows={history}
+                    ctx={ctx}
+                    running={busy}
+                    open={work ? previewMaterial : undefined}
+                    openFiling={
+                      navigation.openCase
+                        ? (id) => navigation.openCase?.(id, 'materials')
+                        : undefined
+                    }
+                  />
+                )}
                 {queued
                   .filter((item) => item.placement === 'transcript')
                   .map((item) => (
@@ -1454,6 +1543,23 @@ function ChatSession({
                 data-composer-drop={dropping || undefined}
               >
                 {triggers.view}
+                {quotation && !draft.startsWith(quotation.trimEnd()) && (
+                  <div className="dsh-attachments">
+                    <span>{recipient} 还看不到上一轮</span>
+                    <button
+                      type="button"
+                      className="dsh-archive-drops"
+                      disabled={locked}
+                      title={'将上轮问答放入草稿，可编辑后再发给' + recipient}
+                      onClick={() => {
+                        edit(quotation + draft);
+                        restoreCaret(quotation.length + draft.length);
+                      }}
+                    >
+                      引用上轮问答
+                    </button>
+                  </div>
+                )}
                 {(attachments > 0 || pendingFiles > 0) && (
                   <div className="dsh-attachments">
                     {selected.map((f) => (
@@ -1604,7 +1710,10 @@ function ChatSession({
                   running={busy}
                   sending={sending}
                   disabled={
-                    switching || listening || Boolean(direct && (chat.opening || chat.uncertain))
+                    thread.loading ||
+                    switching ||
+                    listening ||
+                    Boolean(direct && (chat.opening || chat.uncertain))
                   }
                   uploadsPending={!!pendingFiles}
                   queueEnabled={!route.kind}

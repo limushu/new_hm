@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BookOpenCheck, ArrowUpRight, Settings2 } from 'lucide-react';
 import Button from '../../components/Button';
 import Dialog from '../../components/Dialog';
@@ -10,6 +10,7 @@ import { ConnectionDialog } from './ResearchSettings';
 import ZhiheDraft from './ZhiheDraft';
 import DshChat from './dsh/DshChat';
 import { harness } from '../../services/dsh';
+import { channelFor, type Channel, type SwitchState } from '../../services/assistantTopics';
 import {
   generalChatId,
   forgetRecentSession,
@@ -72,7 +73,13 @@ function ResearchSurface({
   );
 }
 
-export default function CaseResearch({
+export default function CaseResearch(props: Parameters<typeof ResearchWorkspace>[0]) {
+  // Reset the entire navigation state, including website handles and draft
+  // references, when the host replaces the active case without unmounting.
+  return <ResearchWorkspace key={props.embedded ? props.item?.id : undefined} {...props} />;
+}
+
+function ResearchWorkspace({
   item: initialCase,
   connections,
   focusRequest,
@@ -107,12 +114,14 @@ export default function CaseResearch({
     sessionId?: string;
     historicalConnection?: string;
     revision?: number;
+    carry?: SwitchState;
   }>({
     id: initialCase?.id ?? null,
     browse: !!entry?.browse,
     sessionId: entry?.sessionId,
     historicalConnection: entry?.connection,
   });
+  const snapshot = useRef<SwitchState | undefined>(undefined);
   const drafts = useRef(new Map<string, ComposerDraft>());
   // The case page owns its scope. A historical or missing selection must not
   // silently turn an embedded conversation into an unbound one.
@@ -330,6 +339,55 @@ export default function CaseResearch({
     setNotice('');
     a.setError('');
   };
+  const channels = useMemo(() => {
+    const all: Channel[] = [];
+    if (drivers[officialChat.id]?.installed !== false)
+      all.push(
+        channelFor({
+          kind: 'site',
+          provider: officialChat.id,
+          connection: officialChat.profile,
+          model: '智合',
+        }),
+      );
+    for (const id of primaryModels) {
+      const current = profiles[id];
+      if (!current || drivers[id]?.installed === false) continue;
+      all.push(
+        channelFor(
+          {
+            provider: id,
+            model: current.model,
+            connection: current.connection,
+            windowTokens: current.windowTokens,
+            ...(sdk ? {} : { kind: 'direct' as const }),
+          },
+          current.historyScope,
+        ),
+      );
+    }
+    return all;
+  }, [drivers, profiles, sdk]);
+
+  function showTopic(id: string, target: Channel, session?: string, carry?: SwitchState) {
+    const destination = target.route;
+    const next = chatProvider(destination.provider);
+    if (next) setProvider(next);
+    choseService.current = true;
+    setWebsite(destination.kind === 'site');
+    if (!destination.kind)
+      sessions.current.set(assistantScope(id, destination, target.historyScope), session ?? '');
+    setLocation((current) => ({
+      id: id === generalChatId ? null : id,
+      browse: false,
+      revision: (current.revision ?? 0) + 1,
+      ...(destination.kind
+        ? { sessionId: session, historicalConnection: destination.connection }
+        : {}),
+      carry,
+    }));
+  }
+
   function selectService(v: string) {
     choseService.current = true;
     try {
@@ -339,9 +397,24 @@ export default function CaseResearch({
     }
     setShowServices(false);
     if (v === (website ? officialChat.id : provider)) return;
-    setLocation((current) => ({ id: current.id, browse: false }));
-    setWebsite(v === 'zhihe-main');
-    if (v !== 'zhihe-main') setProvider(v as Provider);
+    const target = channels.find((c) => c.route.provider === v);
+    if (target) {
+      // A provider change selects the next route of the open topic. Never
+      // substitute the most recent conversation of the receiving provider.
+      const active = snapshot.current ?? location.carry;
+      const source = active?.caseId === scopeId ? active : undefined;
+      const existing = source?.visits.find((r) => r.channel === target.key);
+      if (existing && !source?.frames.has(target.key)) {
+        a.setError('这段记录暂时不可用，请检查原连接后从历史重开。');
+        return;
+      }
+      if (snapshot.current) navigation.drafts.delete('assistant:' + scopeKey);
+      showTopic(scopeId, target, existing?.session, source && { ...source, channel: target.key });
+    } else {
+      setLocation({ id: location.id, browse: false, carry: snapshot.current });
+      setWebsite(v === officialChat.id);
+      if (v !== officialChat.id) setProvider(v as Provider);
+    }
     edit();
   }
   const services = [
@@ -440,6 +513,14 @@ export default function CaseResearch({
           windowTokens: profile?.windowTokens,
           ...(sdk === false || providerSession ? { kind: 'direct' as const } : {}),
         };
+  const channel = channelFor(
+    route,
+    route.kind === 'site' || route.kind === 'research' ? undefined : profile?.historyScope,
+  );
+  const carry =
+    location.carry?.caseId === scopeId && location.carry.channel === channel.key
+      ? location.carry
+      : undefined;
   const scopeKey = assistantScope(scopeId, route, profile?.historyScope, location.sessionId);
   const resume =
     sessions.current.get(scopeKey) ??
@@ -615,10 +696,8 @@ export default function CaseResearch({
               prepare={visible && !route.kind && !!profile?.canPrepare}
               key={scopeId}
               scopeKey={scopeKey}
-              sessionKey={
-                scopeKey +
-                (route.kind ? JSON.stringify([location.revision, location.sessionId]) : '')
-              }
+              sessionKey={scopeKey + JSON.stringify([location.revision, location.sessionId])}
+              topicNavigation={{ channel, channels, snapshot, initial: carry }}
               caseId={scopeId}
               embedded={embedded}
               focusRequest={focusRequest}
@@ -641,21 +720,25 @@ export default function CaseResearch({
               }
               resume={resume || undefined}
               rememberSession={(id) => sessions.current.set(scopeKey, id ?? '')}
-              openWorkspace={(id, session) => {
+              openWorkspace={(id, session, target = channel) => {
+                if (id === scopeId) {
+                  showTopic(id, target, session);
+                  return;
+                }
                 if (embedded) return;
                 const next = {
-                  provider: route.provider,
-                  connection: route.connection,
-                  ...(route.kind
+                  provider: target.route.provider,
+                  connection: target.route.connection,
+                  ...(target.route.kind
                     ? { sessionId: session }
                     : {
                         harnessSession: session,
-                        historyScope: profile?.historyScope,
+                        historyScope: target.historyScope,
                       }),
                 };
                 if (id === generalChatId) onGeneralAgent?.(next);
                 else if (onEnterCase) onEnterCase(id, next);
-                else setLocation({ id, browse: false, sessionId: session });
+                else showTopic(id, target, session);
               }}
               onBusy={setMainBusy}
               onClose={embedded ? undefined : closeAssistant}

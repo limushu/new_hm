@@ -125,6 +125,16 @@ export function createConversationView() {
   };
 }
 export type ChatView = ReturnType<ReturnType<typeof createConversationView>>;
+// An inactive driver's frame is immutable. Build its SDK view once, even if
+// the active composer keeps changing or the frame spans several visits.
+const historyViews = new WeakMap<Entry[], ChatView>();
+export function historyView(rows: Entry[]) {
+  const existing = historyViews.get(rows);
+  if (existing) return existing;
+  const view = createConversationView()(rows);
+  historyViews.set(rows, view);
+  return view;
+}
 export function messageText(view: ChatView, row: Entry) {
   const node = view.mapped.get(row);
   if (node?.kind === 'assistant-step') {
