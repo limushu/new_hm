@@ -239,7 +239,7 @@ export default function CaseBoard({
               ? `匹配 ${visibleCases.length} / ${activeCases.length}`
               : `${activeCases.length} 个案件`}
           </span>
-          <label className="board-search">
+          <label className="workspace-search board-search">
             <Search />
             <input
               aria-label="搜索案件"

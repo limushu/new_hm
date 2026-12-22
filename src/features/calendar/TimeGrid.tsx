@@ -86,6 +86,8 @@ export default function TimeGrid({
                   key={date}
                   className={`time-date ${date === today ? 'is-today' : ''} ${date === selected ? 'is-selected' : ''}`}
                   aria-label={`时间表选择 ${date}`}
+                  aria-pressed={date === selected}
+                  aria-current={date === today ? 'date' : undefined}
                   onClick={() => onSelect(date)}
                 >
                   <small>

@@ -373,7 +373,7 @@ export default function CaseInspector({
           </>
         ) : (
           <>
-            <label className="inspector-search">
+            <label className="workspace-search inspector-search">
               <Search size={14} />
               <input
                 aria-label="搜索侧栏材料"

@@ -66,10 +66,11 @@
 .case-title-field > span {
   display: block;
   visibility: hidden;
+  text-autospace: no-autospace;
   font-weight: 600;
   font-size: var(--case-heading-size);
   line-height: 1.32;
-  letter-spacing: -0.035em;
+  letter-spacing: normal;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -124,9 +125,8 @@
   box-sizing: border-box;
   width: 34px;
   height: 34px;
-  padding: 8px;
+  padding: 6px;
   border-radius: var(--radius);
-  background: var(--item-emphasis);
   flex: none;
   margin: 0;
   color: var(--accent-text);
@@ -138,7 +138,7 @@
   min-height: 26px;
   font-size: var(--case-heading-size);
   line-height: 1.32;
-  letter-spacing: -0.035em;
+  letter-spacing: normal;
 }
 .case-page.case-redesigned .case-toolbar .case-properties {
   display: flex;
@@ -187,8 +187,8 @@
   gap: 10px;
   padding: 0;
   margin: 0 0 8px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--line);
+  background: var(--case-canvas);
+  border-bottom: 1px solid var(--subtle-line);
 }
 .case-page.case-redesigned .case-body .case-tabs > button {
   display: inline-flex;
@@ -236,19 +236,6 @@
     width: var(--toolbar-icon);
     height: var(--toolbar-icon);
   }
-}
-.case-page.case-redesigned .case-tabs #case-tab-conversations {
-  position: relative;
-  margin-inline-start: 12px;
-  gap: 6px;
-}
-.case-tabs #case-tab-conversations::before {
-  content: '';
-  position: absolute;
-  inset-inline-start: -8px;
-  width: 1px;
-  height: 14px;
-  background: var(--line);
 }
 .case-page .case-tabs .assistant-mark {
   color: var(--accent-text);

@@ -527,7 +527,7 @@
   gap: 5px;
   justify-content: space-between;
   min-height: 56px;
-  border-bottom: 1px solid var(--line);
+  border-radius: var(--radius);
 }
 .inspector-file > button:first-child {
   flex: 1;
@@ -538,13 +538,10 @@
 }
 .inspector-file-icon {
   flex: none;
-  width: 31px;
+  width: 24px;
   height: 36px;
   display: grid;
   place-items: center;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface);
   color: var(--accent-text);
 }
 .inspector-file-icon svg {
@@ -583,8 +580,6 @@
   padding-left: 4px;
 }
 .inspector-search {
-  border: 1px solid var(--line-strong);
-  border-radius: 7px;
   padding: 3px 7px;
   margin: 0 0 9px;
 }
@@ -786,10 +781,6 @@
 }
 .ca-inline-chat .inspector-content {
   padding: 14px 3px 12px;
-}
-.ca-inline-chat .inspector-search {
-  background: var(--surface-raised);
-  border-color: var(--line);
 }
 .ca-inline-chat .inspector-search input {
   min-height: 28px;

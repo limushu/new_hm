@@ -186,7 +186,7 @@ export default function ScheduledTasksPage({
             </button>
           ))}
         </div>
-        <label className="task-search">
+        <label className="workspace-search task-search">
           <Search aria-hidden="true" />
           <input
             aria-label="搜索自动化任务"

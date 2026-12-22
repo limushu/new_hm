@@ -93,21 +93,23 @@
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   border-top: 1px solid var(--line);
-  border-left: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
 }
 .calendar-day {
   min-width: 0;
   min-height: 116px;
-  border-right: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--subtle-line);
   padding: 5px 5px 7px;
   cursor: default;
 }
+.calendar-day:not(:nth-child(7n)) {
+  border-inline-end: 1px solid var(--subtle-line);
+}
 .calendar-day:hover {
-  background: var(--bg);
+  background: var(--wash);
 }
 .calendar-day.selected {
-  background: var(--surface);
+  background: color-mix(in srgb, var(--accent-text) 3%, transparent);
 }
 .calendar-date-row {
   display: flex;
@@ -133,8 +135,8 @@
   color: var(--text);
 }
 .calendar-day .date-button.today-number {
-  background: var(--blue-soft);
-  color: var(--text);
+  background: var(--primary);
+  color: var(--on-primary);
 }
 .day-create.icon-button {
   width: 23px;

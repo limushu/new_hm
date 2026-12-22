@@ -26,7 +26,7 @@
   font-weight: var(--weight-strong);
   line-height: 1.25;
   color: var(--text-strong);
-  letter-spacing: -0.015em;
+  letter-spacing: normal;
   overflow-wrap: anywhere;
 }
 .page-header-actions {

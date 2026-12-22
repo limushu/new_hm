@@ -7,7 +7,6 @@
 .case-focus-panel {
   margin: 0 0 24px;
   padding: 0 0 12px;
-  border-bottom: 1px solid var(--line);
 }
 .case-focus-row {
   display: flex;
@@ -83,8 +82,7 @@
   margin-top: 12px;
   padding: 6px 14px 12px;
   border-radius: var(--radius);
-  background: var(--selected);
-  box-shadow: inset 3px 0 var(--accent-text);
+  background: color-mix(in srgb, var(--accent-text) 6%, transparent);
 }
 .case-next-action > span {
   color: var(--accent-text);
@@ -534,7 +532,7 @@
   color: var(--muted);
 }
 .case-workspace-details {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--subtle-line);
   margin-top: 24px;
   padding-top: 20px;
 }

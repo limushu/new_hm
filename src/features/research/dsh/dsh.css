@@ -6,9 +6,9 @@
 .dsh {
   --desk-canvas: var(--canvas);
   --desk-rail: var(--rail);
-  --desk-file: #202225;
-  --desk-border: rgb(255 255 255 / 9%);
-  --desk-selected: color-mix(in srgb, var(--accent-text) 12%, transparent);
+  --desk-file: #212123;
+  --desk-border: rgb(255 255 255 / 8%);
+  --desk-selected: var(--nav-selected);
   --desk-action: color-mix(in srgb, var(--accent-text) 80%, var(--dsw-alias-label-primary));
   --dsw-alias-bg-base: var(--desk-canvas);
   --dsw-alias-bg-layer-1: var(--surface);
@@ -37,9 +37,7 @@
   --dsw-focus-ring-color: var(--accent-text);
   --dsw-focus-ring-width: 2px;
   /* ui-theme 0.3.0-rc.2, base.css and gradient-shadow-text.css. */
-  --dsh-font-family-text-default:
-    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
-    'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --dsh-font-family-text-default: var(--font-ui);
   --dsw-font-family: var(--dsh-font-family-text-default);
   --dsh-font-family-code-default:
     'SF Mono', 'JetBrains Mono', 'Fira Code', Consolas, 'Liberation Mono', Menlo, Courier,
@@ -115,9 +113,9 @@
   --dsw-alias-button-floating-hover: #353638;
   --dsw-alias-button-info-fill: var(--accent-text);
   --dsw-alias-button-info-hover: var(--desk-action);
-  --dsw-specific-input-major: #292b2f;
-  --dsw-specific-bubble: color-mix(in srgb, var(--accent-text) 8%, #242629);
-  --dsw-specific-menu: #25272b;
+  --dsw-specific-input-major: #2c2c2e;
+  --dsw-specific-bubble: #2c2c2e;
+  --dsw-specific-menu: #26262a;
   --dsh-popup-surface: var(--dsw-specific-menu);
   --dsh-menu-hover: rgba(255, 255, 255, 0.08);
   --dsh-menu-subtle: #adb2b8;
@@ -161,8 +159,7 @@
 :root[data-theme='light']:has(.dsh),
 :root[data-theme='light'] .dsh {
   --desk-file: #fafbfc;
-  --desk-border: rgb(24 34 49 / 10%);
-  --desk-selected: color-mix(in srgb, var(--accent-text) 9%, transparent);
+  --desk-border: rgb(24 30 40 / 8%);
   --dsw-alias-label-primary-foreground: rgb(255, 255, 255);
   --dsw-alias-label-on-color: #fff;
   --dsw-alias-button-floating-fill: #fff;
@@ -181,7 +178,7 @@
   --dsw-alias-link: var(--desk-action);
   --dsw-alias-border-l2: rgb(0 0 0 / 10%);
   --dsw-alias-border-l3: rgb(0 0 0 / 12%);
-  --dsw-specific-bubble: color-mix(in srgb, var(--accent-text) 7%, #f7f9fb);
+  --dsw-specific-bubble: #f3f4f5;
   --dsw-specific-input-major: #fff;
   --dsw-specific-menu: #fff;
   --dsh-popup-surface: var(--popup);

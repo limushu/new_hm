@@ -429,7 +429,7 @@ export default function Materials({
       )}
       <div className="feature-toolbar material-toolbar">
         <div className="material-filters">
-          <label className="material-search">
+          <label className="workspace-search material-search">
             <Search />
             <input
               aria-label="搜索材料"

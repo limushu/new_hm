@@ -59,7 +59,7 @@ export default function Contacts({
         }
       />
       <div className="contacts-tools">
-        <div className="contact-search">
+        <label className="workspace-search contact-search">
           <Search />
           <input
             aria-label="搜索联系对象"
@@ -67,7 +67,7 @@ export default function Contacts({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-        </div>
+        </label>
         <Select aria-label="筛选对象类型" value={kind} onValueChange={(value) => setKind(value)}>
           <option value="all">全部类型</option>
           {Object.entries(contactLabels).map(([id, label]) => (

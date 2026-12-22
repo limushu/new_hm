@@ -45,21 +45,9 @@
   margin-right: auto;
   min-height: 40px;
   padding: 0 12px;
-  background: var(--inset);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-}
-.case-redesigned .material-search:focus-within {
-  border-color: var(--focus-edge);
-  box-shadow: var(--focus-halo);
-  background: var(--surface);
-}
-.case-redesigned .material-search input:focus-visible {
-  outline: none;
 }
 .case-redesigned .material-list-heading {
-  background: var(--inset);
-  border-radius: var(--radius) var(--radius) 0 0;
+  background: transparent;
   padding: 6px 4px;
   color: var(--muted);
   font-size: var(--text-xs);
@@ -97,7 +85,7 @@
 .case-redesigned .ledger-row {
   padding: 18px 0;
   gap: 12px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--subtle-line);
 }
 .case-redesigned .ledger-row .row-main {
   min-width: 0;
@@ -201,7 +189,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--subtle-line);
 }
 .case-person-entry .case-person-row {
   flex: 1;
@@ -244,7 +232,8 @@
 .case-page.case-redesigned .case-quick-actions {
   gap: 6px;
   padding: 4px var(--case-gutter) max(4px, var(--safe-bottom));
-  background: var(--surface-raised);
+  background: var(--case-canvas);
+  border-top-color: var(--subtle-line);
 }
 .case-page.case-redesigned .case-quick-actions > button {
   flex: 0 1 112px;

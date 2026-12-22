@@ -94,7 +94,6 @@
   padding: 12px 10px;
   background: var(--desk-rail);
   font-size: var(--text-sm);
-  border-inline-end: 1px solid var(--line);
   overflow: hidden;
 }
 .assistant-workspaces.as-drawer {
@@ -132,8 +131,8 @@
   flex: 1;
   min-height: 36px;
   justify-content: center;
-  font-weight: 550;
-  background: var(--desk-file);
+  font-weight: var(--weight-medium);
+  background: var(--nav-selected);
   border: 1px solid var(--desk-border);
 }
 .assistant-workspaces .aw-start button:last-child {
@@ -146,16 +145,8 @@
 }
 .assistant-workspaces .aw-search,
 .assistant-layout .ca-inspector .inspector-search {
-  background: var(--desk-canvas);
-  border: 1px solid var(--desk-border);
   min-height: 36px;
-  border-radius: var(--radius);
   padding-inline: 9px;
-}
-.assistant-workspaces .aw-search:focus-within,
-.assistant-layout .ca-inspector .inspector-search:focus-within {
-  border-color: var(--focus-edge);
-  box-shadow: var(--focus-halo);
 }
 .assistant-workspaces .aw-search input {
   flex: 1;
@@ -176,7 +167,7 @@
   color: var(--muted);
   margin: 18px 0 8px;
   font-size: var(--text-sm);
-  font-weight: 450;
+  font-weight: var(--weight-medium);
 }
 .aw-list {
   overflow: auto;
@@ -196,15 +187,17 @@
 .aw-group button:nth-child(2) {
   flex: 1;
   padding: 0;
-  font-weight: 550;
+  font-weight: var(--weight-medium);
 }
-.aw-group[data-current='true'],
 .assistant-workspaces :is(.aw-start button, .aw-topic, .aw-group button):not(:disabled):hover {
   background: var(--hover);
 }
-.assistant-workspaces .aw-list button[aria-current='page'] {
+.aw-group[data-current='true'] button:nth-child(2) {
   color: var(--desk-action);
-  background: var(--desk-selected);
+}
+.assistant-workspaces .aw-list button[aria-current='page'] {
+  color: var(--text);
+  background: var(--nav-selected);
 }
 .assistant-workspaces button span {
   white-space: nowrap;
@@ -261,22 +254,21 @@
   margin: 0;
   padding: 4px 14px;
   background: var(--desk-rail);
+  border-inline-start: none;
 }
 .assistant-layout > .ca-inspector .inspector-tabs {
-  background: color-mix(in srgb, var(--text) 5%, transparent);
+  background: transparent;
   margin-block: 8px 4px;
-  border-radius: 10px;
+  padding: 0;
+  border-bottom: 0;
 }
 .assistant-layout > .ca-inspector .inspector-tabs button[aria-pressed='true'] {
-  background: var(--dsw-specific-input-major);
-  color: var(--desk-action);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 9%);
+  background: var(--nav-selected);
+  color: var(--text);
+  box-shadow: none;
 }
 .assistant-layout .ca-inspector .inspector-content dl > div {
   padding-block: 5px;
-}
-.assistant-layout .ca-inspector .inspector-search input:focus-visible {
-  outline: none;
 }
 .assistant-layout .inspector-file:focus-within,
 .assistant-layout .inspector-file:hover {
@@ -284,11 +276,9 @@
   border-radius: var(--radius);
 }
 .assistant-layout .inspector-content .inspector-files-link {
-  background: var(--desk-canvas);
-  border: 1px solid var(--desk-border);
   border-radius: var(--radius);
   min-height: 40px;
-  padding: 0 10px;
+  padding: 0 4px;
   color: var(--desk-action);
 }
 .assistant-layout .inspector-content .inspector-files-link:hover {
@@ -306,8 +296,7 @@
   font-weight: var(--weight-medium);
 }
 .assistant-layout .dsh-current {
-  border-inline-start: 1px solid var(--field-edge);
-  padding-inline-start: 14px;
+  padding-inline-start: 10px;
 }
 @container (max-width: 420px) {
   .assistant-layout .dsh > header button > span {

@@ -4,7 +4,7 @@
 
 ## 字体族
 
-应用 UI 统一使用 styles.css 中 --font-ui：-apple-system、BlinkMacSystemFont、Segoe UI、Microsoft YaHei UI、PingFang SC、Microsoft YaHei、system-ui、sans-serif，按平台可用字体依次回退。Windows 拉丁字符通常使用 Segoe UI，中文使用 Microsoft YaHei UI；macOS 中文使用 PingFang SC。统一原则是同一平台下相同内容角色一致，而非强制所有平台加载同一个外部字体。
+工作区与案件助手共用 [styles.css](../../src/styles.css) 中的 `--font-ui`。Windows 上的拉丁字符和数字优先用 Segoe UI，简体中文优先用本机的 Noto Sans SC，缺少时回退到微软雅黑。这样在仅安装苹方常规字重的 Windows 上，标题中的汉字和数字仍能一起加粗。Apple 系统优先使用平台字体。案名恢复正常字距，时间轴和日期用等宽数字对齐，编辑控件和测量文本保持一致。
 
 按钮、输入框、下拉框、弹层、日期选择器、SVG 图内文字继承同一字体族，不让原生控件落回另一套字体。font-synthesis: none 避免浏览器制造伪粗体。无需联网下载字体，保持离线可用。
 

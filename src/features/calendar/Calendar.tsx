@@ -151,6 +151,7 @@ export default function Calendar({
             <div className="calendar-navigation">
               <Button
                 className="calendar-today"
+                variant="ghost"
                 onClick={() => {
                   select(dateKey(new Date()));
                   setFocusToday((value) => value + 1);

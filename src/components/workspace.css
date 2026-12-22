@@ -601,6 +601,24 @@
   max-height: 250px;
   overflow: auto;
 }
+/* One quiet search surface across the board, lists, files and chat rails. */
+.workspace-search {
+  color: var(--muted);
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  background: var(--search-fill);
+}
+.workspace-search:hover {
+  border-color: var(--subtle-line);
+}
+.workspace-search:focus-within {
+  background: var(--surface);
+  border-color: var(--focus-edge);
+  box-shadow: var(--focus-halo);
+}
+.workspace-search input:focus-visible {
+  outline: none;
+}
 .global-search-input {
   display: flex !important;
   align-items: center;
@@ -653,36 +671,31 @@
 .sidebar-search-row > button {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   color: var(--muted);
-  padding: 7px 9px;
+  padding: 7px 10px;
   border-radius: var(--radius);
   font-size: var(--text-sm);
   min-height: 36px;
 }
 .sidebar-search-row > button:first-child {
   flex: 1;
-  background: var(--canvas);
-  border: 1px solid var(--field-edge);
 }
 @media (min-width: 761px) and (pointer: fine) {
   .sidebar-search-row {
-    margin-bottom: 10px;
+    margin-bottom: 4px;
   }
   .sidebar-search-row > button {
     min-height: var(--toolbar-height);
-    padding: 4px 9px;
+    padding: 4px 10px;
+    line-height: 20px;
   }
 }
 .sidebar-search-row svg {
-  width: 14px;
-  height: 14px;
+  width: var(--toolbar-icon);
+  height: var(--toolbar-icon);
 }
 .sidebar-search-row kbd {
-  padding: 0 5px;
-  border: 1px solid var(--line);
-  background: var(--inset);
-  border-radius: 4px;
   font-family: inherit;
   font-size: var(--text-xs);
   color: var(--muted);

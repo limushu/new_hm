@@ -223,7 +223,7 @@ export function Workspaces({
           <PanelLeftClose size={17} />
         </button>
       </div>
-      <label className="aw-search">
+      <label className="workspace-search aw-search">
         <Search size={15} />
         <input
           ref={searchBox}

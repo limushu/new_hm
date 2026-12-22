@@ -57,8 +57,7 @@ export default function MiniCalendar({
           );
         })}
       </div>
-      <div className="calendar-legend">
-        <span>日历内容</span>
+      <div className="calendar-legend" role="group" aria-label="小月历图例">
         <p>
           <i className="schedule-color" />
           日程

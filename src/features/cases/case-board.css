@@ -26,21 +26,6 @@
   width: min(320px, 50%);
   min-height: var(--toolbar-height);
   padding: 4px 10px;
-  background: var(--inset);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  color: var(--muted);
-}
-.board-search:hover {
-  border-color: var(--field-edge);
-}
-.board-search:focus-within {
-  background: var(--surface);
-  border-color: var(--focus-edge);
-  box-shadow: var(--focus-halo);
-}
-.board-search input:focus-visible {
-  outline: none;
 }
 .board-search svg {
   width: 14px;
@@ -56,8 +41,6 @@
   min-width: 0;
 }
 .case-count {
-  padding-left: 12px;
-  border-left: 1px solid var(--line);
   color: var(--muted);
   font-size: var(--text-xs);
   white-space: nowrap;
@@ -83,9 +66,8 @@
   flex: 1 0 clamp(260px, 22vw, 328px);
   max-width: 420px;
   min-width: 0;
-  background: color-mix(in srgb, var(--column-bg) 48%, var(--inset));
-  border-radius: 12px;
-  padding: 9px;
+  border-radius: var(--panel-radius);
+  padding: 4px;
   outline: 1px solid transparent;
   outline-offset: 1px;
   transition: outline-color 120ms;
@@ -172,10 +154,9 @@
   color: var(--red-text);
 }
 .case-card {
-  border: 1px solid var(--card-border, var(--line));
-  background: var(--card-bg, var(--surface));
-  box-shadow: var(--card-shadow);
-  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--card-bg, var(--surface)) 30%, var(--inset));
+  border-radius: var(--panel-radius);
   padding: 13px 12px 12px;
   text-align: left;
   width: 100%;
@@ -245,6 +226,7 @@
   padding: 8px 4px;
 }
 .case-column.is-drop-target {
+  background: var(--column-bg);
   outline-color: var(--status-accent);
 }
 .case-card.is-dragging {

@@ -9,6 +9,40 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
+test('周历切换日期后仍标出今天，两种主题下今天与其他列的整点刻度一致', async ({ page }) => {
+  const today = page.locator('.time-date[aria-current="date"]');
+  await expect(today).toHaveAttribute('aria-pressed', 'true');
+  const other = page.locator('.time-date:not(.is-today)').first();
+  await other.click();
+  await expect(other).toHaveAttribute('aria-pressed', 'true');
+  await expect(today).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.time-date[aria-pressed="true"]')).toHaveCount(1);
+
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate(
+      (value) => document.documentElement.setAttribute('data-theme', value),
+      theme,
+    );
+    const todayColor = await today
+      .locator('strong')
+      .evaluate((el) => getComputedStyle(el).backgroundColor);
+    await expect(other.locator('strong')).not.toHaveCSS('background-color', todayColor);
+    const slots = page.locator('.time-column.is-today .time-slot');
+    await expect(slots).toHaveCount(48);
+    const scale = await page
+      .locator('.time-column:not(.is-today)')
+      .first()
+      .locator('.time-slot')
+      .nth(18)
+      .evaluate((el) => getComputedStyle(el).borderTop);
+    await expect(slots.nth(18)).toHaveCSS('border-top', scale);
+    await expect(slots.nth(18)).toHaveCSS('border-top-width', '1px');
+    await expect(slots.nth(19)).toHaveCSS('border-top-width', '0px');
+    const tick = await slots.nth(19).evaluate((el) => getComputedStyle(el, '::before').width);
+    expect(tick).toBe('6px');
+  }
+});
+
 test('默认周时间表，小月历跳转，空闲时间可创建且不自动关联案件', async ({ page }) => {
   const date = await page.locator('.mini-month [aria-pressed="true"]').getAttribute('aria-label');
   const key = date!.replace('跳转到 ', '');

@@ -1,5 +1,21 @@
 import { expect, test } from '@playwright/test';
 
+test('案件和联系对象的搜索区域都可点击图标聚焦，焦点变化不挤动列表', async ({ page }) => {
+  await page.goto('/?preview=1');
+  for (const name of ['案件', '联系对象']) {
+    await page.locator('.sidebar nav').getByRole('button', { name, exact: true }).click();
+    const search = page.locator('.workspace-search:visible');
+    await expect(search).toHaveCount(1);
+    const bounds = await search.boundingBox();
+    await search.locator('svg').first().click();
+    await expect(search.locator('input')).toBeFocused();
+    await expect(search).not.toHaveCSS('box-shadow', 'none');
+    expect(await search.boundingBox()).toEqual(bounds);
+    await page.keyboard.press('Tab');
+    await expect(search).toHaveCSS('box-shadow', 'none');
+  }
+});
+
 test('日历的下拉选项可退出并恢复焦点，全天日程复用当前选中日期', async ({ page }) => {
   await page.goto('/?preview=1');
   await page.clock.setFixedTime(new Date(2026, 11, 22, 9, 30));
