@@ -1,6 +1,6 @@
 import { currentStage, proceedingName } from '../../domain/proceedings';
 import Dialog from '../../components/Dialog';
-import Button from '../../components/Button';
+import CaseCreate from './CaseCreate';
 import PageHeader from '../../components/PageHeader';
 import { statusPalette } from '../../domain/statusPalette';
 import { useId, useRef, useState, useMemo } from 'react';
@@ -224,17 +224,7 @@ export default function CaseBoard({
       {!compact && (
         <PageHeader
           title="案件"
-          actions={
-            <Button
-              variant="primary"
-              icon={Plus}
-              className="new-case"
-              disabled={loading || !data.statuses.length}
-              onClick={() => onCreate(data.statuses[0].id)}
-            >
-              新建案件
-            </Button>
-          }
+          actions={<CaseCreate statuses={data.statuses} onCreate={onCreate} disabled={loading} />}
         />
       )}
       {!compact && onboarding}

@@ -2,17 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   CalendarClock,
-  ChevronDown,
   ChevronRight,
   Clock3,
   ListChecks,
   MessageCircle,
   Pencil,
-  Plus,
   Search,
   X,
 } from 'lucide-react';
 import PageHeader from '../../components/PageHeader';
+import PageCreate from '../../components/PageCreate';
 import Button from '../../components/Button';
 import { useAction } from '../../components/useAction';
 import type { CaseFile } from '../../domain/types';
@@ -82,11 +81,9 @@ export default function ScheduledTasksPage({
     [query, setQuery] = useState(''),
     [pane, setPane] = useState<Pane>();
   const [issue, setIssue] = useState(''),
-    [loading, setLoading] = useState(true),
-    [menu, setMenu] = useState(false);
+    [loading, setLoading] = useState(true);
   const action = useAction(),
     rev = useRef(0),
-    menuRoot = useRef<HTMLDivElement>(null),
     newButton = useRef<HTMLDivElement>(null);
   const focused = pane && 'id' in pane ? pane.id : undefined;
   const refresh = useCallback(async () => {
@@ -130,27 +127,11 @@ export default function ScheduledTasksPage({
       );
     };
   }, [refresh]);
-  useEffect(() => {
-    if (!menu) return;
-    const outside = (e: PointerEvent) => {
-      if (!menuRoot.current?.contains(e.target as Node)) setMenu(false);
-    };
-    const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenu(false);
-    };
-    document.addEventListener('pointerdown', outside);
-    document.addEventListener('keydown', escape);
-    return () => {
-      document.removeEventListener('pointerdown', outside);
-      document.removeEventListener('keydown', escape);
-    };
-  }, [menu]);
   const close = () => {
     setPane(undefined);
     newButton.current?.querySelector('button')?.focus();
   };
   const open = (p: Pane) => {
-    setMenu(false);
     setPane(p);
   };
   const task = items.find((t) => t.id === focused);
@@ -169,132 +150,124 @@ export default function ScheduledTasksPage({
   return (
     <section aria-label="自动化任务" className={'task-workspace' + (pane ? ' with-pane' : '')}>
       <div className="task-main">
-        <div className="task-list-wrap">
-          <PageHeader
-            title="自动化任务"
-            actions={
-              <div className="task-new" ref={menuRoot}>
-                {supports(manifest, 'personal-wechat') && (
-                  <Button
-                    variant="ghost"
-                    icon={MessageCircle}
-                    onClick={() => open({ kind: 'wechat' })}
-                  >
-                    微信提醒
-                  </Button>
-                )}
-                <div className="task-split" ref={newButton}>
-                  <Button icon={Plus} onClick={() => open({ kind: 'new' })}>
-                    新建
-                  </Button>
-                  <Button
-                    aria-label="任务模板"
-                    aria-expanded={menu}
-                    icon={ChevronDown}
-                    onClick={() => setMenu((v) => !v)}
-                  />
-                </div>
-                {menu && (
-                  <div className="task-menu">
-                    <button onClick={() => open({ kind: 'daily' })}>
-                      <ListChecks />
-                      每日待办摘要
-                    </button>
-                  </div>
-                )}
-              </div>
-            }
-          />
-          <div className="task-filters" role="group" aria-label="任务状态">
-            {(Object.keys(filters) as (keyof typeof filters)[]).map((k) => (
-              <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}>
-                {filters[k]}
-              </button>
-            ))}
-          </div>
-          <label className="task-search">
-            <Search aria-hidden="true" />
-            <input
-              aria-label="搜索自动化任务"
-              type="search"
-              placeholder="搜索自动化任务"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </label>
-          {(issue || digest.issue) && (
-            <p className="error-message" role="alert">
-              {issue || digest.issue}{' '}
-              <button
-                onClick={() => {
-                  void refresh();
-                  digest.retry();
-                }}
-              >
-                重试
-              </button>
-            </p>
-          )}
-          {loading && (
-            <p className="field-hint" role="status">
-              正在读取任务…
-            </p>
-          )}
-          {showDaily && daily && (
-            <button
-              className={'task-list-row' + (pane?.kind === 'daily' ? ' selected' : '')}
-              onClick={() => open({ kind: 'daily' })}
-            >
-              <span className="task-icon">
-                <ListChecks />
-              </span>
-              <span>
-                <strong>每日待办摘要</strong>
-                <small>每天 {daily.time} · 全部案件</small>
-              </span>
-              <span className="task-row-status">{daily.enabled ? '已开启' : '已暂停'}</span>
-              <ChevronRight />
-            </button>
-          )}
-          {visible.map((t) => (
-            <button
-              key={t.id}
-              className={'task-list-row' + (focused === t.id ? ' selected' : '')}
-              onClick={() => open({ kind: 'detail', id: t.id })}
-            >
-              <span className="task-icon">
-                <Clock3 />
-              </span>
-              <span>
-                <strong>{t.spec.name}</strong>
-                <small>
-                  {timing(t)} · {label(t.spec.caseId)}
-                </small>
-              </span>
-              <span className="task-row-status">{filters[t.state]}</span>
-              <ChevronRight />
+        <PageHeader
+          title="自动化任务"
+          actions={
+            <>
+              {supports(manifest, 'personal-wechat') && (
+                <Button
+                  variant="ghost"
+                  icon={MessageCircle}
+                  onClick={() => open({ kind: 'wechat' })}
+                >
+                  微信提醒
+                </Button>
+              )}
+              <PageCreate
+                groupRef={newButton}
+                label="新建"
+                onCreate={() => open({ kind: 'new' })}
+                optionsLabel="任务模板"
+                options={[
+                  {
+                    label: '每日待办摘要',
+                    icon: ListChecks,
+                    onSelect: () => open({ kind: 'daily' }),
+                  },
+                ]}
+              />
+            </>
+          }
+        />
+        <div className="workspace-filters task-filters" role="group" aria-label="任务状态">
+          {(Object.keys(filters) as (keyof typeof filters)[]).map((k) => (
+            <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}>
+              {filters[k]}
             </button>
           ))}
-          {!loading && !issue && !digest.issue && !visible.length && !showDaily && (
-            <div className="task-empty">
-              <span className="task-empty-icon">
-                <CalendarClock />
-              </span>
-              <p>
-                {query.trim()
-                  ? '没有找到匹配的任务'
-                  : filter === 'all'
-                    ? '还没有自动化任务'
-                    : '没有' + filters[filter] + '的自动化任务'}
-              </p>
-              {query.trim() ? (
-                <Button onClick={() => setQuery('')}>清除搜索</Button>
-              ) : (
-                <Button onClick={() => open({ kind: 'new' })}>新建自动化任务</Button>
-              )}
-            </div>
-          )}
         </div>
+        <label className="task-search">
+          <Search aria-hidden="true" />
+          <input
+            aria-label="搜索自动化任务"
+            type="search"
+            placeholder="搜索自动化任务"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+        {(issue || digest.issue) && (
+          <p className="error-message" role="alert">
+            {issue || digest.issue}{' '}
+            <button
+              onClick={() => {
+                void refresh();
+                digest.retry();
+              }}
+            >
+              重试
+            </button>
+          </p>
+        )}
+        {loading && (
+          <p className="field-hint" role="status">
+            正在读取任务…
+          </p>
+        )}
+        {showDaily && daily && (
+          <button
+            className={'task-list-row' + (pane?.kind === 'daily' ? ' selected' : '')}
+            onClick={() => open({ kind: 'daily' })}
+          >
+            <span className="task-icon">
+              <ListChecks />
+            </span>
+            <span>
+              <strong>每日待办摘要</strong>
+              <small>每天 {daily.time} · 全部案件</small>
+            </span>
+            <span className="task-row-status">{daily.enabled ? '已开启' : '已暂停'}</span>
+            <ChevronRight />
+          </button>
+        )}
+        {visible.map((t) => (
+          <button
+            key={t.id}
+            className={'task-list-row' + (focused === t.id ? ' selected' : '')}
+            onClick={() => open({ kind: 'detail', id: t.id })}
+          >
+            <span className="task-icon">
+              <Clock3 />
+            </span>
+            <span>
+              <strong>{t.spec.name}</strong>
+              <small>
+                {timing(t)} · {label(t.spec.caseId)}
+              </small>
+            </span>
+            <span className="task-row-status">{filters[t.state]}</span>
+            <ChevronRight />
+          </button>
+        ))}
+        {!loading && !issue && !digest.issue && !visible.length && !showDaily && (
+          <div className="task-empty">
+            <span className="task-empty-icon">
+              <CalendarClock />
+            </span>
+            <p>
+              {query.trim()
+                ? '没有找到匹配的任务'
+                : filter === 'all'
+                  ? '还没有自动化任务'
+                  : '没有' + filters[filter] + '的自动化任务'}
+            </p>
+            {query.trim() ? (
+              <Button onClick={() => setQuery('')}>清除搜索</Button>
+            ) : (
+              <Button onClick={() => open({ kind: 'new' })}>新建自动化任务</Button>
+            )}
+          </div>
+        )}
       </div>
       {pane && (
         <aside

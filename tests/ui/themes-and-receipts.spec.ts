@@ -89,7 +89,7 @@ test('记账直接上传凭据，取消不导入，保存后材料与金额一�
   await expect(page.locator('.material-row')).toContainText(file.name);
 });
 
-test('绿色强调色随深浅主题派生，各页面主按钮一致且文字保持可读', async ({ page }) => {
+test('绿色强调色用于保存，页头新建统一中性色且在两种主题都可读', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
   const palette = () =>
@@ -102,6 +102,7 @@ test('绿色强调色随深浅主题派生，各页面主按钮一致且文字�
       };
       const result = {
         fill: read('primary'),
+        strong: read('text-strong'),
         hover: read('primary-hover'),
         onFill: read('on-primary'),
         text: read('blue-text'),
@@ -146,17 +147,19 @@ test('绿色强调色随深浅主题派生，各页面主按钮一致且文字�
     expect(tones.calendar).toBe(tones.soft);
     expect(tones.edge).toBe(tones.text);
     await page.getByRole('button', { name: '今天', exact: true }).click();
-    await expect(page.getByRole('button', { name: '新建日程', exact: true })).toHaveCSS(
-      'background-color',
-      tones.fill,
-    );
-    await expect(page.getByRole('button', { name: '新建日程', exact: true })).toHaveCSS(
-      'color',
-      tones.onFill,
-    );
+    expect(contrast(tones.strong, tones.surface)).toBeGreaterThanOrEqual(4.5);
+    const schedule = page.getByRole('button', { name: '新建日程', exact: true });
+    await expect(schedule).toHaveCSS('background-color', tones.surface);
+    await expect(schedule).toHaveCSS('color', tones.strong);
+    await schedule.click();
+    const confirm = page.getByRole('button', { name: '保存日程', exact: true });
+    await expect(confirm).toHaveCSS('background-color', tones.fill);
+    await expect(confirm).toHaveCSS('color', tones.onFill);
+    await page.getByRole('button', { name: '取消', exact: true }).click();
     await page.getByRole('button', { name: '案件', exact: true }).click();
-    await expect(page.locator('.mobile-create-case')).toHaveCSS('background-color', tones.fill);
-    await expect(page.locator('.mobile-create-case')).toHaveCSS('color', tones.onFill);
+    const newCase = page.getByRole('button', { name: '新建案件', exact: true });
+    await expect(newCase).toHaveCSS('background-color', tones.surface);
+    await expect(newCase).toHaveCSS('color', tones.strong);
   }
   expect(colors.get('dark')!.fill).not.toBe(colors.get('light')!.fill);
   expect(colors.get('dark')!.text).not.toBe(colors.get('light')!.text);

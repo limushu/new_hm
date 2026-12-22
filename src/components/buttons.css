@@ -85,3 +85,117 @@ button.ui-button:disabled,
 button.primary-action:disabled {
   cursor: not-allowed;
 }
+
+:root {
+  --toolbar-height: 44px;
+  --toolbar-icon: 16px;
+  --toolbar-font: var(--text-base);
+  --toolbar-padding: 12px;
+  --toolbar-gap: 7px;
+  --toolbar-radius: var(--radius);
+}
+@media (min-width: 761px) and (pointer: fine) {
+  :root {
+    --toolbar-height: 32px;
+    --toolbar-icon: 15px;
+    --toolbar-font: var(--text-sm);
+    --toolbar-padding: 10px;
+    --toolbar-gap: 6px;
+    --toolbar-radius: 7px;
+  }
+}
+
+/* Only desktop workspace controls are compact. Editors keep their action sizes. */
+.page-header,
+.contacts-tools {
+  --button-height: var(--toolbar-height);
+  --button-icon-size: var(--toolbar-icon);
+  --button-padding: var(--toolbar-padding);
+  --button-gap: var(--toolbar-gap);
+  --button-radius: var(--toolbar-radius);
+}
+:is(.page-header, .contacts-tools) button.ui-button {
+  font-size: var(--toolbar-font);
+}
+
+.page-create,
+.page-create-more {
+  display: inline-flex;
+  flex: none;
+}
+.page-create button.ui-button {
+  background: var(--surface);
+  color: var(--text-strong);
+  border-color: var(--field-edge);
+}
+.page-create:has(.page-create-more) > button.ui-button {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.page-create button.create-options {
+  border-inline-start: 0;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  color: var(--muted);
+}
+.page-create button.create-options svg {
+  width: 14px;
+  height: 14px;
+}
+.page-create button.ui-button:focus-visible {
+  position: relative;
+  z-index: 1;
+}
+.page-create button.ui-button[aria-expanded='true'],
+.page-create button.ui-button:enabled:active,
+.page-create-list button:active {
+  background: var(--hover);
+  color: var(--text-strong);
+}
+.page-create-list button {
+  display: flex;
+  width: 100%;
+  gap: 8px;
+  padding: 6px 9px;
+  align-items: center;
+  min-height: var(--toolbar-height);
+  border-radius: 5px;
+  color: var(--text);
+  font-size: var(--toolbar-font);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.page-create-list button:focus-visible {
+  outline-offset: -2px;
+  background: var(--hover);
+}
+.page-create-list button svg {
+  width: var(--toolbar-icon);
+  height: var(--toolbar-icon);
+}
+
+.workspace-filters {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.workspace-filters button {
+  color: var(--muted);
+  padding: 0 var(--toolbar-padding);
+  min-height: var(--toolbar-height);
+  border-radius: var(--toolbar-radius);
+  font-size: var(--text-sm);
+}
+.workspace-filters button[aria-pressed='true'] {
+  color: var(--text-strong);
+  background: var(--hover);
+  font-weight: var(--weight-medium);
+}
+@media (hover: hover) and (pointer: fine) {
+  .page-create button.ui-button:enabled:hover,
+  .page-create-list button:hover,
+  .workspace-filters button:hover {
+    background: var(--hover);
+    color: var(--text-strong);
+  }
+}

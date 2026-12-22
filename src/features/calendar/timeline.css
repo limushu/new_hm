@@ -412,11 +412,22 @@
 .calendar-view-day .undated-tasks {
   margin-top: 13px;
 }
-@media (max-height: 800px) and (min-width: 761px) {
-  .calendar-view-week,
-  .calendar-view-day {
-    padding-top: 20px;
+@media (min-width: 761px) and (pointer: fine) {
+  .time-date {
+    padding: 6px 0;
+    gap: 2px;
   }
+  .time-date strong {
+    font-size: var(--text-subheading);
+    width: 27px;
+    height: 27px;
+    line-height: 27px;
+  }
+  .time-zone {
+    padding-bottom: 9px;
+  }
+}
+@media (max-height: 800px) and (min-width: 761px) {
   .calendar-view-week .calendar-eyebrow,
   .calendar-view-day .calendar-eyebrow {
     display: none;
@@ -432,7 +443,8 @@
   }
   .time-scroll {
     height: calc(
-      100dvh - var(--safe-top) - var(--page-padding-top) - var(--page-header-gap) - 116px
+      100dvh - var(--safe-top) - var(--page-padding-top) - var(--page-header-gap) - 2 *
+        var(--toolbar-height) - 28px
     );
   }
 }

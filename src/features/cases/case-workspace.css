@@ -3,7 +3,7 @@
   scrollbar-gutter: stable;
   --case-gutter: clamp(12px, 2.4cqw, 32px);
   --case-max-width: 100%;
-  --case-heading-size: clamp(24px, 2.3cqw, 28px);
+  --case-heading-size: var(--text-display-mobile);
 }
 
 .case-page.case-redesigned .case-toolbar {
@@ -122,10 +122,10 @@
 }
 .case-page.case-redesigned .case-page-icon {
   box-sizing: border-box;
-  width: 42px;
-  height: 42px;
-  padding: 10px;
-  border-radius: 12px;
+  width: 34px;
+  height: 34px;
+  padding: 8px;
+  border-radius: var(--radius);
   background: var(--item-emphasis);
   flex: none;
   margin: 0;
@@ -221,6 +221,21 @@
   width: 16px;
   height: 16px;
   stroke-width: 1.8;
+}
+@media (min-width: 761px) and (pointer: fine) {
+  .case-page.case-redesigned {
+    --case-heading-size: var(--page-title-size);
+  }
+  .case-page.case-redesigned .case-body .case-tabs > button {
+    min-height: 36px;
+    padding: 6px 10px;
+    font-size: var(--toolbar-font);
+  }
+  .case-tabs > button > svg,
+  .case-toolbar .case-heading-actions svg {
+    width: var(--toolbar-icon);
+    height: var(--toolbar-icon);
+  }
 }
 .case-page.case-redesigned .case-tabs #case-tab-conversations {
   position: relative;

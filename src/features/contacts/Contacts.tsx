@@ -1,9 +1,10 @@
 import Select from '../../components/Select';
 import { useState } from 'react';
-import { Plus, Users, ArrowUpRight, Search, Network } from 'lucide-react';
+import { Users, ArrowUpRight, Search, Network } from 'lucide-react';
 import Dialog from '../../components/Dialog';
 import Button from '../../components/Button';
 import PageHeader from '../../components/PageHeader';
+import PageCreate from '../../components/PageCreate';
 import RelationGraph from './RelationGraph';
 import DeleteContact from './DeleteContact';
 import type { Contact, SaveAction, Workspace } from '../../domain/types';
@@ -46,9 +47,15 @@ export default function Contacts({
         title="联系对象"
         description="集中管理案件中的人员与机构，查看他们之间的联系。"
         actions={
-          <Button variant="primary" icon={Plus} onClick={() => setEdit(emptyContact())}>
-            新建对象
-          </Button>
+          <PageCreate
+            label="新建对象"
+            onCreate={() => setEdit(emptyContact())}
+            optionsLabel="按类型新建对象"
+            options={(Object.keys(contactLabels) as Contact['kind'][]).map((type) => ({
+              label: '新建' + contactLabels[type],
+              onSelect: () => setEdit(emptyContact(type)),
+            }))}
+          />
         }
       />
       <div className="contacts-tools">

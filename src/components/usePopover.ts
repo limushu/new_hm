@@ -2,7 +2,12 @@ import { useLayoutEffect, useRef } from 'react';
 import { useBackNavigation } from './useBackNavigation';
 
 /** Keep menus in the browser top layer, including inside a modal dialog. */
-export function usePopover(open: boolean, close: () => void, minWidth = 180) {
+export function usePopover(
+  open: boolean,
+  close: () => void,
+  minWidth = 180,
+  align: 'start' | 'end' = 'start',
+) {
   const anchor = useRef<HTMLDivElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   useBackNavigation(
@@ -55,7 +60,7 @@ export function usePopover(open: boolean, close: () => void, minWidth = 180) {
       const flip = below < Math.min(panel.scrollHeight, 290) && above > below;
       Object.assign(panel.style, {
         width: `${width}px`,
-        left: `${Math.max(left, Math.min(rect.left, right - width))}px`,
+        left: `${Math.max(left, Math.min(align === 'end' ? rect.right - width : rect.left, right - width))}px`,
         maxHeight: `${Math.min(380, flip ? above : below)}px`,
         bottom: 'auto',
       });
@@ -105,6 +110,6 @@ export function usePopover(open: boolean, close: () => void, minWidth = 180) {
       resize.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [open, close, minWidth]);
+  }, [open, close, minWidth, align]);
   return { anchor, popup };
 }

@@ -1251,3 +1251,31 @@ test('技能文件只在审核后保存，更新核对依赖差异，回退和�
   expect(JSON.stringify(exports)).not.toContain('尚未保存');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(420);
 });
+
+test('桌面四个工作区共用紧凑新建入口，任务模板与主按钮各自独立', async ({ page }) => {
+  await desktopPreview(page);
+  await page.goto('/?preview=1');
+  const nav = page.locator('.sidebar nav');
+  for (const width of [1024, 1280, 1920]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const name of ['今天', '案件', '联系对象', '自动化任务']) {
+      await nav.getByRole('button', { name, exact: true }).click();
+      const header = page.locator('.page-header:visible');
+      await expect(header.locator('.page-header-title')).toHaveCSS('font-size', '20px');
+      const main = header.locator('.page-create > button');
+      await expect(main).toHaveCSS('font-size', '13px');
+      await expect(main.locator('svg')).toHaveCSS('width', '15px');
+      const bounds = await main.boundingBox();
+      expect(bounds?.height).toBe(32);
+      expect((await header.locator('.create-options').boundingBox())?.y).toBe(bounds!.y);
+      expect(
+        await header.evaluate((node) => node.scrollWidth - node.clientWidth),
+      ).toBeLessThanOrEqual(1);
+    }
+  }
+  await page.getByRole('button', { name: '任务模板', exact: true }).click();
+  await page.locator('.page-create-list').getByRole('button', { name: '每日待办摘要' }).click();
+  await expect(page.getByRole('complementary', { name: '任务详情' })).toContainText('每日待办摘要');
+  await page.getByRole('button', { name: '新建', exact: true }).click();
+  await expect(page.getByRole('complementary', { name: '新建自动化任务' })).toBeVisible();
+});

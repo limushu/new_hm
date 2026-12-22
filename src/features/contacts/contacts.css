@@ -114,6 +114,40 @@
   width: 13px;
   height: 13px;
 }
+@media (min-width: 761px) and (pointer: fine) {
+  .contacts-tools {
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .contacts-tools .select-trigger {
+    min-height: var(--toolbar-height);
+    font-size: var(--toolbar-font);
+    padding-block: 4px;
+  }
+  .contact-search {
+    min-height: var(--toolbar-height);
+    padding: 0 10px;
+  }
+  .contact-search input {
+    font-size: var(--toolbar-font);
+    padding-block: 4px;
+  }
+  .contact-search svg,
+  .contact-directory-row .entity-mark svg {
+    width: var(--toolbar-icon);
+    height: var(--toolbar-icon);
+  }
+  .contacts-list .contact-directory-row {
+    padding-block: 11px;
+    gap: 10px;
+  }
+  .contact-directory-row .row-main > span {
+    font-size: var(--text-base);
+  }
+  .contact-directory-row .row-main > small {
+    margin-top: 3px;
+  }
+}
 .contact-directory-row .row-actions {
   opacity: 0;
   transition: opacity 0.15s;

@@ -665,6 +665,15 @@
   background: var(--canvas);
   border: 1px solid var(--field-edge);
 }
+@media (min-width: 761px) and (pointer: fine) {
+  .sidebar-search-row {
+    margin-bottom: 10px;
+  }
+  .sidebar-search-row > button {
+    min-height: var(--toolbar-height);
+    padding: 4px 9px;
+  }
+}
 .sidebar-search-row svg {
   width: 14px;
   height: 14px;

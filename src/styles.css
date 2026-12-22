@@ -11,6 +11,7 @@
   --text-sm: 13px;
   --text-base: 14px;
   --text-body: 15px;
+  --text-subheading: 16px;
   --text-heading: 18px;
   --text-title-sm: 20px;
   --text-title: 24px;
@@ -291,6 +292,44 @@ h3 {
 }
 .sidebar .sidebar-bottom > .workspace-assistant-trigger:hover {
   background: var(--selected);
+}
+@media (min-width: 761px) and (pointer: fine) {
+  .sidebar {
+    padding: 15px 10px 10px;
+  }
+  .brand {
+    font-size: var(--text-subheading);
+    margin-bottom: 16px;
+    gap: 8px;
+  }
+  .brand .brand-mark {
+    width: 26px;
+    height: 26px;
+  }
+  .sidebar nav button,
+  .sidebar-bottom > button,
+  .recent-cases button {
+    min-height: var(--toolbar-height);
+    padding: 5px 10px;
+    gap: 8px;
+    font-size: var(--toolbar-font);
+    border-radius: var(--toolbar-radius);
+  }
+  .sidebar nav button svg,
+  .sidebar-bottom > button svg,
+  .recent-cases svg {
+    width: var(--toolbar-icon);
+    height: var(--toolbar-icon);
+  }
+  .sidebar nav button.active {
+    font-weight: var(--weight-medium);
+  }
+  .sidebar .sidebar-bottom > .workspace-assistant-trigger {
+    min-height: 36px;
+  }
+  .sidebar-context {
+    margin-top: 12px;
+  }
 }
 .storage-indicator {
   display: flex;

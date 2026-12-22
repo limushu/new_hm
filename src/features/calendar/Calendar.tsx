@@ -1,8 +1,10 @@
 import Select from '../../components/Select';
 import Button from '../../components/Button';
 import PageHeader from '../../components/PageHeader';
+import PageCreate from '../../components/PageCreate';
 import { useEffect, useRef, useState } from 'react';
 import {
+  CalendarDays,
   ChevronLeft,
   ChevronRight,
   Clock3,
@@ -126,15 +128,22 @@ export default function Calendar({
             : undefined
         }
         actions={
-          <Button
-            variant="primary"
-            icon={Plus}
-            className="calendar-primary"
+          <PageCreate
+            label="新建日程"
             disabled={loading || !data.statuses.length}
-            onClick={() => create(selected)}
-          >
-            新建日程
-          </Button>
+            onCreate={() => create(selected)}
+            optionsLabel="更多新建选项"
+            options={[
+              {
+                label: '新建全天日程',
+                icon: CalendarDays,
+                onSelect: () => create(selected, undefined, true),
+              },
+              ...(view === 'agenda'
+                ? [{ label: '新建案件', icon: Folder, onSelect: newCase }]
+                : []),
+            ]}
+          />
         }
       >
         {view !== 'agenda' && (
@@ -189,7 +198,7 @@ export default function Calendar({
         )}
       </PageHeader>
       <div className="calendar-toolbar">
-        <div className="calendar-filters" aria-label="日历内容">
+        <div className="workspace-filters calendar-filters" role="group" aria-label="日历内容">
           {(
             [
               ['all', '全部'],

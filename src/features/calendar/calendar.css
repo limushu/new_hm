@@ -16,16 +16,12 @@
   gap: 3px;
 }
 .calendar-today {
-  font-size: var(--text-sm);
-  padding: 5px 11px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  margin-right: 5px;
+  margin-inline-end: 4px;
 }
 .calendar-extra-actions {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 4px;
 }
 /* Keep month, date navigation and creation on a single desktop row. */
 @media (min-width: 1024px) {
@@ -33,7 +29,7 @@
     display: grid;
     grid-template-columns: auto 1fr auto;
     align-items: center;
-    column-gap: 18px;
+    column-gap: 12px;
   }
   .calendar-header:has(.calendar-header-tools) .page-header-row {
     display: contents;
@@ -51,44 +47,12 @@
   align-items: center;
   justify-content: space-between;
 }
-.calendar-filters {
-  display: flex;
-  gap: 2px;
-  padding: 3px;
-  background: var(--inset);
-  border-radius: 11px;
-}
-.calendar-filters button {
-  font-size: var(--text-sm);
-  color: var(--muted);
-  min-height: 44px;
-  padding: 0 12px;
-  border-radius: var(--button-radius);
-}
-.calendar-filters button:hover {
-  background: var(--hover);
-}
-.calendar-filters button[aria-pressed='true'] {
-  background: var(--surface-strong);
-  color: var(--text-strong);
-  font-weight: var(--weight-strong);
-  box-shadow: var(--card-shadow);
-}
-:root[data-theme='light'] .calendar-filters button[aria-pressed='true'] {
-  background: var(--surface);
-}
-@media (pointer: fine) {
-  .calendar-filters button {
-    min-height: 32px;
-    padding-inline: 16px;
-  }
-}
 .calendar-view-select {
   flex: none;
 }
 .calendar-toolbar .calendar-view-select .select-trigger {
   gap: 7px;
-  min-height: 44px;
+  min-height: var(--toolbar-height);
   padding: 0 4px 0 10px;
   border: 0;
   background: transparent;

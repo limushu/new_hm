@@ -2,16 +2,16 @@
   display: flex;
   gap: 12px;
   align-items: center;
-  margin: 0 0 16px;
+  margin: 0 0 12px;
 }
 .view-pill {
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
   gap: 7px;
-  padding: 7px 0;
+  padding: 4px 0;
   color: var(--text);
-  font-size: var(--text-base);
+  font-size: var(--toolbar-font);
   font-weight: 500;
 }
 .view-pill svg {
@@ -24,8 +24,8 @@
   gap: 7px;
   margin-left: auto;
   width: min(320px, 50%);
-  min-height: 38px;
-  padding: 6px 11px;
+  min-height: var(--toolbar-height);
+  padding: 4px 10px;
   background: var(--inset);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -206,6 +206,12 @@
   height: 15px;
   margin-top: 3px;
   color: var(--status-accent, var(--muted));
+}
+@media (min-width: 761px) and (pointer: fine) {
+  .case-card-title {
+    font-size: var(--text-base);
+    font-weight: var(--weight-medium);
+  }
 }
 .case-card-title > span {
   min-width: 0;
