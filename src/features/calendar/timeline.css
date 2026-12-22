@@ -1,6 +1,6 @@
 .calendar-sidebar {
   flex-shrink: 0;
-  margin: 25px 6px 4px;
+  margin: 16px 6px 4px;
 }
 .storage-path {
   font-size: var(--text-sm);
@@ -72,8 +72,15 @@
   color: var(--on-primary);
 }
 .calendar-legend {
-  margin-top: 25px;
-  padding: 0 3px;
+  margin-top: 16px;
+  padding: 12px 3px 0;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 12px;
+}
+.calendar-legend > span {
+  width: 100%;
 }
 .calendar-legend > span {
   font-size: var(--text-xs);
@@ -105,10 +112,10 @@
 .time-grid {
   --hour-size: 60px;
   --time-axis: 52px;
-  margin-top: 13px;
+  margin-top: 10px;
   border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--surface);
+  border-radius: var(--panel-radius);
+  background: var(--canvas);
   overflow: hidden;
 }
 .time-scroll {
@@ -145,7 +152,7 @@
   padding: 0 0 11px 7px;
 }
 .time-date {
-  padding: 11px 0 9px;
+  padding: 8px 0;
   border-left: 1px solid var(--line);
   min-width: 0;
   display: flex;
@@ -169,8 +176,8 @@
   background: var(--hover);
 }
 .time-date.is-today strong {
-  background: var(--blue-soft);
-  color: var(--text);
+  background: var(--primary);
+  color: var(--on-primary);
 }
 .time-date.is-today small {
   color: var(--blue-text);
@@ -227,16 +234,23 @@
 .time-task {
   display: flex;
   align-items: center;
-  gap: 4px;
-  color: var(--muted);
+  gap: 5px;
+  color: var(--text);
+  background: var(--inset);
+  border: 1px solid var(--field-edge);
+  border-radius: 5px;
 }
 .time-task span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.time-task:hover {
+  background: var(--selected);
+}
 .time-task svg {
-  width: 10px;
-  height: 10px;
+  color: var(--accent-text);
+  width: 12px;
+  height: 12px;
 }
 .all-day-create {
   font-size: var(--text-base);
@@ -284,12 +298,15 @@
   width: 100%;
   padding: 0;
 }
+.time-column.is-today {
+  background: color-mix(in srgb, var(--accent-text) 4%, transparent);
+}
 .time-slot:nth-child(even) {
-  border-top: 1px dashed var(--line);
+  border-top: 1px dashed var(--subtle-line);
 }
 .time-slot:hover,
 .time-slot:focus-visible {
-  background: var(--backdrop);
+  background: var(--selected);
 }
 .time-slot:focus-visible {
   outline-offset: -2px;
@@ -406,6 +423,17 @@
   }
   .time-scroll {
     height: calc(100dvh - 190px);
+  }
+}
+@media (min-width: 1024px) {
+  .calendar-view-week,
+  .calendar-view-day {
+    padding-bottom: 16px;
+  }
+  .time-scroll {
+    height: calc(
+      100dvh - var(--safe-top) - var(--page-padding-top) - var(--page-header-gap) - 116px
+    );
   }
 }
 @media (max-width: 760px) {

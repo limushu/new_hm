@@ -168,3 +168,29 @@ test('绿色强调色随深浅主题派生，各页面主按钮一致且文字�
     expect(await palette()).toEqual(colors.get(theme));
   }
 });
+
+test('费用汇总随案卷宽度在四列和两列之间切换，金额与顺序保持一致', async ({ page }) => {
+  await page.getByRole('button', { name: '案件', exact: true }).click();
+  await page.locator('.case-card').click();
+  await page.getByRole('tab', { name: '费用', exact: true }).click();
+  const summary = page.locator('.finance-summary');
+  await expect(summary.locator('small')).toHaveText(['收入合计', '支出合计', '待报销', '已报销']);
+  const amounts = await summary.locator('strong').allTextContents();
+  for (const [width, columns] of [
+    [1344, 4],
+    [390, 2],
+    [320, 2],
+    [1344, 4],
+  ]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect
+      .poll(() =>
+        summary.evaluate(
+          (el) => new Set([...el.children].map((item) => item.getBoundingClientRect().left)).size,
+        ),
+      )
+      .toBe(columns);
+    await expect(summary.locator('strong')).toHaveText(amounts);
+    expect(await summary.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+});

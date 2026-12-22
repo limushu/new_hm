@@ -1,6 +1,6 @@
 .materials-panel {
   position: relative;
-  margin-top: 22px;
+  margin-top: 12px;
   min-height: 260px;
 }
 .materials-panel.is-file-drop {
@@ -122,7 +122,8 @@
 .material-row > small,
 .material-row > time {
   font-size: var(--text-sm);
-  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-strong);
 }
 .material-name {
   display: flex;
@@ -132,7 +133,7 @@
   text-align: left;
   padding: 0;
   font-size: var(--text-body);
-  color: var(--text);
+  color: var(--text-strong);
 }
 .material-name > span {
   min-width: 0;
@@ -143,6 +144,19 @@
   height: 18px;
   flex-shrink: 0;
   color: var(--icon-muted);
+}
+@media (min-width: 761px) and (pointer: fine) {
+  .material-name > svg {
+    width: 30px;
+    height: 32px;
+    padding: 6px;
+    border-radius: 7px;
+    background: color-mix(in srgb, currentColor 9%, transparent);
+  }
+  .material-row .material-menu-trigger {
+    width: 30px;
+    height: 32px;
+  }
 }
 .material-name small {
   display: block;
@@ -378,4 +392,35 @@
 }
 .material-touch-menu button {
   min-height: 44px;
+}
+
+/* In a narrow case panel keep the filename and its metadata together. */
+@container case-panel (max-width: 440px) {
+  .case-redesigned .material-list .material-list-heading,
+  .case-redesigned .material-list .material-row {
+    grid-template-columns: minmax(0, 1fr) 44px;
+    column-gap: 4px;
+    row-gap: 0;
+    padding-inline: 0;
+  }
+  .case-redesigned .material-list-heading > span:nth-child(2) {
+    display: none;
+  }
+  .case-redesigned .material-row > .material-menu-trigger {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+  .case-redesigned .material-row > small {
+    grid-column: 1;
+    padding-left: 64px;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    pointer-events: none;
+  }
+  .case-redesigned .materials-touch .material-row > small {
+    padding-left: 71px;
+  }
+  .case-redesigned .material-list .material-name {
+    padding: 6px 0;
+  }
 }

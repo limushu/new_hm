@@ -45,26 +45,42 @@ for (const theme of ['light', 'dark'] as const) {
   });
 
   test(`案件助手在${theme}主题中展开案卷并收起`, async ({ page }, info) => {
-    await page.goto('/tests/ui/fixtures/research.html?embedded', { waitUntil: 'domcontentloaded' });
+    await page.goto('/tests/ui/fixtures/research.html?agent&embedded&newUser', {
+      waitUntil: 'domcontentloaded',
+    });
     await page.evaluate((color) => (document.documentElement.dataset.theme = color), theme);
     const assistant = page.locator('.ca-inline-chat');
     await assistant.evaluate((node) => {
       node.style.height = '80vh';
     });
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-    await expect(assistant.locator('.ca-welcome-mark')).toHaveCSS(
+    await expect(assistant.locator('.dsh-empty .assistant-mark')).toHaveCSS(
       'background-color',
       'rgba(0, 0, 0, 0)',
     );
-    const drawer = assistant.getByRole('button', { name: '隐藏案件概览' });
+    const drawer = assistant.getByRole('button', { name: '案卷', exact: true });
+    const scope = assistant.getByRole('button', { name: /本次对话的案卷 · 青榆供货案/ });
+    const panel = assistant.getByLabel('本案资料栏');
+    const input = assistant.getByLabel('向案件助手提问');
+    const usage = assistant.locator('.assistant-usage');
+    await expect(usage.getByRole('button', { name: '用量明细' })).toBeVisible();
+    await expect(usage.getByRole('button', { name: '上下文', exact: true })).toBeVisible();
+    await expect(usage).not.toContainText('暂无');
+    await input.fill('未发送的草稿');
+    await expect(scope).toHaveAttribute('aria-expanded', 'true');
+    await expect(panel).toContainText('示例案128');
     await expect(drawer).toHaveAttribute('aria-expanded', 'true');
     await expect(drawer).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await drawer.click();
-    await expect(assistant.getByRole('button', { name: '查看案件概览' })).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    );
-    await assistant.getByRole('button', { name: '查看案件概览' }).click();
+    await expect(panel).toHaveCount(0);
+    await expect(drawer).toHaveAttribute('aria-expanded', 'false');
+    await expect(scope).toHaveAttribute('aria-expanded', 'false');
+    await scope.focus();
+    await page.keyboard.press('Enter');
+    await expect(panel).toContainText('示例案128');
+    await expect(drawer).toHaveAttribute('aria-expanded', 'true');
+    await expect(input).toHaveValue('未发送的草稿');
+    await expect(assistant.locator('.dsh-answer')).toHaveCount(0);
     await assistant.screenshot({ path: info.outputPath('assistant.png') });
   });
 }

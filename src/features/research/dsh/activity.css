@@ -13,7 +13,9 @@
   line-height: 20px;
 }
 .dsh-activity[data-running='true'] {
-  color: var(--dsw-alias-button-info-fill);
+  color: var(--desk-action);
+  font-weight: var(--weight-medium);
+  min-height: 28px;
 }
 .dsh-activity > svg {
   flex: none;
@@ -26,6 +28,7 @@
 }
 .dsh-activity-time {
   color: var(--muted);
+  font-weight: var(--weight-regular);
   font-variant-numeric: tabular-nums;
   font-size: 12px;
   white-space: nowrap;

@@ -6,6 +6,8 @@ import {
 import { zh as chatWords } from '@deepseek-ai/dsh-client-ui-chat/src/client/locale.ts';
 import { IconChevronDownOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/src/client/icons/index.tsx';
 import flow from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/ChatView.module.css';
+import hero from '@deepseek-ai/dsh-client-ui-conversation/src/client/skeleton/HeroShell.module.css';
+import AssistantMark from '../../../components/AssistantMark';
 import { InputControls } from '../../../../desktop/dsh/ui/InputControls';
 import { Models, Permissions, ConfirmAccess } from './Selectors';
 import { useProductIcons } from '../../../../desktop/dsh/ui/icon-sprite';
@@ -264,6 +266,14 @@ function ChatSession({
   const [questions, ask] = useState<Decision[]>([]);
   const [queued, queue] = useState<Echo[]>([]);
   const sidebarLabel = embedded ? '本案会话' : '案件工作区';
+  function toggleWorkspaces() {
+    show(undefined);
+    panes.set('workspaces', !panes.left);
+  }
+  function toggleCaseFiles() {
+    show(undefined);
+    panes.set('files', !panes.right);
+  }
   const workspace = useRef<string | undefined>(undefined);
   const [connections] = useState(() => sharedConnections ?? new AssistantConnections(harness));
   const live = useRef<Host | undefined>(undefined);
@@ -1260,10 +1270,7 @@ function ChatSession({
             title={sidebarLabel}
             aria-label={(panes.left ? '收起' : '展开') + sidebarLabel}
             aria-expanded={panes.left}
-            onClick={() => {
-              show(undefined);
-              panes.set('workspaces', !panes.left);
-            }}
+            onClick={toggleWorkspaces}
           >
             {embedded ? <History size={18} /> : <PanelLeft size={18} />}
             {embedded && <span>本案会话</span>}
@@ -1307,10 +1314,7 @@ function ChatSession({
               aria-label="案卷"
               title="案卷"
               aria-expanded={panes.right}
-              onClick={() => {
-                show(undefined);
-                panes.set('files', !panes.right);
-              }}
+              onClick={toggleCaseFiles}
             >
               <PanelRight size={17} />
               <span>案卷</span>
@@ -1362,7 +1366,42 @@ function ChatSession({
               }}
             >
               <div className={`dsh-content ${flow.column}${empty ? ' dsh-empty' : ''}`}>
-                {empty && <h2>{title ? '这个案件需要我帮你做什么？' : '有什么可以帮你？'}</h2>}
+                {empty && (
+                  <div className={hero.stack}>
+                    <h2 className={hero.headline}>
+                      <AssistantMark size={30} />
+                      <span>{title ? '这个案件需要我帮你做什么？' : '有什么可以帮你？'}</span>
+                    </h2>
+                    <div className="assistant-start-scope">
+                      {work && caseTitle ? (
+                        <button
+                          type="button"
+                          className={hero.workspace}
+                          aria-label={'本次对话的案卷 · ' + caseTitle}
+                          title={caseTitle}
+                          aria-expanded={panes.right}
+                          onClick={toggleCaseFiles}
+                        >
+                          <FolderOpen size={16} className={hero.folder} />
+                          <span className={hero.workspaceLabel}>{caseTitle}</span>
+                          <PanelRight size={14} className={hero.chevron} />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className={hero.workspace}
+                          aria-label={'本次对话的工作区 · ' + (title || '独立对话')}
+                          aria-expanded={panes.left}
+                          onClick={toggleWorkspaces}
+                        >
+                          <PanelLeft size={16} className={hero.folder} />
+                          <span className={hero.workspaceLabel}>{title || '独立对话'}</span>
+                          <IconChevronDownOutlineRegular size={12} className={hero.chevron} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
                 {thread.loading && <span role="status">正在读取本机对话…</span>}
                 {thread.parts.length ? (
                   thread.parts.map((part, index) => {

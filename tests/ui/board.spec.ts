@@ -122,7 +122,10 @@ test('保存失败回到原列，保留案件内容并允许重新拖动', async
 test('搜索和普通点击仍可用，空白列不撑满屏幕', async ({ page }) => {
   await page.getByRole('textbox', { name: '搜索案件' }).fill('没有这样的案件');
   await expect(page.locator('.case-card')).toHaveCount(0);
+  const count = page.locator('.case-count');
+  await expect(count).toHaveText('匹配 0 / 1');
   await page.getByRole('textbox', { name: '搜索案件' }).fill('借款');
+  await expect(count).toHaveText('匹配 1 / 1');
   await expect(card(page)).toBeVisible();
   const height = await column(page, 'closed').evaluate(
     (element) => element.getBoundingClientRect().height,

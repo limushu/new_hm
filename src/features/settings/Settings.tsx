@@ -1,6 +1,6 @@
 import Button from '../../components/Button';
 import PageHeader from '../../components/PageHeader';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Download, FolderOpen, RotateCcw, Check } from 'lucide-react';
 import { watchMaintenance } from '../../platform/maintenance';
 import { watchUpdates } from '../../platform/updates';
@@ -34,6 +34,7 @@ export default function Settings({
   const tray = supports(manifest, 'tray');
   const autostart = supports(manifest, 'autostart');
   const updates = supports(manifest, 'signed-updates');
+  const versionSection = useRef<HTMLElement>(null);
   const maintenance =
     supports(manifest, 'background-maintenance') || supports(manifest, 'foreground-maintenance');
   const localBackup = supports(manifest, 'local-backup');
@@ -118,7 +119,23 @@ export default function Settings({
   }
   return (
     <div className="simple-page settings-page workspace-page">
-      <PageHeader title="设置" />
+      <PageHeader
+        title="设置"
+        actions={
+          updates && (
+            <Button
+              variant="secondary"
+              icon={Download}
+              onClick={() => {
+                versionSection.current?.focus({ preventScroll: true });
+                versionSection.current?.scrollIntoView({ block: 'start' });
+              }}
+            >
+              版本与更新
+            </Button>
+          )
+        }
+      />
       {(error || subsystemError) && (
         <p className="error-message" role="alert">
           {error || subsystemError}
@@ -141,10 +158,14 @@ export default function Settings({
               onClick={() => void run(() => setTheme(value))}
             >
               <span className={`theme-swatch ${value}`} aria-hidden="true" />
-              <span>{label}</span>
+              <span>
+                {label}
+                {theme === value && <Check size={14} aria-hidden="true" />}
+              </span>
             </button>
           ))}
         </div>
+        <AccentPicker />
         <div className="feature-toolbar">
           <button type="button" onClick={() => setGuide(true)}>
             功能地图与使用指南
@@ -154,7 +175,6 @@ export default function Settings({
             重播欢迎动画
           </button>
         </div>
-        <AccentPicker />
       </section>
       <section className="settings-section">
         <h2>本地数据</h2>
@@ -338,8 +358,14 @@ export default function Settings({
           </p>
         )}
       </section>
-      <section className="settings-section" id="version-update-section">
-        <h2>{updates ? '版本与更新' : '版本'}</h2>
+      <section
+        ref={versionSection}
+        tabIndex={-1}
+        aria-labelledby="version-title"
+        className="settings-section"
+        id="version-update-section"
+      >
+        <h2 id="version-title">{updates ? '版本与更新' : '版本'}</h2>
         <p className="feature-description">案笺 {metadata.version}</p>
         {updates && (
           <>

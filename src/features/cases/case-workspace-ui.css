@@ -5,15 +5,35 @@
   flex-wrap: wrap;
 }
 .case-redesigned .material-scopes {
-  gap: 16px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--line);
+  gap: 4px;
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 .case-redesigned .material-scopes button {
-  padding: 10px 0;
+  padding: 5px 10px;
+  border-radius: var(--radius);
+  gap: 6px;
+  font-size: var(--text-base);
+}
+.case-redesigned .material-scopes button:hover {
+  background: var(--hover);
+}
+.case-redesigned .material-scopes button[aria-pressed='true'] {
+  background: transparent;
+  color: var(--text-strong);
+  border-radius: 0;
+  box-shadow: inset 0 -2px var(--selection-mark);
+}
+.case-redesigned .material-scopes button[aria-pressed='true'] small {
+  color: var(--accent-text);
+}
+@media (pointer: fine) {
+  .case-redesigned .material-scopes button {
+    min-height: 36px;
+  }
 }
 .case-redesigned .material-toolbar {
-  margin: 24px 0 20px;
+  margin: 12px 0;
 }
 .case-redesigned .material-toolbar > button {
   min-height: 44px;
@@ -21,15 +41,33 @@
 }
 .case-redesigned .material-search {
   flex: 1 1 180px;
+  max-width: 420px;
+  margin-right: auto;
+  min-height: 40px;
+  padding: 0 12px;
+  background: var(--inset);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.case-redesigned .material-search:focus-within {
+  border-color: var(--focus-edge);
+  box-shadow: var(--focus-halo);
+  background: var(--surface);
+}
+.case-redesigned .material-search input:focus-visible {
+  outline: none;
 }
 .case-redesigned .material-list-heading {
+  background: var(--inset);
+  border-radius: var(--radius) var(--radius) 0 0;
+  padding: 6px 4px;
   color: var(--muted);
   font-size: var(--text-xs);
 }
 .case-redesigned .material-row {
-  padding: 16px 0;
-  border-bottom: 1px solid var(--line);
-  min-height: 70px;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--subtle-line);
+  min-height: 54px;
 }
 .case-redesigned .material-name {
   min-width: 0;
@@ -74,16 +112,22 @@
   min-width: 0;
 }
 .case-redesigned .case-people-heading {
-  margin-bottom: 28px;
+  margin-bottom: 16px;
 }
 .case-redesigned .case-person-row {
-  border-bottom: 1px solid var(--line);
-  padding: 18px 0;
+  padding: 12px 0;
+  gap: 12px;
+}
+.case-redesigned .case-person-avatar {
+  background: var(--inset);
+  color: var(--text-strong);
+}
+.case-redesigned .case-person-entry:is(:hover, :focus-within) {
+  background: var(--item-emphasis);
 }
 .case-redesigned .case-people-maintain {
   margin-top: 28px;
 }
-.case-redesigned .finance-analysis,
 .case-redesigned .finance-fee-plans {
   margin: 20px 0;
   border-bottom: 1px solid var(--line);
@@ -165,20 +209,33 @@
   border-bottom: 0;
 }
 .case-redesigned .finance-summary {
-  display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
-  padding: 24px 0;
-  background: transparent;
+  gap: 18px;
+  margin: 12px 0;
+  padding: 16px;
+  background: var(--inset);
   border: 0;
-}
-.case-redesigned .finance-summary > div {
-  background: transparent;
-  border: 0;
-  padding: 0;
+  border-radius: var(--radius);
 }
 .case-redesigned .finance-summary small {
-  color: var(--muted);
+  margin-bottom: 4px;
+  font-size: var(--text-sm);
+}
+.case-redesigned .finance-summary strong {
+  color: var(--text-strong);
+  font-size: var(--text-heading);
+  font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
+}
+@container case-panel (min-width: 740px) {
+  .case-redesigned .finance-summary {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: 18px 20px;
+  }
+  .case-redesigned .finance-summary > div + div {
+    border-inline-start: 1px solid var(--line);
+    padding-inline-start: 18px;
+  }
 }
 .case-people-panel .graph-mode {
   display: none;
@@ -186,7 +243,7 @@
 
 .case-page.case-redesigned .case-quick-actions {
   gap: 6px;
-  padding: 0 var(--case-gutter) var(--safe-bottom);
+  padding: 4px var(--case-gutter) max(4px, var(--safe-bottom));
   background: var(--surface-raised);
 }
 .case-page.case-redesigned .case-quick-actions > button {
@@ -198,6 +255,7 @@
   background: transparent;
 }
 .case-page.case-redesigned .case-quick-actions > button:nth-child(2) {
+  background: var(--selected);
   color: var(--accent-text);
   font-weight: var(--weight-strong);
 }
@@ -249,16 +307,6 @@
     width: 32px;
     height: 32px;
   }
-}
-
-.case-redesigned .finance-summary {
-  padding: 0;
-  margin: 20px 0;
-  gap: 16px;
-}
-.case-redesigned .finance-summary strong {
-  font-size: var(--text-heading);
-  font-weight: 500;
 }
 
 /* Shared object pages: a short property list, readable content, then connections. */
@@ -464,8 +512,19 @@
 
 .case-redesigned .finance-visuals {
   display: block;
-  margin: 20px 0;
-  padding: 20px 0;
+  border-top: 0;
+  margin: 12px 0;
+  padding: 6px 0 16px;
+}
+.case-redesigned .chart-kind button {
+  padding-inline: 12px;
+  min-height: 32px;
+  font-size: var(--text-sm);
+}
+@media (pointer: coarse) {
+  .case-redesigned .chart-kind button {
+    min-height: 44px;
+  }
 }
 .case-redesigned .finance-chart-body {
   gap: 20px;

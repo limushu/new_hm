@@ -64,6 +64,8 @@ export default function TimeGrid({
     };
   }, []);
   const today = dateKey(now);
+  const nowMinute = now.getHours() * 60 + now.getMinutes();
+  const showClock = dates.includes(today);
   const zone =
     new Intl.DateTimeFormat('en', { timeZoneName: 'shortOffset' })
       .formatToParts(now)
@@ -119,6 +121,7 @@ export default function TimeGrid({
                       .map((task) => (
                         <button
                           className="time-task"
+                          title={task.title}
                           key={task.id}
                           onClick={() => (onTask ? onTask(task) : openCase(task.caseId))}
                         >
@@ -142,22 +145,29 @@ export default function TimeGrid({
           <div className="hour-grid">
             <div className="hour-labels">
               {Array.from({ length: 24 }, (_, hour) => (
-                <span key={hour} style={{ top: hour * HOUR_HEIGHT }}>
+                <span
+                  key={hour}
+                  style={{
+                    top: hour * HOUR_HEIGHT,
+                    visibility:
+                      showClock && Math.abs(hour * 60 - nowMinute) < 22 ? 'hidden' : undefined,
+                  }}
+                >
                   {clock(hour * 60)}
                 </span>
               ))}
-              {dates.includes(today) && (
-                <div
-                  className="time-now-label"
-                  style={{ top: now.getHours() * 60 + now.getMinutes() }}
-                  aria-hidden="true"
-                >
-                  {clock(now.getHours() * 60 + now.getMinutes())}
+              {showClock && (
+                <div className="time-now-label" style={{ top: nowMinute }} aria-hidden="true">
+                  {clock(nowMinute)}
                 </div>
               )}
             </div>
             {dates.map((date) => (
-              <div className="time-column" data-time-date={date} key={date}>
+              <div
+                className={date === today ? 'time-column is-today' : 'time-column'}
+                data-time-date={date}
+                key={date}
+              >
                 {Array.from({ length: 48 }, (_, index) => (
                   <button
                     key={index}
@@ -201,8 +211,8 @@ export default function TimeGrid({
                 {date === today && (
                   <div
                     className="current-time-line"
-                    style={{ top: now.getHours() * 60 + now.getMinutes() }}
-                    aria-label={`当前时间 ${clock(now.getHours() * 60 + now.getMinutes())}`}
+                    style={{ top: nowMinute }}
+                    aria-label={`当前时间 ${clock(nowMinute)}`}
                   >
                     <i />
                   </div>

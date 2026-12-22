@@ -53,14 +53,16 @@ export function UsageBar({ data, open, show, account, limit }: Props) {
             onClick={() => show('usage')}
           >
             <ChartNoAxesColumn size={14} />
-            {current?.calls ? current.calls + ' 次调用' : '用量'}
-            {!!current?.calls && (
+            {current?.calls ? (
               <>
+                {current.calls} 次调用
                 <span>未缓存 {number(current.uncachedInputTokens)}</span>
+                <Database size={14} />
+                缓存命中 {hit(current)}
               </>
+            ) : (
+              '用量明细'
             )}
-            <Database size={14} />
-            缓存命中 {hit(current)}
             {data?.partial ? ' *' : ''}
           </button>
         </div>
@@ -74,7 +76,7 @@ export function UsageBar({ data, open, show, account, limit }: Props) {
             onClick={() => show('context')}
           >
             <CircleGauge size={14} />
-            上下文 {number(occupied)}
+            上下文{occupied == null ? '' : ' ' + number(occupied)}
             {percent ? ' · ' + percent : ''}
           </button>
         </div>

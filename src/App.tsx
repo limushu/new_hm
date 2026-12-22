@@ -331,6 +331,7 @@ export default function App() {
         <nav>
           <button
             className={page === 'today' && !openItem ? 'active' : ''}
+            aria-current={page === 'today' && !openItem ? 'page' : undefined}
             onClick={() => navigatePage('today')}
           >
             <CalendarDays />
@@ -347,6 +348,7 @@ export default function App() {
           )}
           <button
             className={page === 'cases' || openItem ? 'active' : ''}
+            aria-current={page === 'cases' || openItem ? 'page' : undefined}
             onClick={() => navigatePage('cases')}
           >
             <Folder />
@@ -354,6 +356,7 @@ export default function App() {
           </button>
           <button
             className={page === 'contacts' && !openItem ? 'active' : ''}
+            aria-current={page === 'contacts' && !openItem ? 'page' : undefined}
             onClick={() => navigatePage('contacts')}
           >
             <Users />
@@ -361,6 +364,7 @@ export default function App() {
           </button>
           <button
             className={page === 'trash' && !openItem ? 'active' : ''}
+            aria-current={page === 'trash' && !openItem ? 'page' : undefined}
             onClick={() => navigatePage('trash')}
           >
             <Trash2 />
@@ -368,6 +372,7 @@ export default function App() {
           </button>
           <button
             className={page === 'settings' && !openItem ? 'active' : ''}
+            aria-current={page === 'settings' && !openItem ? 'page' : undefined}
             onClick={() => navigatePage('settings')}
           >
             <Settings />
@@ -381,8 +386,14 @@ export default function App() {
           <div className="sidebar-caption">最近案件</div>
           <div className="recent-cases">
             {activeCases.slice(0, 5).map((c) => (
-              <button key={c.id} onClick={() => navigateCase(c.id)} title={c.title}>
-                {c.title}
+              <button
+                key={c.id}
+                onClick={() => navigateCase(c.id)}
+                title={c.title}
+                aria-current={openItem?.id === c.id ? 'true' : undefined}
+              >
+                <Folder aria-hidden="true" />
+                <span>{c.title}</span>
               </button>
             ))}
           </div>

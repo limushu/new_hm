@@ -4,15 +4,7 @@ import Button from '../../components/Button';
 import PageHeader from '../../components/PageHeader';
 import { statusPalette } from '../../domain/statusPalette';
 import { useId, useRef, useState, useMemo } from 'react';
-import {
-  ArrowRightCircle,
-  Folder,
-  Plus,
-  Search,
-  MoreHorizontal,
-  Trash2,
-  GripVertical,
-} from 'lucide-react';
+import { Columns3, Folder, Plus, Search, MoreHorizontal, Trash2, GripVertical } from 'lucide-react';
 import type { CaseFile, CaseStatus, SaveAction, Workspace } from '../../domain/types';
 import { useBoardDrag } from './useBoardDrag';
 import MobileCaseList from './MobileCaseList';
@@ -110,6 +102,7 @@ export default function CaseBoard({
     item.title.toLocaleLowerCase().includes(queryText) ||
     summaries.byCase.get(item.id)?.tags.some((tag) => tag.includes(queryText.replace(/^#/, ''))) ||
     summaries.byCase.get(item.id)?.numbers.some((number) => number.includes(queryText));
+  const visibleCases = queryText ? activeCases.filter(matches) : activeCases;
   const statusOf = (item: CaseFile) => (pending?.id === item.id ? pending.statusId : item.statusId);
   async function trash(id: string) {
     const item = activeCases.find((c) => c.id === id);
@@ -228,24 +221,43 @@ export default function CaseBoard({
   );
   return (
     <div className="cases-page workspace-page">
-      {!compact && <PageHeader title="案件" />}
+      {!compact && (
+        <PageHeader
+          title="案件"
+          actions={
+            <Button
+              variant="primary"
+              icon={Plus}
+              className="new-case"
+              disabled={loading || !data.statuses.length}
+              onClick={() => onCreate(data.statuses[0].id)}
+            >
+              新建案件
+            </Button>
+          }
+        />
+      )}
       {!compact && onboarding}
       {!compact && (
         <div className="board-toolbar">
           <span className="view-pill">
-            <ArrowRightCircle />
+            <Columns3 />
             按状态
+          </span>
+          <span className="case-count" aria-live="polite">
+            {queryText
+              ? `匹配 ${visibleCases.length} / ${activeCases.length}`
+              : `${activeCases.length} 个案件`}
           </span>
           <label className="board-search">
             <Search />
             <input
               aria-label="搜索案件"
-              placeholder="搜索案件名称、案号"
+              placeholder="搜索案件名称、案号或标签"
               value={query}
               onChange={(event) => onQueryChange(event.target.value)}
             />
           </label>
-          <span className="case-count">{activeCases.length} 个案件</span>
         </div>
       )}
       <p className="board-sr-only" id={instructionId}>
@@ -267,11 +279,9 @@ export default function CaseBoard({
       ) : compact ? (
         <MobileCaseList
           onboarding={onboarding}
-          cases={activeCases
-            .filter(matches)
-            .map((item) =>
-              pending?.id === item.id ? { ...item, statusId: pending.statusId } : item,
-            )}
+          cases={visibleCases.map((item) =>
+            pending?.id === item.id ? { ...item, statusId: pending.statusId } : item,
+          )}
           statuses={data.statuses}
           query={query}
           onQueryChange={onQueryChange}
@@ -285,10 +295,8 @@ export default function CaseBoard({
         />
       ) : (
         <div className={`case-board ${drag ? 'has-drag' : ''}`} ref={board}>
-          {data.statuses.map((status, index) => {
-            const cases = activeCases.filter(
-              (item) => statusOf(item) === status.id && matches(item),
-            );
+          {data.statuses.map((status) => {
+            const cases = visibleCases.filter((item) => statusOf(item) === status.id);
             return (
               <section
                 className={`case-column ${drag?.over === status.id ? 'is-drop-target' : ''}`}
@@ -367,16 +375,6 @@ export default function CaseBoard({
                     </div>
                   ))}
                 </div>
-                {index === 0 && (
-                  <Button
-                    variant="secondary"
-                    icon={Plus}
-                    className="new-case"
-                    onClick={() => onCreate(status.id)}
-                  >
-                    新建案件
-                  </Button>
-                )}
                 {!cases.length && queryText && <p className="column-empty">没有匹配的案件</p>}
               </section>
             );

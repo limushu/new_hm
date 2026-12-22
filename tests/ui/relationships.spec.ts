@@ -131,3 +131,15 @@ test('流程内新建对象立即关联，已有名称联想支持键盘，手�
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await expect(dialog.getByRole('button', { name: '查看虚构新法官', exact: true })).toBeVisible();
 });
+
+test('联系对象没有匹配项时能同时清除搜索词和类型', async ({ page }) => {
+  await page.getByRole('button', { name: '联系对象', exact: true }).click();
+  const filter = page.getByLabel('筛选对象类型');
+  const input = page.getByLabel('搜索联系对象');
+  await selectOption(page, filter, 'judge');
+  await input.fill('没有这个名字的法官');
+  await page.getByRole('button', { name: '清除搜索和筛选' }).click();
+  await expect(input).toHaveValue('');
+  await expect(filter).toHaveAttribute('data-value', 'all');
+  await expect(page.getByRole('button', { name: '清除搜索和筛选' })).toHaveCount(0);
+});

@@ -82,6 +82,11 @@ test('设置页已打开时收到后台更新事件，侧栏和安装入口即�
   await page.goto('/?preview=1');
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await expect(page.getByLabel('优先更新源')).toBeVisible();
+  await page.getByRole('button', { name: '版本与更新', exact: true }).click();
+  const section = page.locator('#version-update-section');
+  await expect(section).toBeFocused();
+  await expect(section).toBeInViewport();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.evaluate(() => (window as unknown as { emitTestUpdate: () => void }).emitTestUpdate());
   await expect(page.getByRole('button', { name: '更新案笺到 1.2.0', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '更新到 1.2.0', exact: true })).toBeVisible();

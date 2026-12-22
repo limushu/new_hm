@@ -3,7 +3,7 @@
   scrollbar-gutter: stable;
   --case-gutter: clamp(12px, 2.4cqw, 32px);
   --case-max-width: 100%;
-  --case-heading-size: clamp(26px, 2.45cqw, 34px);
+  --case-heading-size: clamp(24px, 2.3cqw, 28px);
 }
 
 .case-page.case-redesigned .case-toolbar {
@@ -17,7 +17,7 @@
   width: 100%;
   max-width: var(--case-max-width);
   margin-inline: auto;
-  padding: 10px var(--case-gutter) 11px;
+  padding: 8px var(--case-gutter) 6px;
 }
 .case-page .case-toolbar .case-back {
   grid-area: back;
@@ -206,6 +206,10 @@
   border-radius: 8px;
   box-shadow: none;
   white-space: nowrap;
+}
+.case-page.case-redesigned .case-body .case-tabs > button:not(.active):hover {
+  background: var(--hover);
+  color: var(--text);
 }
 .case-page.case-redesigned .case-body .case-tabs > button.active {
   color: var(--accent-text);

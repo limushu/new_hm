@@ -4,8 +4,8 @@
    tokens with that portal, and keep sizing and positioning on the chat. */
 :root:has(.dsh),
 .dsh {
-  --desk-canvas: #18191b;
-  --desk-rail: #1d1f22;
+  --desk-canvas: var(--canvas);
+  --desk-rail: var(--rail);
   --desk-file: #202225;
   --desk-border: rgb(255 255 255 / 9%);
   --desk-selected: color-mix(in srgb, var(--accent-text) 12%, transparent);
@@ -160,8 +160,6 @@
 }
 :root[data-theme='light']:has(.dsh),
 :root[data-theme='light'] .dsh {
-  --desk-canvas: #fff;
-  --desk-rail: #f6f7f8;
   --desk-file: #fafbfc;
   --desk-border: rgb(24 34 49 / 10%);
   --desk-selected: color-mix(in srgb, var(--accent-text) 9%, transparent);
@@ -496,10 +494,48 @@ button[aria-checked='true']:has([data-anjian-effort]) {
 }
 .dsh-empty h2 {
   text-align: center;
-  font-size: 26px;
-  line-height: 32px;
-  font-weight: 500;
+  text-wrap: balance;
   margin: 0;
+}
+.dsh-empty .assistant-mark {
+  color: var(--accent-text);
+}
+.dsh-empty > div {
+  margin-inline: auto;
+}
+.assistant-start-scope {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  color: var(--muted);
+}
+.assistant-start-scope button {
+  min-height: 36px;
+  gap: 7px;
+  border: 1px solid var(--desk-border);
+  background: var(--desk-rail);
+  color: var(--text);
+}
+.assistant-start-scope button[aria-expanded='true'] {
+  background: var(--desk-selected);
+}
+.assistant-start-scope button svg:first-child {
+  color: var(--accent-text);
+}
+.dsh .dsh-bottom [data-composer-card]:not([data-composer-drop]):has(textarea:focus-visible) {
+  outline: 1px solid var(--focus-edge);
+  outline-offset: -1px;
+}
+@media (pointer: coarse) {
+  .assistant-start-scope button {
+    min-height: 44px;
+  }
+}
+@container (max-height: 305px) {
+  .dsh-empty h2 {
+    display: none;
+  }
 }
 .dsh-bottom textarea[aria-label='向案件助手提问'] {
   box-sizing: border-box;

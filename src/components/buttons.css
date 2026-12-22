@@ -1,6 +1,6 @@
 :root {
   --button-height: 44px;
-  --button-radius: 8px;
+  --button-radius: var(--radius);
   --button-padding: 14px;
   --button-gap: 8px;
   --button-icon-size: 18px;
@@ -45,6 +45,8 @@ button.primary-action,
 button.ui-button--primary {
   color: var(--on-primary);
   background: var(--primary);
+  font-weight: var(--weight-strong);
+  box-shadow: var(--card-shadow);
 }
 @media (hover: hover) and (pointer: fine) {
   button.primary-action:hover,

@@ -77,11 +77,11 @@
   }
 }
 .assistant-layout .dsh-current {
-  font-weight: 550;
+  font-weight: var(--weight-strong);
   color: var(--text);
   font-size: var(--text-base);
 }
-.assistant-layout .dsh > header button[aria-expanded='true']:not(:first-child) {
+.assistant-layout .dsh > header button[aria-expanded='true'] {
   color: var(--desk-action);
   background: var(--desk-selected);
 }
@@ -142,12 +142,20 @@
 .assistant-workspaces .aw-search {
   margin: 10px 2px 0;
   color: var(--muted);
-  padding: 0 6px;
-  min-height: 34px;
-  border-radius: 7px;
+  min-width: 0;
 }
-.assistant-workspaces .aw-search:focus-within {
-  background: var(--hover);
+.assistant-workspaces .aw-search,
+.assistant-layout .ca-inspector .inspector-search {
+  background: var(--desk-canvas);
+  border: 1px solid var(--desk-border);
+  min-height: 36px;
+  border-radius: var(--radius);
+  padding-inline: 9px;
+}
+.assistant-workspaces .aw-search:focus-within,
+.assistant-layout .ca-inspector .inspector-search:focus-within {
+  border-color: var(--focus-edge);
+  box-shadow: var(--focus-halo);
 }
 .assistant-workspaces .aw-search input {
   flex: 1;
@@ -206,6 +214,7 @@
 }
 .assistant-workspaces .aw-topic {
   width: 100%;
+  min-height: 36px;
   margin-block: 2px;
   padding: 0 10px 0 28px;
 }
@@ -266,8 +275,39 @@
 .assistant-layout .ca-inspector .inspector-content dl > div {
   padding-block: 5px;
 }
-.assistant-layout .ca-inspector .inspector-search {
+.assistant-layout .ca-inspector .inspector-search input:focus-visible {
+  outline: none;
+}
+.assistant-layout .inspector-file:focus-within,
+.assistant-layout .inspector-file:hover {
+  background: var(--selected);
+  border-radius: var(--radius);
+}
+.assistant-layout .inspector-content .inspector-files-link {
   background: var(--desk-canvas);
+  border: 1px solid var(--desk-border);
+  border-radius: var(--radius);
+  min-height: 40px;
+  padding: 0 10px;
+  color: var(--desk-action);
+}
+.assistant-layout .inspector-content .inspector-files-link:hover {
+  background: var(--selected);
+}
+.assistant-layout .inspector-files-link > span {
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
+}
+.assistant-layout .dsh > header {
+  padding-inline: 12px;
+}
+.assistant-layout .dsh > header > button:first-child {
+  color: var(--muted);
+  font-weight: var(--weight-medium);
+}
+.assistant-layout .dsh-current {
+  border-inline-start: 1px solid var(--field-edge);
+  padding-inline-start: 14px;
 }
 @container (max-width: 420px) {
   .assistant-layout .dsh > header button > span {

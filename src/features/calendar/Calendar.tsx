@@ -163,13 +163,22 @@ export default function Calendar({
               />
             </div>
             <div className="calendar-extra-actions">
-              <Button variant="ghost" icon={Search} className="calendar-search" onClick={findCases}>
+              <Button
+                variant="ghost"
+                icon={Search}
+                className="calendar-search"
+                aria-label="查找案件"
+                title="查找案件"
+                onClick={findCases}
+              >
                 <span>查找案件</span>
               </Button>
               <Button
                 variant="ghost"
                 icon={Folder}
                 className="calendar-new-case"
+                aria-label="新建案件"
+                title="新建案件"
                 disabled={loading || !data.statuses.length}
                 onClick={newCase}
               >

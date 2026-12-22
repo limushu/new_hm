@@ -111,7 +111,23 @@ export default function Contacts({
       <div className="feature-list contacts-list">
         {!rows.length && (
           <p className="quiet-empty">
-            {query ? '没有匹配的联系对象' : '案件中的法院与法官、当事人会汇集在这里。'}
+            <Users aria-hidden="true" />
+            {query || kind !== 'all' ? (
+              <>
+                没有匹配的联系对象
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery('');
+                    setKind('all');
+                  }}
+                >
+                  清除搜索和筛选
+                </button>
+              </>
+            ) : (
+              '案件中的法院与法官、当事人会汇集在这里。'
+            )}
           </p>
         )}
         {rows.map((c) => {

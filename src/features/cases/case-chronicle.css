@@ -80,11 +80,15 @@
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr);
   gap: 3px 12px;
-  margin-top: 8px;
-  padding: 12px 0 0;
-  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding: 6px 14px 12px;
+  border-radius: var(--radius);
+  background: var(--selected);
+  box-shadow: inset 3px 0 var(--accent-text);
 }
 .case-next-action > span {
+  color: var(--accent-text);
+  font-weight: var(--weight-strong);
   align-self: center;
 }
 .case-next-action > div {
@@ -101,6 +105,7 @@
   flex: none;
 }
 .case-next-action button {
+  font-weight: var(--weight-medium);
   text-align: left;
   min-height: 44px;
   overflow-wrap: anywhere;

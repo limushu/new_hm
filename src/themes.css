@@ -10,12 +10,22 @@
   --accent-soft-hover: hsl(var(--accent-h), var(--accent-s), calc(var(--accent-l) - 18%));
   --accent-faint: hsl(var(--accent-h), var(--accent-s), calc(var(--accent-l) - 26%));
   --accent-line: hsl(var(--accent-h), var(--accent-s), calc(var(--accent-l) - 10%));
-  --surface-raised: #252525;
-  --popup: #272727;
-  --control: #292929;
-  --surface-strong: #383838;
-  --surface-soft: #222222;
-  --line-strong: #4b4b49;
+  --canvas: #18191b;
+  --rail: #1d1f22;
+  --inset: #222428;
+  --subtle-line: color-mix(in srgb, var(--line) 68%, transparent);
+  --selected: color-mix(in srgb, var(--accent-text) 11%, transparent);
+  --selected-hover: color-mix(in srgb, var(--accent-text) 16%, transparent);
+  --field-edge: color-mix(in srgb, var(--muted) 26%, transparent);
+  --focus-edge: color-mix(in srgb, var(--accent-text) 78%, transparent);
+  --focus-halo: 0 0 0 3px var(--selected);
+  --card-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+  --surface-raised: #25272b;
+  --popup: #282a2e;
+  --control: #292c30;
+  --surface-strong: #35383d;
+  --surface-soft: #232529;
+  --line-strong: #4c5158;
   --wash: #ffffff08;
   --item-emphasis: color-mix(in srgb, var(--text) 5%, var(--surface));
   --selection-mark: var(--accent-text);
@@ -57,22 +67,22 @@
   --red-soft: #402c2d;
   --red-line: #744a4d;
   --red-strong: #a3484c;
-  --icon-muted: #9b9b97;
-  --board-neutral-column: #202020;
-  --board-neutral-card: #202020;
-  --board-neutral-line: #333332;
+  --icon-muted: #a0a6af;
+  --board-neutral-column: #212327;
+  --board-neutral-card: #282a2e;
+  --board-neutral-line: #373a40;
   --status-neutral-bg: #463c2e;
   --status-neutral-dot: #bca27e;
   --status-neutral-text: #eee2cf;
-  --board-blue-column: #1b2228;
-  --board-blue-card: #213243;
-  --board-blue-line: #2c4359;
+  --board-blue-column: #1e242a;
+  --board-blue-card: #282c31;
+  --board-blue-line: #38414a;
   --status-blue-bg: #2b4e70;
   --status-blue-dot: #52a4e8;
   --status-blue-text: #dfedfa;
-  --board-green-column: #1c241f;
-  --board-green-card: #22372c;
-  --board-green-line: #2d4939;
+  --board-green-column: #1e2523;
+  --board-green-card: #272d2b;
+  --board-green-line: #35443f;
   --status-green-bg: #2d5841;
   --status-green-dot: #62bb8b;
   --status-green-text: #e0f1e6;
@@ -89,19 +99,24 @@
   --on-primary: #fff;
   --bg: #f7f7f5;
   --surface: #ffffff;
-  --surface-soft: #f2f2ef;
-  --surface-raised: #fafaf8;
+  --canvas: #fff;
+  --rail: #f5f6f8;
+  --inset: #f6f7f9;
+  --card-shadow: 0 1px 2px rgb(25 33 48 / 5%);
+  --surface-soft: #f2f4f6;
+  --surface-raised: #fafbfc;
   --popup: #ffffff;
-  --control: #f4f4f1;
-  --hover: #ececea;
-  --surface-strong: #e5e5e1;
-  --line: #e3e3de;
-  --line-strong: #ccccc5;
-  --text: #2e302e;
-  --text-strong: var(--text);
-  --muted: #686c69;
-  --quiet: #848882;
-  --icon-muted: #777e78;
+  --control: #f0f2f5;
+  --hover: #e9ecf0;
+  --surface-strong: #e1e5ea;
+  --line: #e2e5e9;
+  --line-strong: #c6cbd2;
+  --text: #272e37;
+  --text-strong: #181f2a;
+  --muted: #586370;
+  --quiet: #66707e;
+  --icon-muted: #66717e;
+  --calendar-now: #cc443c;
   --wash: #00000005;
   --shadow-color: #20251b1a;
   --backdrop: #15203040;
@@ -142,48 +157,105 @@
   --status-green-dot: #49946b;
   --status-green-text: #325e42;
 }
+/* File icons retain their meaning in the materials list and assistant rail. */
+:root svg[data-format='word'] {
+  color: var(--status-blue-dot);
+}
+:root[data-theme='light'] svg[data-format='word'] {
+  color: var(--status-blue-text);
+}
+:root svg[data-format='pdf'] {
+  color: var(--red-text);
+}
+:root svg[data-format='sheet'] {
+  color: var(--green-text);
+}
+:root svg:is([data-format='slides'], [data-format='folder']) {
+  color: var(--amber-text);
+}
+:root svg[data-format='image'] {
+  color: var(--violet-text);
+}
+:root svg[data-format='media'] {
+  color: var(--teal-text);
+}
 .theme-options {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-top: 18px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: 458px;
+  gap: clamp(6px, 2vw, 12px);
+  margin-top: 16px;
 }
 .theme-options > button {
   display: grid;
   gap: 8px;
-  padding: 9px;
+  padding: clamp(6px, 1.5vw, 10px);
   border: 1px solid var(--line);
-  border-radius: 9px;
-  min-width: 110px;
+  border-radius: var(--panel-radius);
+  min-width: 0;
+  background: var(--surface);
   text-align: left;
   font-size: var(--text-sm);
 }
+.theme-options > button:hover {
+  border-color: var(--focus-edge);
+}
 .theme-options > button[aria-pressed='true'] {
   border-color: var(--accent);
-  background: var(--blue-soft);
-  color: var(--blue-text);
+  background: var(--selected);
+  color: var(--accent-text);
+  font-weight: var(--weight-strong);
+}
+.theme-options > button > span:last-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 .theme-swatch {
+  position: relative;
   display: block;
-  height: 46px;
-  border-radius: 5px;
-  border: 1px solid var(--line);
-  background: linear-gradient(90deg, #ededeb 24%, #fff 24%);
+  height: clamp(48px, 12vw, 68px);
+  border-radius: 6px;
+  border: 1px solid var(--field-edge);
+  background: linear-gradient(90deg, #e8ebef 26%, #fff 26%);
+  --ink: #657282;
 }
 .theme-swatch.dark {
-  background: linear-gradient(90deg, #242424 24%, #191919 24%);
+  --ink: #b3bbc5;
+  background: linear-gradient(90deg, #27292d 26%, #18191b 26%);
 }
 .theme-swatch.system {
-  background: linear-gradient(90deg, #ededeb 24%, #fff 24%, #fff 50%, #191919 50%);
+  background: linear-gradient(90deg, #e8ebef 26%, #fff 26%, #fff 50%, #18191b 50%);
+  --ink: #88929e;
+}
+.theme-swatch::before,
+.theme-swatch::after {
+  content: '';
+  position: absolute;
+  border-radius: 4px;
+  left: 35%;
+}
+.theme-swatch::before {
+  top: 22%;
+  width: 28%;
+  height: 7%;
+  background: var(--ink);
+}
+.theme-swatch::after {
+  top: 44%;
+  width: 52%;
+  height: 4%;
+  background: var(--ink);
+  opacity: 0.48;
+  box-shadow:
+    0 6px var(--ink),
+    0 12px var(--ink);
 }
 .board-status-pill {
   color: var(--status-foreground, var(--text));
 }
 :root[data-theme='light'] .brand-mark {
   filter: none;
-}
-:root[data-theme='light'] .sidebar {
-  background: var(--surface-soft);
 }
 .picker-popover.field-popover,
 .tag-suggestions {
