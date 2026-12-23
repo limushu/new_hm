@@ -1,0 +1,240 @@
+.workspace-dialog.plug-panel {
+  width: min(720px, calc(100vw - 28px));
+}
+.plug-panel .dialog-body > fieldset {
+  gap: 12px;
+  font-size: var(--text-base);
+}
+.plug-panel :is(small, .plug-summary, .plug-state, .plug-error, .plug-notice),
+.plug-confirm small {
+  font-size: var(--text-sm);
+  line-height: 1.65;
+  color: var(--muted);
+}
+.plug-confirm :is(p, h2),
+.plug-panel :is(strong, button, small) {
+  overflow-wrap: anywhere;
+}
+.plug-panel .plug-error {
+  color: var(--red-text);
+}
+.plug-panel .plug-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent-text);
+}
+.plug-notice .lucide-loader-circle {
+  animation: plug-spin 1s linear infinite;
+}
+@keyframes plug-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.plug-tabs,
+.plug-line,
+.plug-inline,
+.plug-panel label.plug-search,
+.plug-title {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+}
+.plug-tabs {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.plug-tabs button {
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 8px;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.plug-tabs button:hover {
+  background: var(--hover);
+}
+.plug-tabs button[aria-pressed='true'] {
+  color: var(--text-strong);
+  background: var(--control);
+  font-weight: var(--weight-medium);
+}
+.plug-panel label.plug-search {
+  border-radius: 9px;
+  padding: 0 12px;
+  background: var(--control);
+  gap: 8px;
+}
+.plug-panel label.plug-search:focus-within {
+  box-shadow: inset 0 0 0 1px var(--focus-edge);
+}
+.plug-panel label.plug-search input {
+  border: 0;
+  margin: 0;
+  background: none;
+  box-shadow: none;
+  outline: 0;
+  flex: 1;
+  padding: 7px 0;
+  min-height: 36px;
+}
+.plug-scroll {
+  max-height: min(51dvh, 486px);
+  min-height: min(180px, 30dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.plug-line {
+  justify-content: space-between;
+  padding-right: 6px;
+}
+.plug-item + .plug-item,
+.plug-listing {
+  border-top: 1px solid var(--subtle-line);
+}
+.plug-info {
+  flex: 1;
+  display: flex;
+  align-items: flex-start;
+  text-align: left;
+  min-width: 0;
+  gap: 12px;
+  padding: 13px 3px;
+}
+.plug-info > svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--muted);
+}
+.plug-info > span {
+  min-width: 0;
+}
+.plug-title {
+  color: var(--text-strong);
+  font-size: var(--text-base);
+  font-weight: var(--weight-medium);
+  line-height: 1.6;
+  gap: 4px;
+}
+.plug-title svg {
+  color: var(--muted);
+  opacity: 0.6;
+  flex: none;
+}
+.plug-info:hover .plug-title,
+.plug-info:is(:hover, [aria-expanded='true']) > svg {
+  color: var(--accent-text);
+}
+.plug-info[aria-expanded='true'] .plug-title svg {
+  transform: rotate(90deg);
+}
+.plug-summary {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.plug-info[aria-expanded='true'] .plug-summary {
+  display: block;
+}
+.plug-detail {
+  padding: 0 6px 10px 32px;
+  color: var(--muted);
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+.plug-inline {
+  justify-content: space-between;
+  min-height: 34px;
+}
+.plug-inline > :first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.plug-inline > :not(:first-child),
+.plug-line > .ui-button {
+  flex: none;
+}
+.plug-switch {
+  width: 38px;
+  min-height: 36px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  padding: 0;
+}
+.plug-switch span {
+  display: flex;
+  align-items: center;
+  border-radius: 20px;
+  width: 32px;
+  height: 19px;
+  padding: 3px;
+  background: color-mix(in srgb, var(--muted) 55%, transparent);
+}
+.plug-switch span::before {
+  content: '';
+  border-radius: 50%;
+  width: 13px;
+  height: 13px;
+  background: white;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 16%);
+}
+.plug-switch[aria-checked='true'] span {
+  justify-content: flex-end;
+  background: var(--primary);
+}
+.plug-form {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 6px 0 18px;
+}
+.plug-form > button {
+  justify-self: start;
+}
+.plug-form .plug-inline :is(select, input) {
+  min-width: 0;
+  width: 100%;
+  font-size: var(--text-sm);
+}
+.plug-empty {
+  text-align: center;
+  color: var(--muted);
+  padding: 36px 0;
+}
+.plug-listing {
+  padding-block: 12px;
+}
+@container (max-width:650px) {
+  .dsh header .plug-caption {
+    display: none;
+  }
+}
+@media (max-width: 510px) {
+  .plug-tabs button {
+    padding-inline: 9px;
+    min-height: 40px;
+  }
+  .plug-switch {
+    min-height: 44px;
+    width: 44px;
+  }
+  .plug-info {
+    gap: 6px;
+  }
+  .plug-detail {
+    padding-left: 5px;
+  }
+  .plug-line,
+  .plug-inline {
+    gap: 6px;
+  }
+}

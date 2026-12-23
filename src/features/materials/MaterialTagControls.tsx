@@ -15,7 +15,17 @@ export function MaterialTagFilter({
 }) {
   if (!value && !choices.length) return null;
   // Keep an emptied filter selected until the user clears it.
-  const current = choices.find((name) => name.toLowerCase() === value.toLowerCase()) ?? value;
+  // A parent filter is virtual. Never write it back as a second tag.
+  const tree = new Map<string, string>();
+  for (const choice of choices) {
+    const parts = choice.split('/');
+    for (let i = 1; i <= parts.length; i++) {
+      const name = parts.slice(0, i).join('/');
+      if (name && !tree.has(name.toLowerCase())) tree.set(name.toLowerCase(), name);
+    }
+  }
+  const options = [...tree.values()];
+  const current = options.find((name) => name.toLowerCase() === value.toLowerCase()) ?? value;
   return (
     <Select
       aria-label="材料标签筛选"
@@ -24,8 +34,8 @@ export function MaterialTagFilter({
       onValueChange={onChange}
     >
       <option value="">全部标签</option>
-      {current && !choices.includes(current) && <option value={current}>{current}</option>}
-      {choices.map((tag) => (
+      {current && !options.includes(current) && <option value={current}>{current}</option>}
+      {options.map((tag) => (
         <option key={tag} value={tag}>
           {tag}
         </option>
@@ -40,6 +50,7 @@ export function MaterialTagActions({
   choices,
   tags,
   single,
+  onFilter,
   save,
   changed,
 }: {
@@ -48,6 +59,7 @@ export function MaterialTagActions({
   choices: string[];
   tags: Map<string, string[]>;
   single?: boolean;
+  onFilter?: (tag: string) => void;
   save: SaveAction;
   changed: (message: string) => void;
 }) {
@@ -84,6 +96,7 @@ export function MaterialTagActions({
         value={existing}
         catalog={choices}
         partial={partial}
+        onFilter={onFilter}
         validate={materialTagError}
         onEdit={async (tag, remove) => {
           await save('change_material_tags', {

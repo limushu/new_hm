@@ -35,6 +35,18 @@ fn write_bindings(folder: &Path) -> io::Result<()> {
     )?;
     fs::write(bindings.join("catalog.mjs"), CATALOG)?;
     fs::write(
+        bindings.join("launcher.mjs"),
+        include_str!("../../desktop/dsh/launcher.mjs"),
+    )?;
+    fs::write(
+        bindings.join("plugins.mjs"),
+        include_str!("../../desktop/dsh/plugins.mjs"),
+    )?;
+    fs::write(
+        bindings.join("management.json"),
+        include_str!("../../desktop/dsh/management.json"),
+    )?;
+    fs::write(
         bindings.join("session-view.mjs"),
         include_str!("../../desktop/dsh/session-view.mjs"),
     )?;

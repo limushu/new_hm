@@ -38,7 +38,14 @@ for (const mode of ['--install-assistant-runtime', '--reuse-assistant-runtime'])
   assert.equal(setup.status, 0, mode + ' failed: ' + String(setup.error ?? setup.stderr));
   console.log(mode, Date.now() - started, 'ms');
 }
-for (const name of ['session-view.mjs', 'session-controls.mjs', 'inbox.mjs']) {
+for (const name of [
+  'session-view.mjs',
+  'session-controls.mjs',
+  'inbox.mjs',
+  'launcher.mjs',
+  'plugins.mjs',
+  'management.json',
+]) {
   assert.ok(existsSync(join(root, 'dsh/engine/app/bridge', name)));
 }
 if (process.argv.includes('--bridge')) {
@@ -427,6 +434,24 @@ try {
   assert.equal(await invoke('model_dsh_installed'), true);
   const id = caseId;
   await invoke('seed_example', { id });
+  if (process.argv.includes('--bridge')) {
+    const { verifyPlugins } = await import('./dsh-plugins.mjs');
+    let scope;
+    await verifyPlugins(async (request) => {
+      const result = await invoke('dsh_plugins', { caseId: id, request, scope });
+      assert.ok(result.scope);
+      if (scope) assert.equal(result.scope, scope);
+      scope = result.scope;
+      return result;
+    }, root);
+    await assert.rejects(
+      invoke('dsh_plugins', {
+        caseId: id,
+        request: { kind: 'bundle', name: 'invalid', enabled: false },
+        scope: 'wrong-owner',
+      }),
+    );
+  }
   await invoke('research_model_save', {
     provider: 'compatible',
     token: '',

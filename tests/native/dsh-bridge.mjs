@@ -18,6 +18,9 @@ for (const name of [
   'session-view.mjs',
   'inbox.mjs',
   'session-controls.mjs',
+  'launcher.mjs',
+  'plugins.mjs',
+  'management.json',
   'host.mjs',
   'skills',
 ])

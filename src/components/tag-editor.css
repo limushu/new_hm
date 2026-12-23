@@ -5,51 +5,108 @@
 }
 .tag-chips {
   display: flex;
-  gap: 4px 8px;
+  gap: 2px 6px;
   align-items: center;
   flex-wrap: wrap;
 }
-.tag-chips > span {
+.tag-chips .tag-token {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  color: var(--text);
-  background: var(--control);
-  border-radius: 6px;
-  padding: 0 2px 0 8px;
-  font-size: var(--text-xs);
+  justify-content: center;
   max-width: 100%;
+  gap: 4px;
+  padding-inline: 9px 7px;
+  color: var(--accent-text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
   overflow-wrap: anywhere;
+  line-height: 1.5;
+  isolation: isolate;
 }
-.tag-chips > span > small {
-  color: var(--muted);
-  font-size: inherit;
+.tag-token::before {
+  position: absolute;
+  content: '';
+  inset: 4px 0;
+  z-index: -1;
+  background: var(--selected);
+  border-radius: 1em;
+  pointer-events: none;
+}
+.tag-token:is(:hover, :focus-within)::before {
+  background: var(--selected-hover);
+}
+.tag-chips .tag-link,
+.tag-chips .tag-label {
+  color: inherit;
+  padding: 6px 0;
+  text-align: left;
+  white-space: normal;
+  font: inherit;
+  line-height: inherit;
+  min-width: 0;
+  min-height: 0;
+  overflow-wrap: anywhere;
+  background: transparent;
+}
+.tag-chips .tag-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.tag-token small {
+  font-size: var(--text-xs);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
-.tag-chips button {
+.tag-chips .tag-remove {
   padding: 0;
   display: grid;
   place-items: center;
-  color: var(--muted);
+  color: inherit;
   flex: none;
-  width: 28px;
-  min-height: 32px;
-  border-radius: 5px;
+  width: 22px;
+  margin: 0 -5px 0 -4px;
+  min-height: 30px;
+  border-radius: 12px;
+  opacity: 0.65;
 }
-.tag-chips button:hover {
-  background: var(--hover);
+.tag-chips .tag-remove:is(:hover, :focus-visible) {
+  opacity: 1;
   color: var(--text-strong);
 }
-.tag-chips svg {
+.tag-chips .tag-remove svg {
   width: 12px;
   height: 12px;
 }
+@media (hover: hover) and (pointer: fine) {
+  .tag-chips .tag-token:not(:hover):not(:focus-within) .tag-remove {
+    opacity: 0;
+  }
+  .tag-chips .tag-token {
+    padding-inline-end: 9px;
+  }
+  .tag-chips .tag-token .tag-remove {
+    position: absolute;
+    inset-inline-end: 0;
+    top: -6px;
+    width: 19px;
+    min-height: 19px;
+    margin: 0;
+    background: var(--surface-raised);
+    box-shadow:
+      0 0 0 1px var(--subtle-line),
+      0 1px 3px var(--shadow-color);
+    opacity: 1;
+  }
+}
 .tag-editor .tag-query input {
   display: block;
+  field-sizing: content;
   width: auto;
-  min-width: 0;
+  min-width: 3.6em;
   max-width: 100%;
-  padding: 5px 0;
+  padding: 4px 2px;
+  line-height: 1.55;
   background: transparent;
   border: 0;
   color: var(--text);
@@ -65,12 +122,30 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.tag-result {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.tag-result span {
+  color: var(--accent-text);
+}
+.tag-result svg,
+.tag-suggestions [role='option'] > svg {
+  flex: none;
+  color: var(--muted);
+}
 @media (pointer: coarse) {
   .tag-editor :is(.tag-chips button, .tag-query input, .tag-suggestions button) {
     min-height: 44px;
   }
-  .tag-chips button {
-    width: 40px;
+  .tag-token::before {
+    inset-block: 7px;
+  }
+  .tag-chips .tag-remove {
+    width: 36px;
+    margin-inline-end: -6px;
   }
 }
 .tag-suggestions {
@@ -78,11 +153,11 @@
   inset: auto;
   z-index: 12;
   min-width: 200px;
-  max-height: 220px;
+  max-height: min(286px, 46dvh);
   overflow: auto;
   background: var(--surface-raised);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 11px;
   padding: 5px;
   box-shadow: 0 8px 28px var(--shadow-color);
 }
@@ -99,7 +174,7 @@
 }
 .tag-suggestions button:hover,
 .tag-suggestions button[aria-selected='true'] {
-  background: var(--surface-strong);
+  background: var(--selected);
 }
 .tag-error {
   display: block;

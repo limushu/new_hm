@@ -102,6 +102,12 @@
 .material-file-tags .tag-chips {
   justify-content: flex-end;
 }
+.material-file-tags.material-labels .tag-query:not(:focus-within) input:placeholder-shown {
+  width: 3.6em;
+}
+.material-file-tags .tag-query input:focus {
+  min-width: min(6.5em, 100%);
+}
 .material-batch-tags {
   flex: 1 1 12rem;
   max-height: min(28vh, 12rem);

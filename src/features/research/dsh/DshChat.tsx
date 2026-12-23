@@ -19,6 +19,7 @@ import { GoalBar, type GoalActionResult } from '../../../../desktop/dsh/ui/GoalB
 import { zh as goalWords } from '@deepseek-ai/dsh-client-ui-goal/src/client/locales.ts';
 import type { GoalSnapshot } from '../../../services/dsh';
 import { useTriggers } from './Triggers';
+import { Plugins } from './Plugins';
 import { useModelConversation } from '../useModelConversation';
 import { useTopic, type TopicNavigation } from './useTopic';
 import { sameAddress, lastExchange, type Channel } from '../../../services/assistantTopics';
@@ -34,6 +35,7 @@ import {
   PanelRight,
   LoaderCircle,
   SquarePen,
+  Puzzle,
   X,
   FolderOpen,
   PanelLeft,
@@ -156,7 +158,7 @@ function ChatSession({
   choose,
 }: Props & { panes: ReturnType<typeof usePanes> }) {
   useProductIcons();
-  const [panel, show] = useState<'library'>();
+  const [panel, show] = useState<'library' | 'plugins'>();
   const [usage, setUsage] = useState<Usage | null>();
   const [detail, showDetail] = useState<'usage' | 'context'>();
   const [switching, setSwitching] = useState(false);
@@ -1011,6 +1013,14 @@ function ChatSession({
             },
           ]),
       { section: '工作区', name: 'skills', label: '技能', description: '', icon: BookOpen },
+      {
+        section: '工作区',
+        name: 'plugins',
+        label: '插件',
+        description: '管理本机插件和来源',
+        icon: Puzzle,
+        disabled: locked,
+      },
       { section: '工作区', name: 'library', label: '模板库', description: '', icon: Library },
     ].filter((o) => supports(o.name));
   const supports = (name: string) =>
@@ -1141,6 +1151,9 @@ function ChatSession({
       case 'cases':
         panes.set('workspaces', true);
         break;
+      case 'plugins':
+        show('plugins');
+        break;
       case 'skills':
         openSource('skill');
         break;
@@ -1159,6 +1172,13 @@ function ChatSession({
     const slash = /^\/(\w+)(?:\s|$)/.exec(draft.trim())?.[1];
     if (route.kind && slash && actions.some((a) => a.name === slash) && !supports(slash)) {
       report('当前服务不支持此指令。可通过发送栏切换模型与服务。');
+      return;
+    }
+    if (!route.kind && /^\/plugins$/i.test(draft.trim())) {
+      if (!locked) {
+        edit('');
+        show('plugins');
+      }
       return;
     }
     const local = /^\s*\/(usage|context)(?:\s|$)/i.exec(draft);
@@ -1235,7 +1255,7 @@ function ChatSession({
         inert={!!panes.modal}
         aria-label="案件助手"
         onKeyDown={(e) => {
-          if (e.key === 'Escape' && panel) {
+          if (e.key === 'Escape' && panel === 'library') {
             e.stopPropagation();
             show(undefined);
             focus();
@@ -1299,6 +1319,18 @@ function ChatSession({
           </button>
           {!route.kind && (
             <button
+              type="button"
+              aria-label="插件"
+              title="插件"
+              disabled={locked}
+              onClick={() => show('plugins')}
+            >
+              <Puzzle size={17} />
+              <span className="plug-caption">插件</span>
+            </button>
+          )}
+          {!route.kind && (
+            <button
               disabled={!!question}
               onClick={() => {
                 openSource('skill');
@@ -1326,6 +1358,7 @@ function ChatSession({
             </button>
           )}
         </header>
+        {panel === 'plugins' && <Plugins caseId={caseId} close={() => show(undefined)} />}
         {panel === 'library' && (
           <aside className="dsh-panel" aria-label="会话选项">
             <header>

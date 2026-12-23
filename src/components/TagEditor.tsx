@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { CornerDownLeft, Plus, X } from 'lucide-react';
 import { errorMessage } from '../services/errors';
 import { usePopover } from './usePopover';
 import './tag-editor.css';
@@ -11,6 +11,7 @@ interface TagEditorProps {
   catalog: string[];
   disabled?: boolean;
   partial?: Map<string, string>;
+  onFilter?: (tag: string) => void;
   normalize?: (name: string) => string;
   validate: (name: string) => string | undefined;
   onEdit: (tag: string, remove: boolean) => void | Promise<void>;
@@ -36,6 +37,7 @@ export default function TagEditor({
   catalog,
   disabled,
   partial,
+  onFilter,
   normalize,
   validate,
   onEdit,
@@ -120,11 +122,24 @@ export default function TagEditor({
     <div className="tag-editor" aria-busy={saving}>
       <div className="tag-chips">
         {value.map((tag) => (
-          <span key={tag}>
-            {tag.startsWith('#') ? tag : '#' + tag}
+          <span className="tag-token" key={tag}>
+            {onFilter ? (
+              <button
+                className="tag-link"
+                type="button"
+                aria-label={`筛选标签${tag}`}
+                title="按此标签筛选，再次点击清除"
+                onClick={() => onFilter(tag)}
+              >
+                {tag.startsWith('#') ? tag : '#' + tag}
+              </button>
+            ) : (
+              <span className="tag-label">{tag.startsWith('#') ? tag : '#' + tag}</span>
+            )}
             {partial?.has(tag) && <small>{partial.get(tag)}</small>}
             <button
               type="button"
+              className="tag-remove"
               disabled={disabled || saving}
               aria-label={`移除标签${tag}`}
               onClick={() => void edit(tag, true)}
@@ -212,11 +227,7 @@ export default function TagEditor({
             </p>
           ) : (
             <p className="picker-caption">
-              {choices.length
-                ? '已有标签 · 输入联想，回车选择'
-                : name
-                  ? '已添加此标签'
-                  : '输入 #名称创建标签，下次可直接复用'}
+              {choices.length ? '标签' : name ? '已添加此标签' : '输入名称创建标签'}
             </p>
           )}
           {choices.map((tag, index) => (
@@ -230,8 +241,18 @@ export default function TagEditor({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => void edit(tag)}
             >
-              {index === options.length ? '创建 ' : ''}
-              {tag.startsWith('#') ? tag : '#' + tag}
+              <span className="tag-result">
+                {index === options.length && (
+                  <>
+                    <Plus size={14} aria-hidden="true" />
+                    创建{' '}
+                  </>
+                )}
+                <span>{tag.startsWith('#') ? tag : '#' + tag}</span>
+              </span>
+              {(active === index || (active < 0 && index === 0 && name)) && (
+                <CornerDownLeft size={13} aria-hidden="true" />
+              )}
             </button>
           ))}
         </div>

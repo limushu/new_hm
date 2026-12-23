@@ -33,6 +33,34 @@ async function filterTag(page: Page, tag: string) {
   await page.getByRole('option', { name: tag, exact: true }).click();
 }
 
+test('点击材料行的标签即可筛选或取消，选择上级标签可检索子标签', async ({ page }) => {
+  const panel = await openMaterials(page);
+  await upload(page, '甲.txt', '乙.txt', '丙.txt');
+  for (const [file, name] of [
+    ['甲.txt', '庭审/证据'],
+    ['乙.txt', '庭审/清单'],
+    ['丙.txt', '庭审后'],
+  ]) {
+    const input = panel.getByRole('combobox', { name: file + '的材料标签' });
+    await input.fill('#' + name);
+    await input.press('Enter');
+    await expect(panel.getByRole('button', { name: '筛选标签' + name })).toBeVisible();
+  }
+  const link = panel.getByRole('button', { name: '筛选标签庭审/清单' });
+  await link.click();
+  await expect(checkedFile(page, '甲.txt')).toHaveCount(0);
+  await expect(checkedFile(page, '乙.txt')).not.toBeChecked();
+  await link.click();
+  await expect(checkedFile(page, '丙.txt')).toBeVisible();
+  await filterTag(page, '庭审');
+  await expect(checkedFile(page, '丙.txt')).toHaveCount(0);
+  await all(page).check();
+  await expect(checkedFile(page, '甲.txt')).toBeChecked();
+  await expect(checkedFile(page, '乙.txt')).toBeChecked();
+  await expect(
+    actions(page).getByRole('button', { name: '移除标签庭审', exact: true }),
+  ).toHaveCount(0);
+});
 test('跨目录按标签筛选并全选，收窄搜索后只操作可见文件，放宽条件不恢复隐藏选中', async ({
   page,
 }) => {
@@ -116,8 +144,8 @@ test('单个文件原位创建、联想复用，部分选中的标签能补齐�
   await actions(page).getByRole('combobox').click();
   await page.getByRole('option', { name: '#庭审用', exact: true }).click();
   await expect(actions(page)).not.toContainText('1/2');
-  await expect(a.locator('.material-labels button')).toHaveCount(1);
-  await expect(b.locator('.material-labels button')).toHaveCount(1);
+  await expect(a.locator('.material-labels .tag-remove')).toHaveCount(1);
+  await expect(b.locator('.material-labels .tag-remove')).toHaveCount(1);
   await expect(c.locator('.material-labels')).toHaveCount(0);
   await actions(page).getByRole('button', { name: '移除标签庭审用' }).click();
   await expect(panel.locator('.material-labels')).toHaveCount(0);
@@ -170,10 +198,10 @@ test('旧文件保留原标签和重要标记，写入失败后原位重试', as
   await input.press('Enter');
   await expect(row.getByRole('alert')).toContainText('模拟保存失败');
   await expect(input).toHaveValue('核验');
-  await expect(row.locator('.tag-chips button')).toHaveCount(1);
+  await expect(row.locator('.tag-chips .tag-remove')).toHaveCount(1);
   await input.press('Enter');
   await expect(row.getByRole('alert')).toBeHidden();
-  await expect(row.locator('.tag-chips button')).toHaveCount(2);
+  await expect(row.locator('.tag-chips .tag-remove')).toHaveCount(2);
   const metadata = await page.evaluate(async () => {
     const { previewCommand } = await import(
       new URL('/src/services/preview.ts', location.origin).href

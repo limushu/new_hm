@@ -81,6 +81,19 @@ function sample(): Workspace {
   };
 }
 
+it('父标签匹配完整路径段，子标签继承当前筛选范围，不写回父标签', () => {
+  const data = sample();
+  data.resourceMetadata[1].tags = ['提交/法庭/证据'];
+  data.resourceMetadata[2].tags = ['提交/法庭后'];
+  expect(materialView(data, { ...options, tag: '提交/法庭' }).files.map((f) => f.id)).toEqual([
+    '签收单',
+  ]);
+  expect(materialView(data, { ...options, tag: '提交' }).files.map((f) => f.id)).toEqual([
+    '签收单',
+    '回单',
+  ]);
+  expect(data.resourceMetadata[1].tags).toEqual(['提交/法庭/证据']);
+});
 it('跨目录标签与文件名取交集，列表和标签选项均排除目录、回收站和他案', () => {
   const data = sample();
   const { choices, files } = materialView(data, options);

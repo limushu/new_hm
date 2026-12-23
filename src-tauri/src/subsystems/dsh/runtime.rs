@@ -72,6 +72,56 @@ fn command(window: &WebviewWindow, home: &Path, cwd: &Path, script: &str) -> Res
     Ok(cmd)
 }
 
+pub(super) fn plugins(window: &WebviewWindow, root: &Path, request: &Value) -> Result<Value> {
+    use std::io::Write;
+    let failed = |_| error("暂时无法连接插件管理器，请重试。");
+    let bytes = serde_json::to_vec(request).map_err(io)?;
+    if bytes.len() > 64 * 1024
+        || !matches!(
+            request["kind"].as_str(),
+            Some("list" | "bundle" | "row" | "install" | "remove" | "indexes" | "search")
+        )
+    {
+        return Err(error("插件操作无效。"));
+    }
+    let mut child = command(
+        window,
+        &root.join("home"),
+        &root.join("plugin-setup"),
+        "plugins.mjs",
+    )?
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .spawn()
+    .map_err(io)?;
+    let mut stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| error("无法连接插件管理器。"))?;
+    if let Err(e) = stdin.write_all(&bytes) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(failed(e));
+    }
+    drop(stdin);
+    let output = child.wait_with_output().map_err(failed)?;
+    if output.status.success() {
+        if let Some(result) = std::str::from_utf8(&output.stdout)
+            .ok()
+            .and_then(|s| {
+                s.lines()
+                    .rev()
+                    .find_map(|line| line.strip_prefix("ANJIAN_PLUGINS "))
+            })
+            .and_then(|s| serde_json::from_str::<Value>(s).ok())
+            .filter(|v| v.is_object())
+        {
+            return Ok(result);
+        }
+    }
+    Err(error("插件管理器未返回有效结果，请重试。"))
+}
+
 pub(super) fn inspect(
     window: &WebviewWindow,
     root: &Path,

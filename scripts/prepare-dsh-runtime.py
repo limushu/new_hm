@@ -18,7 +18,7 @@ def build(deps):
     if (deps / 'package-lock.json').read_bytes() != (src / 'package-lock.json').read_bytes():
         raise ValueError('DSH lockfile mismatch')
     modules = deps / 'node_modules'
-    for entry in ['node-win-x64/bin/node.exe', '@deepseek-ai/dsh/lib/bin.js',
+    for entry in ['node-win-x64/bin/node.exe', 'pnpm/bin/pnpm.mjs', '@deepseek-ai/dsh/lib/bin.js',
                   '@deepseek-ai/dsh-sdk-client/lib/index.js', '@koromix/koffi-win32-x64/win32_x64/koffi.node']:
         if not (modules / entry).is_file():
             raise FileNotFoundError(entry)

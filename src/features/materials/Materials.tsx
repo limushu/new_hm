@@ -647,6 +647,7 @@ export default function Materials({
               {item.kind === 'file' && (
                 <MaterialTagActions
                   single
+                  onFilter={(name) => setTag(tag.toLowerCase() === name.toLowerCase() ? '' : name)}
                   caseId={caseId}
                   files={[item]}
                   choices={catalog}

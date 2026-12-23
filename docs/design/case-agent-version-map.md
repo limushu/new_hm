@@ -2,6 +2,16 @@
 
 了解系统分层、设计选择与任务怎样运行，见[案笺 Agent 架构与运行图](https://github.com/limushu/new_hm/blob/v1.10.29/docs/design/agent-architecture.md#十一windows-11029-的能力边界)。想看检索与原件操作，见[查卷与证据示例](https://github.com/limushu/new_hm/blob/5d328d71f9ef17a092106d6e25382cefb2b05e6b/docs/design/case-agent-flow.md)。
 
+## Windows 2.0.11
+
+| 编号 | 使用入口 | 验收条件 |
+| --- | --- | --- |
+| UI-66 | 案件标题下方、材料文件行、批量编辑、材料详情 | 在深浅主题和窄屏添加、联想、移除短标签和长标签。点击材料上的 #庭审/证据 筛选，再次点击清除。选择父标签「庭审」能同时选中「庭审/证据」和「庭审/清单」，排除「庭审后」。复查旧标签、勾选、打印预览和案件状态左对齐。 |
+| PL-01 | Windows 案件助手 → 插件，或输入 /plugins | 读取本机插件，切换时保留草稿。用隔离账户测试启停、重开后读取、更换账户拒绝旧操作和受保护的核心配置。取消不写入，查看目录不发送消息。 |
+| PL-02 | 插件 → 安装、发现 | 在独立样案中验证随附包管理器安装和移除本地插件、启用自定义索引、添加测试源、搜索和移除。拒绝过期的来源修改，遇到不兼容版本时展示错误。首次升级无需导入旧会话或重新保存标签。 |
+
+标签组件由 `src/components/TagEditor.tsx` 共用。材料筛选沿用 `materialTags.ts` 的案件和程序范围，父标签只用于筛选。插件入口由 `src/services/assistantPlugins.ts` 协调，Windows 命令在 `src-tauri/src/subsystems/dsh` 核对身份，通过 `desktop/dsh/plugins.mjs` 调用内核插件管理和索引服务。插件配置只保留在当前设备的账户目录内，原生 Web 界面专用插件不提供案笺界面。
+
 ## Windows 2.0.10
 
 | 编号 | 使用入口 | 验收条件 |

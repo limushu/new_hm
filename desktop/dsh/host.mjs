@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { join } from 'node:path';
 import { writeFileSync, rmSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 
 const send = (type, value) => process.stdout.write(JSON.stringify({ type, ...value }) + '\n');
 const key = randomUUID() + randomUUID();
@@ -429,9 +429,7 @@ async function start({
   );
   client = new HarnessClient({
     profile: 'sdk-preset',
-    dshBin: createRequire(import.meta.url)
-      .resolve('@deepseek-ai/dsh/package.json')
-      .replace(/package\.json$/, 'lib/bin.js'),
+    dshBin: fileURLToPath(new URL('./launcher.mjs', import.meta.url)),
     dshHome: home,
     processCwd: cwd,
     patches: [patch],

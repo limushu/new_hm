@@ -145,14 +145,23 @@
   flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
-  gap: 3px 14px;
+  gap: 2px 7px;
   margin: 0;
 }
 .case-toolbar .case-status-input input {
+  field-sizing: content;
+  min-height: 24px;
+  width: auto;
   font-size: var(--text-sm);
 }
+.case-toolbar .case-status-input input[aria-expanded='true'] {
+  min-width: min(10em, 40vw);
+}
 .case-toolbar .case-status-input {
-  padding-inline: 8px;
+  padding-inline: 9px 7px;
+  border-radius: 1em;
+  gap: 4px;
+  background: color-mix(in srgb, var(--status-bg) 75%, var(--case-canvas));
 }
 .case-page.case-redesigned .case-properties > div > span {
   display: none;

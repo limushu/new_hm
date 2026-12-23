@@ -48,11 +48,14 @@ export function matchesMaterial(
   tag: string,
   query: string,
 ) {
+  const key = tag.toLowerCase();
   return (
     item.name.toLowerCase().includes(query.trim().toLowerCase()) &&
     (!tag ||
       (item.kind === 'file' &&
-        tags.get(item.id)?.some((t) => t.toLowerCase() === tag.toLowerCase())))
+        tags
+          .get(item.id)
+          ?.some((t) => t.toLowerCase() === key || t.toLowerCase().startsWith(key + '/'))))
   );
 }
 

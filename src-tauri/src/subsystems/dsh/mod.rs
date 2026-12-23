@@ -92,6 +92,45 @@ impl History {
         Ok(path)
     }
 }
+
+// Profile operations share the same account root as conversations but never
+// need a model route or a chat session. A stale panel cannot edit a new account.
+fn account_root(w: &WebviewWindow, owner: &str) -> PathBuf {
+    w.state::<hm_core::StorageLocation>()
+        .data_directory
+        .join("dsh")
+        .join(format!("{:x}", Sha256::digest(owner)))
+}
+
+#[tauri::command(async)]
+pub fn dsh_plugins(
+    window: WebviewWindow,
+    case_id: String,
+    request: Value,
+    scope: Option<String>,
+) -> Result<Value> {
+    static MANAGEMENT: Mutex<()> = Mutex::new(());
+    if window.label() != "main" {
+        return Err(error("permission_denied"));
+    }
+    let _lock = MANAGEMENT
+        .try_lock()
+        .map_err(|_| error("插件管理正在运行，请稍后重试。"))?;
+    let owner = skill_owner(&window, &case_id)?;
+    let key = format!(
+        "{:x}",
+        Sha256::digest(format!("anjian-plugins-v1\0{owner}"))
+    );
+    if request["kind"] != "list" && scope.as_deref() != Some(key.as_str()) {
+        return Err(error("sync_account_changed"));
+    }
+    let root = account_root(&window, &owner);
+    let mut output = runtime::plugins(&window, &root, &request)?;
+    verify_owner(&window, &case_id, &owner)?;
+    output["scope"] = Value::String(key);
+    Ok(output)
+}
+
 fn scope(w: &WebviewWindow, case: &str, route: &Route) -> Result<(String, PathBuf, History)> {
     let owner = skill_owner(w, case)?;
     if valid_id(case)? != case
@@ -106,11 +145,7 @@ fn scope(w: &WebviewWindow, case: &str, route: &Route) -> Result<(String, PathBu
     {
         return Err(error("research_model_invalid"));
     }
-    let root = w
-        .state::<hm_core::StorageLocation>()
-        .data_directory
-        .join("dsh")
-        .join(format!("{:x}", Sha256::digest(&owner)));
+    let root = account_root(w, &owner);
     let chat = root.join("chat").join(case);
     let mut dirs = inference::history_keys(w, route)?
         .into_iter()

@@ -395,6 +395,8 @@ pub fn run() {
             subsystems::dsh::dsh_dispatch,
             #[cfg(windows)]
             subsystems::dsh::dsh_history,
+            #[cfg(windows)]
+            subsystems::dsh::dsh_plugins,
             subsystems::model_chat::model_history_open,
             subsystems::model_chat::model_locate_source,
             subsystems::model_chat::model_evidence,
