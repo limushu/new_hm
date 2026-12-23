@@ -1,10 +1,7 @@
-import { useId, useState } from 'react';
-import Button from '../../components/Button';
-import Dialog from '../../components/Dialog';
+import TagEditor from '../../components/TagEditor';
 import Select from '../../components/Select';
 import type { Material, SaveAction } from '../../domain/types';
-import { errorMessage } from '../../services/errors';
-import { tagChoices } from './materialTags';
+import { materialTagError, tagChoices } from './materialTags';
 import './material-tags.css';
 
 export function MaterialTagFilter({
@@ -42,7 +39,7 @@ export function MaterialTagActions({
   caseId,
   choices,
   tags,
-  activeTag,
+  single,
   save,
   changed,
 }: {
@@ -50,112 +47,54 @@ export function MaterialTagActions({
   caseId: string;
   choices: string[];
   tags: Map<string, string[]>;
-  activeTag: string;
+  single?: boolean;
   save: SaveAction;
   changed: (message: string) => void;
 }) {
-  const [action, setAction] = useState<'添加标签' | '移除标签'>();
-  const [value, setValue] = useState('');
-  const list = useId();
-  const existing = tagChoices(files, tags);
-  const remove = action === '移除标签';
-  const tag = value.trim();
-  const tooMany = files.length > 500;
-  const invalid = !remove && (Array.from(tag).length > 40 || /[,，\p{Cc}]/u.test(tag));
-  const blocked = tooMany || !tag || invalid || (remove && !existing.includes(tag));
+  if (files.length > 500) return <span className="field-hint">一次最多为 500 份材料修改标签</span>;
+  const existing = single ? (tags.get(files[0].id) ?? []) : tagChoices(files, tags);
+  const partial = new Map<string, string>();
+  if (files.length > 1) {
+    const counts = new Map<string, number>();
+    for (const file of files) {
+      for (const tag of tags.get(file.id) ?? []) {
+        const key = tag.toLowerCase();
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+    }
+    for (const tag of existing) {
+      const count = counts.get(tag.toLowerCase());
+      if (count !== files.length) partial.set(tag, `${count}/${files.length}`);
+    }
+  }
+  const label = single ? files[0].name + '的材料标签' : '材料标签';
   return (
-    <>
-      <Button
-        variant="ghost"
-        disabled={tooMany}
-        onClick={() => {
-          setValue('');
-          setAction('添加标签');
+    <div
+      className={
+        single
+          ? 'material-file-tags' + (existing.length ? ' material-labels' : '')
+          : 'material-batch-tags'
+      }
+      role="group"
+      aria-label={single ? files[0].name + '的标签操作' : '批量标签操作'}
+    >
+      <TagEditor
+        label={label}
+        listLabel="已有材料标签"
+        value={existing}
+        catalog={choices}
+        partial={partial}
+        validate={materialTagError}
+        onEdit={async (tag, remove) => {
+          await save('change_material_tags', {
+            caseId,
+            ids: files.map((file) => file.id),
+            tag,
+            remove,
+          });
+          changed(`已为 ${files.length} 份材料${remove ? '移除' : '添加'}标签“${tag}”`);
         }}
-      >
-        添加标签
-      </Button>
-      {!!existing.length && (
-        <Button
-          variant="ghost"
-          disabled={tooMany}
-          onClick={() => {
-            setValue(
-              existing.find((t) => t.toLowerCase() === activeTag.toLowerCase()) ??
-                (existing.length === 1 ? existing[0] : ''),
-            );
-            setAction('移除标签');
-          }}
-        >
-          移除标签
-        </Button>
-      )}
-      {tooMany && <span className="field-hint">一次最多为 500 份材料修改标签</span>}
-      {action && (
-        <Dialog
-          title={action}
-          submitLabel={action}
-          onClose={() => setAction(undefined)}
-          submitDisabled={blocked}
-          onSubmit={async () => {
-            if (blocked) return false;
-            try {
-              await save('change_material_tags', {
-                caseId,
-                ids: files.map((f) => f.id),
-                tag,
-                remove,
-              });
-              changed(`已为 ${files.length} 份材料${action}“${tag}”`);
-            } catch (e) {
-              throw errorMessage(e);
-            }
-          }}
-        >
-          <p className="field-hint">已选 {files.length} 份材料，保留其他标签和重要标记。</p>
-          <label>
-            材料标签
-            {remove ? (
-              <Select
-                aria-label="材料标签"
-                className="material-tag-filter"
-                value={value}
-                onValueChange={setValue}
-              >
-                <option value="" disabled>
-                  请选择要移除的标签
-                </option>
-                {existing.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </Select>
-            ) : (
-              <input
-                aria-label="材料标签"
-                required
-                value={value}
-                list={list}
-                placeholder="输入或选择一个标签"
-                onChange={(event) => setValue(event.target.value)}
-              />
-            )}
-          </label>
-          {!remove && (
-            <datalist id={list}>
-              {choices.map((item) => (
-                <option key={item} value={item} />
-              ))}
-            </datalist>
-          )}
-          {invalid && (
-            <p role="alert" className="error-message">
-              每次输入一个标签，限 40 字，不能含逗号或控制字符。
-            </p>
-          )}
-        </Dialog>
-      )}
-    </>
+      />
+    </div>
   );
 }

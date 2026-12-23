@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { ChevronLeft, Pencil, Star } from 'lucide-react';
 import Dialog from '../../components/Dialog';
 import Button from '../../components/Button';
+import TagEditor from '../../components/TagEditor';
+import { appendMaterialTags, materialTags, tagChoices } from '../materials/materialTags';
 import { useAction } from '../../components/useAction';
 import type { SaveAction, Workspace } from '../../domain/types';
 import { resourceKey, type ResourceRef } from '../../case-system/contracts';
@@ -35,7 +37,16 @@ export default function ObjectInspector({
   const objects = useMemo(() => caseSystem.objects(data, caseId), [data, caseId]);
   const item = objects.find((o) => resourceKey(o.resource) === key);
   const [important, setImportant] = useState(item?.importance === 'important');
-  const [tags, setTags] = useState(item?.tags.join('，') ?? '');
+  const file =
+    current.kind === 'material' &&
+    data.materials.some((m) => m.id === current.id && m.caseId === caseId && m.kind === 'file');
+  const [tags, setTags] = useState(file ? '' : (item?.tags.join('，') ?? ''));
+  const [fileTags, setFileTags] = useState(item?.tags ?? []);
+  const catalog = useMemo(() => {
+    if (!file || view !== 'info') return [];
+    const files = data.materials.filter((m) => m.caseId === caseId && !m.deletedAt);
+    return tagChoices(files, materialTags(data, caseId));
+  }, [file, view, data, caseId]);
   const { busy, error, run } = useAction();
   const node = current.kind === 'milestone' || current.kind === 'proceeding';
   const presentation = casePresentations.get(current.kind);
@@ -61,7 +72,8 @@ export default function ObjectInspector({
   function editInfo() {
     if (!item) return;
     setImportant(item.importance === 'important');
-    setTags(item.tags.join('，'));
+    setTags(file ? '' : item.tags.join('，'));
+    setFileTags(item.tags);
     setView('info');
   }
   if (!item)
@@ -122,15 +134,19 @@ export default function ObjectInspector({
       onSubmit={
         editingInfo
           ? async () => {
+              const draft = file ? appendMaterialTags(fileTags, tags) : undefined;
+              if (draft?.error) throw draft.error;
               await save('save_resource_metadata', {
                 input: {
                   caseId,
                   resource: current,
                   importance: important ? 'important' : 'normal',
-                  tags: tags
-                    .split(/[,，]/)
-                    .map((tag) => tag.trim())
-                    .filter(Boolean),
+                  tags:
+                    draft?.tags ??
+                    tags
+                      .split(/[,，]/)
+                      .map((tag) => tag.trim())
+                      .filter(Boolean),
                 },
               });
               setView('details');
@@ -171,16 +187,38 @@ export default function ObjectInspector({
             />
             标为重要
           </label>
-          <label>
-            标签
-            <input
-              aria-label="对象标签"
-              value={tags}
-              maxLength={2000}
-              onChange={(event) => setTags(event.target.value)}
-              placeholder="多个标签以逗号分隔"
-            />
-          </label>
+          {file ? (
+            <div className="material-info-tags">
+              标签
+              <TagEditor
+                label="对象标签"
+                listLabel="已有材料标签"
+                catalog={catalog}
+                value={fileTags}
+                acceptList
+                onDraftChange={setTags}
+                validate={(name) => appendMaterialTags(fileTags, name).error}
+                onEdit={(tag, remove) =>
+                  setFileTags(
+                    remove
+                      ? fileTags.filter((t) => t !== tag)
+                      : appendMaterialTags(fileTags, tag).tags,
+                  )
+                }
+              />
+            </div>
+          ) : (
+            <label>
+              标签
+              <input
+                aria-label="对象标签"
+                value={tags}
+                maxLength={2000}
+                onChange={(event) => setTags(event.target.value)}
+                placeholder="多个标签以逗号分隔"
+              />
+            </label>
+          )}
         </>
       ) : (
         <>

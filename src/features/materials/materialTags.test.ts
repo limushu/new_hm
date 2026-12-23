@@ -1,6 +1,18 @@
 import { expect, it } from 'vitest';
 import { emptyWorkspace, type Material, type Workspace } from '../../domain/types';
-import { materialView } from './materialTags';
+import { materialView, appendMaterialTags, materialTagError } from './materialTags';
+
+it('材料标签兼容粘贴、去重和已有大小写，超限不丢失原有标签', () => {
+  expect(appendMaterialTags(['PDF'], '#pdf， #庭审 用,复印件，庭审 用').tags).toEqual([
+    'PDF',
+    '庭审 用',
+    '复印件',
+  ]);
+  const tags = Array.from({ length: 19 }, (_, index) => String(index));
+  expect(appendMaterialTags(tags, '甲，乙')).toEqual({ tags, error: '每份材料最多设置 20 个标签' });
+  expect(materialTagError('📎'.repeat(40))).toBeUndefined();
+  expect(materialTagError('甲，乙')).toBeTruthy();
+});
 
 const options = {
   caseId: 'case',

@@ -9,6 +9,27 @@ export function materialTags(data: Workspace, caseId: string) {
   );
 }
 
+export function materialTagError(tag: string) {
+  if (Array.from(tag).length > 40 || /[,，\p{Cc}]/u.test(tag))
+    return '每次输入一个标签，限 40 字，不能含逗号或控制字符。';
+}
+
+// Keep supporting pasted lists and the last uncommitted input in the metadata form.
+export function appendMaterialTags(tags: string[], draft: string) {
+  const next = [...tags];
+  const keys = new Set(tags.map((tag) => tag.toLowerCase()));
+  for (const part of draft.split(/[,，]/)) {
+    const tag = part.trim().replace(/^#+/, '').trim();
+    if (!tag || keys.has(tag.toLowerCase())) continue;
+    const error = materialTagError(tag);
+    if (error) return { tags, error };
+    if (next.length >= 20) return { tags, error: '每份材料最多设置 20 个标签' };
+    next.push(tag);
+    keys.add(tag.toLowerCase());
+  }
+  return { tags: next, error: undefined };
+}
+
 export function tagChoices(files: Material[], tags: Map<string, string[]>) {
   const names = new Map<string, string>();
   for (const file of files) {

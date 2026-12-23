@@ -75,11 +75,17 @@ test('录音在同一详情内播放，信息保存取消统一，关闭直接�
     ),
   ).toBe(true);
   await expect(openDialogs(page)).toHaveCount(1);
-  await detail.getByLabel('对象标签', { exact: true }).fill('不应保存');
+  const tags = detail.getByRole('combobox', { name: '对象标签', exact: true });
+  await tags.fill('不应保存');
+  await tags.press('Enter');
+  await expect(detail.getByRole('button', { name: '移除标签不应保存' })).toBeVisible();
   await detail.getByRole('button', { name: '取消', exact: true }).tap();
   await expect(detail).not.toContainText('#不应保存');
   await detail.getByRole('button', { name: '编辑信息', exact: true }).tap();
-  await detail.getByLabel('对象标签', { exact: true }).fill('会谈，关键');
+  await tags.fill('会谈，关键');
+  await expect(detail.getByRole('button', { name: '移除标签会谈' })).toBeVisible();
+  await expect(detail.getByRole('button', { name: '移除标签关键' })).toBeVisible();
+  await expect(detail.getByRole('listbox', { name: '已有材料标签' })).toBeHidden();
   await detail.getByRole('checkbox', { name: '标为重要', exact: true }).check();
   await detail.getByRole('button', { name: '保存信息', exact: true }).tap();
   await expect(detail).toContainText('#会谈');

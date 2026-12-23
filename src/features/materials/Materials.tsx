@@ -13,7 +13,6 @@ import {
   Mic,
   Upload,
   Link2,
-  Tag,
 } from 'lucide-react';
 import { watchMaterialDrop } from '../../platform/documents';
 import Dialog from '../../components/Dialog';
@@ -27,7 +26,7 @@ import type {
   WorkScope,
 } from '../../domain/types';
 import { resourceLinks, scopeName as workScopeName } from '../../domain/workspace';
-import { materialView } from './materialTags';
+import { materialView, tagChoices } from './materialTags';
 import { MaterialTagActions, MaterialTagFilter } from './MaterialTagControls';
 import PrintMaterials from './PrintMaterials';
 import ResourceAssociation from '../cases/ResourceAssociation';
@@ -142,6 +141,7 @@ export default function Materials({
     () => materialView(data, { caseId, scope, stageId, recordId, folder, query, tag }),
     [data, caseId, scope, stageId, recordId, folder, query, tag],
   );
+  const catalog = useMemo(() => tagChoices(materials, tags), [materials, tags]);
   const byId = useMemo(() => new Map(materials.map((m) => [m.id, m])), [materials]);
   // Only visible files participate, even on the first frame of a workspace refresh.
   const selectedFiles = useMemo(
@@ -546,10 +546,10 @@ export default function Materials({
           </Button>
           <MaterialTagActions
             caseId={caseId}
+            key={selectedFiles.map((file) => file.id).join(',')}
             files={selectedFiles}
-            choices={choices}
+            choices={catalog}
             tags={tags}
-            activeTag={tag}
             save={save}
             changed={setNotice}
           />
@@ -634,12 +634,6 @@ export default function Materials({
                   {(tag || query) && item.parentId && (
                     <small className="material-parent">{pathOf(item, true)}</small>
                   )}
-                  {item.kind === 'file' && !!tags.get(item.id)?.length && (
-                    <small className="material-labels" title={tags.get(item.id)?.join(' · ')}>
-                      <Tag size={13} aria-hidden="true" />
-                      <span>{tags.get(item.id)?.join(' · ')}</span>
-                    </small>
-                  )}
                   {item.notes && <small>{item.notes}</small>}
                   {resourceLinks(data, 'material', item.id).length > 0 && (
                     <small className="material-uses">
@@ -650,6 +644,17 @@ export default function Materials({
                   )}
                 </span>
               </button>
+              {item.kind === 'file' && (
+                <MaterialTagActions
+                  single
+                  caseId={caseId}
+                  files={[item]}
+                  choices={catalog}
+                  tags={tags}
+                  save={save}
+                  changed={setNotice}
+                />
+              )}
             </div>
             <small>{item.kind === 'folder' ? '—' : fileSize(item.size)}</small>
             <time>{new Date(item.createdAt).toLocaleDateString('zh-CN')}</time>

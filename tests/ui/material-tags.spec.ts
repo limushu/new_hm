@@ -20,11 +20,13 @@ async function upload(page: Page, ...names: string[]) {
   for (const name of names) await expect(checkedFile(page, name)).toBeVisible();
 }
 async function addTag(page: Page, tag: string) {
-  await actions(page).getByRole('button', { name: '添加标签' }).click();
-  const dialog = page.getByRole('dialog', { name: '添加标签' });
-  await dialog.getByLabel('材料标签').fill(tag);
-  await dialog.getByRole('button', { name: '添加标签' }).click();
-  await expect(dialog).toBeHidden();
+  const input = actions(page).getByRole('combobox', { name: '材料标签', exact: true });
+  await input.fill(tag);
+  await input.press('Enter');
+  await expect(input).toHaveValue('');
+  await expect(
+    actions(page).getByRole('button', { name: '移除标签' + tag.trim(), exact: true }),
+  ).toBeVisible();
 }
 async function filterTag(page: Page, tag: string) {
   await page.getByRole('combobox', { name: '材料标签筛选' }).click();
@@ -70,11 +72,7 @@ test('跨目录按标签筛选并全选，收窄搜索后只操作可见文件�
     '原件',
   );
   await all(page).check();
-  await actions(page).getByRole('button', { name: '移除标签' }).click();
-  const remove = page.getByRole('dialog', { name: '移除标签' });
-  await expect(remove.getByRole('combobox', { name: '材料标签' })).toContainText('核验');
-  await remove.getByRole('button', { name: '移除标签' }).click();
-  await expect(remove).toBeHidden();
+  await actions(page).getByRole('button', { name: '移除标签核验', exact: true }).click();
   await expect(panel).toContainText('没有匹配的材料');
   await expect(actions(page)).toBeHidden();
   await filterTag(page, '原件');
@@ -87,6 +85,104 @@ test('跨目录按标签筛选并全选，收窄搜索后只操作可见文件�
   await expect(actions(page)).toContainText('已选 2 份');
   await search.fill('不存在');
   await expect(actions(page)).toBeHidden();
+});
+
+test('单个文件原位创建、联想复用，部分选中的标签能补齐和批量移除', async ({ page }) => {
+  const panel = await openMaterials(page);
+  await upload(page, '甲.txt', '乙.txt', '丙.txt');
+  const row = (name: string) =>
+    panel.locator('.material-row').filter({ has: checkedFile(page, name) });
+  const a = row('甲.txt'),
+    b = row('乙.txt'),
+    c = row('丙.txt');
+  const tag = a.getByRole('combobox', { name: '甲.txt的材料标签' });
+  await tag.fill('#庭审用');
+  await tag.dispatchEvent('keydown', { key: 'Enter', code: 'Enter', isComposing: true });
+  await expect(a.locator('.material-labels')).toHaveCount(0);
+  await page.getByRole('option', { name: '创建 #庭审用', exact: true }).click();
+  await expect(a.locator('.material-labels')).toContainText('#庭审用');
+  await expect(checkedFile(page, '甲.txt')).not.toBeChecked();
+  await expect(page.getByRole('dialog', { name: '添加标签' })).toHaveCount(0);
+  const second = b.getByRole('combobox');
+  await second.fill('庭审');
+  await second.press('ArrowDown');
+  await second.press('Enter');
+  await expect(b.locator('.material-labels')).toContainText('#庭审用');
+  await b.getByRole('button', { name: '移除标签庭审用' }).click();
+  await expect(b.locator('.material-labels')).toHaveCount(0);
+  await checkedFile(page, '甲.txt').check();
+  await checkedFile(page, '乙.txt').check();
+  await expect(actions(page)).toContainText('1/2');
+  await actions(page).getByRole('combobox').click();
+  await page.getByRole('option', { name: '#庭审用', exact: true }).click();
+  await expect(actions(page)).not.toContainText('1/2');
+  await expect(a.locator('.material-labels button')).toHaveCount(1);
+  await expect(b.locator('.material-labels button')).toHaveCount(1);
+  await expect(c.locator('.material-labels')).toHaveCount(0);
+  await actions(page).getByRole('button', { name: '移除标签庭审用' }).click();
+  await expect(panel.locator('.material-labels')).toHaveCount(0);
+  await expect(page.locator('.case-category')).not.toContainText('庭审用');
+});
+
+test('旧文件保留原标签和重要标记，写入失败后原位重试', async ({ page }) => {
+  await page.addInitScript(() => {
+    let fail = true;
+    let seeded = false;
+    Object.assign(window, {
+      isTauri: true,
+      __TAURI_INTERNALS__: {
+        invoke: async (name: string, args: unknown) => {
+          if (name === 'subsystem_manifest') return { version: 1, subsystems: [] };
+          const { previewCommand } = await import(
+            new URL('/src/services/preview.ts', location.origin).href
+          );
+          if (name === 'load_workspace' && !seeded) {
+            seeded = true;
+            const target = { caseId: 'demo', proceedingId: null, parentId: null };
+            const id = await previewCommand('create_text_document', {
+              target,
+              name: '原标签.txt',
+              body: '虚构内容末段',
+            });
+            await previewCommand('save_resource_metadata', {
+              input: {
+                caseId: 'demo',
+                resource: { kind: 'material', id },
+                tags: ['PDF'],
+                importance: 'important',
+              },
+            });
+          }
+          if (name === 'change_material_tags' && fail) {
+            fail = false;
+            throw '模拟保存失败';
+          }
+          return previewCommand(name, args);
+        },
+      },
+    });
+  });
+  const panel = await openMaterials(page);
+  const row = panel.locator('.material-row').filter({ hasText: '原标签.txt' });
+  const input = row.getByRole('combobox');
+  await expect(row).toContainText('#PDF');
+  await input.fill('核验');
+  await input.press('Enter');
+  await expect(row.getByRole('alert')).toContainText('模拟保存失败');
+  await expect(input).toHaveValue('核验');
+  await expect(row.locator('.tag-chips button')).toHaveCount(1);
+  await input.press('Enter');
+  await expect(row.getByRole('alert')).toBeHidden();
+  await expect(row.locator('.tag-chips button')).toHaveCount(2);
+  const metadata = await page.evaluate(async () => {
+    const { previewCommand } = await import(
+      new URL('/src/services/preview.ts', location.origin).href
+    );
+    return (await previewCommand('load_workspace', {})).resourceMetadata;
+  });
+  expect(metadata).toContainEqual(
+    expect.objectContaining({ importance: 'important', tags: ['PDF', '核验'] }),
+  );
 });
 
 test('带标签切换程序与共用范围后只显示本范围材料', async ({ page }) => {
@@ -117,15 +213,16 @@ test('窄屏能全选和取消，标签字数校验保留输入，长标签不�
   const panel = await openMaterials(page);
   await upload(page, '付款凭证与验收单副本（虚构材料）.txt');
   await all(page).check();
-  await actions(page).getByRole('button', { name: '添加标签' }).click();
-  const dialog = page.getByRole('dialog', { name: '添加标签' });
-  const label = dialog.getByLabel('材料标签');
+  const label = actions(page).getByRole('combobox', { name: '材料标签', exact: true });
   const long = '验'.repeat(40);
   await label.fill(long + '多');
-  await expect(dialog.getByRole('button', { name: '添加标签' })).toBeDisabled();
-  await expect(dialog.getByRole('alert')).toContainText('40');
+  await label.press('Enter');
+  await expect(label).toHaveValue(long + '多');
+  await expect(actions(page).getByRole('alert')).toContainText('40');
   await label.fill(long);
-  await dialog.getByRole('button', { name: '取消' }).click();
+  await label.press('Escape');
+  await expect(label).toHaveValue('');
+  await expect(page.getByRole('listbox', { name: '已有材料标签' })).toBeHidden();
   await expect(panel.locator('.material-labels')).toHaveCount(0);
   await addTag(page, long);
   await filterTag(page, long);

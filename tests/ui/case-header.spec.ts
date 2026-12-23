@@ -47,7 +47,7 @@ test('标签、已有和新建状态就地保存，切换页签保持位置且�
   await expect(status).toHaveValue('#待收材料');
   await page.getByRole('button', { name: '移除标签刑事', exact: true }).tap();
   await expect(tags).toBeEnabled();
-  await expect(page.locator('.case-tag-chips')).not.toContainText('#刑事');
+  await expect(page.locator('.case-category .tag-chips')).not.toContainText('#刑事');
   await page.getByLabel('案件名称', { exact: true }).fill('头部增量保存验收');
   await page.getByRole('button', { name: '保存名称', exact: true }).tap();
   await expect(page.locator('.save-state')).toHaveText('已保存');
@@ -68,7 +68,7 @@ test('标签、已有和新建状态就地保存，切换页签保持位置且�
   await expect(page.locator('.mobile-case-item').first()).toContainText('头部增量保存验收');
   await page.locator('.case-card').first().tap();
   await expect(status).toHaveValue('#待收材料');
-  await expect(page.locator('.case-tag-chips')).toContainText('#案件');
+  await expect(page.locator('.case-category .tag-chips')).toContainText('#案件');
   expect(await reads()).toBe(before);
 });
 test('标签保存失败时还原，错误显示后可以重试', async ({ page }) => {

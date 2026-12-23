@@ -12,6 +12,25 @@ test.beforeEach(async ({ page }) => {
   await page.locator('.case-card').first().click();
 });
 
+test('案件状态与标题行、页签左边缘对齐，长案名和多标签换行不影响起点', async ({ page }) => {
+  await page.getByLabel('案件名称', { exact: true }).fill('供应合同纠纷及履约情况核查'.repeat(4));
+  for (const name of ['#待开庭', '#待核对送货凭证', '#联系当事人']) {
+    const tags = page.getByLabel('案件标签', { exact: true });
+    await tags.fill(name);
+    await tags.press('Enter');
+  }
+  for (const width of [1344, 790, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const x = await page
+      .locator('.case-status-input')
+      .evaluate((el) => el.getBoundingClientRect().left);
+    for (const selector of ['.case-title-row', '.case-tabs']) {
+      const edge = await page.locator(selector).evaluate((el) => el.getBoundingClientRect().left);
+      expect(Math.abs(x - edge)).toBeLessThanOrEqual(1);
+    }
+  }
+});
+
 test('标签输入联想，默认回车复用已有项，移除后候选仍可再次选择', async ({ page }) => {
   const tags = page.getByRole('combobox', { name: '案件标签', exact: true });
   for (const name of ['#合同纠纷', '#劳动争议']) {

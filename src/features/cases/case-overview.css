@@ -38,12 +38,8 @@
 .case-body .section-title h3 > svg {
   color: var(--icon-muted);
 }
-.case-tags-editor {
-  position: relative;
-}
 .case-status-property,
-.case-status-picker,
-.case-tag-query {
+.case-status-picker {
   min-width: 0;
   max-width: 100%;
 }
@@ -88,76 +84,6 @@
   border-radius: 12px;
   background: var(--status-bg);
   color: var(--status-foreground);
-}
-.case-tag-chips {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  flex-wrap: wrap;
-  min-height: 36px;
-}
-.case-tag-chips > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--text);
-  background: var(--hover);
-  border-radius: 5px;
-  padding: 3px 7px;
-  font-size: var(--text-base);
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-.case-tag-chips button {
-  padding: 0;
-  display: flex;
-  color: var(--muted);
-  flex: none;
-}
-.case-tag-chips svg {
-  width: 11px;
-  height: 11px;
-}
-.case-tag-chips input {
-  width: auto;
-  max-width: 100%;
-  padding: 5px 0;
-  background: none;
-  border: 0;
-  font-size: var(--text-base);
-}
-.tag-suggestions {
-  position: fixed;
-  inset: auto;
-  z-index: 12;
-  min-width: 200px;
-  max-height: 220px;
-  overflow: auto;
-  background: var(--surface-raised);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 5px;
-  box-shadow: 0 8px 28px var(--shadow-color);
-}
-.tag-suggestions button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  text-align: left;
-  padding: 7px 9px;
-  font-size: var(--text-sm);
-  border-radius: 5px;
-}
-.tag-suggestions button:hover,
-.tag-suggestions button[aria-selected='true'] {
-  background: var(--surface-strong);
-}
-.tag-error {
-  display: block;
-  color: var(--red-text);
-  font-size: var(--text-xs);
 }
 .initial-program-option {
   display: flex;

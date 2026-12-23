@@ -7,12 +7,13 @@ export function usePopover(
   close: () => void,
   minWidth = 180,
   align: 'start' | 'end' = 'start',
+  cancel = close,
 ) {
   const anchor = useRef<HTMLDivElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   useBackNavigation(
     () => {
-      close();
+      cancel();
       anchor.current?.querySelector<HTMLElement>('button, input')?.focus();
     },
     200,
@@ -77,7 +78,7 @@ export function usePopover(
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
-        close();
+        cancel();
         anchor.current?.querySelector<HTMLElement>('button, input')?.focus();
       }
     }
@@ -110,6 +111,6 @@ export function usePopover(
       resize.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [open, close, minWidth, align]);
+  }, [open, close, minWidth, align, cancel]);
   return { anchor, popup };
 }

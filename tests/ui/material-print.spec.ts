@@ -63,11 +63,10 @@ test('按标签全选打印，预览保留 PDF 末页和图片顺序，关闭预
   ]);
   await selected(page, '01 笔录.pdf').check();
   await selected(page, '02 回执.png').check();
-  await actions(page).getByRole('button', { name: '添加标签' }).click();
-  const tag = page.getByRole('dialog', { name: '添加标签' });
-  await tag.getByLabel('材料标签').fill('庭审用');
-  await tag.getByRole('button', { name: '添加标签' }).click();
-  await expect(tag).toBeHidden();
+  const tag = actions(page).getByRole('combobox', { name: '材料标签', exact: true });
+  await tag.fill('庭审用');
+  await tag.press('Enter');
+  await expect(actions(page).getByRole('button', { name: '移除标签庭审用' })).toBeVisible();
   await actions(page).getByRole('button', { name: '清空选择' }).click();
   await page.getByRole('combobox', { name: '材料标签筛选' }).click();
   await page.getByRole('option', { name: '庭审用', exact: true }).click();
