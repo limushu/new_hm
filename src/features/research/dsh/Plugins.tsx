@@ -5,10 +5,8 @@ import {
   ChevronRight,
   LoaderCircle,
   Plus,
-  Puzzle,
   RefreshCw,
   Search,
-  Star,
   Trash2,
   X,
 } from 'lucide-react';
@@ -25,113 +23,30 @@ import {
   type Discovery,
   type PluginAction,
   type PluginInventory,
+  type PageCatalog,
 } from '../../../services/assistantPlugins';
 import { PluginItem, PluginDetail, type Confirm } from './PluginCards';
 import { RobotSetup, type RobotTarget } from './Robot';
 import { useBackNavigation } from '../../../components/useBackNavigation';
+import { CatalogEntries, MarketDetail, MarketFilters, type MarketEntry } from './PluginMarket';
 import './plugins.css';
 
 const pages = ['已安装', '市场', '发现'] as const;
-
-function CatalogEntries({
-  openInstalled,
-  results,
-  disabled,
-  confirm,
-  navigate,
-}: {
-  openInstalled: (name: string) => void;
-  results: Discovery;
-  disabled: boolean;
-  confirm: (c: Confirm) => void;
-  navigate: (offset: number) => void;
-}) {
-  return (
-    <div className="plug-scroll plug-results" key={results.offset}>
-      {results.total === 0 && <p className="plug-empty">没有匹配的插件，试试其他名称或分类。</p>}
-      {results.entries.map((entry) => {
-        const { spec, version, registry } = entry;
-        return (
-          <div key={entry.name} className="plug-line plug-listing">
-            <span aria-hidden="true" className="plug-art">
-              <Puzzle size={20} />
-            </span>
-            <div>
-              <strong>{entry.title}</strong> <small>{version}</small>
-              {entry.name === imBundle && <div className="plug-support-hint">{imNotice}</div>}
-              <div className="plug-summary">{entry.description}</div>
-              <small className="plug-meta">
-                {entry.name !== entry.title && <span>{entry.name}</span>}
-                {entry.category && <span>{entry.category}</span>}
-                {entry.stars != null && (
-                  <span>
-                    <Star size={12} /> {entry.stars.toLocaleString()}
-                  </span>
-                )}
-              </small>
-            </div>
-            {entry.status !== 'not-installed' ? (
-              <Button variant="ghost" onClick={() => openInstalled(entry.name)} disabled={disabled}>
-                {entry.status === 'provided' ? '已提供' : '已安装'}
-                <ChevronRight size={14} />
-              </Button>
-            ) : !spec || !version ? (
-              <small>不兼容</small>
-            ) : (
-              <Button
-                disabled={disabled}
-                onClick={() =>
-                  confirm({
-                    title: '安装并启用 ' + entry.title,
-                    detail: [spec, registry].filter(Boolean).join(' · '),
-                    request: {
-                      kind: 'install',
-                      spec,
-                      registry,
-                      expected: { name: entry.name, version },
-                    },
-                  })
-                }
-              >
-                安装
-              </Button>
-            )}
-          </div>
-        );
-      })}
-      {(results.offset > 0 || results.next != null) && (
-        <div className="plug-inline plug-pagination">
-          <Button
-            disabled={disabled || !results.offset}
-            onClick={() => navigate(Math.max(0, results.offset - 20))}
-          >
-            上一页
-          </Button>
-          <small>
-            {Math.floor(results.offset / 20) + 1} / {Math.ceil(results.total / 20)}
-          </small>
-          <Button
-            disabled={disabled || results.next == null}
-            onClick={() => results.next != null && navigate(results.next)}
-          >
-            下一页
-          </Button>
-        </div>
-      )}
-    </div>
-  );
-}
 
 export function Plugins({
   caseId,
   close,
   initial,
   onChange,
+  inventory: publish,
+  openPage,
   ...target
 }: RobotTarget & {
   close?: () => void;
   initial?: 'plugins' | 'robot' | 'market';
   onChange?: () => void;
+  inventory?: (pages: PageCatalog) => void;
+  openPage?: (name: string) => void;
 }) {
   const [service] = useState(() => new AssistantPlugins(caseId));
   const [data, setData] = useState<PluginInventory>();
@@ -140,14 +55,15 @@ export function Plugins({
   const [more, showMore] = useState(false);
   const [adding, add] = useState(false);
   const [selected, inspect] = useState<string>();
+  const [entry, viewEntry] = useState<MarketEntry>();
   const [manual, showDocument] = useState<string | null>();
   const active = data?.bundles.find((b) => b.name === selected);
   const content = useRef<HTMLDivElement>(null);
   const position = useRef(0);
   useLayoutEffect(() => {
     const scroller = content.current;
-    if (scroller) scroller.scrollTop = active ? 0 : position.current;
-  }, [active?.name, tab]);
+    if (scroller) scroller.scrollTop = active || entry ? 0 : position.current;
+  }, [active?.name, entry?.name, tab]);
   const [filter, setFilter] = useState('');
   const [spec, setSpec] = useState('');
   const [address, editAddress] = useState('');
@@ -169,7 +85,7 @@ export function Plugins({
     if (request.kind !== 'detail') display(undefined);
     try {
       const { inventory, change, page, document: readme } = await service.run(request);
-      if (request.kind === 'detail') showDocument(readme);
+      if (request.kind === 'detail' || request.kind === 'community-detail') showDocument(readme);
       if (page) {
         if (content.current) content.current.scrollTop = 0;
         if (request.kind === 'community') setCatalog(page);
@@ -177,10 +93,16 @@ export function Plugins({
       }
       if (inventory) {
         setData(inventory);
+        if (service.accountScope)
+          publish?.({
+            scope: service.accountScope,
+            pages: inventory.bundles.flatMap((b) => (b.page ? [b.page] : [])),
+          });
         if (selected && !inventory.bundles.some((b) => b.name === selected)) inspect(undefined);
         if (request.kind === 'list') showDocument(undefined);
         if (!inventory.bundles.some((b) => b.community)) {
           setCatalog(undefined);
+          viewEntry(undefined);
           if (tab === '市场') select('已安装');
         }
         if (!inventory.indexes.some((i) => i.url === source))
@@ -195,6 +117,7 @@ export function Plugins({
           note(message);
           if (request.kind === 'install' && change.application !== 'cancelled') {
             setSpec('');
+            viewEntry(undefined);
             select('已安装');
             setFilter('');
             onlyEnabled(false);
@@ -240,6 +163,7 @@ export function Plugins({
   };
   const resetView = () => {
     inspect(undefined);
+    viewEntry(undefined);
     showDocument(undefined);
     if (data) fail('');
     note('');
@@ -251,6 +175,7 @@ export function Plugins({
     }
     position.current = content.current?.scrollTop ?? 0;
     showDocument(undefined);
+    viewEntry(undefined);
     inspect(name);
     fail('');
   }
@@ -281,16 +206,10 @@ export function Plugins({
       }
     }
   }, [data, pending]);
-  const searchMarket = () =>
-    visit({
-      ...browse,
-      text: term.trim(),
-      offset: 0,
-      order: term.trim() ? 'relevance' : 'popular',
-    });
   const search = (offset = 0) =>
     void execute({ kind: 'search', url: source, text: query.trim(), offset });
-  const mutation = pending && !['list', 'search', 'community', 'detail'].includes(pending);
+  const mutation =
+    pending && !['list', 'search', 'community', 'detail', 'community-detail'].includes(pending);
   const install = () => {
     if (spec.trim() && !pending) {
       add(false);
@@ -321,7 +240,7 @@ export function Plugins({
     !enabledOnly && !filter.trim() && list.some((b) => b.official && b.more && !b.enabled);
   function leave() {
     if (mutation || confirmation || adding) return;
-    if (active) resetView();
+    if (active || entry) resetView();
     else close?.();
   }
   useBackNavigation(
@@ -329,9 +248,9 @@ export function Plugins({
       if (!pending) resetView();
     },
     110,
-    !!active && !confirmation && !adding,
+    !!(active || entry) && !confirmation && !adding,
   );
-  const toolbar = (
+  const toolbar = entry ? undefined : (
     <div className="plug-toolbar">
       <Button
         icon={RefreshCw}
@@ -360,7 +279,7 @@ export function Plugins({
   );
   const panel = (
     <div ref={content} className="plug-content" aria-busy={!!pending}>
-      {active ? (
+      {active || entry ? (
         <div className="plug-back">
           <Button icon={ArrowLeft} disabled={!!pending} variant="ghost" onClick={resetView}>
             返回{tab}
@@ -393,7 +312,7 @@ export function Plugins({
           <LoaderCircle size={15} />
           {pending === 'install'
             ? '正在安装插件…'
-            : pending === 'detail'
+            : pending === 'detail' || pending === 'community-detail'
               ? '正在读取插件说明…'
               : pending === 'list'
                 ? '正在读取本机插件…'
@@ -433,6 +352,7 @@ export function Plugins({
       )}
       {active && (
         <PluginDetail
+          openPage={openPage}
           robot={
             active.name === imBundle && (
               <RobotSetup
@@ -521,61 +441,36 @@ export function Plugins({
           )}
         </>
       )}
-      {!active && community && tab === '市场' && (
+      {entry && (
+        <MarketDetail
+          entry={entry}
+          openInstalled={openInstalled}
+          disabled={!!pending}
+          confirm={confirm}
+          manual={manual}
+          read={(name, version) => void execute({ kind: 'community-detail', name, version })}
+        />
+      )}
+      {!active && !entry && community && tab === '市场' && (
         <div className="plug-form plug-community">
-          <div className="plug-inline">
-            <input
-              aria-label="搜索社区插件"
-              placeholder="搜索插件名称、用途或关键词"
-              maxLength={200}
-              value={term}
-              onChange={(e) => setTerm(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  searchMarket();
-                }
-              }}
-            />
-            <Button disabled={!!pending} onClick={searchMarket} icon={Search}>
-              搜索
-            </Button>
-          </div>
-          {catalog && (
-            <div className="plug-filters">
-              <select
-                aria-label="市场分类"
-                disabled={!!pending}
-                value={browse.category}
-                onChange={(e) => visit({ ...browse, category: e.target.value, offset: 0 })}
-              >
-                <option value="">全部分类</option>
-                {catalog.categories?.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.title}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label="市场排序"
-                disabled={!!pending}
-                value={browse.order}
-                onChange={(e) =>
-                  visit({ ...browse, order: e.target.value as CommunityQuery['order'], offset: 0 })
-                }
-              >
-                <option value="popular">最受欢迎</option>
-                <option value="newest">最近发布</option>
-                <option value="relevance">相关度</option>
-              </select>
-              <small>{catalog.total.toLocaleString()} 个插件</small>
-            </div>
-          )}
+          <MarketFilters
+            results={catalog}
+            browse={browse}
+            term={term}
+            setTerm={setTerm}
+            visit={visit}
+            disabled={!!pending}
+          />
           {problem && !pending && <Button onClick={() => visit(browse, true)}>重试</Button>}
           {catalog && !problem && (
             <CatalogEntries
               openInstalled={openInstalled}
               results={catalog}
+              show={(item) => {
+                position.current = content.current?.scrollTop ?? 0;
+                showDocument(undefined);
+                viewEntry(item);
+              }}
               disabled={!!pending}
               confirm={confirm}
               navigate={(offset) => visit({ ...browse, offset })}

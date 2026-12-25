@@ -20,6 +20,23 @@ import {
 } from '../../../services/assistantPlugins';
 
 export type Confirm = { title: string; detail: string; request: PluginAction };
+export function PluginManual({ markdown }: { markdown: string }) {
+  return (
+    <div className="plug-readme">
+      <h3>插件作者提供的说明</h3>
+      <Markdown
+        skipHtml
+        remarkPlugins={[remarkGfm]}
+        components={{
+          img: () => null,
+          a: ({ children }) => <span>{children}</span>,
+        }}
+      >
+        {markdown}
+      </Markdown>
+    </div>
+  );
+}
 type Props = {
   item: PluginBundle;
   confirm: (c: Confirm) => void;
@@ -125,6 +142,7 @@ export function PluginItem(props: Props & { open: () => void }) {
 export function PluginDetail(
   props: Props & {
     robot?: React.ReactNode;
+    openPage?: (name: string) => void;
     document: string | null | undefined;
     read: () => void;
   },
@@ -147,6 +165,16 @@ export function PluginDetail(
       <p>{b.description}</p>
       {b.issue && <p className="plug-error">{pluginError(b.issue)}</p>}
       {b.name === imBundle && props.robot}
+      {b.page && props.openPage && (
+        <button
+          type="button"
+          className="page-primary"
+          disabled={disabled}
+          onClick={() => props.openPage?.(b.name)}
+        >
+          打开页面
+        </button>
+      )}
       {support && (
         <div className="plug-support">
           <h3>{support.label}</h3>
@@ -225,19 +253,7 @@ export function PluginDetail(
               查看使用说明
             </Button>
           ) : markdown ? (
-            <div className="plug-readme">
-              <h3>插件作者提供的说明</h3>
-              <Markdown
-                skipHtml
-                remarkPlugins={[remarkGfm]}
-                components={{
-                  img: () => null,
-                  a: ({ children }) => <span>{children}</span>,
-                }}
-              >
-                {markdown}
-              </Markdown>
-            </div>
+            <PluginManual markdown={markdown} />
           ) : (
             <small>此版本未随附使用说明。</small>
           )}

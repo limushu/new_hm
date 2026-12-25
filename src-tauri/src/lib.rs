@@ -396,6 +396,8 @@ pub fn run() {
             #[cfg(windows)]
             subsystems::dsh::dsh_dispatch,
             #[cfg(windows)]
+            subsystems::dsh::im::access::dsh_wechat_access,
+            #[cfg(windows)]
             subsystems::dsh::dsh_history,
             #[cfg(windows)]
             subsystems::dsh::dsh_plugins,

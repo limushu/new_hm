@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import PaneResize from '../../components/PaneResize';
 import {
   Check,
   ChevronLeft,
@@ -244,6 +245,7 @@ export default function CaseInspector({
   const filtered = files.filter((f) => matchesMaterial(f, tags, tag, query));
   return (
     <aside className={'ca-inspector' + (overlay ? ' is-overlay' : '')} aria-label="本案资料栏">
+      {!overlay && <PaneResize pane="inspector" />}
       <header>
         <span>
           <FolderOpen size={17} /> 案卷

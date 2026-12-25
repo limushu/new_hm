@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import PaneResize from '../../components/PaneResize';
 import type { DocxEditorRef } from '@docx-editor.dev/react';
 import type { WordCommentAnchor } from '../../domain/types';
 import { MessageSquareText, PanelRightClose } from 'lucide-react';
@@ -88,6 +89,7 @@ export default function WordComments({
   if (!open) return null;
   return (
     <aside className="word-comments" aria-label="文档批注" ref={list}>
+      <PaneResize pane="comments" />
       <header>
         <strong>
           <MessageSquareText size={16} />

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import PaneResize from '../../components/PaneResize';
 import {
   ArrowUpRight,
   CalendarClock,
@@ -282,6 +283,7 @@ export default function ScheduledTasksPage({
                   : '任务详情'
           }
         >
+          <PaneResize pane="task" />
           <header className="task-pane-head">
             <h2>
               {pane.kind === 'new'

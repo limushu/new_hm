@@ -5,6 +5,7 @@ import { openAssistantPlugins } from './services/assistantPlugins';
 import { RobotSession, RobotShortcut } from './features/research/dsh/Robot';
 import { useAssistantStandby } from './features/research/assistantStartup';
 import AssistantMark from './components/AssistantMark';
+import PaneResize from './components/PaneResize';
 import {
   generalChatId,
   type CaseChatEntry,
@@ -308,6 +309,7 @@ export default function App() {
         </button>
       )}
       <aside className="sidebar" id="main-navigation" hidden={!compact && navCollapsed}>
+        {!compact && !navCollapsed && <PaneResize pane="navigation" />}
         <div className="brand">
           <BrandMark />
           案笺

@@ -17,7 +17,8 @@ type State = {
   requests: Decision[];
 };
 const idle: State = { phase: 'idle', requests: [] };
-type Driver = Pick<typeof harness, 'open' | 'close' | 'dispatch'>;
+type Driver = Pick<typeof harness, 'open' | 'close' | 'dispatch'> &
+  Partial<Pick<typeof harness, 'wechatAccess'>>;
 
 // The desktop owns this subscription. Closing a settings view or a chat must
 // neither terminate the listener nor start a second one for the next case.
@@ -85,6 +86,14 @@ export class AssistantRobot {
   async answer(id: string, value: unknown) {
     if (!this.id || !this.state.requests.some((q) => q.id === id)) throw Error('请求已失效');
     await this.driver.dispatch(this.id, { type: 'answer', id, value });
+  }
+  async wechatAccess(enabled?: boolean, expected?: string) {
+    const id = this.id;
+    if (!id || this.state.phase !== 'running' || !this.driver.wechatAccess)
+      throw Error('请在服务启动后刷新');
+    const access = await this.driver.wechatAccess(id, enabled, expected);
+    if (this.id !== id || !access) throw Error('无法核对微信绑定，请刷新');
+    return access;
   }
   async stop(error?: string) {
     const token = ++this.attempt;

@@ -7,7 +7,7 @@
   overflow: hidden;
 }
 .task-workspace.with-pane {
-  grid-template-columns: minmax(0, 1.25fr) minmax(23rem, 1fr);
+  grid-template-columns: minmax(0, 1.25fr) var(--task-size, minmax(23rem, 1fr));
 }
 .main-content:has(> .task-workspace) {
   display: flex;
@@ -143,6 +143,7 @@
   font-size: var(--text-sm);
 }
 .task-pane {
+  position: relative;
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -324,6 +325,9 @@
   }
 }
 @media (max-width: 850px) {
+  .task-pane > .pane-resize {
+    display: none;
+  }
   .task-workspace.with-pane {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -32,7 +32,7 @@ export function imPatch(dir, provider, model, effort) {
   ];
 }
 
-export async function startIm(dir, patch) {
+export async function startIm(dir, patch, definitions = [], dispatch) {
   const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
   const script = readFileSync(join(dir, 'lib/client.js'));
   if (pkg.name !== '@xmanrui/dsh-im' || !script.length) throw Error('IM 机器人组件不完整');
@@ -73,7 +73,8 @@ export async function startIm(dir, patch) {
       },
     };
     const delivery = createDelivery(ctx.get('dshIm'), receiver.call);
-    return { ...receiver, delivery };
+    const access = registerCaseTools(ctx, definitions, dispatch);
+    return { ...receiver, delivery, access };
   } catch (e) {
     void ctx.fiber.dispose();
     throw e;
@@ -100,6 +101,114 @@ const mask = (s) => {
   const value = clean(s).split('@')[0];
   return value.length > 9 ? value.slice(0, 3) + '…' + value.slice(-5) : value;
 };
+
+// The plugin owns pairing and conversation routing. Never infer an identity
+// from tool arguments, the model, a chat title or a delivery target.
+export async function wechatOwner(api, home, sessionId) {
+  const bots = await api.listBots();
+  if (!bots.some((b) => b.channel === 'weixin'))
+    return { problem: '请先在下方绑定本人微信，再刷新。' };
+  if (bots.length !== 1) return { problem: '此功能仅适用于只绑定一个本人微信的案件。' };
+  const { botId } = bots[0];
+  const load = (file) =>
+    JSON.parse(readFileSync(join(home, 'integrations', 'dsh-weixin', file), 'utf8'));
+  const config = load('config.json');
+  const workspaces = load('workspaces.json');
+  if (config.version !== 1 || workspaces.version !== 2 || config.accounts?.length !== 1) return {};
+  const account = config.accounts[0];
+  const { ownerUserId, accountId, createdAt, connectedAt } = account;
+  if (
+    account.botId !== botId ||
+    ![botId, ownerUserId, accountId, createdAt, connectedAt].every(
+      (x) => typeof x === 'string' && x.trim(),
+    )
+  )
+    return {};
+  const policy = workspaces.accessPolicies?.[botId];
+  if (
+    ![policy?.direct, policy?.group].every(
+      (p) =>
+        p?.mode === 'allowlist' &&
+        Array.isArray(p.allowlist?.users) &&
+        p.allowlist.users.length === 0,
+    )
+  )
+    return { problem: '请将微信访问范围限于扫码本人，关闭其他私聊和群聊授权。' };
+  if (sessionId !== undefined) {
+    if (!sessionId) return {};
+    const conversation = api.describeConversationSync(sessionId);
+    if (
+      conversation?.channel !== 'weixin' ||
+      conversation.botId !== botId ||
+      conversation.chatType !== 'dm' ||
+      conversation.conversationKey !== 'p2p:' + ownerUserId ||
+      conversation.senderId !== ownerUserId ||
+      conversation.senderIsBot ||
+      conversation.threadId
+    )
+      return {};
+  }
+  const fingerprint = createHash('sha256')
+    .update(JSON.stringify([botId, ownerUserId, accountId, createdAt, connectedAt]))
+    .digest('hex');
+  return { fingerprint, label: mask(ownerUserId) };
+}
+
+// MCP over HTTP lacks the SDK call's session identity. In a robot profile
+// register the same application tools directly on the SDK execution context.
+export function registerCaseTools(ctx, definitions, dispatch) {
+  const active = new Map();
+  const api = ctx.get('dshIm');
+  const home = process.env.DSH_HOME;
+  for (const { name, description, inputSchema } of definitions) {
+    ctx.get('tools').register({
+      name: 'mcp__anjian__' + name,
+      description,
+      parameters: inputSchema,
+      output: {
+        schema: { type: 'string' },
+        render: (_args, value) => [{ type: 'text', text: value }],
+      },
+      async execute(args, exec) {
+        const call = randomUUID();
+        active.set(call, exec);
+        try {
+          const response = await dispatch(call, name, args, exec.signal);
+          if (response.error || response.cancelled) throw Error(response.error || '操作已取消');
+          return JSON.stringify(response);
+        } finally {
+          active.delete(call);
+        }
+      },
+    });
+  }
+  return async ({ call, reason, expected }) => {
+    if (call === undefined) return wechatOwner(api, home);
+    const exec = active.get(call);
+    const owner = async () => {
+      if (!exec || exec.signal?.aborted || active.get(call) !== exec || !exec.agent?.session?.id)
+        return {};
+      return wechatOwner(api, home, exec.agent.session.id);
+    };
+    const current = await owner();
+    if (!reason) return current;
+    if (
+      !expected ||
+      current.fingerprint !== expected ||
+      exec.name !== 'mcp__anjian__archive_material'
+    )
+      return {};
+    const outcome = await ctx.get('approval').request({
+      agent: exec.agent,
+      toolName: exec.name,
+      callId: exec.callId,
+      signal: exec.signal,
+      reason,
+    });
+    if (outcome !== 'allowed-once') return { outcome };
+    return { ...(await owner()), outcome };
+  };
+}
 
 // Only the desktop sees the choices. A tool never accepts bot IDs or arbitrary routes.
 // Resolve the chosen route again after consent. Draft targets are one-off deliveries,

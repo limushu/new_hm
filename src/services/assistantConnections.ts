@@ -128,13 +128,21 @@ export class AssistantConnections {
       link.prepared = true;
       for (const row of event.view) {
         if (row.type !== 'inbox')
-          link.view.set(row.type === 'entry' ? 'file:' + row.seq : row.type, row);
+          link.view.set(
+            row.type === 'entry'
+              ? 'file:' + row.seq
+              : row.type === 'page-status'
+                ? 'page:' + row.cardId
+                : row.type,
+            row,
+          );
       }
       this.activate(link);
     }
     if (event.type === 'phase' && !link.requested) return;
     if (event.type === 'ready') link.ready = true;
     if (event.type === 'status') link.idle = event.status === 'idle';
+    if (event.type === 'page-status') link.view.set('page:' + event.cardId, event);
     if (['usage', 'permission', 'plan-mode', 'goal'].includes(event.type))
       link.view.set(event.type, event);
     link.notify(event);

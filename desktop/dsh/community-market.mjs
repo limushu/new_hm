@@ -31,6 +31,29 @@ export async function communityReader(bundles, exemptions, indexes = sources) {
   let previous;
   return {
     close: () => ctx.fiber.dispose(),
+    // Resolve against the same fixed SDK index as the listing. The UI never
+    // supplies a URL or local path. No plugin code is run for this preview.
+    async detail({ name, version }) {
+      if (
+        typeof name !== 'string' ||
+        !name ||
+        name.length > 256 ||
+        typeof version !== 'string' ||
+        !version ||
+        version.length > 128
+      )
+        throw new Error('Invalid market entry');
+      const result = await ctx.pluginMarket.readEntryDetail(
+        previous ?? indexes[0],
+        name,
+        version,
+        'zh-CN',
+      );
+      if (result.status !== 'found') return null;
+      return result.markdown.length > 64000
+        ? result.markdown.slice(0, 64000) + '\n\n（仅展示说明前 64,000 字符）'
+        : result.markdown;
+    },
     async search({ kind, text, category, order, offset, refresh }) {
       if (
         kind !== 'community' ||

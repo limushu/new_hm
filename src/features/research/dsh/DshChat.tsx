@@ -64,6 +64,8 @@ import { VoiceInput } from '../../../components/VoiceTextArea';
 import { modelChat, type ResourceCollection, type SkillBase } from '../../../services/modelChat';
 import ResourceLibrary from '../ResourceLibrary';
 import { Transcript, TodoPanel } from './Transcript';
+import { PluginSurface, usePluginPages } from './PluginPages';
+import type { PageChoice } from '../../../services/assistantPlugins';
 import { skillItems, downloadConversation, type MenuItem, actions } from './ComposerMenu';
 import './dsh.css';
 import { useComposerDrop } from './ComposerDrop';
@@ -276,7 +278,7 @@ function ChatSession({
       if (event.defaultPrevented || !panes.layout.current?.getClientRects().length) return;
       event.preventDefault();
       panes.collapse();
-      show('plugins');
+      show(event instanceof CustomEvent && event.detail === 'market' ? 'market' : 'plugins');
     };
     window.addEventListener(openAssistantPlugins, open);
     return () => window.removeEventListener(openAssistantPlugins, open);
@@ -287,6 +289,11 @@ function ChatSession({
   }
   function toggleCaseFiles() {
     show(undefined);
+    if (pages.active) {
+      pages.close();
+      panes.set('files', true);
+      return;
+    }
     panes.set('files', !panes.right);
   }
   const workspace = useRef<string | undefined>(undefined);
@@ -294,6 +301,12 @@ function ChatSession({
   const live = useRef<Host | undefined>(undefined);
   const recorded = useRef(false);
   const session = useRef<string | undefined>(undefined);
+  const pages = usePluginPages(caseId, !route.kind && panes.left, session.current);
+  const openPage = (name: string) => {
+    show(undefined);
+    panes.collapse();
+    pages.open(name);
+  };
   const generation = useRef(0);
   const ready = useRef(false);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -442,7 +455,11 @@ function ChatSession({
   const stoppedTurn = useRef<number | undefined>(undefined);
   const afterOpen = useRef<((ok: boolean) => void) | undefined>(undefined);
   const controls = useRef(new Map<string, (rejected?: string) => void>());
-  function control(operation: QueueAction['kind'] | 'cancel', message?: string, text?: string) {
+  function control(
+    operation: QueueAction['kind'] | 'cancel' | 'page',
+    message?: string,
+    text?: string | PageChoice,
+  ) {
     const host = live.current;
     if (!host || !ready.current) return Promise.reject(Error('连接未就绪'));
     const id = crypto.randomUUID();
@@ -458,8 +475,7 @@ function ChatSession({
         .catch(() => finish('消息未送达'));
     });
   }
-  async function updateQueue(message: string, action: QueueAction) {
-    const text = action.kind === 'edit' ? action.content[0].text : undefined;
+  async function ensureActive() {
     if (!ready.current && session.current) {
       await new Promise<void>((resolve, reject) => {
         if (afterOpen.current) return reject(Error('正在恢复会话'));
@@ -467,6 +483,20 @@ function ChatSession({
         if (!live.current) openHost();
       });
     }
+  }
+  const pageActions = {
+    states: pages.states,
+    open: openPage,
+    loading: pages.loading,
+    missing: pages.missing,
+    async act(message: string, choice: PageChoice) {
+      await ensureActive();
+      await control('page', message, choice);
+    },
+  };
+  async function updateQueue(message: string, action: QueueAction) {
+    const text = action.kind === 'edit' ? action.content[0].text : undefined;
+    await ensureActive();
     await control(action.kind, message, text);
     queue((list) =>
       list.flatMap((row) =>
@@ -604,11 +634,22 @@ function ChatSession({
         receive({ type: 'failure', id: request.id, text: reason[String(e)] ?? errorMessage(e) });
       });
   }
-  function receive(e: EventData) {
+  function receive(e: EventData, restoring = false) {
+    if (e.type === 'page-status') {
+      pages.status(e, restoring);
+      if (
+        !restoring &&
+        e.phase === 'installed' &&
+        e.slot === 'sidebar-left' &&
+        panes.dock('workspaces')
+      )
+        panes.set('workspaces', true);
+      return;
+    }
     if (e.type === 'prepared') {
       if (e.view.length) {
         log((entries) => restoredRows(entries, e.view));
-        for (const row of e.view) if (row.type !== 'entry') receive(row);
+        for (const row of e.view) if (row.type !== 'entry') receive(row, true);
       }
       return;
     }
@@ -666,6 +707,7 @@ function ChatSession({
       if (e.activation) setActivation(e.activation);
     } else if (e.type === 'skill-catalog') refresh((n) => n + 1);
     else if (e.type === 'entry') {
+      if (e.kind === 'result' && e.name === 'plugin_manager' && !e.failed) pages.refresh();
       recorded.current = true;
       rememberSession(session.current);
       if (e.kind === 'assistant' && e.turn !== undefined && e.turn === stoppedTurn.current) return;
@@ -877,6 +919,7 @@ function ChatSession({
   }
   async function topic(id?: string, preserveDraft = false) {
     if (busy || question || pendingFiles || protectedEdit) return;
+    pages.reset();
     if (materialPreview) preview.close();
     if (!preserveDraft) thread.reset();
     if (direct) {
@@ -919,7 +962,7 @@ function ChatSession({
         if (g === generation.current) {
           workspace.current = result.workspace;
           log(restoredRows(result.rows, result.view));
-          for (const event of result.view) if (event.type !== 'entry') receive(event);
+          for (const event of result.view) if (event.type !== 'entry') receive(event, true);
           if (prepare) openHost(true);
         }
       } catch (e) {
@@ -1255,6 +1298,21 @@ function ChatSession({
     }
     submit(accelerated);
   }
+  const tabs = currentSession ? pages.pages.filter((p) => p.slot === 'page') : [];
+  const side =
+    pages.active?.slot === 'sidebar-right' && panes.dock('files') && !materialPreview && !question;
+  const surface = !question && pages.active && pages.scope && (
+    <PluginSurface
+      key={pages.active.digest}
+      caseId={caseId}
+      scope={pages.scope}
+      page={pages.active}
+      session={currentSession}
+      side={side}
+      close={pages.close}
+      title={pages.title}
+    />
+  );
   return (
     <>
       {panes.modal && (
@@ -1275,6 +1333,8 @@ function ChatSession({
           title={thread.title}
           locked={locked}
           modal={panes.modal === 'workspaces'}
+          pages={pages}
+          openPage={openPage}
           plugin={
             !route.kind
               ? (target) => {
@@ -1286,6 +1346,7 @@ function ChatSession({
           close={() => panes.set('workspaces', false)}
           open={(id, selectedTopic) => {
             if (locked || (embedded && id !== caseId)) return;
+            pages.close();
             show(undefined);
             panes.collapse();
             const target = topicNavigation.channels.find((c) => c.key === selectedTopic?.channel);
@@ -1304,6 +1365,8 @@ function ChatSession({
       )}
       <section
         className="dsh"
+        data-plugin-open={!!surface && !side}
+        data-plugin-tab={!!surface && pages.active?.slot === 'page'}
         inert={!!panes.modal}
         aria-label="案件助手"
         onKeyDown={(e) => {
@@ -1404,9 +1467,33 @@ function ChatSession({
             </button>
           )}
         </header>
+        {tabs.length > 0 && (
+          <nav aria-label="会话视图" className="plugin-tabs">
+            <button
+              type="button"
+              aria-current={pages.active?.slot !== 'page' ? 'page' : undefined}
+              onClick={pages.close}
+            >
+              对话
+            </button>
+            {tabs.map((p) => (
+              <button
+                type="button"
+                key={p.name}
+                title={p.title}
+                aria-current={pages.active?.name === p.name ? 'page' : undefined}
+                onClick={() => openPage(p.name)}
+              >
+                {p.title}
+              </button>
+            ))}
+          </nav>
+        )}
         {panel && panel !== 'library' && (
           <Plugins
             initial={panel}
+            inventory={pages.update}
+            openPage={openPage}
             onChange={() => refresh((n) => n + 1)}
             caseId={caseId}
             caseTitle={title}
@@ -1501,6 +1588,7 @@ function ChatSession({
                     const running = here && index === thread.parts.length - 1 && busy;
                     return (
                       <Transcript
+                        pages={here && part.session === currentSession ? pageActions : undefined}
                         key={JSON.stringify([part.channel, part.session, index])}
                         rows={turnView(part.rows, since, running).history}
                         view={
@@ -1532,6 +1620,7 @@ function ChatSession({
                 ) : (
                   <Transcript
                     view={view}
+                    pages={pageActions}
                     rows={history}
                     ctx={ctx}
                     running={busy}
@@ -1988,9 +2077,11 @@ function ChatSession({
             </div>
           )}
         </div>
+        {!side && surface}
       </section>
+      {side && surface}
       {materialPreview}
-      {work && (panes.right || preview.keepInspector) && (
+      {!side && work && (panes.right || preview.keepInspector) && (
         <CaseFiles
           work={work}
           navigation={navigation}

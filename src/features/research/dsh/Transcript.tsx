@@ -33,6 +33,8 @@ import { questionText } from '../../../../desktop/dsh/ui/Question';
 import { UserMessageBubble } from '../../../../desktop/dsh/ui/UserMessageBubble';
 import reply from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/AssistantMarkdown.module.css';
 import { MarkdownText } from '../../../../desktop/dsh/ui/primitives';
+import { openAssistantPlugins } from '../../../services/assistantPlugins';
+import { PageControls, type PageActions } from './PluginPages';
 import { OutputCard, outputPath, outputMarkdown, type OutputContext } from './Outputs';
 export const labels: Record<string, string> = {
   skill: skillWords['row.title'],
@@ -61,6 +63,94 @@ export function toolName(name: string) {
   return labels[name] ?? (key === 'tool.title.generic' ? name : dictionary[key]) ?? name;
 }
 
+// Only the SDK can act on its own recorded proposal and message id.
+function Proposal({
+  title,
+  brief,
+  content,
+  creation,
+  controls,
+}: {
+  title: string;
+  brief: string;
+  content: string;
+  creation: boolean;
+  controls?: React.ReactNode;
+}) {
+  const { copied, onCopy } = useClipboardCopy([title, brief, content].filter(Boolean).join('\n\n'));
+  return (
+    <section className="assistant-proposal" aria-label={creation ? '个性化页面方案' : '插件建议'}>
+      <strong>{title}</strong>
+      <div>{brief}</div>
+      {content && (
+        <details>
+          <summary>初始内容</summary>
+          <div>{content}</div>
+        </details>
+      )}
+      {controls ?? (
+        <small>
+          {creation
+            ? '方案尚未执行。请在原会话中打开有记录的创建卡片，或复制方案重新提出需求。'
+            : '请到插件页核对可用组件，确认后再启用。'}
+        </small>
+      )}
+      <div>
+        <button type="button" onClick={onCopy}>
+          {copied ? '已复制' : creation ? '复制方案' : '复制建议'}
+        </button>
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            window.dispatchEvent(
+              new CustomEvent(openAssistantPlugins, {
+                cancelable: true,
+                detail: creation ? 'market' : 'plugins',
+              }),
+            );
+          }}
+        >
+          {creation ? '浏览插件市场' : '查看插件'}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function proposalBlock(language: string, source: string, message?: string, pages?: PageActions) {
+  if (language !== 'action-card') return;
+  try {
+    const data = JSON.parse(source);
+    const creation = data?.action === 'create_personalized_page';
+    if (
+      (!creation && data?.action !== 'enable_official_plugin') ||
+      typeof data.title !== 'string' ||
+      typeof data.brief !== 'string'
+    )
+      return;
+    const content = data.details?.initialContent;
+    return (
+      <Proposal
+        title={data.title}
+        brief={data.brief}
+        content={typeof content === 'string' ? content : ''}
+        creation={creation}
+        controls={
+          creation &&
+          message &&
+          pages &&
+          ['sidebar-left', 'sidebar-right', 'page'].includes(data.details?.slot) ? (
+            <PageControls message={message} actions={pages} location={data.details.slot} />
+          ) : undefined
+        }
+      />
+    );
+  } catch {
+    return;
+  }
+}
+
 function CopyAnswer({ text }: { text: string }) {
   const { copied, onCopy } = useClipboardCopy(text);
   return (
@@ -83,6 +173,7 @@ export function TodoPanel({ items }: { items: NonNullable<Entry['items']> }) {
 }
 
 export function Transcript({
+  pages,
   rows,
   view,
   open,
@@ -91,6 +182,7 @@ export function Transcript({
   ctx,
 }: {
   rows: Entry[];
+  pages?: PageActions;
   view: ChatView;
   open?: (id: string) => void;
   openFiling?: (caseId: string) => void;
@@ -258,6 +350,11 @@ export function Transcript({
           >
             <div className={reply.body}>
               <MarkdownText
+                codeBlock={
+                  ctx.route.kind
+                    ? undefined
+                    : (lang, source) => proposalBlock(lang, source, e.message, pages)
+                }
                 text={ctx.route.kind ? body : outputMarkdown(body)}
                 fileLink={
                   ctx.route.kind

@@ -1,9 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import PaneResize from '../../../components/PaneResize';
 import {
   ChevronDown,
   ChevronRight,
   MessageCirclePlus,
   MessagesSquare,
+  PanelsTopLeft,
   Store,
   PanelLeftClose,
   Search,
@@ -103,6 +105,8 @@ type ListProps = {
   title?: string;
   locked: boolean;
   plugin?: (page: 'robot' | 'market') => void;
+  pages: ReturnType<typeof import('./PluginPages').usePluginPages>;
+  openPage: (name: string) => void;
   modal: boolean;
   close: () => void;
   open: (id: string, topic?: TopicRow) => void;
@@ -116,6 +120,8 @@ export function Workspaces({
   title,
   locked,
   plugin,
+  pages,
+  openPage,
   modal,
   close,
   open,
@@ -218,6 +224,7 @@ export function Workspaces({
       aria-label={caseOnly ? '本案会话' : '案件工作区'}
       data-case-only={caseOnly}
     >
+      {!modal && <PaneResize pane="history" />}
       <div className="aw-start">
         <button type="button" disabled={locked} onClick={() => open(caseId)}>
           <MessageCirclePlus size={17} />
@@ -235,6 +242,24 @@ export function Workspaces({
           <button type="button" onClick={() => plugin('market')}>
             <Store size={15} /> 插件市场
           </button>
+          {pages.pages.map((p) => (
+            <button
+              key={p.name}
+              type="button"
+              title={p.title}
+              aria-current={pages.active?.name === p.name ? 'page' : undefined}
+              onClick={() => openPage(p.name)}
+            >
+              <PanelsTopLeft size={15} />
+              <span>{p.title}</span>
+            </button>
+          ))}
+          {pages.error && (
+            <button type="button" onClick={pages.refresh}>
+              {pages.error} · 重试
+            </button>
+          )}
+          {pages.loading && !pages.pages.length && <small role="status">正在读取插件入口…</small>}
         </div>
       )}
       <label className="workspace-search aw-search">

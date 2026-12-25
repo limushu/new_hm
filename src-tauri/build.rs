@@ -15,14 +15,16 @@ fn main() {
 fn index_runtime() {
     use std::{fmt::Write, fs, io::Cursor, path::PathBuf};
     let output = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("sdk-files.txt");
-    println!("cargo:rerun-if-changed=dsh-runtime/im-panel.js");
-    let panel = PathBuf::from("dsh-runtime/im-panel.js");
-    let content = if panel.exists() {
-        fs::read(panel).expect("IM panel")
-    } else {
-        Vec::new()
-    };
-    fs::write(output.with_file_name("im-panel.js"), content).unwrap();
+    for file in ["im-panel.js", "page-panel.js"] {
+        println!("cargo:rerun-if-changed=dsh-runtime/{file}");
+        let panel = PathBuf::from("dsh-runtime").join(file);
+        let content = if panel.exists() {
+            fs::read(panel).expect("assistant panel")
+        } else {
+            Vec::new()
+        };
+        fs::write(output.with_file_name(file), content).unwrap();
+    }
     let mut entries = String::new();
     println!("cargo:rerun-if-changed=dsh-runtime/sdk.zip");
     if std::path::Path::new("dsh-runtime/sdk.sha256").exists() {

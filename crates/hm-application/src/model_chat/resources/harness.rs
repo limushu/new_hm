@@ -269,7 +269,40 @@ fn page(items: impl Iterator<Item = Value>, offset: usize) -> Value {
     json!({"rows":rows, "next_offset":next})
 }
 
-/// Lightweight local list. No document is extracted before the user selects it.
+/// Applies only after the driver has verified a local, case-scoped owner grant.
+/// Other operations still require interaction on the device.
+#[derive(Debug, PartialEq, Eq)]
+pub enum OwnerReview {
+    Read,
+    Material,
+    Confirm,
+    Desktop,
+}
+
+pub fn owner_review(kind: &str) -> OwnerReview {
+    match kind {
+        "provide" => OwnerReview::Read,
+        "material" => OwnerReview::Material,
+        "archive" | "filing" => OwnerReview::Confirm,
+        _ => OwnerReview::Desktop,
+    }
+}
+
+/// Do not disclose internal file IDs or let a remote caller select by path,
+/// substring or list position. Reuse the pinned copy path used on desktop.
+pub fn unique_material<'a>(files: &'a [MaterialChoice], name: &str) -> Result<&'a str> {
+    let mut matching = files.iter().filter(|f| f.name == name);
+    let file = matching
+        .next()
+        .filter(|f| f.available())
+        .ok_or_else(|| err("未找到可用的同名材料，请核对本案材料目录中的完整文件名"))?;
+    if matching.next().is_some() {
+        return Err(err("本案有多份同名材料，请在电脑上区分文件名后再试"));
+    }
+    Ok(&file.key)
+}
+
+/// Lightweight local list. No document is extracted before selection.
 pub struct MaterialChoice {
     pub key: String,
     pub name: String,
@@ -362,4 +395,34 @@ pub fn copy_material(
         return Err(err("research_attachment_changed"));
     }
     pin.verify_current(&pin_material(workspace, case, &pin.id)?)
+}
+
+#[cfg(test)]
+mod owner_tests {
+    use super::*;
+
+    #[test]
+    fn case_access_never_approves_writes_or_ambiguous_materials() {
+        assert_eq!(owner_review("provide"), OwnerReview::Read);
+        for action in ["archive", "filing"] {
+            assert_eq!(owner_review(action), OwnerReview::Confirm);
+        }
+        for action in ["delivery", "create_case", "delete", ""] {
+            assert_eq!(owner_review(action), OwnerReview::Desktop);
+        }
+        let file = |key: &str| MaterialChoice {
+            key: key.to_owned(),
+            name: "合同.docx".to_owned(),
+            stamp: Some((1, std::time::SystemTime::UNIX_EPOCH)),
+        };
+        let mut files = vec![file("1")];
+        assert_eq!(unique_material(&files, "合同.docx").unwrap(), "1");
+        for input in ["合同", "../合同.docx", "1", ""] {
+            assert!(unique_material(&files, input).is_err());
+        }
+        files.push(file("2"));
+        assert!(unique_material(&files, "合同.docx").is_err());
+        files[0].stamp = None;
+        assert!(unique_material(&files[..1], "合同.docx").is_err());
+    }
 }

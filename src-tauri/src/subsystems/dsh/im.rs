@@ -111,7 +111,11 @@ async fn call_host(host: &Host, mut payload: Value) -> Option<Value> {
         }
         calls.insert(id.clone(), tx);
     }
-    let timeout = if payload["type"] == "im_delivery" && payload["key"].is_null() {
+    let timeout = if payload["type"] == "im_access" && payload["reason"].is_string() {
+        600
+    } else if payload["type"] == "im_access"
+        || (payload["type"] == "im_delivery" && payload["key"].is_null())
+    {
         12
     } else {
         100
@@ -128,6 +132,9 @@ async fn call_host(host: &Host, mut payload: Value) -> Option<Value> {
     host.verify().ok()?;
     reply
 }
+
+pub mod access;
+pub(super) use access::{review_owner, trusted_material};
 
 /// Outgoing text from a desktop conversation never passes through an inbound IM
 /// turn. Only the local decision card receives the list of possible recipients.

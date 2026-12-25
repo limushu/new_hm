@@ -145,6 +145,8 @@ pub(super) fn plugins(window: &WebviewWindow, root: &Path, request: &Value) -> R
             request["kind"].as_str(),
             Some(
                 "list"
+                    | "pages"
+                    | "client"
                     | "resolve-im"
                     | "detail"
                     | "bundle"
@@ -154,6 +156,7 @@ pub(super) fn plugins(window: &WebviewWindow, root: &Path, request: &Value) -> R
                     | "indexes"
                     | "search"
                     | "community"
+                    | "community-detail"
             )
         )
     {
@@ -167,7 +170,10 @@ pub(super) fn plugins(window: &WebviewWindow, root: &Path, request: &Value) -> R
     )?;
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped());
     let mut reader = READER.lock().map_err(io)?;
-    if request["kind"] == "community" {
+    if matches!(
+        request["kind"].as_str(),
+        Some("community" | "community-detail")
+    ) {
         // An idle reader exits on its own. Never replay installs or other writes.
         if !reader
             .as_mut()

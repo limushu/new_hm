@@ -3,9 +3,10 @@
 pub mod clipboard;
 mod filing;
 mod history_index;
-pub(super) mod im;
+pub(crate) mod im;
 mod inference;
 pub mod outputs;
+pub(crate) mod pages;
 mod runtime;
 mod tools;
 use super::model_chat::{skill_owner, verify_owner};
@@ -124,15 +125,29 @@ pub fn dsh_plugins(
     if window.label() != "main" || request["kind"] == "resolve-im" {
         return Err(error("permission_denied"));
     }
-    let _lock = MANAGEMENT
-        .try_lock()
-        .map_err(|_| error("plugin_manager_busy"))?;
+    // A sidebar snapshot and a foreground open may overlap. Serialize the
+    // reads so opening the market never fails because of our own discovery.
+    let _lock = if matches!(request["kind"].as_str(), Some("pages" | "client" | "list")) {
+        MANAGEMENT
+            .lock()
+            .map_err(|_| error("plugin_manager_busy"))?
+    } else {
+        MANAGEMENT
+            .try_lock()
+            .map_err(|_| error("plugin_manager_busy"))?
+    };
     let owner = skill_owner(&window, &case_id)?;
     let key = plugin_scope(&owner);
-    if request["kind"] != "list" && scope.as_deref() != Some(key.as_str()) {
+    if request["kind"] != "list"
+        && request["kind"] != "pages"
+        && scope.as_deref() != Some(key.as_str())
+    {
         return Err(error("sync_account_changed"));
     }
     let root = account_root(&window, &owner);
+    if request["kind"] == "pages" && !root.join("home/profiles/sdk-preset/package.json").is_file() {
+        return Ok(json!({"scope":key,"pages":[]}));
+    }
     if request["name"] == "@xmanrui/dsh-im"
         && matches!(request["kind"].as_str(), Some("row" | "bundle" | "remove"))
         && window
@@ -489,6 +504,25 @@ pub async fn dsh_dispatch(window: WebviewWindow, id: String, message: Value) -> 
         }
         Some("control") => {
             let operation = message["operation"].as_str().unwrap_or_default();
+            if operation == "page" {
+                let choice = &message["text"];
+                if !message["message"]
+                    .as_str()
+                    .is_some_and(|s| !s.is_empty() && s.len() <= 256)
+                    || !matches!(
+                        choice["verb"].as_str(),
+                        Some("create" | "undo" | "cancel" | "restore" | "dismiss")
+                    )
+                    || !matches!(
+                        choice["slot"].as_str(),
+                        Some("sidebar-left" | "sidebar-right" | "page")
+                    )
+                {
+                    return Err(error("research_arguments_invalid"));
+                }
+                return host.send(json!({"type":"control","id":request,"operation":"page",
+                    "message":message["message"],"text":{"verb":choice["verb"],"slot":choice["slot"]}}));
+            }
             if operation != "cancel"
                 && (!matches!(operation, "edit" | "remove" | "steer")
                     || !message["message"]

@@ -110,6 +110,7 @@ export type GoalSnapshot = {
   blockedReason?: { message: string };
 };
 export type EventData =
+  | import('./assistantPlugins').PageStatus
   | { type: 'prepared'; view: EventData[] }
   | { type: 'inbox'; items: { message: string; text: string; files: string[] }[] }
   | { type: 'usage'; usage: Usage | null }
@@ -152,7 +153,17 @@ function notifyArchive(e: Entry) {
   if (e.kind === 'receipt' && (e.material || e.filing) && !e.failed)
     window.dispatchEvent(new Event(assistantArchived));
 }
+export type WechatAccess = {
+  enabled: boolean;
+  saved: boolean;
+  expected?: string;
+  label?: string;
+  problem?: string;
+};
+
 export const harness = {
+  wechatAccess: (id: string, enabled?: boolean, expected?: string) =>
+    nativeInvoke<WechatAccess>('dsh_wechat_access', { id, enabled, expected }),
   pinMaterial: (caseId: string, key: string) =>
     nativeInvoke<FileRef>('dsh_pin_material', { caseId, key }),
   openFolder: ({ caseId, route }: OutputScope) =>

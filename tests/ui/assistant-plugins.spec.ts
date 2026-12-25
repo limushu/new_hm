@@ -37,6 +37,11 @@ async function open(page: Page, community = false, missingRuntime = false) {
           if (args.request.name === 'dshmarket') available = args.request.enabled;
           else enabled = args.request.enabled;
         }
+        if (kind === 'community-detail')
+          return {
+            scope: 'isolated',
+            document: '## 使用方法\n选择文字后翻译。![外部图片](https://example.invalid/b.png)',
+          };
         if (kind === 'community') {
           if (offline) {
             offline = false;
@@ -50,6 +55,9 @@ async function open(page: Page, community = false, missingRuntime = false) {
                 {
                   name: 'sample-translation',
                   title: '翻译工具',
+                  description: '在会话中选中文字并翻译。',
+                  downloads: 20,
+                  author: '样例作者',
                   version: '1.2.0',
                   status: 'not-installed',
                   category: '实用工具',
@@ -161,6 +169,18 @@ test('升级后直接打开已启用的社区市场，失败可重试，不必�
   await query.fill('翻译');
   await query.press('Enter');
   await expect(panel.getByLabel('市场排序')).toHaveValue('relevance');
+  await panel
+    .getByRole('group', { name: '按用途浏览' })
+    .getByRole('button', { name: '实用工具' })
+    .click();
+  await expect(panel.getByLabel('市场分类')).toHaveValue('tools');
+  await panel.getByRole('button', { name: '翻译工具 详情' }).click();
+  await expect(panel.locator('.plug-market-detail')).toContainText('样例作者');
+  await panel.getByRole('button', { name: '查看使用说明' }).click();
+  await expect(panel.locator('.plug-readme')).toContainText('选择文字后翻译');
+  await expect(panel.locator('.plug-readme img')).toHaveCount(0);
+  await panel.getByRole('button', { name: '返回市场' }).click();
+  await expect(query).toHaveValue('翻译');
   await panel.getByLabel('市场分类').selectOption('tools');
   await panel.getByRole('button', { name: '下一页' }).click();
   await expect(panel.getByText('2 / 2')).toBeVisible();
@@ -171,7 +191,16 @@ test('升级后直接打开已启用的社区市场，失败可重试，不必�
     category: 'tools',
     offset: 20,
   });
-  expect(calls.slice(1).every((c: { kind: string }) => c.kind === 'community')).toBe(true);
+  expect(
+    calls
+      .slice(1)
+      .every((c: { kind: string }) => ['community', 'community-detail'].includes(c.kind)),
+  ).toBe(true);
+  expect(calls).toContainEqual({
+    kind: 'community-detail',
+    name: 'sample-translation',
+    version: '1.2.0',
+  });
   await panel.locator('.plug-listing').getByRole('button', { name: '安装' }).click();
   const confirm = page.getByRole('dialog', { name: '安装并启用 翻译工具' });
   await expect(confirm).toContainText('sample-translation@1.2.0');
@@ -280,6 +309,155 @@ test('窄屏插件管理保留来源和安装确认，长路径不撑宽窗口',
   await page.keyboard.press('Escape');
   await expect(confirm).toBeHidden();
   await expect(panel).toBeVisible();
+});
+
+test('有记录的方案经本人点击创建，入口跟随安装状态并可从会话重新打开', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page);
+  await beginTurn(page);
+  await page.route('https://anjian-page.localhost/**', (route) =>
+    route.fulfill({
+      contentType: 'text/html; charset=utf-8',
+      body: `<meta charset="utf-8"><script>
+      addEventListener("message",e=>{
+        if(e.data.type!=='anjian-page')return;
+        const port=e.ports[0];
+        port.postMessage({type:"ready",items:[{key:"entry",title:"样案清单"}]});
+        document.body.textContent=e.data.seed.item||"首次打开";
+        port.postMessage({type:"save",values:{item:"重新打开"}});
+      })
+    </script><body></body>`,
+    }),
+  );
+  await page.evaluate(() => {
+    const driver = Reflect.get(window, '__TAURI_INTERNALS__');
+    const invoke = driver.invoke;
+    const emit = Reflect.get(window, 'emitAgentEvent');
+    const entry = {
+      name: 'sample-view',
+      title: '样案清单',
+      slot: 'sidebar-left',
+      digest: 'current',
+    };
+    let installed = false;
+    const controls: unknown[] = [];
+    Reflect.set(window, 'pageControls', controls);
+    driver.invoke = async (
+      name: string,
+      args: {
+        message?: {
+          operation: string;
+          id: string;
+          message: string;
+          text: { verb: string; slot: string };
+        };
+        request?: { kind: string };
+        scope?: string;
+      },
+    ) => {
+      const m = args.message;
+      if (name === 'dsh_dispatch' && m?.operation === 'page') {
+        controls.push(m);
+        installed = m.text.verb === 'create';
+        emit({
+          type: 'page-status',
+          cardId: m.message,
+          bundleName: entry.name,
+          phase: installed ? 'installed' : 'removed',
+          slot: m.text.slot,
+        });
+        emit({ type: 'controlled', id: m.id });
+        return;
+      }
+      if (name === 'dsh_plugins' && args.request?.kind === 'pages')
+        return { scope: 'sample', pages: installed ? [entry] : [] };
+      if (
+        name === 'dsh_plugins' &&
+        args.request?.kind === 'client' &&
+        installed &&
+        args.scope === 'sample'
+      )
+        return { scope: 'sample', client: 'isolated' };
+      return invoke(name, args);
+    };
+    emit({
+      type: 'entry',
+      kind: 'assistant',
+      message: 'card-5',
+      time: Date.now(),
+      text: [
+        '```action-card',
+        JSON.stringify({
+          action: 'create_personalized_page',
+          title: entry.title,
+          brief: '供本机检索',
+          details: { slot: 'sidebar-right' },
+        }),
+        '```',
+      ].join('\n'),
+    });
+    emit({ type: 'status', status: 'idle' });
+  });
+  const card = page.getByRole('region', { name: '个性化页面方案' });
+  await expect(card).toContainText('使用当前模型额度');
+  expect(await page.evaluate(() => Reflect.get(window, 'pageControls'))).toHaveLength(0);
+  await card.getByLabel('页面位置').selectOption('sidebar-left');
+  await card.getByRole('button', { name: '创建', exact: true }).click();
+  await expect(card).toContainText('已安装');
+  const link = page
+    .getByRole('group', { name: '常用插件' })
+    .getByRole('button', { name: '样案清单' });
+  await expect(link).toBeVisible();
+  const input = page.getByLabel('向案件助手提问');
+  await input.fill('待补充的内容');
+  await link.click();
+  const surface = page.getByRole('region', { name: '插件页面' });
+  await expect(surface.locator('iframe')).toHaveAttribute('sandbox', 'allow-scripts');
+  await expect(surface.frameLocator('iframe').locator('body')).toContainText('首次打开');
+  await surface.getByLabel('返回对话').click();
+  await expect(input).toHaveValue('待补充的内容');
+  await card.getByRole('button', { name: '打开页面' }).click();
+  await expect(surface.frameLocator('iframe').locator('body')).toContainText('重新打开');
+  await surface.getByLabel('返回对话').click();
+  await card.getByRole('button', { name: '移除页面' }).click();
+  await expect(link).toHaveCount(0);
+  expect(await page.evaluate(() => Reflect.get(window, 'pageControls'))).toMatchObject([
+    { message: 'card-5', text: { verb: 'create', slot: 'sidebar-left' } },
+    { message: 'card-5', text: { verb: 'undo' } },
+  ]);
+});
+
+test('旧会话操作卡片显示方案和可用入口，不执行建议中的指令或丢失普通代码', async ({ page }) => {
+  const panel = await open(page, true);
+  await beginTurn(page);
+  await page.evaluate(() => {
+    const emit = Reflect.get(window, 'emitAgentEvent');
+    const body = [
+      '下面是页面方案。',
+      '```action-card',
+      JSON.stringify({
+        action: 'create_personalized_page',
+        title: '检索清单',
+        brief: '在左栏整理检索记录。',
+        details: { slot: 'sidebar-left', initialContent: '仅供演示' },
+      }),
+      '```',
+      '',
+      '```json',
+      '{"other":"保留示例"}',
+      '```',
+    ].join('\n');
+    emit({ type: 'entry', kind: 'assistant', text: body, time: Date.now() });
+    emit({ type: 'status', status: 'idle' });
+  });
+  const proposal = page.getByRole('region', { name: '个性化页面方案' });
+  await expect(proposal).toContainText('检索清单');
+  await expect(proposal).toContainText('尚未执行');
+  await expect(page.locator('.dsh-answer')).not.toContainText('create_personalized_page');
+  await expect(page.locator('.dsh-answer pre')).toContainText('保留示例');
+  expect(await page.evaluate(() => Reflect.get(window, 'pluginCalls'))).toEqual([]);
+  await proposal.getByRole('button', { name: '浏览插件市场' }).click();
+  await expect(panel.getByRole('alert')).toContainText('检查网络');
 });
 
 async function beginTurn(page: Page) {

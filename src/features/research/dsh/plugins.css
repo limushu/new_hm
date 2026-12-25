@@ -1,3 +1,25 @@
+.dsh .assistant-proposal {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  color: var(--text);
+  background: var(--control);
+  border-radius: 12px;
+  font-size: var(--text-sm);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.assistant-proposal details > div {
+  white-space: pre-wrap;
+}
+.assistant-proposal small {
+  color: var(--muted);
+}
+.dsh .assistant-proposal button {
+  margin-right: 16px;
+  color: var(--accent-text);
+  min-height: 32px;
+}
 .plug-robot {
   display: grid;
   justify-items: start;
@@ -28,6 +50,46 @@
   border: 0;
   border-radius: 10px;
   display: block;
+}
+.plug-im-dialog:has(.plug-wechat) iframe {
+  height: min(740px, max(320px, calc(90dvh - 228px)));
+}
+.plug-wechat {
+  margin: 0 0 14px;
+  line-height: 1.55;
+}
+.plug-wechat > div,
+.plug-wechat label,
+.plug-wechat button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.plug-wechat label {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}
+.plug-wechat input[type='checkbox'] {
+  margin: 0;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent-text);
+}
+.plug-wechat button {
+  padding: 5px;
+  color: var(--muted);
+  border-radius: 6px;
+}
+.plug-wechat button:hover {
+  color: var(--text);
+  background: var(--control);
+}
+.plug-wechat small {
+  font-size: var(--text-xs);
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 .plug-im-status {
   font-size: var(--text-sm);
@@ -564,6 +626,122 @@
 }
 .plug-listing .plug-summary {
   margin-block: 2px;
+}
+.plug-community .plug-search,
+.plug-market-detail .plug-entry-title {
+  flex: 1;
+  min-width: 0;
+}
+.plug-market-search .plug-search button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 30px;
+}
+.plug-categories {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 2px 0;
+}
+.plug-categories button {
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.plug-categories button:hover {
+  background: var(--hover);
+}
+.plug-categories button[aria-pressed='true'] {
+  background: var(--control);
+  color: var(--text-strong);
+  font-weight: var(--weight-medium);
+}
+.plug-community .plug-filters {
+  padding-block: 2px;
+}
+.plug-community .plug-filters select {
+  background: transparent;
+  border-color: var(--subtle-line);
+}
+.plug-community .plug-listing {
+  position: relative;
+  padding: 12px 10px;
+  margin-inline: -8px;
+  align-items: center;
+  flex-wrap: nowrap;
+}
+.plug-community .plug-listing > div {
+  flex: 1;
+  min-width: 0;
+}
+.plug-community .plug-listing .plug-entry-open {
+  text-align: left;
+  padding: 0;
+  font-weight: var(--weight-medium);
+  font-size: var(--text-base);
+  color: var(--text-strong);
+  line-height: 1.6;
+}
+.plug-entry-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+}
+.plug-listing:focus-within {
+  background: var(--hover);
+}
+.plug-community .plug-listing > .ui-button {
+  position: relative;
+  z-index: 1;
+}
+.plug-community .plug-listing .plug-summary {
+  color: var(--text);
+  line-height: 1.65;
+  font-size: var(--text-sm);
+}
+.plug-community .plug-listing .plug-meta,
+.plug-market-detail .plug-meta {
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  gap: 4px 13px;
+}
+.plug-community .plug-listing .plug-art {
+  align-self: flex-start;
+  margin-top: 3px;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+}
+.plug-market-detail {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.plug-market-detail > .plug-line,
+.plug-market-detail > .plug-readme {
+  width: 100%;
+}
+.plug-market-detail h2 {
+  font-size: var(--text-subheading);
+  font-weight: var(--weight-medium);
+  margin: 0;
+}
+.plug-market-detail p {
+  margin: 0;
+}
+.plug-market-detail .plug-support {
+  width: 100%;
+}
+.plug-market-detail .plug-readme {
+  border-top: 1px solid var(--subtle-line);
 }
 
 @media (max-width: 560px) {

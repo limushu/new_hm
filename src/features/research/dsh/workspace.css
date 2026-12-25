@@ -86,9 +86,10 @@
   background: var(--desk-selected);
 }
 .assistant-workspaces {
+  position: relative;
   flex: none;
   min-width: 0;
-  width: clamp(214px, 21%, 272px);
+  width: var(--history-size, clamp(214px, 21%, 272px));
   display: flex;
   flex-direction: column;
   padding: 12px 10px;
@@ -260,6 +261,8 @@
 }
 .ca-inline-chat .assistant-layout > .ca-inspector:not(.is-overlay),
 .assistant-layout > .ca-inspector:not(.is-overlay) {
+  position: relative;
+  width: var(--inspector-size, clamp(224px, 23%, 280px));
   margin: 0;
   padding: 4px 14px;
   background: var(--desk-rail);

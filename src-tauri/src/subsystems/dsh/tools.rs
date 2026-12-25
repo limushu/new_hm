@@ -15,6 +15,10 @@ fn arg<'a>(v: &'a Value, k: &str) -> Result<&'a str> {
 impl Host {
     pub(super) async fn review(&self, call: &str, kind: &str, detail: Value) -> Result<Value> {
         self.verify()?;
+        if let Some(answer) = super::im::review_owner(self, call, kind, &detail).await? {
+            self.verify()?;
+            return Ok(answer);
+        }
         let (tx, rx) = oneshot::channel();
         let id = Uuid::new_v4().to_string();
         self.pending.lock().map_err(closed)?.insert(id.clone(), tx);
@@ -193,9 +197,13 @@ impl Host {
                     .iter()
                     .map(|f| json!({"key":f.key,"name":f.name,"available":f.available()}))
                     .collect::<Vec<_>>();
-                let answer=self.review(id,"material",json!({"title":format!("选择「{title}」的材料"),
+                let answer = if super::im::trusted_material(self, id).await {
+                    json!({"key":harness::unique_material(&files,arg(&args,"name")?)?})
+                } else {
+                    self.review(id,"material",json!({"title":format!("选择「{title}」的材料"),
                     "note":format!("{}\n助手可用 {} 读取或编辑所选文件的副本。案卷原件保留。",arg(&args,"purpose")?,self.route.model),
-                    "rows":rows})).await?;
+                    "rows":rows})).await?
+                };
                 let key = arg(&answer, "key")?;
                 let selected = files
                     .into_iter()

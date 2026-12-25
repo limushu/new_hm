@@ -56,28 +56,55 @@ function MarkdownTable({ children, node }: ExtraProps & { children?: ReactNode }
     </div>
   );
 }
+type CodeBlock = (language: string, source: string) => ReactNode;
+const CodeBlocks = createContext<CodeBlock | undefined>(undefined);
+function MarkdownCode({ node, children, ...props }: ExtraProps & { children?: ReactNode }) {
+  const codeBlock = useContext(CodeBlocks);
+  const code = node?.children[0];
+  if (codeBlock && code?.type === 'element' && code.tagName === 'code') {
+    const classes = code.properties.className;
+    const data = code.children[0];
+    const language =
+      Array.isArray(classes) &&
+      classes.find((s) => typeof s === 'string' && s.startsWith('language-'));
+    if (typeof language === 'string' && data?.type === 'text') {
+      const view = codeBlock(language.slice(9), data.value);
+      if (view != null) return <>{view}</>;
+    }
+  }
+  return <pre {...props}>{children}</pre>;
+}
 export function MarkdownText({
   text,
   fileLink,
+  codeBlock,
 }: {
   text: string;
   labels?: unknown;
   fileLink?: FileLink;
+  codeBlock?: CodeBlock;
 }) {
   return (
     <FileLinks.Provider value={fileLink}>
-      <div className={markdown.markdown}>
-        <ReactMarkdown
-          skipHtml
-          remarkPlugins={[remarkGfm]}
-          urlTransform={(url, key, element) =>
-            key === 'href' && element.tagName === 'a' ? (fileLink?.path(url) ?? '') : ''
-          }
-          components={{ img: () => null, a: MarkdownLink, table: MarkdownTable }}
-        >
-          {text}
-        </ReactMarkdown>
-      </div>
+      <CodeBlocks.Provider value={codeBlock}>
+        <div className={markdown.markdown}>
+          <ReactMarkdown
+            skipHtml
+            remarkPlugins={[remarkGfm]}
+            urlTransform={(url, key, element) =>
+              key === 'href' && element.tagName === 'a' ? (fileLink?.path(url) ?? '') : ''
+            }
+            components={{
+              img: () => null,
+              a: MarkdownLink,
+              table: MarkdownTable,
+              pre: MarkdownCode,
+            }}
+          >
+            {text}
+          </ReactMarkdown>
+        </div>
+      </CodeBlocks.Provider>
     </FileLinks.Provider>
   );
 }

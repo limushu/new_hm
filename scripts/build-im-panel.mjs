@@ -3,23 +3,39 @@ import { build } from 'vite';
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const [bundle] = await build({
-  configFile: false,
-  publicDir: false,
-  logLevel: 'warn',
-  define: { 'process.env.NODE_ENV': '"production"' },
-  build: {
-    write: false,
-    target: 'es2022',
-    lib: {
-      entry: fileURLToPath(new URL('../desktop/dsh/im-panel.js', import.meta.url)),
-      formats: ['iife'],
-      name: 'ImPanel',
+for (const [file, name] of [
+  ['im-panel', 'ImPanel'],
+  ['page-panel', 'PagePanel'],
+]) {
+  const [bundle] = await build({
+    configFile: false,
+    publicDir: false,
+    logLevel: 'warn',
+    esbuild: { jsx: 'automatic' },
+    define: { 'process.env.NODE_ENV': '"production"' },
+    build: {
+      write: false,
+      target: 'es2022',
+      lib: {
+        entry: fileURLToPath(new URL('../desktop/dsh/' + file + '.js', import.meta.url)),
+        formats: ['iife'],
+        name,
+      },
     },
-  },
-});
-if (bundle.output.length !== 1 || !bundle.output[0].code) throw Error('IM panel build failed');
-writeFileSync(
-  fileURLToPath(new URL('../src-tauri/dsh-runtime/im-panel.js', import.meta.url)),
-  bundle.output[0].code,
-);
+  });
+  const js = bundle.output.filter((f) => f.type === 'chunk');
+  const styles = bundle.output
+    .filter((f) => f.type === 'asset' && f.fileName.endsWith('.css'))
+    .map((f) => f.source)
+    .join('\n');
+  if (js.length !== 1 || !js[0].code) throw Error(name + ' build failed');
+  writeFileSync(
+    fileURLToPath(new URL('../src-tauri/dsh-runtime/' + file + '.js', import.meta.url)),
+    js[0].code +
+      (styles
+        ? '\ndocument.head.appendChild(document.createElement("style")).textContent=' +
+          JSON.stringify(styles) +
+          ';'
+        : ''),
+  );
+}

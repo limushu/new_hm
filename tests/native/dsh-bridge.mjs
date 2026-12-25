@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { cpSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, writeFileSync, readdirSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { join, resolve } from 'node:path';
 const sdk = resolve(process.argv[2]);
@@ -195,6 +195,7 @@ function responsesStream(model, n, text, request) {
   );
 }
 async function run({
+  page = false,
   session = randomUUID(),
   model = 'fixture-law',
   caseAttached = true,
@@ -221,7 +222,9 @@ async function run({
     p.on('error', rej);
   });
   const send = (v) => p.stdin.write(JSON.stringify(v) + '\n');
-  const timer = setTimeout(() => p.kill(), 45000);
+  const timer = setTimeout(() => p.kill(), page ? 90000 : 45000);
+  const phases = [];
+  let clicked = false;
   let err = '',
     lastUsage,
     closing = false;
@@ -264,6 +267,13 @@ async function run({
   let prepared = false;
   for await (const line of createInterface({ input: p.stdout })) {
     const e = JSON.parse(line);
+    if (page && e.type === 'page-status') {
+      phases.push(e);
+      if (['installed', 'failed', 'interrupted', 'cancelled'].includes(e.phase)) {
+        closing = true;
+        send({ type: 'close' });
+      }
+    }
     if (e.type === 'prepared') {
       assert.ok(prepare && !prepared);
       assert.deepEqual(requests, []);
@@ -305,6 +315,10 @@ async function run({
     }
     if (e.type === 'controlled') {
       acknowledgements.push(e);
+      if (page && e.rejected) {
+        issues.push(e.rejected);
+        send({ type: 'close' });
+      }
       if (editItem) send(query);
       if (acknowledgements.length === 4) releaseModel();
     }
@@ -362,8 +376,28 @@ async function run({
         p.kill();
         break;
       }
-      const step = typeof steps[n] === 'function' ? steps[n](e.body) : steps[n];
-      const response = '答复' + n;
+      let step = typeof steps[n] === 'function' ? steps[n](e.body) : steps[n];
+      let response = '答复' + n;
+      if (page && !n)
+        response =
+          '为你创建。\n\n```action-card\n' +
+          JSON.stringify({
+            action: 'create_personalized_page',
+            title: '样案检索',
+            brief: '展示本地样案检索页面。',
+            details: { slot: 'sidebar-left' },
+          }) +
+          '\n```';
+      if (page && n === 1) {
+        const folder = join(cwd, '.dsh-created-plugins');
+        const id = readdirSync(folder).find((s) =>
+          JSON.stringify(e.body).includes('@dsh-local/view-' + s),
+        );
+        assert.ok(id, 'native Creator must start in its own assigned folder');
+        const { buildFixture } = await import('./page-fixture.mjs');
+        if (page !== 'invalid') buildFixture(join(folder, id), '@dsh-local/view-' + id);
+        step = { name: 'structured_output', args: { ready: true } };
+      }
       const payload = responses
         ? responsesStream(model, n, response, step)
         : stream(model, n, response, step);
@@ -382,6 +416,22 @@ async function run({
     }
     if (e.type === 'fatal' || e.type === 'failure' || e.kind === 'error') issues.push(e.text);
     if (!closing && (e.type === 'failure' || (e.type === 'status' && e.status === 'idle'))) {
+      if (page && e.type === 'status') {
+        if (!clicked) {
+          const proposal = entries.find((e) => e.kind === 'assistant');
+          assert.ok(proposal?.message);
+          assert.equal(requests.length, 1);
+          clicked = true;
+          send({
+            type: 'control',
+            operation: 'page',
+            message: proposal.message,
+            id: 'create',
+            text: { verb: 'create', slot: 'sidebar-left' },
+          });
+        }
+        continue;
+      }
       if (cancelActive === true && requests.length === 1 && receipts.length === 2) {
         send({ ...query, id: randomUUID(), text: '手动继续' });
         continue;
@@ -408,6 +458,7 @@ async function run({
     assert.ok(issues.length > 0, 'service error must be visible');
   } else assert.deepEqual(issues, []);
   return {
+    phases,
     snapshots,
     acknowledgements,
     requests,
@@ -423,6 +474,48 @@ async function run({
 }
 // An opt-in size check of the real SDK's serialized inputs using a fake
 // Responses endpoint. Only report dimensions, never credentials or text.
+if (process.argv.includes('--pages')) {
+  const page = await run({ page: true });
+  assert.deepEqual(
+    page.phases.map((v) => v.phase),
+    ['creating', 'installing', 'installed'],
+  );
+  assert.equal(page.requests.length, 2);
+  const [saved] = catalog(page.session).filter((e) => e.type === 'page-status');
+  assert.deepEqual(saved, page.phases.at(-1));
+  function plugin(request) {
+    const reply = spawnSync(node, [join(bridge, 'plugins.mjs')], {
+      ...config,
+      encoding: 'utf8',
+      input: JSON.stringify(request),
+      timeout: 30000,
+    });
+    assert.equal(reply.status, 0, reply.stderr.slice(-400));
+    return JSON.parse(reply.stdout.split('ANJIAN_PLUGINS ').at(-1));
+  }
+  const { pages } = plugin({ kind: 'pages' });
+  const entry = pages?.find((p) => p.name === saved.bundleName);
+  assert.equal(
+    entry?.slot,
+    'sidebar-left',
+    JSON.stringify(plugin({ kind: 'list' }).bundles.find((b) => b.name === saved.bundleName)),
+  );
+  assert.equal(entry.title, '样案检索');
+  assert.match(plugin({ kind: 'client', ...entry }).client, /本地记录/);
+  assert.equal(plugin({ kind: 'client', ...entry, digest: 'wrong' }).problem, 'changed');
+  plugin({ kind: 'bundle', name: entry.name, enabled: false });
+  assert.ok(!plugin({ kind: 'pages' }).pages.some((p) => p.name === entry.name));
+  assert.equal(plugin({ kind: 'client', ...entry }).problem, 'changed');
+  const rejected = await run({ page: 'invalid' });
+  assert.deepEqual(
+    rejected.phases.map((v) => v.phase),
+    ['creating', 'failed'],
+  );
+  console.log(
+    'Native page offer, Creator, validation, installation, recovery and invalid build passed',
+  );
+  process.exit(0);
+}
 if (process.argv.includes('--footprint')) {
   const probe = await run({
     model: 'gpt-fixture',
@@ -440,6 +533,14 @@ if (process.argv.includes('--footprint')) {
   );
   const bytes = (value) => Buffer.byteLength(JSON.stringify(value), 'utf8');
   const first = probe.requests[0].body;
+  assert.ok(
+    JSON.stringify(first).includes('personalized-pages'),
+    'the native page creation skill must be available in the desktop session',
+  );
+  assert.ok(
+    JSON.stringify(first).includes('official-plugins'),
+    'ordinary plugin recommendations still available',
+  );
   const rows = probe.requests.map(({ body }, index) => {
     const { tools, input, instructions } = body;
     const hostTools = tools.filter((t) => t.name?.startsWith('mcp__anjian__'));

@@ -61,6 +61,8 @@ try {
   });
   assert.equal(hit.total, 1);
   assert.equal(hit.entries[0].versions[0].install.spec, 'sample-0@1.0.0');
+  await assert.rejects(reader.detail({ name: 'sample-0', version: '404.0.0' }));
+  await assert.rejects(reader.detail({ name: 'unknown', version: '1.0.0' }));
   assert.deepEqual(seen, ['/unavailable', '/catalog.json']);
   await reader.search({ ...query, refresh: true });
   assert.deepEqual(seen, ['/unavailable', '/catalog.json', '/catalog.json']);

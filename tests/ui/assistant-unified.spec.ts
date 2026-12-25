@@ -1,6 +1,49 @@
 import { test, expect, type Page } from '@playwright/test';
 
 const composer = (page: Page) => page.getByLabel('向案件助手提问');
+test('会话列表和案卷可分别调宽、收起再展开和复位，窄屏不挤占正文', async ({ page }) => {
+  await page.setViewportSize({ width: 1510, height: 850 });
+  await page.goto('/tests/ui/fixtures/research.html?agent&embedded&newUser');
+  await sameShell(page);
+  const left = page.getByRole('separator', { name: '调整会话列表宽度' });
+  const right = page.getByRole('separator', { name: '调整案卷宽度' });
+  const size = (selector: string) =>
+    page.locator(selector).evaluate((el) => Math.round(el.getBoundingClientRect().width));
+  const open = async () => {
+    if (!(await left.isVisible())) await page.getByRole('button', { name: '展开本案会话' }).click();
+    if (!(await right.isVisible()))
+      await page.getByRole('button', { name: '案卷', exact: true }).click();
+    await expect(left).toBeVisible();
+    await expect(right).toBeVisible();
+  };
+  await open();
+  const start = await size('.assistant-workspaces'),
+    width = await size('.ca-inspector');
+  const box = (await left.boundingBox())!;
+  const x = box.x + box.width / 2,
+    y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(() => size('.assistant-workspaces')).toBe(start + 60);
+  await right.press('ArrowLeft');
+  await expect.poll(() => size('.ca-inspector')).toBe(width + 10);
+  await page.reload();
+  await sameShell(page);
+  await open();
+  await expect.poll(() => size('.assistant-workspaces')).toBe(start + 60);
+  await expect.poll(() => size('.ca-inspector')).toBe(width + 10);
+  await left.dblclick();
+  await expect.poll(() => size('.assistant-workspaces')).toBe(start);
+  await right.press('End');
+  await left.press('End');
+  await expect.poll(() => size('.dsh')).toBeGreaterThanOrEqual(427);
+  await page.setViewportSize({ width: 720, height: 810 });
+  await expect(left).toHaveCount(0);
+  await expect(right).toHaveCount(0);
+  await expect(composer(page)).toBeVisible();
+});
 async function sameShell(page: Page) {
   await expect(page.locator('.assistant-layout')).toHaveCount(1);
   await expect(page.locator('.case-assistant,.ca-welcome,.ca-dock,.research-turn')).toHaveCount(0);

@@ -1,0 +1,168 @@
+.aw-plugins {
+  flex: 0 1 auto;
+  min-height: 72px;
+  max-height: min(33%, 275px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.aw-plugins button {
+  min-width: 0;
+}
+.aw-plugins svg {
+  flex: none;
+}
+.aw-plugins span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.aw-plugins button[aria-current] {
+  background: var(--nav-selected);
+}
+.page-controls {
+  display: grid;
+  gap: 8px;
+}
+.page-controls small {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.page-controls [role='alert'] {
+  color: var(--danger);
+}
+.page-controls > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.page-controls select,
+.plugin-surface select {
+  cursor: pointer;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  padding: 5px 8px;
+  min-width: 0;
+  margin-right: auto;
+}
+.dsh .assistant-proposal .page-primary,
+.plug-details .page-primary {
+  background: var(--text);
+  color: var(--canvas);
+  border-radius: 8px;
+  min-height: 32px;
+  padding: 0 14px;
+  margin: 0;
+}
+.dsh .assistant-proposal button:disabled {
+  opacity: 0.55;
+}
+.dsh[data-plugin-open='true'] > :not(.plugin-surface, dialog, [role='dialog']) {
+  visibility: hidden;
+  pointer-events: none;
+}
+.plugin-surface {
+  display: flex;
+  flex-direction: column;
+  background: var(--desk-canvas);
+  color: var(--text);
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-sm);
+}
+.dsh > .plugin-surface {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+}
+.plugin-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 12px;
+  overflow-x: auto;
+  flex: none;
+}
+.plugin-tabs button {
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--muted);
+  max-width: 190px;
+  padding: 6px 10px;
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 7px;
+}
+.plugin-tabs button:hover,
+.plugin-tabs button[aria-current='page'] {
+  background: var(--desk-selected);
+  color: var(--text);
+}
+.dsh[data-plugin-open='true'][data-plugin-tab='true'] > :is(header, .plugin-tabs) {
+  visibility: visible;
+  pointer-events: auto;
+}
+.dsh[data-plugin-tab='true']
+  > :not(header, .plugin-tabs, .plugin-surface, dialog, [role='dialog']) {
+  display: none;
+}
+.dsh[data-plugin-tab='true'] > .plugin-surface {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  z-index: auto;
+}
+.assistant-layout > .plugin-surface.as-side {
+  position: relative;
+  flex: none;
+  width: var(--inspector-size, 320px);
+  padding: 0;
+  display: flex;
+  overflow: visible;
+}
+.plugin-surface > header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  min-width: 0;
+  border-bottom: 1px solid var(--line);
+}
+.plugin-surface > header strong {
+  margin-right: auto;
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.plugin-surface > header button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--muted);
+  border-radius: 7px;
+  width: 32px;
+  height: 32px;
+}
+.plugin-surface > header button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.plugin-surface iframe {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  border: 0;
+}
+.plugin-surface > [role] {
+  margin: 18px;
+  color: var(--muted);
+}

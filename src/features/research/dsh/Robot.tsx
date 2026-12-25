@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { MessagesSquare, Square } from 'lucide-react';
+import { MessagesSquare, RefreshCw, Square } from 'lucide-react';
 import Dialog from '../../../components/Dialog';
 import Button from '../../../components/Button';
 import { assistantRobot as robot } from '../../../services/assistantRobot';
 import { type PluginBundle, imNotice } from '../../../services/assistantPlugins';
-import type { Route } from '../../../services/dsh';
+import type { Route, WechatAccess } from '../../../services/dsh';
 import { standbyRoute } from '../assistantStartup';
 import { generalChatId } from '../caseAssistant';
 import { DecisionCard } from './Decision';
@@ -199,6 +199,71 @@ function Panel({ url }: { url: string }) {
   );
 }
 
+function WechatPermission() {
+  const [grant, show] = useState<WechatAccess>();
+  const [busy, wait] = useState(true);
+  const [issue, warn] = useState('');
+  const counter = useRef(0);
+  async function refresh(enabled?: boolean, expected?: string) {
+    const token = ++counter.current;
+    wait(true);
+    warn('');
+    try {
+      const value = await robot.wechatAccess(enabled, expected);
+      if (token === counter.current) show(value);
+    } catch {
+      if (token === counter.current)
+        warn(enabled === false ? '撤销失败，请停止服务后重试。' : '无法核对绑定，请刷新后重试。');
+    } finally {
+      if (token === counter.current) wait(false);
+    }
+  }
+  useEffect(() => {
+    void refresh();
+    return () => {
+      counter.current++;
+    };
+  }, []);
+  return (
+    <section className="plug-wechat" aria-busy={busy}>
+      <div>
+        <label>
+          <input
+            type="checkbox"
+            checked={!!grant?.enabled}
+            disabled={busy || !grant?.expected}
+            onChange={(e) => void refresh(e.currentTarget.checked, grant?.expected)}
+          />
+          信任我的微信
+        </label>
+        {grant?.label && <small>扫码账号 · {grant.label}</small>}
+        {grant?.saved && !grant.enabled && (
+          <button type="button" disabled={busy} onClick={() => void refresh(false)}>
+            撤销旧授权
+          </button>
+        )}
+        <button
+          type="button"
+          disabled={busy}
+          aria-label="刷新微信绑定"
+          title="刷新微信绑定"
+          onClick={() => void refresh()}
+        >
+          <RefreshCw size={14} />
+        </button>
+      </div>
+      <small role="status">
+        {issue ||
+          (busy
+            ? '正在核对微信绑定…'
+            : grant?.expected
+              ? '仅限扫码本人私聊。允许当前模型读取本案信息和材料副本，归档需在微信逐次回复「批准」或「拒绝」。取消勾选即可撤销。'
+              : grant?.problem || '暂时无法确认本人微信，本案仍需在电脑上授权。')}
+      </small>
+    </section>
+  );
+}
+
 export function RobotSession({ cases }: { cases: Item[] }) {
   const { binding, visible, panel, requests } = useRobot();
   useEffect(() => {
@@ -233,6 +298,9 @@ export function RobotSession({ cases }: { cases: Item[] }) {
             {binding.title} · {binding.route.model} ·{' '}
             {panel ? '服务运行中，关闭面板后仍会接收消息' : '正在启动机器人服务…'}
           </div>
+          {panel && binding.caseId !== generalChatId && (
+            <WechatPermission key={panel + '-access'} />
+          )}
           {panel && <Panel key={panel} url={panel} />}
         </Dialog>
       )}

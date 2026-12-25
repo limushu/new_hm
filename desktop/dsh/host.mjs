@@ -138,8 +138,8 @@ server.on('upgrade', (req, socket) => {
   lines.on('error', () => socket.destroy());
   lines.on('line', (line) => {
     try {
-      const { id, accepted } = JSON.parse(line);
-      controls.get(id)?.(accepted === true);
+      const { id, accepted, reason } = JSON.parse(line);
+      controls.get(id)?.(accepted === true, reason);
     } catch {
       socket.destroy();
     }
@@ -148,17 +148,34 @@ server.on('upgrade', (req, socket) => {
 function control({ id, message, operation, text }) {
   const ref = referencedInputs.get(message);
   const action = { kind: operation };
+  if (operation === 'page') {
+    const { verb, slot } = text;
+    Object.assign(action, { verb, slot });
+  }
   if (operation === 'edit') {
     action.content = [{ type: 'text', text: [text, ...(ref?.mentions ?? [])].join('\n') }];
   }
   if (!controlLink || controls.has(id))
     return send('controlled', { id, rejected: '会话连接不可用' });
-  const timer = setTimeout(() => controls.get(id)?.(false), 8000);
-  controls.set(id, (accepted) => {
+  const timer = setTimeout(() => controls.get(id)?.(false), operation === 'page' ? 90000 : 8000);
+  controls.set(id, (accepted, reason) => {
     controls.delete(id);
     clearTimeout(timer);
     if (accepted && operation === 'remove') referencedInputs.delete(message);
-    send('controlled', { id, rejected: accepted ? undefined : '这条消息的状态已变化' });
+    send('controlled', {
+      id,
+      rejected: accepted
+        ? undefined
+        : operation === 'page'
+          ? reason === 'access-denied'
+            ? '当前权限不允许安装页面，请检查会话权限。'
+            : reason === 'source-missing'
+              ? '安装副本已丢失，请重新生成方案。'
+              : reason === 'unknown'
+                ? '原会话未记录这张卡片，请在原会话重新提出需求。'
+                : '页面操作未确认，请重新打开原会话核对状态。'
+          : '这条消息的状态已变化',
+    });
   });
   controlLink.write(JSON.stringify({ id, message, action }) + '\n');
 }
@@ -178,15 +195,34 @@ function ask(kind, detail, signal) {
     send('ask', { id, kind, detail });
   });
 }
-async function mcp({ method, params, id }, res) {
-  if (id == null) return res.writeHead(202).end();
-  const available = tools.filter((t) =>
+function availableTools() {
+  return tools.filter((t) =>
     imMode
       ? t.name === 'features' ||
         (config.caseAttached &&
           ['workspace', 'case_context', 'case_material', 'archive_material'].includes(t.name))
       : config.caseAttached || !['case_material', 'case_context'].includes(t.name),
   );
+}
+function dispatchTool(request, name, args, signal) {
+  return new Promise((resolve) => {
+    const abort = () => cancel(request);
+    pending.set(request, {
+      kind: 'tool',
+      resolve: (result) => {
+        signal?.removeEventListener('abort', abort);
+        resolve(result);
+      },
+    });
+    if (signal?.aborted) return abort();
+    signal?.addEventListener('abort', abort, { once: true });
+    send('tool', { id: request, name, args });
+  });
+}
+async function mcp({ method, params, id }, res) {
+  if (imMode) return res.writeHead(404).end();
+  if (id == null) return res.writeHead(202).end();
+  const available = availableTools();
   const reply = { jsonrpc: '2.0', id };
   if (method === 'initialize')
     reply.result = {
@@ -198,11 +234,8 @@ async function mcp({ method, params, id }, res) {
   else if (method === 'ping') reply.result = {};
   else if (method === 'tools/call' && available.some((t) => t.name === params.name)) {
     const request = randomUUID();
-    const response = await new Promise((resolve) => {
-      pending.set(request, { kind: 'tool', resolve });
-      res.once('close', () => cancel(request));
-      send('tool', { id: request, name: params.name, args: params.arguments ?? {} });
-    });
+    res.once('close', () => cancel(request));
+    const response = await dispatchTool(request, params.name, params.arguments ?? {});
     reply.result = {
       isError: !!(response.error || response.cancelled),
       content: [{ type: 'text', text: JSON.stringify(response) }],
@@ -329,7 +362,12 @@ function present({ method, params }) {
       if (data.message.isError) entry('error', { text: '未能更新任务清单' });
       return;
     }
-    return entry('result', { call, failed: false, ...toolOutcome(info.name, data.message) });
+    return entry('result', {
+      call,
+      failed: false,
+      ...(info.name === 'plugin_manager' ? { name: info.name } : {}),
+      ...toolOutcome(info.name, data.message),
+    });
   }
   if (!main) return;
   inbox.apply(params.event);
@@ -432,24 +470,55 @@ async function start({
             },
           ]),
       { id: 'llm-pi-ai', config: { providers } },
-      {
-        id: 'mcp-manager',
-        config: {
-          servers: {
-            anjian: {
-              transport: 'streamable-http',
-              toolCallTimeoutMs: 1800000,
-              url: origin + '/mcp',
-              headers: { Authorization: 'Bearer ${credential:ANJIAN_SESSION}' },
+      // The IM channel has no interactive desktop card surface.
+      ...(im ? [{ id: 'creation-recommendations', disabled: true }] : []),
+      ...(im
+        ? []
+        : [
+            {
+              id: 'mcp-manager',
+              config: {
+                servers: {
+                  anjian: {
+                    transport: 'streamable-http',
+                    toolCallTimeoutMs: 1800000,
+                    url: origin + '/mcp',
+                    headers: { Authorization: 'Bearer ${credential:ANJIAN_SESSION}' },
+                  },
+                },
+              },
             },
-          },
-        },
-      },
+          ]),
     ]),
   );
   if (im) {
     process.env.ANJIAN_SESSION = key;
-    imHost = await im.startIm(imDir, patch);
+    imHost = await im.startIm(
+      imDir,
+      patch,
+      availableTools().map((t) => {
+        if (t.name === 'case_material')
+          return tool(
+            'case_material',
+            '查看本案材料副本。先通过 workspace 的 materials 取得完整文件名（含扩展名），传入 name。',
+            { purpose: text, name: text },
+          );
+        if (t.name === 'workspace')
+          return tool(
+            'workspace',
+            '查询已关联案件。查材料用 area=materials，按文件名筛选用 query。用 next_offset 翻页。',
+            {
+              ...t.inputSchema.properties,
+              area: { type: 'string', enum: [...areas.keys()].filter((a) => a !== 'cases') },
+            },
+            ['area'],
+          );
+        if (t.name === 'archive_material')
+          return tool(t.name, '经用户批准后复制文件到已关联案件的材料，保留原件。', { path: text });
+        return t;
+      }),
+      dispatchTool,
+    );
     send('ready', {});
     return;
   }
@@ -514,6 +583,10 @@ async function start({
 async function receive(m) {
   if (m.type === 'start') return start(m);
   if (m.type === 'close') return close();
+  if (imHost && m.type === 'im_access') {
+    const reply = await imHost.access(m).catch(() => ({}));
+    return send('im_result', { id: m.id, reply });
+  }
   if (imHost && m.type === 'im_delivery') {
     const reply = await imHost.delivery(m).catch(() => ({ error: 'unavailable' }));
     return send('im_result', { id: m.id, reply });

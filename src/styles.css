@@ -140,7 +140,7 @@ h3 {
   font-weight: 500;
 }
 .app-shell {
-  --navigation-width: clamp(216px, 16vw, 252px);
+  --navigation-width: var(--navigation-size, clamp(216px, 16vw, 252px));
   display: flex;
   min-height: 100dvh;
   padding-top: var(--safe-top);
@@ -990,6 +990,46 @@ body[data-sync-applying='true']::after {
 }
 .sidebar[hidden] {
   display: none;
+}
+.pane-resize {
+  position: absolute;
+  inset-block: 0;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  z-index: 3;
+}
+.pane-resize[data-edge='left'] {
+  left: 0;
+}
+.pane-resize[data-edge='right'] {
+  right: 0;
+}
+.pane-resize::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  width: 2px;
+  opacity: 0;
+  background: var(--accent-text);
+  transition: opacity 0.12s;
+}
+.pane-resize[data-edge='left']::after {
+  left: 0;
+}
+.pane-resize[data-edge='right']::after {
+  right: 0;
+}
+.pane-resize:hover::after {
+  opacity: 0.5;
+}
+.pane-resize:is(:focus-visible, [data-drag])::after {
+  opacity: 1;
+}
+body:has(.pane-resize[data-drag]) {
+  user-select: none;
+  cursor: col-resize;
 }
 .nav-collapse,
 .nav-restore {

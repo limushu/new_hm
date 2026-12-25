@@ -1,8 +1,9 @@
 // A short-lived settings client for the account's existing SDK profile. Never
 // initialize an agent session, read a conversation or configure a model here.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, realpathSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
-import { join } from 'node:path';
+import { join, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runProfile } from '@deepseek-ai/dsh/lib/profile-boot.js';
 import { loadLayeredEnv, resolveBundleDir } from '@deepseek-ai/dsh-app-boot';
@@ -43,8 +44,75 @@ const targets = (entries, bundle) =>
       web: /^@deepseek-ai\/dsh-client-ui-/.test(row.moduleName),
     };
   });
-// Read the installed manifest through the same resolution as the SDK. A live
-// server row does not imply that its Web settings page is available here.
+// Only read the installed ./client export. Never import it into the manager,
+// or accept a file path or source code from a card or a WebView.
+function webExport(value) {
+  return typeof value === 'string'
+    ? value
+    : value && typeof value === 'object'
+      ? webExport(value.browser ?? value.import ?? value.default)
+      : undefined;
+}
+function clientPage(profile, bundle, rows, load = false) {
+  if (
+    !bundle.installed ||
+    !bundle.enabled ||
+    bundle.error ||
+    bundle.availability === 'missing' ||
+    [COMMUNITY, MARKET, '@xmanrui/dsh-im'].includes(bundle.name) ||
+    (rows.length && !rows.some((row) => row.enabled && row.phase !== 'failed'))
+  )
+    return;
+  try {
+    const dir = realpathSync(
+      resolveBundleDir('dsh', bundle.name, profile.installAnchor, profile.dir),
+    );
+    const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+    if (manifest.name !== bundle.name) return;
+    const file = webExport(manifest.exports?.['./client']);
+    if (!file?.startsWith('./') || !/\.m?js$/i.test(file)) return;
+    const path = realpathSync(join(dir, file));
+    const suffix = relative(dir, path);
+    if (
+      !suffix ||
+      suffix.startsWith('..') ||
+      isAbsolute(suffix) ||
+      statSync(path).size > 6 * 1024 * 1024
+    )
+      return;
+    const source = readFileSync(path, 'utf8');
+    const slot = source.includes('sidebar.panellist')
+      ? 'sidebar-left'
+      : source.includes('sidebar.right.pane.tab')
+        ? 'sidebar-right'
+        : source.includes('conversation.view')
+          ? 'page'
+          : undefined;
+    if (!slot || !source.includes('__ModuleLoader__')) return;
+    const digest = createHash('sha256').update(source).digest('hex');
+    const title =
+      [
+        label(bundle.meta?.title),
+        label(manifest.displayName),
+        label(manifest.dsh?.title),
+        ...rows.map((r) => r.title),
+        label(manifest.description)?.slice(0, 40),
+      ].find(
+        (s) => s && !s.includes(':') && s !== label(bundle.name) && !s.includes('local/view-'),
+      ) || (bundle.name.startsWith('@dsh-local/view-') ? '个性化页面' : official(bundle.name));
+    return {
+      name: bundle.name,
+      version: bundle.version,
+      title,
+      slot,
+      digest,
+      ...(load ? { source } : {}),
+    };
+  } catch {
+    return;
+  }
+}
+// A live server row does not imply that its Web settings page is available here.
 function clientSurface(profile, bundle) {
   if (!bundle.installed || bundle.availability === 'missing') return;
   try {
@@ -72,9 +140,11 @@ async function inventory(ctx, manager) {
       .sort((a, b) => rank(a.name) - rank(b.name))
       .map((b) => {
         const rows = targets(entries, b);
+        const page = clientPage(ctx.profileContext, b, rows);
         return {
           name: b.name,
-          title: label(b.meta?.title) || official(b.name),
+          title: page?.title || label(b.meta?.title) || official(b.name),
+          page,
           description: label(b.meta?.description) || label(b.description),
           version: b.version || b.installTarget?.version,
           official: b.official,
@@ -128,9 +198,16 @@ function page(result, offset) {
         );
         return {
           name: e.name,
-          title: label(e.title) || e.name,
+          title: e.name === '@xmanrui/dsh-im' ? 'IM 机器人' : label(e.title) || e.name,
           description: label(e.description),
           category: label(result.metadata.categories[e.metadata.category]?.title),
+          categoryId: e.metadata.category,
+          author: label(e.author),
+          published: v?.publishTimestamp,
+          downloads: e.metadata.sortKeys.downloads_30d,
+          keywords: Array.isArray(e.metadata.keywords)
+            ? e.metadata.keywords.slice(0, 8).map(label).filter(Boolean)
+            : [],
           stars: e.metadata.sortKeys.github_stars,
           version: v?.version,
           spec: v?.install.spec,
@@ -146,6 +223,18 @@ async function run(ctx, request) {
   if (!manager) return problem('unavailable');
   const { kind, name, enabled } = request;
   if (kind === 'list') return inventory(ctx, manager);
+  if (kind === 'pages') {
+    const { bundles } = await inventory(ctx, manager);
+    return { pages: bundles.flatMap((b) => (b.page ? [b.page] : [])) };
+  }
+  if (kind === 'client') {
+    const [bundle] = await manager.listBundles({ names: [name] });
+    if (!bundle || bundle.name !== name || bundle.version !== request.version)
+      return problem('changed');
+    const entries = new Map((await manager.listPlugins()).map((p) => [p.entryId, p]));
+    const page = clientPage(ctx.profileContext, bundle, targets(entries, bundle), true);
+    return page && page.digest === request.digest ? { client: page.source } : problem('changed');
+  }
   if (kind === 'resolve-im') {
     const id = '@xmanrui/dsh-im';
     const bundle = (await inventory(ctx, manager)).bundles.find((b) => b.name === id);
@@ -268,7 +357,13 @@ async function browse(profile) {
       clearTimeout(idle);
       try {
         const query = JSON.parse(line);
-        send(page(await reader.search(query), query.offset));
+        if (query.kind === 'community-detail') {
+          try {
+            send({ document: await reader.detail(query) });
+          } catch {
+            send(problem('detail-unavailable'));
+          }
+        } else send(page(await reader.search(query), query.offset));
       } catch {
         send(problem('market-unavailable'));
       }

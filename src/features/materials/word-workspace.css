@@ -182,9 +182,10 @@
   background: var(--surface-soft);
 }
 .word-comments {
+  position: relative;
   display: flex;
   flex-direction: column;
-  flex: 0 0 var(--review-width);
+  flex: 0 0 var(--comments-size, var(--review-width));
   min-height: 0;
   max-width: 100%;
   background: var(--surface);
@@ -254,6 +255,9 @@
   overflow: hidden;
 }
 @container word (max-width: 760px) {
+  .word-comments > .pane-resize {
+    display: none;
+  }
   .word-comments {
     position: absolute;
     inset: 0 0 0 auto;

@@ -42,6 +42,15 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { Context } from '@deepseek-ai/cordis';
 // Only project public SDK events. A view is never replayed as commands or model input.
 export function sessionView({ type, data, seq, time }) {
+  if (type === 'action-cards/decision' && data.action === 'create_personalized_page')
+    return {
+      type: 'page-status',
+      cardId: data.cardId,
+      phase: data.phase,
+      slot: data.data?.slot,
+      bundleName: data.data?.bundleName,
+      application: data.data?.application,
+    };
   // The native present tool appends this durable event only after success.
   // Its resolved paths also cover nested calls, unlike parsing tool arguments.
   if (type === 'deliverables/presented' && Array.isArray(data?.files)) {
@@ -364,7 +373,15 @@ export async function restoreView(home, meter, inbox, refs) {
     inbox.apply(event);
     const row = sessionView(event);
     if (row?.type === 'goal') row.activation = 'disarmed';
-    if (row) latest.set(row.type === 'entry' ? 'files:' + event.seq : row.type, row);
+    if (row)
+      latest.set(
+        row.type === 'entry'
+          ? 'files:' + event.seq
+          : row.type === 'page-status'
+            ? 'page:' + row.cardId
+            : row.type,
+        row,
+      );
   });
   return [...latest.values(), inbox.view(refs), meter.view()];
 }

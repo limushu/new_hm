@@ -1,6 +1,26 @@
 import { nativeInvoke } from '../platform/ipc';
 
 export const openAssistantPlugins = 'anjian-open-assistant-plugins';
+export type PageSlot = 'sidebar-left' | 'sidebar-right' | 'page';
+export type PluginPage = {
+  name: string;
+  title: string;
+  version?: string;
+  slot: PageSlot;
+  digest: string;
+};
+export type PageChoice = {
+  verb: 'create' | 'cancel' | 'restore' | 'undo' | 'dismiss';
+  slot: PageSlot;
+};
+export type PageStatus = {
+  type: 'page-status';
+  cardId: string;
+  slot: PageSlot;
+  phase: string;
+  application?: string;
+  bundleName?: string;
+};
 
 export type PluginRow = {
   id?: string;
@@ -11,6 +31,7 @@ export type PluginRow = {
   phase: 'loading' | 'pending' | 'active' | 'failed' | 'unloading' | null;
 };
 export type PluginBundle = {
+  page?: PluginPage;
   name: string;
   title: string;
   description: string;
@@ -34,6 +55,11 @@ export const imNotice =
   '首次绑定可在机器人面板选择微信扫码。已绑定的账号启动服务即可。收到消息后会使用所选模型的额度。';
 
 export function pluginSupport(bundle: PluginBundle) {
+  if (bundle.page)
+    return {
+      label: '会话插件页',
+      detail: '可从会话侧栏打开。此页面在独立区域运行，依赖专用服务的功能可能受限。',
+    };
   if (bundle.name === imBundle) return;
   if (bundle.community !== undefined || bundle.market) return;
   if (bundle.client === 'web-only' || (bundle.rows.length && bundle.rows.every((r) => r.web)))
@@ -41,7 +67,7 @@ export function pluginSupport(bundle: PluginBundle) {
   if (bundle.client === 'web' || bundle.rows.some((r) => r.web))
     return {
       label: '界面受限',
-      detail: '此插件包含 Web 页面。案笺可管理组件，暂不支持加载第三方界面。',
+      detail: '未发现可用的侧栏或会话页面。请核对组件开关及插件所需的服务。',
     };
 }
 export type PluginInventory = {
@@ -64,6 +90,11 @@ export type Discovery = {
     status: string;
     stars?: number;
     category?: string;
+    categoryId?: string;
+    author?: string;
+    downloads?: number;
+    published?: number;
+    keywords?: string[];
   }[];
 };
 export type CommunityQuery = {
@@ -90,6 +121,7 @@ type Change = {
 export type PluginAction =
   | { kind: 'list' }
   | { kind: 'detail'; name: string; version?: string }
+  | { kind: 'community-detail'; name: string; version: string }
   | CommunityQuery
   | { kind: 'bundle'; name: string; enabled: boolean }
   | { kind: 'row'; name: string; id: string; enabled: boolean }
@@ -113,6 +145,27 @@ type Response = Partial<PluginInventory> & {
 type PluginDriver = (caseId: string, request: PluginAction, scope?: string) => Promise<Response>;
 const windows: PluginDriver = (caseId, request, scope) =>
   nativeInvoke('dsh_plugins', { caseId, request, scope });
+
+export type PageCatalog = { scope: string; pages: PluginPage[] };
+export const pluginPages = {
+  async list(caseId: string) {
+    const data = await nativeInvoke<PageCatalog>('dsh_plugins', {
+      caseId,
+      request: { kind: 'pages' },
+    });
+    if (!data?.scope || !Array.isArray(data.pages)) throw Error('未能读取插件入口');
+    return data;
+  },
+  async load(caseId: string, scope: string, { name, version, digest }: PluginPage) {
+    const data = await nativeInvoke<{ scope: string; client?: string }>('dsh_plugins', {
+      caseId,
+      scope,
+      request: { kind: 'client', name, version, digest },
+    });
+    if (data?.scope !== scope || !data.client) throw Error('插件已变化或停用，请刷新后再试。');
+    return data.client;
+  },
+};
 
 const errors: Record<string, string> = {
   'detail-unavailable': '无法读取这个版本随附的插件说明。请刷新列表后重试。',
@@ -181,7 +234,7 @@ export class AssistantPlugins {
       if (response.problem) throw Error(pluginError(response.problem));
       if (!response.scope || (this.scope && response.scope !== this.scope))
         throw Error('账户已切换，请重新打开插件。');
-      if (request.kind === 'detail') {
+      if (request.kind === 'detail' || request.kind === 'community-detail') {
         if (response.document !== null && typeof response.document !== 'string')
           throw Error(pluginError('detail-unavailable'));
         return { document: response.document };

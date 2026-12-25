@@ -486,6 +486,24 @@ test('本机微信扫码和手机确认后可独立授权定时技能、查看�
     .click();
   await expect(card.getByRole('button', { name: '扫码连接微信' })).toBeVisible();
 });
+test('主导航可调宽并记忆，双击恢复，移动布局不保留拖动条', async ({ page }) => {
+  await desktopPreview(page);
+  await page.setViewportSize({ width: 1366, height: 850 });
+  await page.goto('/?preview=1');
+  const bar = page.getByRole('separator', { name: '调整主导航宽度' });
+  const width = () =>
+    page.locator('#main-navigation').evaluate((el) => Math.round(el.getBoundingClientRect().width));
+  await expect(bar).toBeVisible();
+  const before = await width();
+  await bar.press('ArrowRight');
+  await expect.poll(width).toBe(before + 10);
+  await page.reload();
+  await expect.poll(width).toBe(before + 10);
+  await bar.dblclick();
+  await expect.poll(width).toBe(before);
+  await page.setViewportSize({ width: 480, height: 780 });
+  await expect(bar).toHaveCount(0);
+});
 test('侧栏打开插件主页面，查看机器人配置要求和本地说明，返回时保留筛选', async ({ page }) => {
   await desktopPreview(page);
   await page.setViewportSize({ width: 1280, height: 820 });
