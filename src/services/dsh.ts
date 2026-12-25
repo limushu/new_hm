@@ -25,7 +25,7 @@ export type Decision = {
   type: 'ask';
   id: string;
   call?: string;
-  kind: 'question' | 'approval' | 'material' | 'provide' | 'archive' | 'filing';
+  kind: 'question' | 'approval' | 'material' | 'provide' | 'archive' | 'filing' | 'delivery';
   detail: {
     title?: string;
     action?: string;
@@ -180,6 +180,13 @@ export const harness = {
     return receipt;
   },
   pickFiles: () => nativeInvoke<string[]>('dsh_pick_files', {}),
+  stageImage: async (caseId: string, file: File) => {
+    if (!file.size || file.size > 20 * 1024 * 1024) throw Error('请粘贴不超过 20 MB 的图片。');
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type))
+      throw Error('粘贴图片支持 PNG、JPEG 和 WebP 格式。');
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    return nativeInvoke<string>('dsh_paste_image', bytes, { headers: { 'x-anjian-case': caseId } });
+  },
   async installed() {
     return nativeInvoke<boolean>('model_dsh_installed');
   },
@@ -195,6 +202,12 @@ export const harness = {
     if (!scope) throw Error('无法确认当前会话所属账号。');
     return { historyScope: scope, canPrepare };
   },
+  skills: (caseId: string, route: Route) =>
+    nativeInvoke<Pick<History, 'skills' | 'skillError'>>('dsh_history', {
+      caseId,
+      route,
+      skillsOnly: true,
+    }),
   history: (caseId: string, route: Route, historyOnly = false) =>
     nativeInvoke<History>('dsh_history', { caseId, route, historyOnly }),
   load: (caseId: string, route: Route, session: string, transcriptOnly = false) =>

@@ -1,5 +1,6 @@
 //! The Windows composition boundary for the standard DSH SDK. Each running
 //! SDK process belongs to exactly one window, account, model and case.
+pub mod clipboard;
 mod filing;
 mod history_index;
 pub(super) mod im;
@@ -233,6 +234,7 @@ pub fn dsh_history(
     route: Route,
     session: Option<String>,
     history_only: Option<bool>,
+    skills_only: Option<bool>,
     scope_only: Option<bool>,
     transcript_only: Option<bool>,
 ) -> Result<Value> {
@@ -263,7 +265,11 @@ pub fn dsh_history(
             view = runtime::inspect(&window, &root, &case_id, Some(&session)).unwrap_or_default();
         }
     } else {
-        rows = history_index::list(&dir)?;
+        rows = if skills_only == Some(true) {
+            Vec::new()
+        } else {
+            history_index::list(&dir)?
+        };
         if history_only != Some(true) {
             match runtime::inspect(&window, &root, &case_id, None) {
                 Ok(catalog) => skills = catalog,

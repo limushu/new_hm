@@ -49,6 +49,7 @@ export const labels: Record<string, string> = {
   save_skill: '保存技能',
   features: '核对案笺功能',
   workspace: '查询工作区',
+  im_send: '通过 IM 机器人发消息',
   office_render: '渲染文档',
   document_render: '渲染文档',
   document_convert: '转换文档',

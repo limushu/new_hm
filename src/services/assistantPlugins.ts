@@ -1,5 +1,7 @@
 import { nativeInvoke } from '../platform/ipc';
 
+export const openAssistantPlugins = 'anjian-open-assistant-plugins';
+
 export type PluginRow = {
   id?: string;
   title: string;
@@ -29,7 +31,7 @@ export type PluginBundle = {
 };
 export const imBundle = '@xmanrui/dsh-im';
 export const imNotice =
-  '启用后，打开机器人面板并选择微信扫码，或按平台提示配置账号。收到消息后会使用所选模型的额度。';
+  '首次绑定可在机器人面板选择微信扫码。已绑定的账号启动服务即可。收到消息后会使用所选模型的额度。';
 
 export function pluginSupport(bundle: PluginBundle) {
   if (bundle.name === imBundle) return;

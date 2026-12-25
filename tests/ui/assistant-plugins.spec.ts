@@ -281,3 +281,190 @@ test('窄屏插件管理保留来源和安装确认，长路径不撑宽窗口',
   await expect(confirm).toBeHidden();
   await expect(panel).toBeVisible();
 });
+
+async function beginTurn(page: Page) {
+  await page.evaluate(() => Reflect.set(window, 'holdQuery', true));
+  const input = page.getByLabel('向案件助手提问');
+  await input.fill('给我的微信发一句准备好了');
+  await input.press('Enter');
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        Reflect.get(window, 'researchCalls').some(
+          (x: { name: string; args: { type?: string } }) =>
+            x.name === 'dsh_dispatch' && x.args.type === 'query',
+        ),
+      ),
+    )
+    .toBe(true);
+  await page.evaluate(() => {
+    const emit = Reflect.get(window, 'emitAgentEvent');
+    const msg = Reflect.get(window, 'researchCalls').find(
+      (x: { name: string; args: { type?: string } }) =>
+        x.name === 'dsh_dispatch' && x.args.type === 'query',
+    ).args;
+    emit({ type: 'accepted', id: msg.id, message: 'u1' });
+    emit({ type: 'entry', kind: 'user', text: msg.text, time: Date.now(), message: 'u1' });
+    emit({ type: 'status', status: 'running' });
+    emit({ type: 'phase', text: '正在等待模型响应…' });
+  });
+  return input;
+}
+
+test('首问等待跟随消息，处理时打开插件和技能保留对话和补充草稿', async ({ page }) => {
+  const panel = await open(page, true);
+  const input = await beginTurn(page);
+  const status = page.locator('.dsh-scroll .dsh-activity');
+  await expect(status).toContainText('正在等待模型响应');
+  await expect(page.locator('.dsh-bottom .dsh-activity')).toHaveCount(0);
+  const bubble = await page.locator('.dsh-user').last().boundingBox();
+  const gap = (await status.boundingBox())!.y - bubble!.y - bubble!.height;
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThan(96);
+  await input.fill('补充草稿');
+  await page.getByRole('button', { name: '插件', exact: true }).click();
+  await expect(panel.getByRole('button', { name: '打开市场' })).toBeVisible();
+  await panel.getByRole('button', { name: '关闭' }).click();
+  await page.getByRole('button', { name: '技能', exact: true }).click();
+  await expect(page.getByRole('option').filter({ hasText: 'sample-only' })).toBeVisible();
+  await input.press('Escape');
+  expect(
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event('anjian-open-assistant-plugins', { cancelable: true })),
+    ),
+  ).toBe(false);
+  await expect(panel).toBeVisible();
+  await page.evaluate(() => {
+    const emit = Reflect.get(window, 'emitAgentEvent');
+    emit({ type: 'entry', kind: 'assistant', text: '处理已结束', time: Date.now() });
+    emit({ type: 'status', status: 'idle' });
+  });
+  await panel.getByRole('button', { name: '关闭' }).click();
+  await expect(page.locator('.dsh-answer')).toContainText('处理已结束');
+  await expect(input).toHaveValue('补充草稿');
+  await expect(status).toHaveCount(0);
+});
+
+test('会话侧栏常用插件能直接到达市场和机器人安装入口', async ({ page }) => {
+  const panel = await open(page, true);
+  const list = page.getByRole('group', { name: '常用插件' });
+  const expand = page.getByRole('button', { name: '展开本案会话' });
+  if (!(await list.isVisible())) await expand.click();
+  await list.getByRole('button', { name: '插件市场' }).click();
+  await expect(panel.getByRole('alert')).toContainText('检查网络');
+  await panel.getByRole('button', { name: '关闭' }).click();
+  if (!(await list.isVisible())) await expand.click();
+  await list.getByRole('button', { name: 'IM 机器人' }).click();
+  await expect(page.getByLabel('插件包名或本地路径')).toHaveValue('@xmanrui/dsh-im');
+});
+
+test('技能预载共用，菜单重开不重读，目录更新后再读取', async ({ page }) => {
+  await open(page);
+  const count = () =>
+    page.evaluate(
+      () =>
+        Reflect.get(window, 'researchCalls').filter(
+          (x: { name: string; args: { skillsOnly?: boolean } }) =>
+            x.name === 'dsh_history' && x.args.skillsOnly,
+        ).length,
+    );
+  await expect.poll(count).toBe(1);
+  for (let i = 0; i < 2; i++) {
+    await page.getByRole('button', { name: '技能', exact: true }).click();
+    await expect(page.getByRole('option').filter({ hasText: 'sample-only' })).toBeVisible();
+    await page.getByLabel('向案件助手提问').press('Escape');
+  }
+  expect(await count()).toBe(1);
+  await beginTurn(page);
+  const before = await count();
+  await page.evaluate(() => Reflect.get(window, 'emitAgentEvent')({ type: 'skill-catalog' }));
+  await expect.poll(count).toBe(before + 1);
+});
+
+test('粘贴截图只附加文件，不吞普通文本粘贴、不自动向模型发送', async ({ page }) => {
+  await open(page);
+  const input = page.getByLabel('向案件助手提问');
+  await input.fill('原草稿');
+  const normal = await input.evaluate((el) => {
+    const driver = Reflect.get(window, '__TAURI_INTERNALS__');
+    const invoke = driver.invoke;
+    driver.invoke = (name: string, bytes: Uint8Array, ...args: unknown[]) => {
+      if (name !== 'dsh_paste_image') return invoke(name, bytes, ...args);
+      Reflect.set(window, 'imageBytes', Array.from(bytes));
+      return Promise.resolve('C:/fixture/截图-1.png');
+    };
+    const data = new DataTransfer();
+    data.setData('text/plain', '纯文字');
+    const normal = el.dispatchEvent(
+      new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }),
+    );
+    data.clearData();
+    data.items.add(
+      new File([new Uint8Array([137, 80, 78, 71])], 'image.png', { type: 'image/png' }),
+    );
+    el.dispatchEvent(
+      new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }),
+    );
+    return normal;
+  });
+  expect(normal).toBe(true);
+  await expect(page.locator('[data-composer-card] .dsh-mention-chip')).toContainText('截图-1.png');
+  expect(await page.evaluate(() => Reflect.get(window, 'imageBytes'))).toEqual([137, 80, 78, 71]);
+  await expect(input).toHaveValue('原草稿');
+  const queries = () =>
+    page.evaluate(() =>
+      Reflect.get(window, 'researchCalls')
+        .filter(
+          (x: { name: string; args: { type?: string } }) =>
+            x.name === 'dsh_dispatch' && x.args.type === 'query',
+        )
+        .map((x: { args: unknown }) => x.args),
+    );
+  expect(await queries()).toEqual([]);
+  await input.press('Enter');
+  await expect
+    .poll(queries)
+    .toEqual([expect.objectContaining({ text: '原草稿', paths: ['C:/fixture/截图-1.png'] })]);
+});
+
+for (const allow of [false, true])
+  test(
+    'IM 发送需要选择和确认，' + (allow ? '仅回传勾选项' : '取消时不回传收件人'),
+    async ({ page }) => {
+      await open(page);
+      await beginTurn(page);
+      await page.evaluate(() =>
+        Reflect.get(
+          window,
+          'emitAgentEvent',
+        )({
+          type: 'ask',
+          kind: 'delivery',
+          id: 'd1',
+          detail: {
+            title: '通过 IM 机器人发送消息',
+            text: '准备好了',
+            rows: [{ key: 'r1', name: '微信 · 私聊 · 测试' }],
+          },
+        }),
+      );
+      const confirm = page.getByRole('button', { name: '确认发送', exact: true });
+      await expect(confirm).toBeDisabled();
+      await page.getByRole('radio', { name: /微信/ }).check();
+      await expect(confirm).toBeEnabled();
+      await (allow ? confirm : page.getByRole('button', { name: '取消', exact: true })).click();
+      await expect(confirm).toHaveCount(0);
+      const answer = await page.evaluate(
+        () =>
+          Reflect.get(window, 'researchCalls').find(
+            (x: { name: string; args: { type?: string } }) =>
+              x.name === 'dsh_dispatch' && x.args.type === 'answer',
+          ).args,
+      );
+      expect(answer).toMatchObject({
+        id: 'd1',
+        value: allow ? { allow: true, key: 'r1' } : { allow: false },
+      });
+      if (!allow) expect(answer.value.key).toBeUndefined();
+    },
+  );

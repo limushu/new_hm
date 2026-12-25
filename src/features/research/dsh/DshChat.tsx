@@ -68,6 +68,7 @@ import { skillItems, downloadConversation, type MenuItem, actions } from './Comp
 import './dsh.css';
 import { useComposerDrop } from './ComposerDrop';
 import { Activity } from './Activity';
+import { openAssistantPlugins } from '../../../services/assistantPlugins';
 import { restoredRows, turnView } from './turns';
 import { AssistantConnections } from '../../../services/assistantConnections';
 import { effortLabels, effortPreferenceKey, savedEffort } from '../assistantStartup';
@@ -158,7 +159,7 @@ function ChatSession({
   choose,
 }: Props & { panes: ReturnType<typeof usePanes> }) {
   useProductIcons();
-  const [panel, show] = useState<'library' | 'plugins'>();
+  const [panel, show] = useState<'library' | 'plugins' | 'robot' | 'market'>();
   const [usage, setUsage] = useState<Usage | null>();
   const [detail, showDetail] = useState<'usage' | 'context'>();
   const [switching, setSwitching] = useState(false);
@@ -268,6 +269,18 @@ function ChatSession({
   const [questions, ask] = useState<Decision[]>([]);
   const [queued, queue] = useState<Echo[]>([]);
   const sidebarLabel = embedded ? '本案会话' : '案件工作区';
+  // Keep the visible conversation mounted when the app sidebar opens plugins.
+  useEffect(() => {
+    if (route.kind) return;
+    const open = (event: Event) => {
+      if (event.defaultPrevented || !panes.layout.current?.getClientRects().length) return;
+      event.preventDefault();
+      panes.collapse();
+      show('plugins');
+    };
+    window.addEventListener(openAssistantPlugins, open);
+    return () => window.removeEventListener(openAssistantPlugins, open);
+  }, [panes, route.kind]);
   function toggleWorkspaces() {
     show(undefined);
     panes.set('workspaces', !panes.left);
@@ -335,6 +348,28 @@ function ChatSession({
     attachPaths,
     report,
   );
+  async function pasteImages(files: File[]) {
+    if (research || (direct && !work)) {
+      report('当前服务不能引用本地图片，请切换到支持附件的模型。');
+      return;
+    }
+    const g = generation.current;
+    setPendingFiles((n) => n + 1);
+    try {
+      const images = await Promise.allSettled(
+        files.map((file) => harness.stageImage(caseId, file)),
+      );
+      if (g !== generation.current) return;
+      attachPaths(images.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : [])));
+      const failed = images.find((r) => r.status === 'rejected');
+      if (failed)
+        report(
+          failed.reason instanceof Error ? failed.reason.message : '截图无法添加，请重新粘贴。',
+        );
+    } finally {
+      setPendingFiles((n) => n - 1);
+    }
+  }
   function attach(id: string, name: string) {
     if (research) {
       report('数字员工只接受文字与工具参数。可在模型与服务中切换到主站对话以提供原件。');
@@ -664,7 +699,6 @@ function ChatSession({
         queue((q) => q.filter((item) => !!item.message && item.placement === 'queued'));
       }
     } else if (e.type === 'ask') {
-      show(undefined);
       ask((items) => [...items, e]);
       setPhase('');
     } else if (e.type === 'settled' || e.type === 'cancel') {
@@ -1019,7 +1053,6 @@ function ChatSession({
         label: '插件',
         description: '管理本机插件和来源',
         icon: Puzzle,
-        disabled: locked,
       },
       { section: '工作区', name: 'library', label: '模板库', description: '', icon: Library },
     ].filter((o) => supports(o.name));
@@ -1028,23 +1061,40 @@ function ChatSession({
     ['model', 'export', 'feedback', 'cases', 'library'].includes(name) ||
     (name === 'file' && direct && !!work);
   const focus = () => requestAnimationFrame(() => input.current?.focus());
-  const catalog = useRef<Promise<MenuItem[]> | undefined>(undefined);
+  // The installed skill registry belongs to this workspace, not to a menu or turn.
+  // Coalesce the first click with idle preload. A failed read must remain retryable.
+  const catalog = useMemo(() => {
+    let inflight: Promise<MenuItem[]> | undefined;
+    let saved: { items: MenuItem[]; until: number } | undefined;
+    return () => {
+      if (route.kind || !route.connection) return Promise.resolve([]);
+      if (saved && saved.until > Date.now()) return Promise.resolve(saved.items);
+      return (inflight ??= harness
+        .skills(caseId, route)
+        .then((s) => {
+          if (s.skillError) throw Error(s.skillError);
+          const items = skillItems(s.skills);
+          saved = { items, until: Date.now() + 60000 };
+          return items;
+        })
+        .finally(() => {
+          inflight = undefined;
+        }));
+    };
+  }, [caseId, route.provider, route.connection, route.kind, revision]);
+  useEffect(() => {
+    if (route.kind || !route.connection) return;
+    const timer = setTimeout(() => void catalog().catch(() => {}), 80);
+    return () => clearTimeout(timer);
+  }, [catalog]);
   const triggers = useTriggers(currentSession ?? draftKey, draft, {
     commands,
     references,
-    skills: () => {
-      if (route.kind) return Promise.resolve([]);
-      return (catalog.current ??= harness
-        .history(caseId, route)
-        .then((s) => {
-          if (s.skillError) report(s.skillError);
-          return skillItems(s.skills);
-        })
-        .catch((e) => {
-          report(String(e));
-          return [];
-        }));
-    },
+    skills: () =>
+      catalog().catch((e) => {
+        report(errorMessage(e));
+        return [];
+      }),
     choose: (item, span) => {
       if (triggers.valid(span))
         pick(item, draft.slice(0, span.start) + draft.slice(span.end), span.start);
@@ -1059,12 +1109,8 @@ function ChatSession({
     if (question || switching || panel) triggers.dismiss();
   }, [question, switching, panel]);
   useEffect(() => {
-    catalog.current = undefined;
     if (triggers.slash) triggers.refresh();
-  }, [caseId, currentSession, revision, route.connection]);
-  useEffect(() => {
-    if (!triggers.slash) catalog.current = undefined;
-  }, [triggers.slash]);
+  }, [catalog]);
   useEffect(() => {
     if (!triggers.slash) triggers.refresh();
   }, [work?.data.materials]);
@@ -1175,10 +1221,8 @@ function ChatSession({
       return;
     }
     if (!route.kind && /^\/plugins$/i.test(draft.trim())) {
-      if (!locked) {
-        edit('');
-        show('plugins');
-      }
+      edit('');
+      show('plugins');
       return;
     }
     const local = /^\s*\/(usage|context)(?:\s|$)/i.exec(draft);
@@ -1231,6 +1275,14 @@ function ChatSession({
           title={thread.title}
           locked={locked}
           modal={panes.modal === 'workspaces'}
+          plugin={
+            !route.kind
+              ? (target) => {
+                  panes.collapse();
+                  show(target);
+                }
+              : undefined
+          }
           close={() => panes.set('workspaces', false)}
           open={(id, selectedTopic) => {
             if (locked || (embedded && id !== caseId)) return;
@@ -1318,13 +1370,7 @@ function ChatSession({
             <SquarePen size={18} />
           </button>
           {!route.kind && (
-            <button
-              type="button"
-              aria-label="插件"
-              title="插件"
-              disabled={locked}
-              onClick={() => show('plugins')}
-            >
+            <button type="button" aria-label="插件" title="插件" onClick={() => show('plugins')}>
               <Puzzle size={17} />
               <span className="plug-caption">插件</span>
             </button>
@@ -1358,8 +1404,10 @@ function ChatSession({
             </button>
           )}
         </header>
-        {panel === 'plugins' && (
+        {panel && panel !== 'library' && (
           <Plugins
+            initial={panel}
+            onChange={() => refresh((n) => n + 1)}
             caseId={caseId}
             caseTitle={title}
             route={{ ...route, reasoningEffort: effort || undefined }}
@@ -1503,8 +1551,14 @@ function ChatSession({
                       <small>正在发送…</small>
                     </div>
                   ))}
-                {!busy && (
-                  <Activity view={view} rows={rows} state={outcome} phase="" since={since} />
+                {(!busy || (!question && !chat.interaction)) && (
+                  <Activity
+                    view={view}
+                    rows={rows}
+                    state={busy ? 'running' : outcome}
+                    phase={busy ? phase : ''}
+                    since={since}
+                  />
                 )}
                 {direct && chat.connectionError && <p role="alert">{chat.connectionError}</p>}
                 {error && <p role="alert">{error}</p>}
@@ -1527,9 +1581,6 @@ function ChatSession({
         <div
           className={question ? 'dsh-bottom dsh-awaiting' : 'dsh-bottom ' + skeleton.composerStack}
         >
-          {busy && !question && !chat.interaction && (
-            <Activity view={view} rows={rows} state="running" phase={phase} since={since} />
-          )}
           {!question && !route.kind && (
             <QueueDock
               pendingSubmissions={queued}
@@ -1609,6 +1660,7 @@ function ChatSession({
                 key={question.id}
                 item={question}
                 send={answer}
+                openRobot={() => show('robot')}
                 append={append}
                 model={route.model}
               />
@@ -1704,6 +1756,14 @@ function ChatSession({
                   ref={input}
                   value={draft}
                   readOnly={sending}
+                  onPaste={(e) => {
+                    const images = Array.from(e.clipboardData.files).filter((f) =>
+                      f.type.startsWith('image/'),
+                    );
+                    if (!images.length || sending || listening || switching) return;
+                    e.preventDefault();
+                    void pasteImages(images);
+                  }}
                   onBlur={() => escapes.reset()}
                   rows={1}
                   placeholder={

@@ -1,6 +1,7 @@
 import { assistantArchived } from './platform/syncActivity';
 import CaseResearch from './features/research/CaseResearch';
 import { Plugins } from './features/research/dsh/Plugins';
+import { openAssistantPlugins } from './services/assistantPlugins';
 import { RobotSession, RobotShortcut } from './features/research/dsh/Robot';
 import { useAssistantStandby } from './features/research/assistantStartup';
 import AssistantMark from './components/AssistantMark';
@@ -346,7 +347,10 @@ export default function App() {
             <button
               className={page === 'plugins' && !openItem ? 'active' : ''}
               aria-current={page === 'plugins' && !openItem ? 'page' : undefined}
-              onClick={() => navigatePage('plugins')}
+              onClick={() => {
+                if (window.dispatchEvent(new Event(openAssistantPlugins, { cancelable: true })))
+                  navigatePage('plugins');
+              }}
             >
               <Puzzle /> 插件
             </button>

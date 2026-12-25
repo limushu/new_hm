@@ -668,6 +668,11 @@ button[aria-checked='true']:has([data-anjian-effort]) {
   overflow-wrap: anywhere;
 }
 .dsh-preview,
+.dsh-delivery-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 .dsh-files {
   min-height: 4.5rem;
   flex: 0 1 auto;

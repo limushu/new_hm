@@ -23,7 +23,9 @@ impl Host {
         self.event(json!({"type":"settled","id":id}));
         self.verify()?;
         if answer["allow"] != true {
-            return Err(error(if kind == "filing" {
+            return Err(error(if kind == "delivery" {
+                "用户已取消发送，不要重试或改用其他渠道。"
+            } else if kind == "filing" {
                 "用户已取消，未新建案件或写入材料"
             } else if kind == "archive" {
                 "用户已取消归档，未写入案件材料"
@@ -137,6 +139,15 @@ impl Host {
         }
         let case = &self.case;
         let value = match name {
+            "im_send" => {
+                super::im::deliver(
+                    self,
+                    id,
+                    arg(&args, "text")?,
+                    args["channel"].as_str().unwrap_or_default(),
+                )
+                .await?
+            }
             "features" => json!({
                 "case_attached": case != &Uuid::nil().to_string(),
                 "navigation": harness::feature_map(),

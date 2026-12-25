@@ -62,6 +62,12 @@ const areas = new Map([
 const tools = [
   tool('features', '查看案笺的页面与功能入口。功能地图仅用于导航。'),
   tool(
+    'im_send',
+    '用户要求“给我的微信发条消息”、通过 IM 机器人发消息或测试投递时，直接用此工具发送文字。案笺让用户选收件人、核对并确认。无需查配置、试端口或索要编号。定时微信提醒另设。未确认成功勿重发。',
+    { text, channel: { type: 'string', description: '可选，如微信、飞书' } },
+    ['text'],
+  ),
+  tool(
     'workspace',
     '案笺工作区是应用内案件和材料。查案名及 case_id 用 area=cases，按文件名查本案材料用 area=materials，关键词放 query。area=overview 查看当前案件。用 next_offset 翻页。',
     {
@@ -508,6 +514,10 @@ async function start({
 async function receive(m) {
   if (m.type === 'start') return start(m);
   if (m.type === 'close') return close();
+  if (imHost && m.type === 'im_delivery') {
+    const reply = await imHost.delivery(m).catch(() => ({ error: 'unavailable' }));
+    return send('im_result', { id: m.id, reply });
+  }
   if (imHost && m.type === 'im_rpc') {
     const reply = await imHost.call(m.request).catch(() => ({ status: 502 }));
     return send('im_result', { id: m.id, ...reply });

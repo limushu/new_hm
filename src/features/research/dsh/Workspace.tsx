@@ -3,6 +3,8 @@ import {
   ChevronDown,
   ChevronRight,
   MessageCirclePlus,
+  MessagesSquare,
+  Store,
   PanelLeftClose,
   Search,
   X,
@@ -100,6 +102,7 @@ type ListProps = {
   active?: Address;
   title?: string;
   locked: boolean;
+  plugin?: (page: 'robot' | 'market') => void;
   modal: boolean;
   close: () => void;
   open: (id: string, topic?: TopicRow) => void;
@@ -112,6 +115,7 @@ export function Workspaces({
   active,
   title,
   locked,
+  plugin,
   modal,
   close,
   open,
@@ -223,6 +227,16 @@ export function Workspaces({
           <PanelLeftClose size={17} />
         </button>
       </div>
+      {plugin && (
+        <div className="aw-plugins" role="group" aria-label="常用插件">
+          <button type="button" onClick={() => plugin('robot')}>
+            <MessagesSquare size={15} /> IM 机器人
+          </button>
+          <button type="button" onClick={() => plugin('market')}>
+            <Store size={15} /> 插件市场
+          </button>
+        </div>
+      )}
       <label className="workspace-search aw-search">
         <Search size={15} />
         <input

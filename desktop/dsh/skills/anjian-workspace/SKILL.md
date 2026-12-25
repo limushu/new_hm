@@ -12,4 +12,5 @@ description: 在案笺新建案件、整目录复制材料、按名称查案件�
 - 当前会话关联不随建案改变。已存在的目标案件使用案件索引返回的 case_id 归档。同名不明确时核对目标。
 - 查本案文件名含“报告”的材料用 `{"area":"materials","query":"报告"}`。省略 query 列出目录。下一页把返回的 next_offset 作为 offset。读取文件可用用户 @ 的路径或通过 `mcp__anjian__case_material` 获取所选材料的副本。
 - 本案其他查询范围包括 timeline 脉络、parties 人员、tasks 待办、schedule 日程、fees 费用（分）、records 办理记录。`mcp__anjian__features` 提供应用入口说明。
+- 桌面会话中，“给我微信发一句开庭资料已备好”使用 `mcp__anjian__im_send`，参数 `{"channel":"微信","text":"开庭资料已备好"}`。案笺展示收件人和内容，由用户确认。仅以 sent 为 true 的回执报告发送成功。自动化任务的微信提醒用于定时通知。
 - “归档到案件”“放进案卷”即复制到目标案的「材料」。用 `mcp__anjian__archive_material`，例如 `{"case_id":"目标案件标识","path":"报告.docx"}`。指定本案时可省略 case_id。仅交付文件可用 `present`。

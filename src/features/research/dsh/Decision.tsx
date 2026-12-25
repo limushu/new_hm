@@ -12,11 +12,13 @@ export function DecisionCard({
   item,
   send,
   append,
+  openRobot,
   model,
 }: {
   item: Decision;
   send: (id: string, value: unknown) => Promise<void>;
   append: (text: string) => void;
+  openRobot?: () => void;
   model: string;
 }) {
   const { id, kind, detail: d } = item;
@@ -90,6 +92,7 @@ export function DecisionCard({
   const note =
     kind === 'provide' ? '仅向 ' + model + ' 提供本次请求的内容。' : (d.note ?? d.reason);
   const button = {
+    delivery: '确认发送',
     archive: '归入本案材料',
     filing: d.action ?? '确认归档',
     material: '使用文件副本并继续',
@@ -113,25 +116,45 @@ export function DecisionCard({
           </div>
         )
       )}
-      {kind === 'material' && (
+      {kind === 'delivery' && (
+        <div className="dsh-delivery-actions">
+          {openRobot && (
+            <button className="dsh-button" type="button" disabled={busy} onClick={openRobot}>
+              打开 IM 机器人
+            </button>
+          )}
+          <button
+            className="dsh-button"
+            type="button"
+            disabled={busy}
+            onClick={() => submit({ allow: true, refresh: true })}
+          >
+            刷新收件人
+          </button>
+        </div>
+      )}
+      {(kind === 'material' || (kind === 'delivery' && (d.rows?.length ?? 0) > 5)) && (
         <input
           type="search"
-          aria-label="搜索本案材料"
-          placeholder="搜索本案材料"
+          aria-label={kind === 'delivery' ? '搜索收件人' : '搜索本案材料'}
+          placeholder={kind === 'delivery' ? '搜索收件人' : '搜索本案材料'}
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            if (kind === 'delivery') setSelected(undefined);
+          }}
         />
       )}
-      {kind === 'material' && (
+      {(kind === 'material' || (kind === 'delivery' && !!d.rows?.length)) && (
         <div className="dsh-files">
           {rows.map((r) => {
-            const name = r.name.split(/[\\/]/).pop() ?? r.name;
+            const name = kind === 'delivery' ? r.name : (r.name.split(/[\\/]/).pop() ?? r.name);
             return (
               <div className="dsh-file" key={r.key}>
                 <label title={r.name}>
                   <input
                     type="radio"
-                    name="candidate"
+                    name={'candidate-' + id}
                     checked={selected === r.key}
                     disabled={busy || r.available === false}
                     onChange={() => setSelected(r.key)}
@@ -154,7 +177,7 @@ export function DecisionCard({
         </button>
         <button
           className="dsh-button dsh-primary"
-          disabled={busy || (kind === 'material' && !selected)}
+          disabled={busy || ((kind === 'material' || kind === 'delivery') && !selected)}
           onClick={() => submit({ allow: true, key: selected })}
         >
           {busy ? '正在提交…' : button}

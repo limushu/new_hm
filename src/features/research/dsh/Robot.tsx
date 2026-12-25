@@ -82,7 +82,9 @@ export function RobotSetup({
             停止服务
           </Button>
         </div>
-        <small>连接状态请查看对应平台。更换工作区或模型前请先停止服务。</small>
+        <small>
+          在案件助手里说「给我的微信发一句，材料已备好」，选收件人并确认即可。更换工作区或模型前请先停止服务。
+        </small>
       </section>
     );
   const startable = !!(

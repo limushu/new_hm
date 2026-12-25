@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 
 /// Share the application guide, excluding commands and behaviours of the older chat UI.
 pub fn feature_map() -> Value {
-    let entries = capabilities::directory()
+    let mut entries = capabilities::directory()
         .iter()
         .filter_map(|[id, name, path, note]| match *id {
             "skills" => Some(json!([
@@ -67,10 +67,15 @@ pub fn feature_map() -> Value {
                 "按案件或独立对话查找历史会话。"
             ])),
             "models" => Some(json!([id, name, path, "会话使用当前选择的模型连接。"])),
+            "wechat" => Some(json!([id, "定时微信提醒", path, "自动化任务投递给本人，需预先授权。"])),
             "memory" | "evidence" | "word" | "context" | "research" | "sources" => None,
             _ => Some(json!([id, name, path, note])),
         })
         .collect::<Vec<_>>();
+    entries.push(json!([
+        "im", "IM 机器人、微信、飞书等即时消息", "案件助手 → 本案会话或案件工作区 → IM 机器人",
+        "桌面会话即时发消息用 mcp__anjian__im_send，提供 text 和可选 channel。收件人、绑定及确认均在案笺操作，无需复制参数。"
+    ]));
     Value::Array(entries)
 }
 

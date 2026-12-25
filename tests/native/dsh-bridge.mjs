@@ -51,6 +51,13 @@ Object.assign(env, {
   DSH_BUNDLED_SKILL_DIR: join(bridge, 'skills'),
 });
 const config = { env, cwd, windowsHide: true };
+const imTest = spawnSync(node, [resolve('tests/native/im-delivery.mjs'), bridge], {
+  ...config,
+  encoding: 'utf8',
+  timeout: 40000,
+});
+assert.equal(imTest.status, 0, imTest.stderr?.slice(-680));
+console.log('IM delivery: saved/recent, stale recipients, single send and missing receipt passed.');
 const marketTest = spawnSync(node, [resolve('tests/native/market-reader.mjs'), bridge], {
   ...config,
   encoding: 'utf8',
@@ -437,6 +444,9 @@ if (process.argv.includes('--footprint')) {
     const { tools, input, instructions } = body;
     const hostTools = tools.filter((t) => t.name?.startsWith('mcp__anjian__'));
     assert.ok(hostTools.some((t) => t.name === 'mcp__anjian__archive_material'));
+    const im = hostTools.find((t) => t.name === 'mcp__anjian__im_send');
+    assert.match(im.description, /微信.*IM 机器人/);
+    assert.deepEqual(Object.keys(im.parameters.properties).sort(), ['channel', 'text']);
     return {
       call: index + 1,
       requestBytes: bytes(body),
@@ -583,6 +593,7 @@ assert.equal(goalRun.goals.at(-1), 'complete');
 assert.ok(!goalRun.entries.some((e) => e.kind === 'result' && e.failed));
 const independentTools = goalRun.requests[0].body.tools.map((t) => t.function.name);
 assert.ok(independentTools.includes('mcp__anjian__create_case'));
+assert.ok(independentTools.includes('mcp__anjian__im_send'));
 assert.ok(independentTools.includes('mcp__anjian__archive_material'));
 assert.ok(!independentTools.includes('mcp__anjian__case_material'));
 const session = randomUUID();

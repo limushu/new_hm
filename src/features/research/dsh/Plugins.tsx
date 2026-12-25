@@ -122,7 +122,17 @@ function CatalogEntries({
   );
 }
 
-export function Plugins({ caseId, close, ...target }: RobotTarget & { close?: () => void }) {
+export function Plugins({
+  caseId,
+  close,
+  initial,
+  onChange,
+  ...target
+}: RobotTarget & {
+  close?: () => void;
+  initial?: 'plugins' | 'robot' | 'market';
+  onChange?: () => void;
+}) {
   const [service] = useState(() => new AssistantPlugins(caseId));
   const [data, setData] = useState<PluginInventory>();
   const [tab, select] = useState<(typeof pages)[number]>('已安装');
@@ -178,6 +188,7 @@ export function Plugins({ caseId, close, ...target }: RobotTarget & { close?: ()
       }
       if (request.kind === 'indexes') editAddress('');
       if (change) {
+        if (change.changed) onChange?.();
         const message = changeNotice(change);
         if (change.application === 'failed' || change.application === 'overridden') fail(message);
         else {
@@ -250,6 +261,26 @@ export function Plugins({ caseId, close, ...target }: RobotTarget & { close?: ()
     setCatalog(undefined);
     visit(featured);
   };
+  const destination = useRef(initial);
+  useEffect(() => {
+    if (!data || pending || !destination.current) return;
+    const to = destination.current;
+    destination.current = undefined;
+    if (to === 'robot') {
+      if (data.bundles.some((b) => b.name === imBundle)) openInstalled(imBundle);
+      else {
+        setSpec(imBundle);
+        add(true);
+      }
+    } else if (to === 'market') {
+      if (community) openMarket();
+      else {
+        const installed = data.bundles.find((b) => b.community === false);
+        if (installed) openInstalled(installed.name);
+        else select('发现');
+      }
+    }
+  }, [data, pending]);
   const searchMarket = () =>
     visit({
       ...browse,

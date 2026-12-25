@@ -384,6 +384,8 @@ pub fn run() {
             #[cfg(windows)]
             subsystems::dsh::dsh_pick_files,
             #[cfg(windows)]
+            subsystems::dsh::clipboard::dsh_paste_image,
+            #[cfg(windows)]
             subsystems::dsh::dsh_pin_material,
             #[cfg(windows)]
             subsystems::dsh::outputs::dsh_output,
