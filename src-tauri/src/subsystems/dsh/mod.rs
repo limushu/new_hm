@@ -2,6 +2,7 @@
 //! SDK process belongs to exactly one window, account, model and case.
 mod filing;
 mod history_index;
+pub(super) mod im;
 mod inference;
 pub mod outputs;
 mod runtime;
@@ -31,6 +32,8 @@ type Senders = Mutex<HashMap<String, oneshot::Sender<Value>>>;
 #[derive(Default)]
 pub struct Sessions(Mutex<HashMap<String, Arc<Host>>>);
 struct Host {
+    im_dir: Option<PathBuf>,
+    im_calls: Senders,
     window: WebviewWindow,
     id: String,
     owner: String,
@@ -102,6 +105,14 @@ fn account_root(w: &WebviewWindow, owner: &str) -> PathBuf {
         .join(format!("{:x}", Sha256::digest(owner)))
 }
 
+static MANAGEMENT: Mutex<()> = Mutex::new(());
+fn plugin_scope(owner: &str) -> String {
+    format!(
+        "{:x}",
+        Sha256::digest(format!("anjian-plugins-v1\0{owner}"))
+    )
+}
+
 #[tauri::command(async)]
 pub fn dsh_plugins(
     window: WebviewWindow,
@@ -109,22 +120,30 @@ pub fn dsh_plugins(
     request: Value,
     scope: Option<String>,
 ) -> Result<Value> {
-    static MANAGEMENT: Mutex<()> = Mutex::new(());
-    if window.label() != "main" {
+    if window.label() != "main" || request["kind"] == "resolve-im" {
         return Err(error("permission_denied"));
     }
     let _lock = MANAGEMENT
         .try_lock()
-        .map_err(|_| error("插件管理正在运行，请稍后重试。"))?;
+        .map_err(|_| error("plugin_manager_busy"))?;
     let owner = skill_owner(&window, &case_id)?;
-    let key = format!(
-        "{:x}",
-        Sha256::digest(format!("anjian-plugins-v1\0{owner}"))
-    );
+    let key = plugin_scope(&owner);
     if request["kind"] != "list" && scope.as_deref() != Some(key.as_str()) {
         return Err(error("sync_account_changed"));
     }
     let root = account_root(&window, &owner);
+    if request["name"] == "@xmanrui/dsh-im"
+        && matches!(request["kind"].as_str(), Some("row" | "bundle" | "remove"))
+        && window
+            .state::<Sessions>()
+            .0
+            .lock()
+            .map_err(closed)?
+            .values()
+            .any(|h| h.im_dir.is_some() && h.owner == owner)
+    {
+        return Err(error("请先停止 IM 机器人服务，再更改插件。"));
+    }
     let mut output = runtime::plugins(&window, &root, &request)?;
     verify_owner(&window, &case_id, &owner)?;
     output["scope"] = Value::String(key);
@@ -257,6 +276,13 @@ pub fn dsh_history(
         json!({"workspace":dunce::simplified(&root.join("work").join(&case_id)),"rows":rows,"view":view,"skills":skills,"skillError":skill_error,"installed":option_env!("ANJIAN_SDK_SHA").is_some()}),
     )
 }
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImLaunch {
+    scope: String,
+    version: String,
+}
+
 #[tauri::command(async)]
 pub fn dsh_open(
     window: WebviewWindow,
@@ -265,20 +291,55 @@ pub fn dsh_open(
     session: Option<String>,
     on_event: Channel<Value>,
     prepare: Option<bool>,
+    im: Option<ImLaunch>,
 ) -> Result<Value> {
     let (owner, root, dir) = scope(&window, &case_id, &route)?;
+    let _management;
+    let im_dir = if let Some(launch) = im {
+        if launch.scope != plugin_scope(&owner) || session.is_some() || prepare == Some(true) {
+            return Err(error("sync_account_changed"));
+        }
+        _management = MANAGEMENT
+            .try_lock()
+            .map_err(|_| error("plugin_manager_busy"))?;
+        let result = runtime::plugins(
+            &window,
+            &root,
+            &json!({"kind":"resolve-im","version":launch.version}),
+        )?;
+        verify_owner(&window, &case_id, &owner)?;
+        Some(PathBuf::from(result["dir"].as_str().ok_or_else(|| {
+            error("请确认 IM 机器人已安装并启用，然后刷新插件。")
+        })?))
+    } else {
+        None
+    };
     let resume = session.is_some();
     let session = match session {
         Some(id) => valid_id(&id)?,
         None => Uuid::new_v4().to_string(),
     };
-    let history = dir.resolve(&session)?;
+    let history = if im_dir.is_some() {
+        root.join("robots").join(&case_id).join("receipts.jsonl")
+    } else {
+        dir.resolve(&session)?
+    };
     if resume && !history.is_file() {
         return Err(error("model_thread_changed"));
     }
-    fs::create_dir_all(&dir.dir).map_err(closed)?;
+    if im_dir.is_none() {
+        fs::create_dir_all(&dir.dir).map_err(closed)?;
+    }
     let id = Uuid::new_v4().to_string();
-    let cwd = root.join("work").join(&case_id);
+    // Pairings, credentials, sessions and files of an IM workspace are never
+    // implicitly reused for another account, case or interactive conversation.
+    let (home, cwd) = if im_dir.is_some() {
+        let home = root.join("robots").join(&case_id);
+        let cwd = home.join("im");
+        (home, cwd)
+    } else {
+        (root.join("home"), root.join("work").join(&case_id))
+    };
     let (efforts, image_input) = inference::model_capabilities(&window, &route)?;
     let host = Arc::new(Host {
         id: id.clone(),
@@ -287,7 +348,9 @@ pub fn dsh_open(
         image_input,
         route,
         session: session.clone(),
-        home: root.join("home"),
+        home,
+        im_dir,
+        im_calls: Mutex::default(),
         cwd: cwd.clone(),
         case: case_id,
         window: window.clone(),
@@ -302,7 +365,11 @@ pub fn dsh_open(
     {
         let state = window.state::<Sessions>();
         let mut hosts = state.0.lock().map_err(closed)?;
-        if hosts.len() >= 8 || hosts.values().any(|h| h.session == session) {
+        if hosts.len() >= 8
+            || hosts
+                .values()
+                .any(|h| h.session == session || (host.im_dir.is_some() && h.im_dir.is_some()))
+        {
             return Err(error("dsh_session_busy"));
         }
         hosts.insert(id.clone(), host.clone());
@@ -352,6 +419,9 @@ pub async fn dsh_dispatch(window: WebviewWindow, id: String, message: Value) -> 
         return Ok(());
     }
     host.verify()?;
+    if host.im_dir.is_some() && message["type"] != "answer" {
+        return Err(error("permission_denied"));
+    }
     let request = message["id"].as_str().ok_or_else(|| closed(()))?;
     match message["type"].as_str() {
         Some("query")
@@ -467,6 +537,9 @@ impl Host {
     }
     fn stop(&self) {
         if self.active.swap(false, Ordering::SeqCst) {
+            if let Ok(mut calls) = self.im_calls.lock() {
+                calls.clear()
+            }
             if let Ok(mut s) = self.pending.lock() {
                 s.clear()
             }
@@ -484,17 +557,30 @@ impl Host {
         let output = child.stdout.take().ok_or_else(|| closed(()))?;
         let result = (|| {
             self.verify()?;
-            self.send(json!({"type":"start","prepare":prepare,"session":self.session,"resume":resume,"home":self.home,"cwd":self.cwd,"caseAttached":self.case!=Uuid::nil().to_string(),
+            self.send(json!({"type":"start","imDir":self.im_dir,"prepare":prepare,"session":self.session,"resume":resume,"home":self.home,"cwd":self.cwd,"caseAttached":self.case!=Uuid::nil().to_string(),
                 "imageInput":self.image_input,"efforts":self.efforts,"effort":self.route.reasoning_effort,"model":self.route.model,"responses":self.route.provider=="chatgpt","window":self.route.window_tokens}))?;
             for line in BufReader::new(output).lines() {
-                let mut message: Value =
-                    serde_json::from_str(&line.map_err(closed)?).map_err(closed)?;
+                let line = line.map_err(closed)?;
+                let payload = if self.im_dir.is_some() {
+                    let Some(value) = line.strip_prefix("ANJIAN_IM ") else {
+                        continue;
+                    };
+                    value
+                } else {
+                    &line
+                };
+                let mut message: Value = serde_json::from_str(payload).map_err(closed)?;
                 if !self.active.load(Ordering::SeqCst) {
                     break;
                 }
                 self.verify()?;
                 let id = message["id"].as_str().unwrap_or_default().to_owned();
                 match message["type"].as_str() {
+                    Some("ready") if self.im_dir.is_some()=>self.event(json!({"type":"ready","panel":format!("https://anjian-im.localhost/{}/", self.id)})),
+                    Some("im_result") if self.im_dir.is_some()=>{
+                        if let Some(call)=self.im_calls.lock().map_err(closed)?.remove(&id) {let _=call.send(message);}
+                    }
+                    Some("entry") if self.im_dir.is_some() => self.event(message),
                     Some("entry") => self.record(message)?,
                     // A cold reader or idle writer cannot start a model call
                     // or operate on a case while another topic is visible.

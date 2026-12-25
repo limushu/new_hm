@@ -28,6 +28,7 @@ export type Capability =
   | 'system-notifications'
   | 'account-login'
   | 'local-panels'
+  | 'assistant-plugins'
   | 'model-conversation';
 
 export interface RuntimeManifest {

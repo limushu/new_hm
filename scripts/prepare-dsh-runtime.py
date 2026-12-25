@@ -15,6 +15,7 @@ dist.mkdir(parents=True, exist_ok=True)
 
 
 def build(deps):
+    subprocess.run(['node', 'scripts/build-im-panel.mjs'], cwd=root, check=True)
     if (deps / 'package-lock.json').read_bytes() != (src / 'package-lock.json').read_bytes():
         raise ValueError('DSH lockfile mismatch')
     modules = deps / 'node_modules'

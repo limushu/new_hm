@@ -8,7 +8,10 @@ import { join } from 'node:path';
 import { writeFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const send = (type, value) => process.stdout.write(JSON.stringify({ type, ...value }) + '\n');
+let imHost,
+  imMode = false;
+const send = (type, value) =>
+  process.stdout.write((imMode ? '\nANJIAN_IM ' : '') + JSON.stringify({ type, ...value }) + '\n');
 const key = randomUUID() + randomUUID();
 const pending = new Map();
 const activity = new Set();
@@ -171,8 +174,12 @@ function ask(kind, detail, signal) {
 }
 async function mcp({ method, params, id }, res) {
   if (id == null) return res.writeHead(202).end();
-  const available = tools.filter(
-    (t) => config.caseAttached || !['case_material', 'case_context'].includes(t.name),
+  const available = tools.filter((t) =>
+    imMode
+      ? t.name === 'features' ||
+        (config.caseAttached &&
+          ['workspace', 'case_context', 'case_material', 'archive_material'].includes(t.name))
+      : config.caseAttached || !['case_material', 'case_context'].includes(t.name),
   );
   const reply = { jsonrpc: '2.0', id };
   if (method === 'initialize')
@@ -218,7 +225,7 @@ async function handle(req, res) {
   const session = config.responses
     ? (body.prompt_cache_key ?? req.headers['session-id'])
     : undefined;
-  pending.set(id, { kind: 'model', res, observe: meter.observe(session) });
+  pending.set(id, { kind: 'model', res, observe: imMode ? () => {} : meter.observe(session) });
   res.once('close', () => cancel(id));
   send('phase', { text: '正在等待模型响应…' });
   send('model', {
@@ -348,6 +355,7 @@ function present({ method, params }) {
 }
 let activate;
 async function start({
+  imDir,
   prepare,
   home,
   cwd,
@@ -361,6 +369,7 @@ async function start({
   imageInput = false,
   effort,
 }) {
+  imMode = !!imDir;
   // A model with an off level can emit "none" in the absence of a choice.
   // Preserve the provider default until a user explicitly picks a level.
   if (effort && (!responses || !efforts.includes(effort))) throw Error('此模型不支持所选思考强度');
@@ -397,20 +406,25 @@ async function start({
       ],
     },
   };
+  const im = imMode ? await import('./im-host.mjs') : undefined;
   patch = join(home, 'anjian-' + randomUUID() + '.json');
   writeFileSync(
     patch,
     JSON.stringify([
       // Keep the shipped Standard child plugins intact. Model and MCP are host services.
-      {
-        insert: [
-          {
-            id: 'anjian-session-controls',
-            name: new URL('./session-controls.mjs', import.meta.url).href,
-            config: { port: server.address().port, sessionId: session },
-          },
-        ],
-      },
+      ...(im
+        ? im.imPatch(imDir, provider, model, effort)
+        : [
+            {
+              insert: [
+                {
+                  id: 'anjian-session-controls',
+                  name: new URL('./session-controls.mjs', import.meta.url).href,
+                  config: { port: server.address().port, sessionId: session },
+                },
+              ],
+            },
+          ]),
       { id: 'llm-pi-ai', config: { providers } },
       {
         id: 'mcp-manager',
@@ -427,6 +441,12 @@ async function start({
       },
     ]),
   );
+  if (im) {
+    process.env.ANJIAN_SESSION = key;
+    imHost = await im.startIm(imDir, patch);
+    send('ready', {});
+    return;
+  }
   client = new HarnessClient({
     profile: 'sdk-preset',
     dshBin: fileURLToPath(new URL('./launcher.mjs', import.meta.url)),
@@ -488,6 +508,10 @@ async function start({
 async function receive(m) {
   if (m.type === 'start') return start(m);
   if (m.type === 'close') return close();
+  if (imHost && m.type === 'im_rpc') {
+    const reply = await imHost.call(m.request).catch(() => ({ status: 502 }));
+    return send('im_result', { id: m.id, ...reply });
+  }
   if (m.type === 'activate') {
     activate?.();
     activate = undefined;
@@ -623,7 +647,7 @@ function safe(e) {
 }
 function fail(e) {
   if (!closing) {
-    send('fatal', { text: safe(e) });
+    send('fatal', { text: imMode ? '机器人启动失败，请检查插件及模型配置后重试。' : safe(e) });
     void close();
   }
 }
@@ -635,6 +659,7 @@ async function close() {
   server.closeAllConnections();
   for (const id of pending.keys()) cancel(id);
   await client?.close().catch(() => {});
+  await imHost?.close().catch(() => {});
   if (patch) rmSync(patch, { force: true });
   process.exit(0);
 }

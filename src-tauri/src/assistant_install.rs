@@ -26,6 +26,10 @@ fn write_bindings(folder: &Path) -> io::Result<()> {
     fs::create_dir_all(&bindings)?;
     fs::write(bindings.join("host.mjs"), HOST)?;
     fs::write(
+        bindings.join("im-host.mjs"),
+        include_str!("../../desktop/dsh/im-host.mjs"),
+    )?;
+    fs::write(
         bindings.join("inbox.mjs"),
         include_str!("../../desktop/dsh/inbox.mjs"),
     )?;
@@ -41,6 +45,10 @@ fn write_bindings(folder: &Path) -> io::Result<()> {
     fs::write(
         bindings.join("plugins.mjs"),
         include_str!("../../desktop/dsh/plugins.mjs"),
+    )?;
+    fs::write(
+        bindings.join("community-market.mjs"),
+        include_str!("../../desktop/dsh/community-market.mjs"),
     )?;
     fs::write(
         bindings.join("management.json"),

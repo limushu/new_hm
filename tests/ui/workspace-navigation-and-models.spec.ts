@@ -47,6 +47,53 @@ async function desktopPreview(page: Page, documentContent: string | null = null)
               Reflect.set(window, 'savedWord', (args as { content: string }).content);
               return 'edited';
             }
+            if (name === 'dsh_plugins') {
+              const input = args as {
+                caseId: string;
+                scope?: string;
+                request: { kind: string; name?: string; version?: string };
+              };
+              if (input.caseId !== '00000000-0000-0000-0000-000000000000')
+                throw Error('wrong workspace');
+              const scope = 'isolated-plugins';
+              if (
+                input.request.kind === 'detail' &&
+                input.request.name === '@xmanrui/dsh-im' &&
+                input.request.version === '5.14.1' &&
+                input.scope === scope
+              )
+                return {
+                  scope,
+                  document: '# 使用说明\n\n![跟踪图片](https://example.invalid/i.png)\n\n说明末段',
+                };
+              if (input.request.kind !== 'list') throw Error('unexpected write');
+              return {
+                scope,
+                market: false,
+                indexes: [],
+                bundles: [
+                  {
+                    name: '@xmanrui/dsh-im',
+                    title: 'IM 机器人',
+                    description: '微信和飞书',
+                    version: '5.14.1',
+                    client: 'web-only',
+                    enabled: true,
+                    removable: true,
+                    rows: [{ title: 'IM 机器人', enabled: true, phase: 'active' }],
+                  },
+                  {
+                    name: 'other',
+                    title: '实验扩展',
+                    description: '可选插件',
+                    more: true,
+                    official: true,
+                    enabled: false,
+                    rows: [],
+                  },
+                ],
+              };
+            }
             if (name === 'subsystem_manifest') {
               return {
                 version: 1,
@@ -61,6 +108,7 @@ async function desktopPreview(page: Page, documentContent: string | null = null)
                       'personal-wechat',
                     ],
                   },
+                  { id: 'host', state: 'ready', capabilities: ['assistant-plugins'] },
                   { id: 'identity', state: 'ready', capabilities: ['account-login'] },
                   { id: 'documents', state: 'ready', capabilities: ['external-open'] },
                   { id: 'modelChat', state: 'ready', capabilities: ['model-conversation'] },
@@ -437,6 +485,29 @@ test('本机微信扫码和手机确认后可独立授权定时技能、查看�
     .getByRole('button', { name: '断开连接' })
     .click();
   await expect(card.getByRole('button', { name: '扫码连接微信' })).toBeVisible();
+});
+test('侧栏打开插件主页面，查看机器人配置要求和本地说明，返回时保留筛选', async ({ page }) => {
+  await desktopPreview(page);
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await page.goto('/?preview=1');
+  await page.locator('.sidebar nav').getByRole('button', { name: '插件', exact: true }).click();
+  const plugins = page.getByRole('region', { name: '插件', exact: true });
+  await expect(plugins.getByRole('button', { name: 'IM 机器人 详情' })).toBeVisible();
+  await plugins.getByRole('button', { name: '更多' }).click();
+  await expect(plugins.getByText('实验扩展', { exact: true })).toBeVisible();
+  await plugins.getByLabel('搜索插件').fill('机器人');
+  await plugins.getByRole('button', { name: 'IM 机器人 详情' }).click();
+  await expect(plugins).toContainText('启动并打开机器人面板');
+  await expect(plugins).toContainText('微信扫码');
+  await expect(plugins.getByLabel('机器人工作区')).toHaveValue(
+    '00000000-0000-0000-0000-000000000000',
+  );
+  await plugins.getByRole('button', { name: '查看使用说明' }).click();
+  await expect(plugins).toContainText('说明末段');
+  await expect(plugins.locator('.plug-readme img')).toHaveCount(0);
+  await plugins.getByRole('button', { name: '返回已安装' }).click();
+  await expect(plugins.getByLabel('搜索插件')).toHaveValue('机器人');
+  await expect(plugins.getByText('实验扩展', { exact: true })).toHaveCount(0);
 });
 test('笔记本今天侧栏固定助手入口，最近案件在独立区域滚动', async ({ page }) => {
   await desktopPreview(page);

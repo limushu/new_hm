@@ -3,31 +3,42 @@ use super::{error, Host, Result};
 use serde_json::{json, Value};
 use std::{
     fs,
+    io::{BufRead, BufReader, Write},
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
+    sync::{mpsc, Mutex},
+    time::Duration,
 };
 use tauri::{Manager, WebviewWindow};
 
 fn io<T>(_: T) -> super::DriverError {
-    error("案件助手组件不可用，请重新安装案笺。")
+    error("dsh_runtime_unavailable")
 }
 
 fn command(window: &WebviewWindow, home: &Path, cwd: &Path, script: &str) -> Result<Command> {
     let runtime = window.path().resource_dir().map_err(io)?.join("dsh/engine");
     let runtime = dunce::simplified(&runtime);
-    let digest = option_env!("ANJIAN_SDK_SHA").ok_or_else(|| io(()))?;
-    if fs::read_to_string(runtime.join(".installed")).map_err(io)? != digest {
-        return Err(io(()));
+    let digest = option_env!("ANJIAN_SDK_SHA").ok_or_else(|| error("dsh_runtime_missing"))?;
+    let node = runtime.join("node_modules/node-win-x64/bin/node.exe");
+    let bridge = runtime.join("app/bridge").join(script);
+    if fs::read_to_string(runtime.join(".installed"))
+        .ok()
+        .as_deref()
+        != Some(digest)
+        || !node.is_file()
+        || !bridge.is_file()
+    {
+        return Err(error("dsh_runtime_missing"));
     }
     let tmp = home.join("temp");
     for dir in [home, cwd, &tmp] {
         fs::create_dir_all(dir).map_err(io)?
     }
-    let mut cmd = Command::new(runtime.join("node_modules/node-win-x64/bin/node.exe"));
+    let mut cmd = Command::new(node);
     cmd.env_clear()
         .current_dir(cwd)
-        .arg(runtime.join("app/bridge").join(script))
+        .arg(bridge)
         .creation_flags(0x08000000);
     for key in [
         "HOME",
@@ -72,32 +83,112 @@ fn command(window: &WebviewWindow, home: &Path, cwd: &Path, script: &str) -> Res
     Ok(cmd)
 }
 
+// Only the read-only market reader is reusable. Keep its SDK search index
+// between pages, and invalidate the account snapshot before any other command.
+struct MarketReader {
+    root: PathBuf,
+    child: Child,
+    replies: mpsc::Receiver<Value>,
+}
+
+impl Drop for MarketReader {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl MarketReader {
+    fn start(mut cmd: Command, root: &Path) -> Result<Self> {
+        let mut child = cmd.arg("--community").spawn().map_err(io)?;
+        let out = child.stdout.take().ok_or_else(|| io(()))?;
+        let (send, replies) = mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            for line in BufReader::new(out)
+                .lines()
+                .map_while(std::result::Result::ok)
+            {
+                if let Some(reply) = plugin_reply(&line) {
+                    if send.send(reply).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+        Ok(Self {
+            root: root.to_owned(),
+            child,
+            replies,
+        })
+    }
+
+    fn query(&mut self, bytes: &[u8]) -> Option<Value> {
+        let stdin = self.child.stdin.as_mut()?;
+        stdin.write_all(bytes).ok()?;
+        stdin.write_all(b"\n").ok()?;
+        self.replies.recv_timeout(Duration::from_secs(55)).ok()
+    }
+}
+
+fn plugin_reply(line: &str) -> Option<Value> {
+    serde_json::from_str::<Value>(line.strip_prefix("ANJIAN_PLUGINS ")?)
+        .ok()
+        .filter(Value::is_object)
+}
+
 pub(super) fn plugins(window: &WebviewWindow, root: &Path, request: &Value) -> Result<Value> {
-    use std::io::Write;
-    let failed = |_| error("暂时无法连接插件管理器，请重试。");
+    static READER: Mutex<Option<MarketReader>> = Mutex::new(None);
+    let failed = |_| error("plugin_manager_unavailable");
     let bytes = serde_json::to_vec(request).map_err(io)?;
     if bytes.len() > 64 * 1024
         || !matches!(
             request["kind"].as_str(),
-            Some("list" | "bundle" | "row" | "install" | "remove" | "indexes" | "search")
+            Some(
+                "list"
+                    | "resolve-im"
+                    | "detail"
+                    | "bundle"
+                    | "row"
+                    | "install"
+                    | "remove"
+                    | "indexes"
+                    | "search"
+                    | "community"
+            )
         )
     {
-        return Err(error("插件操作无效。"));
+        return Err(error("plugin_request_invalid"));
     }
-    let mut child = command(
+    let mut cmd = command(
         window,
         &root.join("home"),
         &root.join("plugin-setup"),
         "plugins.mjs",
-    )?
-    .stdin(Stdio::piped())
-    .stdout(Stdio::piped())
-    .spawn()
-    .map_err(io)?;
+    )?;
+    cmd.stdin(Stdio::piped()).stdout(Stdio::piped());
+    let mut reader = READER.lock().map_err(io)?;
+    if request["kind"] == "community" {
+        // An idle reader exits on its own. Never replay installs or other writes.
+        if !reader
+            .as_mut()
+            .is_some_and(|r| r.root == root && matches!(r.child.try_wait(), Ok(None)))
+        {
+            *reader = None;
+            *reader = Some(MarketReader::start(cmd, root)?);
+        }
+        if let Some(reply) = reader.as_mut().and_then(|r| r.query(&bytes)) {
+            return Ok(reply);
+        }
+        *reader = None;
+        return Err(error("plugin_market_timeout"));
+    }
+    *reader = None;
+    drop(reader);
+    let mut child = cmd.spawn().map_err(io)?;
     let mut stdin = child
         .stdin
         .take()
-        .ok_or_else(|| error("无法连接插件管理器。"))?;
+        .ok_or_else(|| error("plugin_manager_unavailable"))?;
     if let Err(e) = stdin.write_all(&bytes) {
         let _ = child.kill();
         let _ = child.wait();
@@ -108,18 +199,12 @@ pub(super) fn plugins(window: &WebviewWindow, root: &Path, request: &Value) -> R
     if output.status.success() {
         if let Some(result) = std::str::from_utf8(&output.stdout)
             .ok()
-            .and_then(|s| {
-                s.lines()
-                    .rev()
-                    .find_map(|line| line.strip_prefix("ANJIAN_PLUGINS "))
-            })
-            .and_then(|s| serde_json::from_str::<Value>(s).ok())
-            .filter(|v| v.is_object())
+            .and_then(|s| s.lines().rev().find_map(plugin_reply))
         {
             return Ok(result);
         }
     }
-    Err(error("插件管理器未返回有效结果，请重试。"))
+    Err(error("plugin_response_invalid"))
 }
 
 pub(super) fn inspect(

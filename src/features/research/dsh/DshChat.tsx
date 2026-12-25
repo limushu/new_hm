@@ -1358,7 +1358,14 @@ function ChatSession({
             </button>
           )}
         </header>
-        {panel === 'plugins' && <Plugins caseId={caseId} close={() => show(undefined)} />}
+        {panel === 'plugins' && (
+          <Plugins
+            caseId={caseId}
+            caseTitle={title}
+            route={{ ...route, reasoningEffort: effort || undefined }}
+            close={() => show(undefined)}
+          />
+        )}
         {panel === 'library' && (
           <aside className="dsh-panel" aria-label="会话选项">
             <header>

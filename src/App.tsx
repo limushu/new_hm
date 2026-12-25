@@ -1,5 +1,7 @@
 import { assistantArchived } from './platform/syncActivity';
 import CaseResearch from './features/research/CaseResearch';
+import { Plugins } from './features/research/dsh/Plugins';
+import { RobotSession, RobotShortcut } from './features/research/dsh/Robot';
 import { useAssistantStandby } from './features/research/assistantStartup';
 import AssistantMark from './components/AssistantMark';
 import {
@@ -36,6 +38,7 @@ import {
   Bell,
   PanelLeftClose,
   PanelLeftOpen,
+  Puzzle,
 } from 'lucide-react';
 import { command, nativeRuntime, previewMode } from './services/repository';
 import { emptyWorkspace } from './domain/types';
@@ -61,6 +64,7 @@ export default function App() {
   useSystemBack();
   const { manifest } = useSubsystems();
   const hasSchedules = nativeRuntime && supports(manifest, 'agent-task-scheduling');
+  const hasPlugins = nativeRuntime && supports(manifest, 'assistant-plugins');
   useEffect(() => observeViewport(window, document.documentElement), []);
   const [data, setData] = useState<Workspace>(emptyWorkspace);
   const [page, setPage] = useState('today');
@@ -288,6 +292,7 @@ export default function App() {
 
   return (
     <div className={'app-shell' + (!compact && navCollapsed ? ' nav-collapsed' : '')}>
+      {hasPlugins && <RobotSession key={syncGeneration} cases={activeCases} />}
       {!compact && navCollapsed && (
         <button
           className="nav-restore"
@@ -337,6 +342,16 @@ export default function App() {
             <CalendarDays />
             今天
           </button>
+          {hasPlugins && !compact && (
+            <button
+              className={page === 'plugins' && !openItem ? 'active' : ''}
+              aria-current={page === 'plugins' && !openItem ? 'page' : undefined}
+              onClick={() => navigatePage('plugins')}
+            >
+              <Puzzle /> 插件
+            </button>
+          )}
+          {hasPlugins && !compact && <RobotShortcut />}
           {hasSchedules && !compact && (
             <button
               className={page === 'automations' && !openItem ? 'active' : ''}
@@ -498,6 +513,9 @@ export default function App() {
         <RetainedView key={`trash-${syncGeneration}`} active={page === 'trash'}>
           <Trash data={data} save={save} />
         </RetainedView>
+        {page === 'plugins' && hasPlugins && (
+          <Plugins key={syncGeneration} caseId={generalChatId} cases={activeCases} />
+        )}
         {page === 'automations' && hasSchedules && (
           <ScheduledTasksPage
             cases={activeCases}

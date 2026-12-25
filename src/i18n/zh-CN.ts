@@ -1,5 +1,13 @@
 /** Human-facing native-operation text. Backend codes remain language independent. */
 export const operationMessages: Record<string, string> = {
+  dsh_runtime_missing:
+    '当前目录的助手组件缺失或版本不匹配。请从系统托盘退出案笺，再用已安装的快捷方式打开。若仍有问题，请用完整安装包修复。',
+  dsh_runtime_unavailable: '无法启动本机助手组件，请检查应用目录和工作区的访问权限。',
+  plugin_manager_busy: '插件管理器正在处理其他操作，请稍后重试。',
+  plugin_manager_unavailable: '暂时无法连接本机插件管理器，请重试。',
+  plugin_request_invalid: '插件操作无效，请刷新列表后重试。',
+  plugin_market_timeout: '插件市场没有响应，请检查网络后重试。',
+  plugin_response_invalid: '插件管理器未返回有效结果，请刷新列表核对状态。',
   personal_wechat_network: '暂时无法连接微信，请检查这台电脑的网络。',
   personal_wechat_protocol: '微信返回了无法识别的结果，请重新扫码或稍后再试。',
   personal_wechat_pin: '请输入手机微信上显示的数字。',

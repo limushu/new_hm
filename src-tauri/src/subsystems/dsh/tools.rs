@@ -113,7 +113,7 @@ impl Host {
                 "material": receipt["material"],
                 "name": receipt["archivedName"],
                 "destination": "当前案件 / 材料",
-                "display": "已提供归档材料卡片，可直接打开",
+                "display": if host.im_dir.is_some() {"可在案笺当前案件的材料中查看"} else {"已提供归档材料卡片，可直接打开"},
             });
             host.event(receipt);
             Ok(result)
@@ -123,6 +123,18 @@ impl Host {
     }
     pub(super) async fn tool(self: &Arc<Self>, id: &str, name: &str, args: Value) -> Result<Value> {
         self.verify()?;
+        if self.im_dir.is_some()
+            && name != "features"
+            && (self.case == Uuid::nil().to_string()
+                || !matches!(
+                    name,
+                    "workspace" | "case_context" | "case_material" | "archive_material"
+                )
+                || args["area"] == "cases"
+                || args.get("case_id").is_some_and(|v| v != &self.case))
+        {
+            return Err(error("机器人仅能请求当前关联案件的资料"));
+        }
         let case = &self.case;
         let value = match name {
             "features" => json!({

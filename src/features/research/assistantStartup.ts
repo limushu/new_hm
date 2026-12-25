@@ -73,7 +73,7 @@ export function assistantScope(
 
 // Probe only local capability and connection metadata. Never open a website,
 // examine a transcript or load a tool catalog to predict the user's next action.
-async function standbyRoute(caseId: string) {
+export async function standbyRoute(caseId: string) {
   const selected = savedPrimary();
   if (selected === officialChat.id || selected === 'zhihe' || !(await harness.installed())) return;
   const preferred = chatProvider(selected ?? undefined);

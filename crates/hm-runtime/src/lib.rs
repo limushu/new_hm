@@ -35,6 +35,7 @@ pub enum Capability {
     SystemCalendar,
     AccountLogin,
     ModelConversation,
+    AssistantPlugins,
     LocalPanels,
 }
 

@@ -1,12 +1,16 @@
 // A short-lived settings client for the account's existing SDK profile. Never
 // initialize an agent session, read a conversation or configure a model here.
 import { readFileSync, writeFileSync } from 'node:fs';
+import { createInterface } from 'node:readline';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runProfile } from '@deepseek-ai/dsh/lib/profile-boot.js';
-import { loadLayeredEnv } from '@deepseek-ai/dsh-app-boot';
+import { loadLayeredEnv, resolveBundleDir } from '@deepseek-ai/dsh-app-boot';
+import { EXTENSION_BUNDLES, MORE_BUNDLES } from '@deepseek-ai/dsh-official-bundles';
 import { packageManager } from './launcher.mjs';
 
 const MARKET = '@deepseek-ai/dsh-experimental-plugin-market-bundle';
+const COMMUNITY = 'dshmarket';
 const label = (text) =>
   (typeof text === 'string' ? text : text?.zh || text?.['zh-CN'] || text?.en || '')
     .replace(/\b(?:DeepSeek Harness|DSH)\b/gi, '助手')
@@ -39,6 +43,25 @@ const targets = (entries, bundle) =>
       web: /^@deepseek-ai\/dsh-client-ui-/.test(row.moduleName),
     };
   });
+// Read the installed manifest through the same resolution as the SDK. A live
+// server row does not imply that its Web settings page is available here.
+function clientSurface(profile, bundle) {
+  if (!bundle.installed || bundle.availability === 'missing') return;
+  try {
+    const dir = resolveBundleDir('dsh', bundle.name, profile.installAnchor, profile.dir);
+    const { dsh } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+    const profiles = dsh?.compatibility?.profiles;
+    if (Array.isArray(profiles) && profiles.length && profiles.every((p) => p === 'web'))
+      return 'web-only';
+    if (dsh?.client?.platform === 'web') return 'web';
+  } catch {
+    // Missing optional metadata is not evidence of compatibility.
+  }
+}
+function rank(name) {
+  const first = EXTENSION_BUNDLES.indexOf(name);
+  return first >= 0 ? first : EXTENSION_BUNDLES.length + 1 + MORE_BUNDLES.indexOf(name);
+}
 async function inventory(ctx, manager) {
   const bundles = await manager.listBundles();
   const entries = new Map((await manager.listPlugins()).map((p) => [p.entryId, p]));
@@ -46,6 +69,7 @@ async function inventory(ctx, manager) {
   return {
     bundles: bundles
       .filter((b) => managed(b) && (b.enabled || b.installed || b.listedByDefault !== false))
+      .sort((a, b) => rank(a.name) - rank(b.name))
       .map((b) => {
         const rows = targets(entries, b);
         return {
@@ -54,6 +78,14 @@ async function inventory(ctx, manager) {
           description: label(b.meta?.description) || label(b.description),
           version: b.version || b.installTarget?.version,
           official: b.official,
+          more: MORE_BUNDLES.includes(b.name),
+          client: clientSurface(ctx.profileContext, b),
+          icon:
+            typeof b.meta?.icon === 'string' &&
+            b.meta.icon.length <= 65536 &&
+            /^data:image\/(?:png|svg\+xml|webp|jpeg);base64,[\w+/=]+$/.test(b.meta.icon)
+              ? b.meta.icon
+              : undefined,
           enabled: b.enabled,
           removable: b.removable,
           missing: b.availability === 'missing',
@@ -61,6 +93,15 @@ async function inventory(ctx, manager) {
           issue: b.error?.code,
           install: b.installTarget?.spec,
           market: b.name === MARKET,
+          // The community bundle registers a Web slot and is distinct from
+          // the optional SDK index editor. Do not identify it by display name.
+          community:
+            b.name === COMMUNITY
+              ? b.enabled &&
+                !b.error &&
+                b.availability !== 'missing' &&
+                rows.some((row) => row.enabled && row.phase === 'active')
+              : undefined,
           rows,
         };
       }),
@@ -71,11 +112,75 @@ async function inventory(ctx, manager) {
         .map((i) => ({ url: i.url, title: label(i.title), failed: !!i.error })) ?? [],
   };
 }
+function page(result, offset) {
+  return {
+    page: {
+      total: result.total,
+      next: result.nextOffset,
+      offset,
+      categories: Object.entries(result.metadata.categories).map(([id, item]) => ({
+        id,
+        title: label(item.title) || id,
+      })),
+      entries: result.entries.map((e) => {
+        const v = e.versions.find(
+          (v) => v.version === e.defaultVersion && v.compatibility.compatible,
+        );
+        return {
+          name: e.name,
+          title: label(e.title) || e.name,
+          description: label(e.description),
+          category: label(result.metadata.categories[e.metadata.category]?.title),
+          stars: e.metadata.sortKeys.github_stars,
+          version: v?.version,
+          spec: v?.install.spec,
+          registry: v?.install.registry,
+          status: e.installation.status,
+        };
+      }),
+    },
+  };
+}
 async function run(ctx, request) {
   const manager = ctx.get('pluginManager');
   if (!manager) return problem('unavailable');
   const { kind, name, enabled } = request;
   if (kind === 'list') return inventory(ctx, manager);
+  if (kind === 'resolve-im') {
+    const id = '@xmanrui/dsh-im';
+    const bundle = (await inventory(ctx, manager)).bundles.find((b) => b.name === id);
+    if (
+      !bundle?.enabled ||
+      bundle.missing ||
+      bundle.issue ||
+      bundle.version !== request.version ||
+      !bundle.rows.some(
+        (row) =>
+          ['include:xmanrui-dsh-im', 'xmanrui-dsh-im'].includes(row.id) &&
+          row.enabled &&
+          row.phase === 'active',
+      )
+    )
+      return problem('changed');
+    const profile = ctx.profileContext;
+    return { dir: resolveBundleDir('dsh', id, profile.installAnchor, profile.dir) };
+  }
+  if (kind === 'detail') {
+    const bundle = (await manager.listBundles()).find((b) => b.name === name);
+    if (
+      !bundle ||
+      !managed(bundle) ||
+      bundle.availability === 'missing' ||
+      request.version !== bundle.version
+    )
+      return problem('changed');
+    try {
+      const doc = await manager.readBundleDetail(bundle.name, 'zh-CN');
+      return { document: doc.status === 'found' ? doc.markdown : null };
+    } catch {
+      return problem('detail-unavailable');
+    }
+  }
   if (kind === 'search' || kind === 'indexes') {
     const market = ctx.get('pluginMarket');
     if (!market) return problem('no-market');
@@ -102,27 +207,7 @@ async function run(ctx, request) {
         limit: 20,
         sort: { kind: 'relevance' },
       });
-      return {
-        page: {
-          total: result.total,
-          next: result.nextOffset,
-          offset,
-          entries: result.entries.map((e) => {
-            const v = e.versions.find(
-              (v) => v.version === e.defaultVersion && v.compatibility.compatible,
-            );
-            return {
-              name: e.name,
-              title: label(e.title) || e.name,
-              description: label(e.description),
-              version: v?.version,
-              spec: v?.install.spec,
-              registry: v?.install.registry,
-              status: e.installation.status,
-            };
-          }),
-        },
-      };
+      return page(result, offset);
     }
   } else {
     let result;
@@ -162,11 +247,44 @@ async function run(ctx, request) {
   }
   return inventory(ctx, manager);
 }
+function send(response) {
+  writeFileSync(1, '\nANJIAN_PLUGINS ' + JSON.stringify(response) + '\n');
+}
+async function browse(profile) {
+  const manager = profile.get('pluginManager');
+  if (!manager || !(await inventory(profile, manager)).bundles.some((b) => b.community)) {
+    return send(problem('market-disabled'));
+  }
+  const bundles = await manager.listBundles();
+  const { exemptions } = manager.listVersionExemptions();
+  // No installed plugin, profile writer or chat stays running during browsing.
+  await profile.fiber.dispose();
+  const { communityReader } = await import('./community-market.mjs');
+  const reader = await communityReader(bundles, exemptions);
+  let idle;
+  try {
+    const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
+    for await (const line of input) {
+      clearTimeout(idle);
+      try {
+        const query = JSON.parse(line);
+        send(page(await reader.search(query), query.offset));
+      } catch {
+        send(problem('market-unavailable'));
+      }
+      idle = setTimeout(() => input.close(), 90000);
+    }
+  } finally {
+    clearTimeout(idle);
+    await reader.close();
+  }
+}
+const browsing = process.argv[2] === '--community';
 let ctx;
 let request;
 let response;
 try {
-  request = JSON.parse(readFileSync(0, 'utf8'));
+  if (!browsing) request = JSON.parse(readFileSync(0, 'utf8'));
   process.env.DSH_TELEMETRY_DISABLED = '1';
   process.env.DSH_TELEMETRY_MODE = 'OFF';
   ({ ctx } = await runProfile({
@@ -177,7 +295,8 @@ try {
     // The management child owns stdio. Only its JSON-RPC listener is omitted.
     patchFiles: [fileURLToPath(new URL('./management.json', import.meta.url))],
   }));
-  response = await run(ctx, request);
+  if (browsing) await browse(ctx);
+  else response = await run(ctx, request);
 } catch {
   response = problem(
     request?.kind === 'search'
@@ -190,5 +309,5 @@ try {
   await ctx?.fiber.dispose().catch(() => {});
 }
 // No plugin logs, package command output or local profile paths enter chat or IPC.
-writeFileSync(1, '\nANJIAN_PLUGINS ' + JSON.stringify(response) + '\n');
+if (response) send(response);
 process.exit(0);

@@ -50,6 +50,7 @@ fn label(capability: Capability) -> &'static str {
         SystemCalendar => "系统日历",
         AccountLogin => "账号登录",
         ModelConversation => "模型对话",
+        AssistantPlugins => "助手插件管理",
         LocalPanels => "本机组件",
     }
 }

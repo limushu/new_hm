@@ -1,0 +1,256 @@
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { MessagesSquare, Square } from 'lucide-react';
+import Dialog from '../../../components/Dialog';
+import Button from '../../../components/Button';
+import { assistantRobot as robot } from '../../../services/assistantRobot';
+import { type PluginBundle, imNotice } from '../../../services/assistantPlugins';
+import type { Route } from '../../../services/dsh';
+import { standbyRoute } from '../assistantStartup';
+import { generalChatId } from '../caseAssistant';
+import { DecisionCard } from './Decision';
+
+type Item = { id: string; title: string };
+export type RobotTarget = { caseId: string; caseTitle?: string; cases?: Item[]; route?: Route };
+const useRobot = () => useSyncExternalStore(robot.subscribe, robot.snapshot);
+
+export function RobotShortcut() {
+  const { binding, phase } = useRobot();
+  if (!binding) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => robot.show(true)}
+      title={binding.title + ' · ' + binding.route.model}
+    >
+      <MessagesSquare /> IM 机器人 · {phase === 'running' ? '运行中' : '启动中'}
+    </button>
+  );
+}
+
+export function RobotSetup({
+  caseId,
+  caseTitle,
+  cases,
+  scope,
+  route,
+  bundle,
+  disabled,
+}: RobotTarget & { scope?: string; bundle: PluginBundle; disabled: boolean }) {
+  const state = useRobot();
+  const [target, choose] = useState(caseId);
+  const [resolved, resolve] = useState<Route | null>();
+  const supplied = route !== undefined;
+  useEffect(() => {
+    if (supplied || !bundle.enabled) return;
+    let live = true;
+    resolve(undefined);
+    void standbyRoute(target).then(
+      (r) => {
+        if (live) resolve(r?.route ?? null);
+      },
+      () => {
+        if (live) resolve(null);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [target, supplied, bundle.enabled]);
+  const model = route ?? resolved;
+  const title =
+    target === generalChatId
+      ? '独立工作区'
+      : (cases?.find((c) => c.id === target)?.title ?? caseTitle);
+  const current = state.binding;
+  const available =
+    bundle.enabled &&
+    !bundle.issue &&
+    !bundle.missing &&
+    bundle.rows.some((r) => r.enabled && r.phase === 'active');
+  if (current)
+    return (
+      <section className="plug-robot">
+        <h3>{state.phase === 'running' ? '服务运行中' : '正在启动服务…'}</h3>
+        <p>
+          {current.title} · {current.route.model}
+        </p>
+        <div className="plug-inline">
+          <Button icon={MessagesSquare} onClick={() => robot.show(true)}>
+            打开机器人面板
+          </Button>
+          <Button icon={Square} variant="ghost" onClick={() => void robot.stop()}>
+            停止服务
+          </Button>
+        </div>
+        <small>连接状态请查看对应平台。更换工作区或模型前请先停止服务。</small>
+      </section>
+    );
+  const startable = !!(
+    available &&
+    model?.connection &&
+    !model.kind &&
+    scope &&
+    bundle.version &&
+    title
+  );
+  return (
+    <section className="plug-robot">
+      <h3>配置 IM 机器人</h3>
+      {!available ? (
+        <p>请先启用插件和机器人组件，再刷新列表。</p>
+      ) : (
+        <>
+          <p>{imNotice}</p>
+          <div className="plug-inline">
+            {cases ? (
+              <label>
+                工作区{' '}
+                <select
+                  aria-label="机器人工作区"
+                  value={target}
+                  disabled={disabled}
+                  onChange={(e) => choose(e.target.value)}
+                >
+                  <option value={generalChatId}>独立工作区</option>
+                  {cases.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <strong>{title}</strong>
+            )}
+            <span>
+              {model?.connection && !model.kind
+                ? model.model
+                : resolved === undefined && !supplied
+                  ? '正在读取模型…'
+                  : '请在案件助手里选择已连接的模型后打开插件。'}
+            </span>
+          </div>
+          <small>
+            各工作区单独绑定。
+            {target !== generalChatId && '提供本案资料或归档文件时，需要在案笺确认。'}
+            关闭面板后服务继续运行，退出案笺后停止。请只授权可信的聊天对象。
+          </small>
+          {state.error && (
+            <p role="alert" className="plug-error">
+              {state.error}
+            </p>
+          )}
+          <Button
+            icon={MessagesSquare}
+            disabled={!startable || disabled || state.phase === 'stopping'}
+            onClick={() => {
+              if (startable)
+                void robot.start({
+                  caseId: target,
+                  title: title!,
+                  route: model!,
+                  scope: scope!,
+                  version: bundle.version!,
+                });
+            }}
+          >
+            {state.phase === 'stopping' ? '正在停止…' : '启动并打开机器人面板'}
+          </Button>
+        </>
+      )}
+    </section>
+  );
+}
+
+function Panel({ url }: { url: string }) {
+  const [slow, warn] = useState(false);
+  const frame = useRef<HTMLIFrameElement>(null);
+  useLayoutEffect(() => {
+    const timer = setTimeout(() => warn(true), 15000);
+    function ready(e: MessageEvent) {
+      if (
+        e.source === frame.current?.contentWindow &&
+        e.origin === new URL(url).origin &&
+        e.data === 'anjian-im-ready'
+      ) {
+        clearTimeout(timer);
+        warn(false);
+      }
+    }
+    window.addEventListener('message', ready);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('message', ready);
+    };
+  }, [url]);
+  return (
+    <>
+      {slow && <p role="alert">面板加载较慢。如仍为空白，请停止服务后重试。</p>}
+      <iframe
+        ref={frame}
+        title="机器人账号与渠道"
+        sandbox="allow-scripts allow-same-origin"
+        src={url + (document.documentElement.dataset.theme === 'light' ? '#light' : '#dark')}
+        referrerPolicy="no-referrer"
+      />
+    </>
+  );
+}
+
+export function RobotSession({ cases }: { cases: Item[] }) {
+  const { binding, visible, panel, requests } = useRobot();
+  useEffect(() => {
+    const stop = () => void robot.stop();
+    window.addEventListener('pagehide', stop);
+    return () => {
+      window.removeEventListener('pagehide', stop);
+      stop();
+    };
+  }, []);
+  useEffect(() => {
+    if (binding && binding.caseId !== generalChatId && !cases.some((c) => c.id === binding.caseId))
+      void robot.stop();
+  }, [binding, cases]);
+  if (!binding) return null;
+  const question = requests[0];
+  return (
+    <>
+      {visible && (
+        <Dialog
+          title="IM 机器人"
+          className="plug-im-dialog"
+          showFooter={false}
+          headerActions={
+            <Button icon={Square} variant="ghost" onClick={() => void robot.stop()}>
+              停止服务
+            </Button>
+          }
+          onClose={() => robot.show(false)}
+        >
+          <div className="plug-im-status">
+            {binding.title} · {binding.route.model} ·{' '}
+            {panel ? '服务运行中，关闭面板后仍会接收消息' : '正在启动机器人服务…'}
+          </div>
+          {panel && <Panel key={panel} url={panel} />}
+        </Dialog>
+      )}
+      {question && (
+        <Dialog
+          title={'IM 机器人 · ' + binding.title}
+          showFooter={false}
+          className="plug-im-request"
+          onClose={() => void robot.answer(question.id, { allow: false }).catch(() => {})}
+        >
+          <p>请核对请求。提供的资料或处理结果可能会发送到机器人所在的聊天。</p>
+          <DecisionCard
+            key={question.id}
+            item={question}
+            model={binding.route.model}
+            append={() => {}}
+            send={(id, v) => robot.answer(id, v)}
+          />
+        </Dialog>
+      )}
+    </>
+  );
+}

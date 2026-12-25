@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        font:
+          14px/1.55 'Segoe UI',
+          'Microsoft YaHei UI',
+          sans-serif;
+        --dsw-alias-bg-base: light-dark(#fff, #1c1c1f);
+        --dsw-alias-bg-layer-1: var(--dsw-alias-bg-base);
+        --dsw-alias-bg-layer-2: light-dark(#f6f7f9, #26262a);
+        --dsw-alias-bg-layer-3: light-dark(#fff, #313136);
+        --dsw-alias-bg-module-platform: var(--dsw-alias-bg-layer-2);
+        --dsw-alias-interactive-bg-hover: light-dark(#eef0f4, #36363c);
+        --dsw-alias-border: light-dark(#dee1e6, #404047);
+        --dsw-alias-border-l1: var(--dsw-alias-border);
+        --dsw-alias-border-l2: var(--dsw-alias-border);
+        --dsw-alias-border-l3: var(--dsw-alias-border);
+        --dsw-alias-label-primary: light-dark(#202126, #efeff3);
+        --dsw-alias-label: var(--dsw-alias-label-primary);
+        --dsw-alias-label-secondary: light-dark(#575d68, #c3c3cb);
+        --dsw-alias-label-tertiary: light-dark(#686d79, #aeaeb9);
+        --dsw-alias-brand-primary: light-dark(#2265c9, #89b4ff);
+        --dsw-alias-state-business-primary: var(--dsw-alias-brand-primary);
+        color: var(--dsw-alias-label-primary);
+        background: var(--dsw-alias-bg-base);
+      }
+      body {
+        margin: 0;
+        padding: 12px;
+      }
+      button,
+      input,
+      select,
+      textarea {
+        font: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+      #failure {
+        color: light-dark(#a21b26, #ffacac);
+      }
+      #im .dim-githubAction {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="failure" hidden>当前插件界面未能加载，请检查插件版本后重新启动机器人。</div>
+    <div id="im">正在载入机器人面板…</div>
+    <script src="shell.js"></script>
+    <script src="client.js"></script>
+  </body>
+</html>

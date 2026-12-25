@@ -33,6 +33,8 @@ pub struct RuntimeState {
 }
 
 pub fn configure(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    #[cfg(windows)]
+    let builder = dsh::im::configure(builder);
     #[cfg(any(target_os = "ios", target_os = "android"))]
     let builder = builder
         .plugin(tauri_plugin_opener::init())

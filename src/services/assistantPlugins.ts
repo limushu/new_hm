@@ -21,8 +21,27 @@ export type PluginBundle = {
   missing: boolean;
   issue?: string;
   market: boolean;
+  community?: boolean;
+  more?: boolean;
+  client?: 'web' | 'web-only';
+  icon?: string;
   rows: PluginRow[];
 };
+export const imBundle = '@xmanrui/dsh-im';
+export const imNotice =
+  '启用后，打开机器人面板并选择微信扫码，或按平台提示配置账号。收到消息后会使用所选模型的额度。';
+
+export function pluginSupport(bundle: PluginBundle) {
+  if (bundle.name === imBundle) return;
+  if (bundle.community !== undefined || bundle.market) return;
+  if (bundle.client === 'web-only' || (bundle.rows.length && bundle.rows.every((r) => r.web)))
+    return { label: '仅限原生界面', detail: '此插件需要原生 Web 界面，案笺暂不提供该运行环境。' };
+  if (bundle.client === 'web' || bundle.rows.some((r) => r.web))
+    return {
+      label: '界面受限',
+      detail: '此插件包含 Web 页面。案笺可管理组件，暂不支持加载第三方界面。',
+    };
+}
 export type PluginInventory = {
   bundles: PluginBundle[];
   market: boolean;
@@ -32,6 +51,7 @@ export type Discovery = {
   total: number;
   next: number | null;
   offset: number;
+  categories?: { id: string; title: string }[];
   entries: {
     title: string;
     description: string;
@@ -40,7 +60,24 @@ export type Discovery = {
     spec?: string;
     registry?: string;
     status: string;
+    stars?: number;
+    category?: string;
   }[];
+};
+export type CommunityQuery = {
+  kind: 'community';
+  text: string;
+  category: string;
+  order: 'popular' | 'newest' | 'relevance';
+  offset: number;
+  refresh?: boolean;
+};
+export const featured: CommunityQuery = {
+  kind: 'community',
+  text: '',
+  category: '',
+  order: 'popular',
+  offset: 0,
 };
 type Change = {
   application: 'applied' | 'restart-required' | 'failed' | 'cancelled' | 'overridden';
@@ -50,6 +87,8 @@ type Change = {
 };
 export type PluginAction =
   | { kind: 'list' }
+  | { kind: 'detail'; name: string; version?: string }
+  | CommunityQuery
   | { kind: 'bundle'; name: string; enabled: boolean }
   | { kind: 'row'; name: string; id: string; enabled: boolean }
   | {
@@ -67,12 +106,14 @@ type Response = Partial<PluginInventory> & {
   problem?: string;
   change?: Change;
   page?: Discovery;
+  document?: string | null;
 };
 type PluginDriver = (caseId: string, request: PluginAction, scope?: string) => Promise<Response>;
 const windows: PluginDriver = (caseId, request, scope) =>
   nativeInvoke('dsh_plugins', { caseId, request, scope });
 
 const errors: Record<string, string> = {
+  'detail-unavailable': '无法读取这个版本随附的插件说明。请刷新列表后重试。',
   'pnpm-missing': '找不到安装组件，请使用完整安装包修复。',
   changed: '配置已变更，请刷新后重试。',
   'read-only': '这项由系统管理，不能在此修改。',
@@ -81,6 +122,8 @@ const errors: Record<string, string> = {
   'invalid-source': '插件源地址无效、重复或无法保存，请检查地址。',
   'search-failed': '无法读取插件索引，请检查地址、网络或索引格式。',
   'no-market': '插件索引尚未启用，请刷新列表。',
+  'market-disabled': '插件市场已停用或未加载，请刷新列表并检查组件开关。',
+  'market-unavailable': '无法加载社区插件目录。请检查网络后重试。',
   'already-installed': '此插件已安装。请刷新列表查看。',
   'not-bundle': '所选包没有提供可用的插件组合。',
   'unsupported-platform': '当前系统不支持此插件。',
@@ -118,6 +161,9 @@ export function changeNotice(result: Change) {
 // response from a previous account or keep a duplicate inventory in storage.
 export class AssistantPlugins {
   private scope?: string;
+  get accountScope() {
+    return this.scope;
+  }
   private pending?: Promise<Response>;
   constructor(
     private caseId: string,
@@ -133,8 +179,16 @@ export class AssistantPlugins {
       if (response.problem) throw Error(pluginError(response.problem));
       if (!response.scope || (this.scope && response.scope !== this.scope))
         throw Error('账户已切换，请重新打开插件。');
-      if (request.kind === 'search') {
-        if (!response.page) throw Error(pluginError('search-failed'));
+      if (request.kind === 'detail') {
+        if (response.document !== null && typeof response.document !== 'string')
+          throw Error(pluginError('detail-unavailable'));
+        return { document: response.document };
+      }
+      if (request.kind === 'search' || request.kind === 'community') {
+        if (!response.page)
+          throw Error(
+            pluginError(request.kind === 'community' ? 'market-unavailable' : 'search-failed'),
+          );
         return { page: response.page };
       }
       if (

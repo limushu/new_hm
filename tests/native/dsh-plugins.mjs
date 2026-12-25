@@ -7,8 +7,10 @@ import { join } from 'node:path';
 export async function verifyPlugins(call, root) {
   const fixture = join(root, '本地插件样案');
   mkdirSync(fixture);
-  const name = 'anjian-offline-plugin-example';
-  const version = '1.0.0';
+  // Reproduce the installed market's package identity without downloading or
+  // executing any third-party plugin code in the release workflow.
+  const name = 'dshmarket';
+  const version = '1.88.8';
   writeFileSync(
     join(fixture, 'package.json'),
     JSON.stringify({
@@ -16,7 +18,7 @@ export async function verifyPlugins(call, root) {
       version,
       type: 'module',
       main: 'index.mjs',
-      dsh: { bundle: { patch: './cordis.patch.yml' } },
+      dsh: { bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web' } },
     }),
   );
   writeFileSync(
@@ -27,10 +29,13 @@ export async function verifyPlugins(call, root) {
     join(fixture, 'index.mjs'),
     "export const name='anjian-plugin-test-row'; export function apply() {}\n",
   );
+  writeFileSync(join(fixture, 'README.md'), '# 样案插件\n\n使用说明末段');
   const target = 'file:' + fixture.replaceAll('\\', '/');
   const find = (r, n) => r.bundles?.find((b) => b.name === n);
   const start = await call({ kind: 'list' });
   assert.equal(start.market, false);
+  const browse = { kind: 'community', text: '', offset: 0, order: 'popular', category: '' };
+  assert.equal((await call(browse)).problem, 'market-disabled');
   const market = start.bundles.find((b) => b.market);
   assert.ok(market);
   const index = createServer((_req, res) => {
@@ -73,14 +78,24 @@ export async function verifyPlugins(call, root) {
     JSON.stringify(installed.change ?? installed.problem),
   );
   assert.equal(find(installed, name)?.enabled, true);
+  assert.equal(find(installed, name)?.community, true);
+  assert.equal(find(installed, name)?.client, 'web');
+  const detail = await call({ kind: 'detail', name, version });
+  assert.match(detail.document, /使用说明末段/);
+  assert.equal((await call({ kind: 'detail', name, version: '0.0.0' })).problem, 'changed');
   const row = find(installed, name).rows[0];
   assert.equal(row.phase, 'active');
   const disabled = await call({ kind: 'row', name, id: row.id, enabled: false });
   assert.equal(find(disabled, name)?.rows[0]?.enabled, false);
   const reloaded = await call({ kind: 'list' });
   assert.equal(find(reloaded, name)?.rows[0]?.enabled, false);
+  assert.equal(find(reloaded, name)?.community, false);
+  assert.equal((await call(browse)).problem, 'market-disabled');
   const back = await call({ kind: 'row', name, id: row.id, enabled: true });
   assert.equal(find(back, name)?.rows[0]?.phase, 'active');
+  assert.equal(find(back, name)?.community, true);
+  assert.equal(back.market, false);
+  assert.deepEqual(back.indexes, []);
   const off = await call({ kind: 'bundle', name, enabled: false });
   assert.equal(find(off, name)?.enabled, false);
   const removed = await call({ kind: 'remove', name, version });

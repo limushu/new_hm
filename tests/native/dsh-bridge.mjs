@@ -20,6 +20,8 @@ for (const name of [
   'session-controls.mjs',
   'launcher.mjs',
   'plugins.mjs',
+  'community-market.mjs',
+  'im-host.mjs',
   'management.json',
   'host.mjs',
   'skills',
@@ -49,6 +51,15 @@ Object.assign(env, {
   DSH_BUNDLED_SKILL_DIR: join(bridge, 'skills'),
 });
 const config = { env, cwd, windowsHide: true };
+const marketTest = spawnSync(node, [resolve('tests/native/market-reader.mjs'), bridge], {
+  ...config,
+  encoding: 'utf8',
+  timeout: 40000,
+});
+assert.equal(marketTest.status, 0, marketTest.stderr?.slice(-680));
+console.log(
+  'Market reader: unavailable origin, local SDK search, compatibility, cache and refresh passed.',
+);
 function catalog(id, state = home) {
   const c = spawnSync(node, [join(bridge, 'catalog.mjs'), ...(id ? [id] : [])], {
     ...config,

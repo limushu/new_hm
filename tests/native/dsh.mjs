@@ -44,6 +44,8 @@ for (const name of [
   'inbox.mjs',
   'launcher.mjs',
   'plugins.mjs',
+  'community-market.mjs',
+  'im-host.mjs',
   'management.json',
 ]) {
   assert.ok(existsSync(join(root, 'dsh/engine/app/bridge', name)));

@@ -1,15 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  Boxes,
+  ArrowLeft,
   Check,
   ChevronRight,
-  Compass,
-  Download,
   LoaderCircle,
   Plus,
   Puzzle,
   RefreshCw,
   Search,
+  Star,
   Trash2,
   X,
 } from 'lucide-react';
@@ -19,179 +18,135 @@ import { errorMessage } from '../../../services/errors';
 import {
   AssistantPlugins,
   changeNotice,
-  pluginError,
+  featured,
+  imBundle,
+  imNotice,
+  type CommunityQuery,
   type Discovery,
   type PluginAction,
   type PluginInventory,
-  type PluginBundle,
 } from '../../../services/assistantPlugins';
+import { PluginItem, PluginDetail, type Confirm } from './PluginCards';
+import { RobotSetup, type RobotTarget } from './Robot';
+import { useBackNavigation } from '../../../components/useBackNavigation';
 import './plugins.css';
 
-type Confirm = { title: string; detail: string; request: PluginAction };
-const pages = ['全部', '已启用', '发现', '安装'] as const;
+const pages = ['已安装', '市场', '发现'] as const;
 
-function PluginItem({
-  item: b,
-  confirm,
+function CatalogEntries({
+  openInstalled,
+  results,
   disabled,
+  confirm,
+  navigate,
 }: {
-  item: PluginBundle;
-  confirm: (c: Confirm) => void;
+  openInstalled: (name: string) => void;
+  results: Discovery;
   disabled: boolean;
+  confirm: (c: Confirm) => void;
+  navigate: (offset: number) => void;
 }) {
-  const [expanded, expand] = useState(false);
-  const web = b.rows.length > 0 && b.rows.every((r) => r.web);
-  const issue = b.issue || (b.enabled && b.rows.some((r) => r.phase === 'failed'));
-  const Icon = b.market ? Compass : b.removable ? Puzzle : Boxes;
-  const install = b.install;
-  const text = issue
-    ? '加载异常'
-    : web
-      ? '仅适用于原生 Web 界面'
-      : b.enabled
-        ? '已启用'
-        : b.missing
-          ? '按需安装'
-          : '';
   return (
-    <div className="plug-item">
-      <div className="plug-line">
-        <button
-          type="button"
-          className="plug-info"
-          aria-expanded={expanded}
-          onClick={() => expand(!expanded)}
-        >
-          <Icon size={17} />
-          <span>
-            <span className="plug-title">
-              {b.title} <ChevronRight size={13} />
+    <div className="plug-scroll plug-results" key={results.offset}>
+      {results.total === 0 && <p className="plug-empty">没有匹配的插件，试试其他名称或分类。</p>}
+      {results.entries.map((entry) => {
+        const { spec, version, registry } = entry;
+        return (
+          <div key={entry.name} className="plug-line plug-listing">
+            <span aria-hidden="true" className="plug-art">
+              <Puzzle size={20} />
             </span>
-            {b.description && <span className="plug-summary">{b.description}</span>}
-            {text && <span className={issue ? 'plug-error' : 'plug-state'}>{text}</span>}
-          </span>
-        </button>
-        {b.missing && install && b.version ? (
-          <Button
-            icon={Download}
-            disabled={disabled}
-            onClick={() =>
-              confirm({
-                title: '安装并启用 ' + b.title,
-                detail: install,
-                request: {
-                  kind: 'install',
-                  spec: install,
-                  expected: { name: b.name, version: b.version! },
-                },
-              })
-            }
-          >
-            安装
-          </Button>
-        ) : (
-          (!web || b.enabled) && (
-            <button
-              type="button"
-              role="switch"
-              className="plug-switch"
-              aria-label={b.title}
-              aria-checked={b.enabled}
-              disabled={disabled || b.readOnly || (!b.enabled && (!!b.issue || b.missing))}
-              onClick={() =>
-                confirm({
-                  title: (b.enabled ? '停用 ' : '启用 ') + b.title,
-                  detail: b.description,
-                  request: { kind: 'bundle', name: b.name, enabled: !b.enabled },
-                })
-              }
-            >
-              <span />
-            </button>
-          )
-        )}
-      </div>
-      {expanded && (
-        <div className="plug-detail">
-          <div className="plug-inline">
-            <span>
-              {b.official ? '官方插件' : '已安装的插件'} {b.version}
-            </span>
-            {b.removable && (
+            <div>
+              <strong>{entry.title}</strong> <small>{version}</small>
+              {entry.name === imBundle && <div className="plug-support-hint">{imNotice}</div>}
+              <div className="plug-summary">{entry.description}</div>
+              <small className="plug-meta">
+                {entry.name !== entry.title && <span>{entry.name}</span>}
+                {entry.category && <span>{entry.category}</span>}
+                {entry.stars != null && (
+                  <span>
+                    <Star size={12} /> {entry.stars.toLocaleString()}
+                  </span>
+                )}
+              </small>
+            </div>
+            {entry.status !== 'not-installed' ? (
+              <Button variant="ghost" onClick={() => openInstalled(entry.name)} disabled={disabled}>
+                {entry.status === 'provided' ? '已提供' : '已安装'}
+                <ChevronRight size={14} />
+              </Button>
+            ) : !spec || !version ? (
+              <small>不兼容</small>
+            ) : (
               <Button
-                variant="ghost"
-                icon={Trash2}
                 disabled={disabled}
                 onClick={() =>
                   confirm({
-                    title: '移除 ' + b.title,
-                    detail: b.name,
-                    request: { kind: 'remove', name: b.name, version: b.version },
+                    title: '安装并启用 ' + entry.title,
+                    detail: [spec, registry].filter(Boolean).join(' · '),
+                    request: {
+                      kind: 'install',
+                      spec,
+                      registry,
+                      expected: { name: entry.name, version },
+                    },
                   })
                 }
               >
-                移除
+                安装
               </Button>
             )}
           </div>
-          {b.issue && <p className="plug-error">{pluginError(b.issue)}</p>}
-          {b.rows.map((r, i) => (
-            <div key={r.id ?? i} className="plug-inline">
-              <span>{r.title}</span>
-              {r.web ? (
-                <small>Web 界面</small>
-              ) : (
-                <>
-                  {b.enabled && r.enabled && r.phase !== 'active' && (
-                    <small>
-                      {r.phase === 'failed'
-                        ? '加载失败'
-                        : r.phase === 'pending'
-                          ? '等待依赖'
-                          : '尚未运行'}
-                    </small>
-                  )}
-                  {r.id && !r.readOnly ? (
-                    <button
-                      type="button"
-                      className="plug-switch"
-                      role="switch"
-                      aria-label={b.title + ' · ' + r.title}
-                      aria-checked={r.enabled}
-                      disabled={disabled}
-                      onClick={() =>
-                        confirm({
-                          title: (r.enabled ? '停用 ' : '启用 ') + r.title,
-                          detail: b.title,
-                          request: { kind: 'row', name: b.name, id: r.id!, enabled: !r.enabled },
-                        })
-                      }
-                    >
-                      <span />
-                    </button>
-                  ) : (
-                    <small>{b.enabled ? (r.enabled ? '已启用' : '已停用') : '随插件启用'}</small>
-                  )}
-                </>
-              )}
-            </div>
-          ))}
+        );
+      })}
+      {(results.offset > 0 || results.next != null) && (
+        <div className="plug-inline plug-pagination">
+          <Button
+            disabled={disabled || !results.offset}
+            onClick={() => navigate(Math.max(0, results.offset - 20))}
+          >
+            上一页
+          </Button>
+          <small>
+            {Math.floor(results.offset / 20) + 1} / {Math.ceil(results.total / 20)}
+          </small>
+          <Button
+            disabled={disabled || results.next == null}
+            onClick={() => results.next != null && navigate(results.next)}
+          >
+            下一页
+          </Button>
         </div>
       )}
     </div>
   );
 }
 
-export function Plugins({ caseId, close }: { caseId: string; close: () => void }) {
+export function Plugins({ caseId, close, ...target }: RobotTarget & { close?: () => void }) {
   const [service] = useState(() => new AssistantPlugins(caseId));
   const [data, setData] = useState<PluginInventory>();
-  const [tab, select] = useState<(typeof pages)[number]>('全部');
+  const [tab, select] = useState<(typeof pages)[number]>('已安装');
+  const [enabledOnly, onlyEnabled] = useState(false);
+  const [more, showMore] = useState(false);
+  const [adding, add] = useState(false);
+  const [selected, inspect] = useState<string>();
+  const [manual, showDocument] = useState<string | null>();
+  const active = data?.bundles.find((b) => b.name === selected);
+  const content = useRef<HTMLDivElement>(null);
+  const position = useRef(0);
+  useLayoutEffect(() => {
+    const scroller = content.current;
+    if (scroller) scroller.scrollTop = active ? 0 : position.current;
+  }, [active?.name, tab]);
   const [filter, setFilter] = useState('');
   const [spec, setSpec] = useState('');
   const [address, editAddress] = useState('');
   const [source, setSource] = useState('');
   const [query, setQuery] = useState('');
   const [results, display] = useState<Discovery>();
+  const [browse, setBrowse] = useState<CommunityQuery>(featured);
+  const [term, setTerm] = useState('');
+  const [catalog, setCatalog] = useState<Discovery>();
   const [notice, note] = useState('');
   const [problem, fail] = useState('');
   const [confirmation, confirm] = useState<Confirm>();
@@ -201,12 +156,23 @@ export function Plugins({ caseId, close }: { caseId: string; close: () => void }
     note('');
     fail('');
     working(request.kind);
-    display(undefined);
+    if (request.kind !== 'detail') display(undefined);
     try {
-      const { inventory, change, page } = await service.run(request);
-      if (page) display(page);
+      const { inventory, change, page, document: readme } = await service.run(request);
+      if (request.kind === 'detail') showDocument(readme);
+      if (page) {
+        if (content.current) content.current.scrollTop = 0;
+        if (request.kind === 'community') setCatalog(page);
+        else display(page);
+      }
       if (inventory) {
         setData(inventory);
+        if (selected && !inventory.bundles.some((b) => b.name === selected)) inspect(undefined);
+        if (request.kind === 'list') showDocument(undefined);
+        if (!inventory.bundles.some((b) => b.community)) {
+          setCatalog(undefined);
+          if (tab === '市场') select('已安装');
+        }
         if (!inventory.indexes.some((i) => i.url === source))
           setSource(inventory.indexes[0]?.url ?? '');
       }
@@ -218,8 +184,18 @@ export function Plugins({ caseId, close }: { caseId: string; close: () => void }
           note(message);
           if (request.kind === 'install' && change.application !== 'cancelled') {
             setSpec('');
-            select('全部');
+            select('已安装');
             setFilter('');
+            onlyEnabled(false);
+            const installed =
+              request.expected?.name ??
+              inventory?.bundles.find((item) => !data?.bundles.some((b) => b.name === item.name))
+                ?.name;
+            if (installed && inventory?.bundles.some((b) => b.name === installed)) {
+              position.current = 0;
+              showDocument(undefined);
+              inspect(installed);
+            }
           }
         }
       }
@@ -237,23 +213,62 @@ export function Plugins({ caseId, close }: { caseId: string; close: () => void }
   }, []);
   const list = (data?.bundles ?? []).filter(
     (b) =>
-      (tab !== '已启用' || b.enabled) &&
+      (!enabledOnly || b.enabled) &&
       [b.title, b.name, b.description].some((t) =>
         t.toLowerCase().includes(filter.trim().toLowerCase()),
       ),
   );
   const indexes = data?.indexes.map((i) => i.url) ?? [];
   const market = data?.bundles.find((b) => b.market);
+  const community = data?.bundles.find((b) => b.community);
+  const visit = (next: CommunityQuery, refresh = false) => {
+    if (!community || pending) return;
+    setBrowse(next);
+    setTerm(next.text);
+    void execute(refresh ? { ...next, refresh: true } : next);
+  };
+  const resetView = () => {
+    inspect(undefined);
+    showDocument(undefined);
+    if (data) fail('');
+    note('');
+  };
+  function openInstalled(name: string) {
+    if (!data?.bundles.some((b) => b.name === name)) {
+      fail('当前列表中找不到该插件，请在「已安装」中刷新后重试。');
+      return;
+    }
+    position.current = content.current?.scrollTop ?? 0;
+    showDocument(undefined);
+    inspect(name);
+    fail('');
+  }
+  const openMarket = () => {
+    position.current = 0;
+    resetView();
+    select('市场');
+    setCatalog(undefined);
+    visit(featured);
+  };
+  const searchMarket = () =>
+    visit({
+      ...browse,
+      text: term.trim(),
+      offset: 0,
+      order: term.trim() ? 'relevance' : 'popular',
+    });
   const search = (offset = 0) =>
     void execute({ kind: 'search', url: source, text: query.trim(), offset });
-  const mutation = pending && !['list', 'search'].includes(pending);
+  const mutation = pending && !['list', 'search', 'community', 'detail'].includes(pending);
   const install = () => {
-    if (spec.trim() && !pending)
+    if (spec.trim() && !pending) {
+      add(false);
       confirm({
         title: '安装并启用插件',
         detail: spec.trim(),
         request: { kind: 'install', spec: spec.trim() },
       });
+    }
   };
   const addSource = () => {
     if (address.trim() && !pending)
@@ -263,58 +278,121 @@ export function Plugins({ caseId, close }: { caseId: string; close: () => void }
         request: { kind: 'indexes', previous: indexes, urls: [...indexes, address.trim()] },
       });
   };
-  return (
-    <Dialog
-      className="plug-panel"
-      title="插件"
-      showFooter={false}
-      onClose={() => {
-        if (!mutation && !confirmation) close();
-      }}
-      headerActions={
+  const groups = [
+    { key: 'mine', title: '已安装插件', items: list.filter((b) => !b.official) },
+    {
+      key: 'optional',
+      title: '实验性插件',
+      items: list.filter((b) => b.official && (!b.more || b.enabled || more || !!filter.trim())),
+    },
+  ];
+  const hasMore =
+    !enabledOnly && !filter.trim() && list.some((b) => b.official && b.more && !b.enabled);
+  function leave() {
+    if (mutation || confirmation || adding) return;
+    if (active) resetView();
+    else close?.();
+  }
+  useBackNavigation(
+    () => {
+      if (!pending) resetView();
+    },
+    110,
+    !!active && !confirmation && !adding,
+  );
+  const toolbar = (
+    <div className="plug-toolbar">
+      <Button
+        icon={RefreshCw}
+        aria-label={tab === '市场' && !active ? '刷新插件市场' : '刷新插件列表'}
+        disabled={!!pending}
+        onClick={() =>
+          tab === '市场' && !active
+            ? visit({ ...browse, offset: 0 }, true)
+            : void execute({ kind: 'list' })
+        }
+      >
+        <span>刷新</span>
+      </Button>
+      {!active && (
         <Button
-          icon={RefreshCw}
-          variant="ghost"
-          aria-label="刷新插件列表"
-          disabled={!!pending}
-          onClick={() => void execute({ kind: 'list' })}
-        />
-      }
-    >
-      <div className="plug-tabs">
-        {pages.map((p) => (
-          <button
-            type="button"
-            key={p}
-            disabled={!!pending}
-            aria-pressed={p === tab}
-            onClick={() => {
-              select(p);
-              setFilter('');
-              fail('');
-              note('');
-            }}
-          >
-            {p}
-          </button>
-        ))}
-      </div>
+          aria-label="添加插件"
+          className="plug-add"
+          icon={Plus}
+          disabled={!data || !!pending}
+          onClick={() => add(true)}
+        >
+          添加插件
+        </Button>
+      )}
+    </div>
+  );
+  const panel = (
+    <div ref={content} className="plug-content" aria-busy={!!pending}>
+      {active ? (
+        <div className="plug-back">
+          <Button icon={ArrowLeft} disabled={!!pending} variant="ghost" onClick={resetView}>
+            返回{tab}
+          </Button>
+        </div>
+      ) : (
+        <div className="plug-tabs" aria-label="插件视图" role="group">
+          {pages
+            .filter((p) => p !== '市场' || community)
+            .map((p) => (
+              <button
+                type="button"
+                key={p}
+                disabled={!!pending}
+                aria-pressed={p === tab}
+                onClick={() => {
+                  if (p === '市场') return openMarket();
+                  position.current = 0;
+                  resetView();
+                  select(p);
+                }}
+              >
+                {p}
+              </button>
+            ))}
+        </div>
+      )}
       {pending && (
         <div className="plug-notice" role="status">
           <LoaderCircle size={15} />
           {pending === 'install'
             ? '正在安装插件…'
-            : pending === 'list'
-              ? '正在读取本机插件…'
-              : pending === 'search'
-                ? '正在查询插件源…'
-                : '正在更新插件配置…'}
+            : pending === 'detail'
+              ? '正在读取插件说明…'
+              : pending === 'list'
+                ? '正在读取本机插件…'
+                : pending === 'community'
+                  ? '正在加载插件市场…'
+                  : pending === 'search'
+                    ? '正在查询插件源…'
+                    : '正在更新插件配置…'}
         </div>
       )}
-      {problem && (
-        <div className="plug-error" role="alert">
-          {problem}
+      {problem && !data ? (
+        <div className="plug-inline">
+          <div className="plug-error" role="alert">
+            <strong>无法读取插件列表</strong>
+            <div>{problem}</div>
+          </div>
+          <Button
+            icon={RefreshCw}
+            disabled={!!pending}
+            onClick={() => void execute({ kind: 'list' })}
+          >
+            重新加载插件
+          </Button>
         </div>
+      ) : (
+        problem && (
+          <div className="plug-error" role="alert">
+            {problem}
+          </div>
+        )
       )}
       {notice && (
         <div role="status" className="plug-notice">
@@ -322,59 +400,192 @@ export function Plugins({ caseId, close }: { caseId: string; close: () => void }
           {notice}
         </div>
       )}
-      {data && (tab === '全部' || tab === '已启用') && (
+      {active && (
+        <PluginDetail
+          robot={
+            active.name === imBundle && (
+              <RobotSetup
+                {...target}
+                caseId={caseId}
+                scope={service.accountScope}
+                bundle={active}
+                disabled={!!pending}
+              />
+            )
+          }
+          item={active}
+          disabled={!!pending}
+          openMarket={openMarket}
+          confirm={confirm}
+          document={manual}
+          read={() => void execute({ kind: 'detail', name: active.name, version: active.version })}
+        />
+      )}
+      {!active && tab === '已安装' && (
         <>
-          <label className="plug-search">
-            <Search size={15} />
-            <input
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder="搜索插件"
-              aria-label="搜索插件"
-            />
-            {filter && (
-              <button type="button" aria-label="清空搜索" onClick={() => setFilter('')}>
-                <X size={14} />
-              </button>
-            )}
-          </label>
-          <div className="plug-scroll">
-            {list.map((b) => (
-              <PluginItem item={b} key={b.name} disabled={!!pending} confirm={confirm} />
-            ))}
-            {!list.length && (
-              <p className="plug-empty">{filter ? '没有匹配的插件' : '还没有启用可选插件'}</p>
-            )}
+          <div className="plug-inline plug-finder">
+            <label className="plug-search">
+              <Search size={15} />
+              <input
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                disabled={!data}
+                placeholder="搜索插件"
+                aria-label="搜索插件"
+              />
+              {filter && (
+                <button type="button" aria-label="清空搜索" onClick={() => setFilter('')}>
+                  <X size={14} />
+                </button>
+              )}
+            </label>
+            <button
+              type="button"
+              className="plug-enabled"
+              aria-pressed={enabledOnly}
+              onClick={() => onlyEnabled(!enabledOnly)}
+            >
+              {enabledOnly && <Check size={13} />}已启用
+            </button>
           </div>
-          <small>本机当前账户的所有助手会话共用这些设置。展开插件可查看组件或单独调整。</small>
+          {data && (
+            <div className="plug-list">
+              {groups.map((group) =>
+                group.items.length || (group.key === 'optional' && hasMore) ? (
+                  <section key={group.key}>
+                    <div className="plug-group-head">
+                      <h3>{group.title}</h3>
+                      <small>{group.items.length}</small>
+                      {group.key === 'optional' && hasMore && (
+                        <button type="button" aria-expanded={more} onClick={() => showMore(!more)}>
+                          {more ? '收起' : '更多'}
+                          <ChevronRight size={14} />
+                        </button>
+                      )}
+                    </div>
+                    {group.items.map((b) => (
+                      <PluginItem
+                        item={b}
+                        key={b.name}
+                        disabled={!!pending}
+                        confirm={confirm}
+                        openMarket={openMarket}
+                        open={() => openInstalled(b.name)}
+                      />
+                    ))}
+                  </section>
+                ) : null,
+              )}
+              {!list.length && (
+                <p className="plug-empty">
+                  {filter
+                    ? '没有匹配的插件'
+                    : enabledOnly
+                      ? '还没有启用可选插件'
+                      : '还没有安装插件'}
+                </p>
+              )}
+              <small>插件设置适用于本机当前账户的所有会话。</small>
+            </div>
+          )}
         </>
       )}
-      {data && tab === '安装' && (
-        <div className="plug-form">
-          <label>
-            插件包名或本地路径
+      {!active && community && tab === '市场' && (
+        <div className="plug-form plug-community">
+          <div className="plug-inline">
             <input
-              value={spec}
-              maxLength={2048}
-              onChange={(e) => setSpec(e.target.value)}
-              placeholder="包名@版本、Git 地址或本地绝对路径"
+              aria-label="搜索社区插件"
+              placeholder="搜索插件名称、用途或关键词"
+              maxLength={200}
+              value={term}
+              onChange={(e) => setTerm(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                   e.preventDefault();
-                  install();
+                  searchMarket();
                 }
               }}
             />
-          </label>
-          <small>
-            只安装来源可信、与当前版本兼容的插件组合包。插件可在本机运行代码，安装前请核实来源。
-          </small>
-          <Button icon={Plus} disabled={!!pending || !spec.trim()} onClick={install}>
-            检查安装信息
-          </Button>
+            <Button disabled={!!pending} onClick={searchMarket} icon={Search}>
+              搜索
+            </Button>
+          </div>
+          {catalog && (
+            <div className="plug-filters">
+              <select
+                aria-label="市场分类"
+                disabled={!!pending}
+                value={browse.category}
+                onChange={(e) => visit({ ...browse, category: e.target.value, offset: 0 })}
+              >
+                <option value="">全部分类</option>
+                {catalog.categories?.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.title}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="市场排序"
+                disabled={!!pending}
+                value={browse.order}
+                onChange={(e) =>
+                  visit({ ...browse, order: e.target.value as CommunityQuery['order'], offset: 0 })
+                }
+              >
+                <option value="popular">最受欢迎</option>
+                <option value="newest">最近发布</option>
+                <option value="relevance">相关度</option>
+              </select>
+              <small>{catalog.total.toLocaleString()} 个插件</small>
+            </div>
+          )}
+          {problem && !pending && <Button onClick={() => visit(browse, true)}>重试</Button>}
+          {catalog && !problem && (
+            <CatalogEntries
+              openInstalled={openInstalled}
+              results={catalog}
+              disabled={!!pending}
+              confirm={confirm}
+              navigate={(offset) => visit({ ...browse, offset })}
+            />
+          )}
+          <small>社区插件由第三方提供。依赖原生 Web 界面的扩展可能无法在案笺中显示。</small>
         </div>
       )}
-      {data && tab === '发现' && (
+      {data && adding && (
+        <Dialog
+          title="添加插件"
+          className="plug-confirm"
+          onClose={() => add(false)}
+          showFooter={false}
+        >
+          <div className="plug-form">
+            <label>
+              插件包名或本地路径
+              <input
+                value={spec}
+                maxLength={2048}
+                onChange={(e) => setSpec(e.target.value)}
+                placeholder="包名@版本、Git 地址或本地绝对路径"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    install();
+                  }
+                }}
+              />
+            </label>
+            <small>
+              只安装来源可信、与当前版本兼容的插件组合包。插件可在本机运行代码，安装前请核实来源。
+            </small>
+            <Button icon={Plus} disabled={!!pending || !spec.trim()} onClick={install}>
+              检查安装信息
+            </Button>
+          </div>
+        </Dialog>
+      )}
+      {!active && data && tab === '发现' && (
         <div className="plug-form">
           {!data.market ? (
             <>
@@ -394,7 +605,7 @@ export function Plugins({ caseId, close }: { caseId: string; close: () => void }
                   启用索引
                 </Button>
               ) : (
-                <p className="plug-error">索引服务不可用，请在全部插件中查看组件状态。</p>
+                <p className="plug-error">索引服务不可用，请在已安装插件中查看组件状态。</p>
               )}
             </>
           ) : (
@@ -483,50 +694,13 @@ export function Plugins({ caseId, close }: { caseId: string; close: () => void }
               {results && (
                 <>
                   <small>找到 {results.total} 个插件</small>
-                  {results.entries.map((entry) => {
-                    const { spec, version, registry } = entry;
-                    return (
-                      <div key={entry.name} className="plug-inline plug-listing">
-                        <div>
-                          <strong>{entry.title}</strong> <small>{version}</small>
-                          <div className="plug-summary">{entry.description}</div>
-                        </div>
-                        {entry.status !== 'not-installed' ? (
-                          <small>已提供</small>
-                        ) : !spec || !version ? (
-                          <small>不兼容</small>
-                        ) : (
-                          <Button
-                            disabled={!!pending}
-                            onClick={() =>
-                              confirm({
-                                title: '安装并启用 ' + entry.title,
-                                detail: [spec, registry].filter(Boolean).join(' · '),
-                                request: {
-                                  kind: 'install',
-                                  spec,
-                                  registry,
-                                  expected: { name: entry.name, version },
-                                },
-                              })
-                            }
-                          >
-                            安装
-                          </Button>
-                        )}
-                      </div>
-                    );
-                  })}
-                  <div className="plug-inline">
-                    {results.offset > 0 && (
-                      <Button onClick={() => search(Math.max(0, results.offset - 20))}>
-                        上一页
-                      </Button>
-                    )}
-                    {results.next !== null && (
-                      <Button onClick={() => search(results.next!)}>下一页</Button>
-                    )}
-                  </div>
+                  <CatalogEntries
+                    openInstalled={openInstalled}
+                    results={results}
+                    disabled={!!pending}
+                    confirm={confirm}
+                    navigate={search}
+                  />
                 </>
               )}
             </>
@@ -546,6 +720,12 @@ export function Plugins({ caseId, close }: { caseId: string; close: () => void }
           }}
         >
           <p>{confirmation.detail}</p>
+          {confirmation.request.kind === 'install' &&
+            (confirmation.request.expected?.name === imBundle ||
+              confirmation.request.spec === imBundle ||
+              confirmation.request.spec.startsWith(imBundle + '@')) && (
+              <p className="plug-support-hint">{imNotice}</p>
+            )}
           {confirmation.request.kind === 'indexes' ? (
             <small>仅修改本机的插件来源。已安装的插件会保留。</small>
           ) : (
@@ -558,6 +738,28 @@ export function Plugins({ caseId, close }: { caseId: string; close: () => void }
           )}
         </Dialog>
       )}
+    </div>
+  );
+  return close ? (
+    <Dialog
+      className="plug-panel plug-window"
+      title="插件"
+      showFooter={false}
+      onClose={leave}
+      headerActions={toolbar}
+    >
+      {panel}
     </Dialog>
+  ) : (
+    <section className="plug-panel plug-workspace" aria-label="插件">
+      <div className="plug-masthead">
+        <div>
+          <h1>插件</h1>
+          <p>安装、启用和管理插件</p>
+        </div>
+        {toolbar}
+      </div>
+      {panel}
+    </section>
   );
 }

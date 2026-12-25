@@ -134,6 +134,7 @@ export type EventData =
       id?: string;
       text?: string;
       status?: string;
+      panel?: string;
       goal?: GoalSnapshot;
       activation?: 'armed' | 'disarmed';
       message?: string;
@@ -209,6 +210,7 @@ export const harness = {
     session: string | undefined,
     receive: (value: EventData) => void,
     prepare = false,
+    im?: { scope: string; version: string },
   ) {
     const onEvent = new Channel<EventData>();
     onEvent.onmessage = (e) => {
@@ -218,7 +220,7 @@ export const harness = {
       }
       receive(e);
     };
-    return nativeInvoke<Session>('dsh_open', { caseId, route, session, onEvent, prepare });
+    return nativeInvoke<Session>('dsh_open', { caseId, route, session, onEvent, prepare, im });
   },
   dispatch(id: string, message: object) {
     return nativeInvoke<void>('dsh_dispatch', { id, message });
