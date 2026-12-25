@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { MessagesSquare, RefreshCw, Square } from 'lucide-react';
 import Dialog from '../../../components/Dialog';
 import Button from '../../../components/Button';
@@ -13,16 +20,16 @@ type Item = { id: string; title: string };
 export type RobotTarget = { caseId: string; caseTitle?: string; cases?: Item[]; route?: Route };
 const useRobot = () => useSyncExternalStore(robot.subscribe, robot.snapshot);
 
-export function RobotShortcut() {
+export function RobotShortcut({ setup }: { setup: () => void }) {
   const { binding, phase } = useRobot();
-  if (!binding) return null;
   return (
     <button
       type="button"
-      onClick={() => robot.show(true)}
-      title={binding.title + ' · ' + binding.route.model}
+      onClick={binding ? () => robot.show(true) : setup}
+      title={binding ? binding.title + ' · ' + binding.route.model : undefined}
     >
-      <MessagesSquare /> IM 机器人 · {phase === 'running' ? '运行中' : '启动中'}
+      <MessagesSquare size={15} /> IM 机器人
+      {binding && <small>{phase === 'running' ? '运行中' : '启动中'}</small>}
     </button>
   );
 }
@@ -38,29 +45,29 @@ export function RobotSetup({
 }: RobotTarget & { scope?: string; bundle: PluginBundle; disabled: boolean }) {
   const state = useRobot();
   const [target, choose] = useState(caseId);
-  const [resolved, resolve] = useState<Route | null>();
-  const supplied = route !== undefined;
+  const [resolved, resolve] = useState<{ id: string; model: Route | null }>();
+  const supplied = target === caseId && route !== undefined;
   useEffect(() => {
     if (supplied || !bundle.enabled) return;
     let live = true;
     resolve(undefined);
     void standbyRoute(target).then(
       (r) => {
-        if (live) resolve(r?.route ?? null);
+        if (live) resolve({ id: target, model: r?.route ?? null });
       },
       () => {
-        if (live) resolve(null);
+        if (live) resolve({ id: target, model: null });
       },
     );
     return () => {
       live = false;
     };
   }, [target, supplied, bundle.enabled]);
-  const model = route ?? resolved;
+  const model = supplied ? route : resolved?.id === target ? resolved.model : undefined;
   const title =
     target === generalChatId
       ? '独立工作区'
-      : (cases?.find((c) => c.id === target)?.title ?? caseTitle);
+      : (cases?.find((c) => c.id === target)?.title ?? (target === caseId ? caseTitle : undefined));
   const current = state.binding;
   const available =
     bundle.enabled &&
@@ -134,7 +141,8 @@ export function RobotSetup({
           </div>
           <small>
             各工作区单独绑定。
-            {target !== generalChatId && '提供本案资料或归档文件时，需要在案笺确认。'}
+            {target !== generalChatId &&
+              '绑定本人微信后，可启用「信任我的微信」，在微信核对并批准归档。'}
             关闭面板后服务继续运行，退出案笺后停止。请只授权可信的聊天对象。
           </small>
           {state.error && (
@@ -164,17 +172,15 @@ export function RobotSetup({
   );
 }
 
-function Panel({ url }: { url: string }) {
+function Panel({ url, checkAccess }: { url: string; checkAccess: () => void }) {
   const [slow, warn] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
   useLayoutEffect(() => {
     const timer = setTimeout(() => warn(true), 15000);
     function ready(e: MessageEvent) {
-      if (
-        e.source === frame.current?.contentWindow &&
-        e.origin === new URL(url).origin &&
-        e.data === 'anjian-im-ready'
-      ) {
+      if (e.source !== frame.current?.contentWindow || e.origin !== new URL(url).origin) return;
+      if (e.data === 'anjian-im-access-changed') checkAccess();
+      if (e.data === 'anjian-im-ready') {
         clearTimeout(timer);
         warn(false);
       }
@@ -184,14 +190,14 @@ function Panel({ url }: { url: string }) {
       clearTimeout(timer);
       window.removeEventListener('message', ready);
     };
-  }, [url]);
+  }, [url, checkAccess]);
   return (
     <>
       {slow && <p role="alert">面板加载较慢。如仍为空白，请停止服务后重试。</p>}
       <iframe
         ref={frame}
         title="机器人账号与渠道"
-        sandbox="allow-scripts allow-same-origin"
+        sandbox="allow-scripts allow-same-origin allow-forms"
         src={url + (document.documentElement.dataset.theme === 'light' ? '#light' : '#dark')}
         referrerPolicy="no-referrer"
       />
@@ -257,7 +263,9 @@ function WechatPermission() {
           (busy
             ? '正在核对微信绑定…'
             : grant?.expected
-              ? '仅限扫码本人私聊。允许当前模型读取本案信息和材料副本，归档需在微信逐次回复「批准」或「拒绝」。取消勾选即可撤销。'
+              ? grant.enabled
+                ? '已保存到本机。仅扫码本人私聊可读取本案信息和材料副本。归档时在微信回复「批准」或「拒绝」。'
+                : '勾选后立即保存。仅扫码本人私聊可读取本案信息和材料副本，归档仍需在微信逐次批准。'
               : grant?.problem || '暂时无法确认本人微信，本案仍需在电脑上授权。')}
       </small>
     </section>
@@ -266,6 +274,7 @@ function WechatPermission() {
 
 export function RobotSession({ cases }: { cases: Item[] }) {
   const { binding, visible, panel, requests } = useRobot();
+  const [revision, checkAccess] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     const stop = () => void robot.stop();
     window.addEventListener('pagehide', stop);
@@ -299,9 +308,9 @@ export function RobotSession({ cases }: { cases: Item[] }) {
             {panel ? '服务运行中，关闭面板后仍会接收消息' : '正在启动机器人服务…'}
           </div>
           {panel && binding.caseId !== generalChatId && (
-            <WechatPermission key={panel + '-access'} />
+            <WechatPermission key={panel + '-access-' + revision} />
           )}
-          {panel && <Panel key={panel} url={panel} />}
+          {panel && <Panel key={panel} url={panel} checkAccess={checkAccess} />}
         </Dialog>
       )}
       {question && (

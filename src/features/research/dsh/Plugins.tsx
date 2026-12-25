@@ -42,7 +42,7 @@ export function Plugins({
   openPage,
   ...target
 }: RobotTarget & {
-  close?: () => void;
+  close: () => void;
   initial?: 'plugins' | 'robot' | 'market';
   onChange?: () => void;
   inventory?: (pages: PageCatalog) => void;
@@ -241,7 +241,7 @@ export function Plugins({
   function leave() {
     if (mutation || confirmation || adding) return;
     if (active || entry) resetView();
-    else close?.();
+    else close();
   }
   useBackNavigation(
     () => {
@@ -666,7 +666,7 @@ export function Plugins({
       )}
     </div>
   );
-  return close ? (
+  return (
     <Dialog
       className="plug-panel plug-window"
       title="插件"
@@ -676,16 +676,5 @@ export function Plugins({
     >
       {panel}
     </Dialog>
-  ) : (
-    <section className="plug-panel plug-workspace" aria-label="插件">
-      <div className="plug-masthead">
-        <div>
-          <h1>插件</h1>
-          <p>安装、启用和管理插件</p>
-        </div>
-        {toolbar}
-      </div>
-      {panel}
-    </section>
   );
 }

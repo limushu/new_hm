@@ -127,7 +127,10 @@ pub fn dsh_plugins(
     }
     // A sidebar snapshot and a foreground open may overlap. Serialize the
     // reads so opening the market never fails because of our own discovery.
-    let _lock = if matches!(request["kind"].as_str(), Some("pages" | "client" | "list")) {
+    let _lock = if matches!(
+        request["kind"].as_str(),
+        Some("pages" | "client" | "list" | "detail" | "community" | "community-detail" | "search")
+    ) {
         MANAGEMENT
             .lock()
             .map_err(|_| error("plugin_manager_busy"))?
@@ -320,9 +323,12 @@ pub fn dsh_open(
         if launch.scope != plugin_scope(&owner) || session.is_some() || prepare == Some(true) {
             return Err(error("sync_account_changed"));
         }
+        // Resolving an installed robot is a read. Wait for any in-flight
+        // sidebar discovery, then revalidate the account and plugin version.
         _management = MANAGEMENT
-            .try_lock()
+            .lock()
             .map_err(|_| error("plugin_manager_busy"))?;
+        verify_owner(&window, &case_id, &owner)?;
         let result = runtime::plugins(
             &window,
             &root,

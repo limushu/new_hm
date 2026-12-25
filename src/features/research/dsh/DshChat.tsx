@@ -71,6 +71,8 @@ import './dsh.css';
 import { useComposerDrop } from './ComposerDrop';
 import { Activity } from './Activity';
 import { openAssistantPlugins } from '../../../services/assistantPlugins';
+import { useSubsystems } from '../../../platform/SubsystemProvider';
+import { supports as hasCapability } from '../../../platform/subsystems';
 import { restoredRows, turnView } from './turns';
 import { AssistantConnections } from '../../../services/assistantConnections';
 import { effortLabels, effortPreferenceKey, savedEffort } from '../assistantStartup';
@@ -161,6 +163,8 @@ function ChatSession({
   choose,
 }: Props & { panes: ReturnType<typeof usePanes> }) {
   useProductIcons();
+  const { manifest } = useSubsystems();
+  const canManagePlugins = !route.kind || hasCapability(manifest, 'assistant-plugins');
   const [panel, show] = useState<'library' | 'plugins' | 'robot' | 'market'>();
   const [usage, setUsage] = useState<Usage | null>();
   const [detail, showDetail] = useState<'usage' | 'context'>();
@@ -271,9 +275,9 @@ function ChatSession({
   const [questions, ask] = useState<Decision[]>([]);
   const [queued, queue] = useState<Echo[]>([]);
   const sidebarLabel = embedded ? '本案会话' : '案件工作区';
-  // Keep the visible conversation mounted when the app sidebar opens plugins.
+  // Opening a plugin from the transcript must not remount the conversation.
   useEffect(() => {
-    if (route.kind) return;
+    if (!canManagePlugins) return;
     const open = (event: Event) => {
       if (event.defaultPrevented || !panes.layout.current?.getClientRects().length) return;
       event.preventDefault();
@@ -282,7 +286,7 @@ function ChatSession({
     };
     window.addEventListener(openAssistantPlugins, open);
     return () => window.removeEventListener(openAssistantPlugins, open);
-  }, [panes, route.kind]);
+  }, [panes, canManagePlugins]);
   function toggleWorkspaces() {
     show(undefined);
     panes.set('workspaces', !panes.left);
@@ -301,7 +305,7 @@ function ChatSession({
   const live = useRef<Host | undefined>(undefined);
   const recorded = useRef(false);
   const session = useRef<string | undefined>(undefined);
-  const pages = usePluginPages(caseId, !route.kind && panes.left, session.current);
+  const pages = usePluginPages(caseId, canManagePlugins && panes.left, session.current);
   const openPage = (name: string) => {
     show(undefined);
     panes.collapse();
@@ -1101,6 +1105,7 @@ function ChatSession({
     ].filter((o) => supports(o.name));
   const supports = (name: string) =>
     !route.kind ||
+    (name === 'plugins' && canManagePlugins) ||
     ['model', 'export', 'feedback', 'cases', 'library'].includes(name) ||
     (name === 'file' && direct && !!work);
   const focus = () => requestAnimationFrame(() => input.current?.focus());
@@ -1263,7 +1268,7 @@ function ChatSession({
       report('当前服务不支持此指令。可通过发送栏切换模型与服务。');
       return;
     }
-    if (!route.kind && /^\/plugins$/i.test(draft.trim())) {
+    if (canManagePlugins && /^\/plugins$/i.test(draft.trim())) {
       edit('');
       show('plugins');
       return;
@@ -1336,7 +1341,7 @@ function ChatSession({
           pages={pages}
           openPage={openPage}
           plugin={
-            !route.kind
+            canManagePlugins
               ? (target) => {
                   panes.collapse();
                   show(target);
@@ -1432,7 +1437,7 @@ function ChatSession({
           <button disabled={locked} onClick={() => void topic()} title="新会话" aria-label="新会话">
             <SquarePen size={18} />
           </button>
-          {!route.kind && (
+          {canManagePlugins && (
             <button type="button" aria-label="插件" title="插件" onClick={() => show('plugins')}>
               <Puzzle size={17} />
               <span className="plug-caption">插件</span>
@@ -1497,7 +1502,8 @@ function ChatSession({
             onChange={() => refresh((n) => n + 1)}
             caseId={caseId}
             caseTitle={title}
-            route={{ ...route, reasoningEffort: effort || undefined }}
+            cases={embedded ? undefined : navigation.cases}
+            route={route.kind ? undefined : { ...route, reasoningEffort: effort || undefined }}
             close={() => show(undefined)}
           />
         )}

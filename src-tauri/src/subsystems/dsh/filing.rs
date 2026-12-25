@@ -151,12 +151,10 @@ impl Host {
                 text.push_str(&format!("\n{}　{} 字节", file.path, file.size));
             }
         }
-        let in_workspace = !create
-            && source.as_ref().is_some_and(|s| {
-                std::path::Path::new(&s.display).starts_with(dunce::simplified(&self.cwd))
-            });
+        // Source inspection already pinned the local files. Bind a remote
+        // approval to the resolved destination, independent of the source folder.
         self.review(id,"filing",json!({
-            "in_workspace": in_workspace,
+            "existing_case": (!create && count > 0).then(|| dest.id()),
             "title":heading,"action":action,"text":text,
             "note":if count==0 {"当前对话的关联案件保持不变。"}else{"仅复制清单中的文件，保留子目录和原件。当前对话的关联案件保持不变。"},
         })).await?;

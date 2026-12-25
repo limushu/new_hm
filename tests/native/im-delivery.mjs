@@ -64,13 +64,14 @@ const account = {
   connectedAt: 'now',
 };
 const policy = { mode: 'allowlist', allowlist: { users: [] } };
+const group = { mode: 'allowlist', allowlist: { users: [] } };
 function persist() {
   writeFileSync(join(location, 'config.json'), JSON.stringify({ version: 1, accounts: [account] }));
   writeFileSync(
     join(location, 'workspaces.json'),
     JSON.stringify({
       version: 2,
-      accessPolicies: { [bot.botId]: { direct: policy, group: policy } },
+      accessPolicies: { [bot.botId]: { direct: policy, group } },
     }),
   );
 }
@@ -97,6 +98,17 @@ for (const change of [
   assert.equal((await wechatOwner(api, home, 'verified')).fingerprint, undefined);
 }
 current = dm;
+policy.allowlist.users = [{ id: account.ownerUserId }];
+persist();
+assert.equal((await wechatOwner(api, home, 'verified')).fingerprint, fingerprint);
+policy.allowlist.users.push({ id: 'someone-else' });
+persist();
+assert.equal((await wechatOwner(api, home, 'verified')).fingerprint, undefined);
+policy.allowlist.users = [];
+group.allowlist.users.push({ id: 'other' });
+persist();
+assert.equal((await wechatOwner(api, home, 'verified')).fingerprint, undefined);
+group.allowlist.users = [];
 policy.mode = 'open';
 persist();
 assert.equal((await wechatOwner(api, home)).fingerprint, undefined);

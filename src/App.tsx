@@ -1,8 +1,6 @@
 import { assistantArchived } from './platform/syncActivity';
 import CaseResearch from './features/research/CaseResearch';
-import { Plugins } from './features/research/dsh/Plugins';
-import { openAssistantPlugins } from './services/assistantPlugins';
-import { RobotSession, RobotShortcut } from './features/research/dsh/Robot';
+import { RobotSession } from './features/research/dsh/Robot';
 import { useAssistantStandby } from './features/research/assistantStartup';
 import AssistantMark from './components/AssistantMark';
 import PaneResize from './components/PaneResize';
@@ -40,7 +38,6 @@ import {
   Bell,
   PanelLeftClose,
   PanelLeftOpen,
-  Puzzle,
 } from 'lucide-react';
 import { command, nativeRuntime, previewMode } from './services/repository';
 import { emptyWorkspace } from './domain/types';
@@ -345,19 +342,6 @@ export default function App() {
             <CalendarDays />
             今天
           </button>
-          {hasPlugins && !compact && (
-            <button
-              className={page === 'plugins' && !openItem ? 'active' : ''}
-              aria-current={page === 'plugins' && !openItem ? 'page' : undefined}
-              onClick={() => {
-                if (window.dispatchEvent(new Event(openAssistantPlugins, { cancelable: true })))
-                  navigatePage('plugins');
-              }}
-            >
-              <Puzzle /> 插件
-            </button>
-          )}
-          {hasPlugins && !compact && <RobotShortcut />}
           {hasSchedules && !compact && (
             <button
               className={page === 'automations' && !openItem ? 'active' : ''}
@@ -519,9 +503,6 @@ export default function App() {
         <RetainedView key={`trash-${syncGeneration}`} active={page === 'trash'}>
           <Trash data={data} save={save} />
         </RetainedView>
-        {page === 'plugins' && hasPlugins && (
-          <Plugins key={syncGeneration} caseId={generalChatId} cases={activeCases} />
-        )}
         {page === 'automations' && hasSchedules && (
           <ScheduledTasksPage
             cases={activeCases}

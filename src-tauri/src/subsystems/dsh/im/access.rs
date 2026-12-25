@@ -128,7 +128,7 @@ pub(in super::super) async fn review_owner(
     let decision = owner_review(kind);
     if host.im_dir.is_none()
         || matches!(decision, OwnerReview::Desktop | OwnerReview::Material)
-        || (kind == "filing" && detail["in_workspace"] != true)
+        || (kind == "filing" && detail["existing_case"].as_str() != Some(host.case.as_str()))
     {
         return Ok(None);
     }

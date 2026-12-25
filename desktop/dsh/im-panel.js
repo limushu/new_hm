@@ -27,6 +27,8 @@ async function call(channel, endpoint, payload, signal) {
   const reply = await res.json();
   if (reply.type !== 'server-response' || reply.rpcId !== rpcId || !reply.result)
     throw Error('机器人响应无效');
+  if (endpoint === 'dsh-im/weixin' && payload?.method === 'bot.access-policy.set')
+    window.parent.postMessage('anjian-im-access-changed', '*');
   return reply.result;
 }
 const ctx = {

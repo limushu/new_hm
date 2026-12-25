@@ -126,12 +126,12 @@ export async function wechatOwner(api, home, sessionId) {
     return {};
   const policy = workspaces.accessPolicies?.[botId];
   if (
-    ![policy?.direct, policy?.group].every(
-      (p) =>
-        p?.mode === 'allowlist' &&
-        Array.isArray(p.allowlist?.users) &&
-        p.allowlist.users.length === 0,
-    )
+    policy?.direct?.mode !== 'allowlist' ||
+    !Array.isArray(policy.direct.allowlist?.users) ||
+    policy.direct.allowlist.users.some((user) => user?.id !== ownerUserId) ||
+    policy.group?.mode !== 'allowlist' ||
+    !Array.isArray(policy.group.allowlist?.users) ||
+    policy.group.allowlist.users.length !== 0
   )
     return { problem: '请将微信访问范围限于扫码本人，关闭其他私聊和群聊授权。' };
   if (sessionId !== undefined) {

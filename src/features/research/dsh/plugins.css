@@ -59,14 +59,15 @@
   line-height: 1.55;
 }
 .plug-wechat > div,
-.plug-wechat label,
+.plug-im-dialog .plug-wechat label,
 .plug-wechat button {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
-.plug-wechat label {
+.plug-im-dialog .plug-wechat label {
+  flex-wrap: nowrap;
   font-size: var(--text-sm);
   font-weight: var(--weight-medium);
   cursor: pointer;
@@ -320,14 +321,6 @@
   font-size: var(--text-base);
   color: var(--text);
 }
-.main-content > .plug-workspace {
-  display: flex;
-  flex-direction: column;
-  height: calc(100dvh - var(--safe-top));
-  min-height: 0;
-  background: var(--canvas);
-}
-.plug-masthead,
 .plug-window.workspace-dialog > form > header {
   display: flex;
   align-items: center;
@@ -335,19 +328,12 @@
   gap: 12px;
   padding: 26px max(var(--plugin-inset), (100% - var(--plugin-column)) / 2) 14px;
 }
-.plug-masthead h1,
 .plug-window.workspace-dialog .dialog-heading {
   color: var(--text-strong);
   font-size: 20px;
   line-height: 28px;
   font-weight: var(--weight-medium);
   margin: 0;
-}
-.plug-masthead p {
-  font-size: var(--text-sm);
-  line-height: 20px;
-  color: var(--muted);
-  margin: 4px 0 0;
 }
 .plug-toolbar,
 .plug-group-head,
@@ -748,7 +734,6 @@
   .plug-panel {
     --plugin-inset: 15px;
   }
-  .plug-masthead,
   .plug-window.workspace-dialog > form > header {
     padding-top: 12px;
     padding-bottom: 8px;
@@ -764,8 +749,7 @@
   .plug-toolbar {
     gap: 5px;
   }
-  .plug-toolbar .ui-button span,
-  .plug-masthead p {
+  .plug-toolbar .ui-button span {
     display: none;
   }
   .plug-content {

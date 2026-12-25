@@ -514,7 +514,11 @@ async function start({
             ['area'],
           );
         if (t.name === 'archive_material')
-          return tool(t.name, '经用户批准后复制文件到已关联案件的材料，保留原件。', { path: text });
+          return tool(
+            t.name,
+            '归档到已关联案件的材料。直接传本地文件绝对路径或工作区相对路径，无需预先复制。由工具请求批准，保留原件。',
+            { path: text },
+          );
         return t;
       }),
       dispatchTool,

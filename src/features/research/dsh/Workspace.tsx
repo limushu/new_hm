@@ -4,7 +4,6 @@ import {
   ChevronDown,
   ChevronRight,
   MessageCirclePlus,
-  MessagesSquare,
   PanelsTopLeft,
   Store,
   PanelLeftClose,
@@ -12,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { modelHistory } from '../../../services/modelChat';
+import { RobotShortcut } from './Robot';
 import {
   listTopics,
   sameAddress,
@@ -236,9 +236,7 @@ export function Workspaces({
       </div>
       {plugin && (
         <div className="aw-plugins" role="group" aria-label="常用插件">
-          <button type="button" onClick={() => plugin('robot')}>
-            <MessagesSquare size={15} /> IM 机器人
-          </button>
+          <RobotShortcut setup={() => plugin('robot')} />
           <button type="button" onClick={() => plugin('market')}>
             <Store size={15} /> 插件市场
           </button>

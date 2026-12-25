@@ -504,12 +504,15 @@ test('主导航可调宽并记忆，双击恢复，移动布局不保留拖动�
   await page.setViewportSize({ width: 480, height: 780 });
   await expect(bar).toHaveCount(0);
 });
-test('侧栏打开插件主页面，查看机器人配置要求和本地说明，返回时保留筛选', async ({ page }) => {
+test('主导航不显示插件和机器人，从助手管理插件和工作区，返回保留筛选', async ({ page }) => {
   await desktopPreview(page);
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.goto('/?preview=1');
-  await page.locator('.sidebar nav').getByRole('button', { name: '插件', exact: true }).click();
-  const plugins = page.getByRole('region', { name: '插件', exact: true });
+  const main = page.locator('.sidebar nav');
+  await expect(main.getByRole('button', { name: /插件|IM 机器人/ })).toHaveCount(0);
+  await page.locator('.sidebar-bottom').getByRole('button', { name: '案件助手' }).click();
+  await page.getByRole('button', { name: '插件', exact: true }).click();
+  const plugins = page.getByRole('dialog', { name: '插件', exact: true });
   await expect(plugins.getByRole('button', { name: 'IM 机器人 详情' })).toBeVisible();
   await plugins.getByRole('button', { name: '更多' }).click();
   await expect(plugins.getByText('实验扩展', { exact: true })).toBeVisible();
@@ -526,6 +529,59 @@ test('侧栏打开插件主页面，查看机器人配置要求和本地说明�
   await plugins.getByRole('button', { name: '返回已安装' }).click();
   await expect(plugins.getByLabel('搜索插件')).toHaveValue('机器人');
   await expect(plugins.getByText('实验扩展', { exact: true })).toHaveCount(0);
+});
+test('机器人内嵌表单可以保存，运行状态仅出现在助手侧栏', async ({ page }) => {
+  await desktopPreview(page);
+  await page.route('https://anjian-im.localhost/**', (route) =>
+    route.fulfill({
+      contentType: 'text/html; charset=utf-8',
+      headers: { 'Content-Security-Policy': "form-action 'none'" },
+      body: `<form><button type="submit">保存访问设置</button><output></output></form>
+        <script>
+          let saved = 0;
+          document.querySelector('form').onsubmit = event => {
+            event.preventDefault();
+            document.querySelector('output').value = '已保存 ' + ++saved;
+          };
+          parent.postMessage('anjian-im-ready', '*');
+        </script>`,
+    }),
+  );
+  await page.goto('/?preview=1');
+  await page.locator('.sidebar-bottom').getByRole('button', { name: '案件助手' }).click();
+  await page.evaluate(async () => {
+    const { assistantRobot } = await import('/src/services/assistantRobot.ts');
+    const { harness } = await import('/src/services/dsh.ts');
+    const id = '00000000-0000-0000-0000-000000000000';
+    harness.open = async (
+      _case: string,
+      _route: unknown,
+      _resume: unknown,
+      receive: (e: unknown) => void,
+    ) => {
+      receive({ type: 'ready', panel: 'https://anjian-im.localhost/' + id + '/' });
+      return { id };
+    };
+    await assistantRobot.start({
+      caseId: id,
+      title: '独立工作区',
+      route: { model: 'fixture' },
+      scope: 'isolated',
+      version: '5.14.1',
+    });
+  });
+  const frame = page.frameLocator('iframe[title="机器人账号与渠道"]');
+  await frame.getByRole('button', { name: '保存访问设置' }).click();
+  await expect(frame.locator('output')).toHaveText('已保存 1');
+  await page.getByRole('dialog', { name: 'IM 机器人', exact: true }).getByLabel('关闭').click();
+  await expect(
+    page.locator('.sidebar nav').getByRole('button', { name: /插件|IM 机器人/ }),
+  ).toHaveCount(0);
+  await page
+    .getByRole('group', { name: '常用插件' })
+    .getByRole('button', { name: /IM 机器人.*运行中/ })
+    .click();
+  await expect(frame.getByRole('button', { name: '保存访问设置' })).toBeVisible();
 });
 test('笔记本今天侧栏固定助手入口，最近案件在独立区域滚动', async ({ page }) => {
   await desktopPreview(page);
