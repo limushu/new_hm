@@ -199,7 +199,11 @@ export function usePluginPages(caseId: string, visible: boolean, session?: strin
   };
   const pages = (catalog?.pages ?? []).map((p) => {
     const receipt = Array.from(states.values()).find((v) => v.bundleName === p.name);
-    return { ...p, title: titles[p.digest] ?? p.title, slot: receipt?.slot ?? p.slot };
+    return {
+      ...p,
+      title: titles[p.digest] ?? p.title,
+      slot: p.entry ? p.slot : (receipt?.slot ?? p.slot),
+    };
   });
   function open(name: string) {
     if (!pages.some((p) => p.name === name)) refresh();
@@ -270,7 +274,7 @@ export function PluginSurface({
   const [retry, again] = useState(0);
   const current = useRef({ close, title });
   current.current = { close, title };
-  const { digest, name, slot, version } = page;
+  const { digest, name, slot, version, entry } = page;
   const scoped = slot !== 'sidebar-left' ? session : undefined;
   useLayoutEffect(() => {
     const node = frame.current!;
@@ -296,8 +300,10 @@ export function PluginSurface({
     });
     port1.onmessage = ({ data }) => {
       if (stopped || !data || typeof data !== 'object') return;
-      if (data.type === 'failed')
+      if (data.type === 'failed') {
+        clearTimeout(timeout);
         report('插件未能显示页面。请检查是否需要专用客户端组件或后台服务。');
+      }
       if (data.type === 'close') current.current.close();
       if (data.type === 'ready' && Array.isArray(data.items)) {
         const list: Nav[] = data.items
@@ -352,6 +358,7 @@ export function PluginSurface({
             type: 'anjian-page',
             source,
             slot,
+            entry,
             sessionId: scoped,
             ...themeOf(node),
             seed: stored(key),
@@ -360,6 +367,7 @@ export function PluginSurface({
           [port2],
         );
       } catch {
+        clearTimeout(timeout);
         if (!stopped) report('无法读取此插件版本。请检查是否已停用、更新或移除。');
       }
     };
@@ -373,7 +381,7 @@ export function PluginSurface({
       port1.close();
       port2.close();
     };
-  }, [caseId, scope, scoped, digest, name, version, slot, retry]);
+  }, [caseId, scope, scoped, digest, name, version, slot, entry, retry]);
   return (
     <section
       className={'plugin-surface' + (side ? ' as-side ca-inspector' : '')}
@@ -411,7 +419,7 @@ export function PluginSurface({
         key={retry}
         ref={frame}
         title={page.title}
-        sandbox="allow-scripts"
+        sandbox={entry ? 'allow-scripts allow-forms' : 'allow-scripts'}
         referrerPolicy="no-referrer"
         hidden={!!error || !views.length}
       />

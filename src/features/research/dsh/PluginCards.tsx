@@ -117,7 +117,10 @@ export function PluginItem(props: Props & { open: () => void }) {
     ? '加载异常'
     : b.missing
       ? '待安装'
-      : b.enabled && b.rows.length && !b.rows.some((r) => r.enabled && r.phase === 'active')
+      : !support &&
+          b.enabled &&
+          b.rows.length &&
+          !b.rows.some((r) => r.enabled && r.phase === 'active')
         ? '未运行'
         : '';
   return (

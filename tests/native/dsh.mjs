@@ -436,16 +436,19 @@ try {
   assert.equal(await invoke('model_dsh_installed'), true);
   const id = caseId;
   await invoke('seed_example', { id });
+  let verifySessionAction;
   if (process.argv.includes('--bridge')) {
-    const { verifyPlugins } = await import('./dsh-plugins.mjs');
+    const { verifyPlugins, prepareSessionAction } = await import('./dsh-plugins.mjs');
     let scope;
-    await verifyPlugins(async (request) => {
+    const plugins = async (request) => {
       const result = await invoke('dsh_plugins', { caseId: id, request, scope });
       assert.ok(result.scope);
       if (scope) assert.equal(result.scope, scope);
       scope = result.scope;
       return result;
-    }, root);
+    };
+    await verifyPlugins(plugins, root);
+    verifySessionAction = await prepareSessionAction(plugins, root);
     await assert.rejects(
       invoke('dsh_plugins', {
         caseId: id,
@@ -490,6 +493,10 @@ try {
   await page.keyboard.press('Control+Shift+J');
   const chat = page.locator('.dsh:visible').last();
   const button = (name) => chat.getByRole('button', { name, exact: true }).last();
+  if (verifySessionAction) {
+    await verifySessionAction(page, expect);
+    assert.equal(round, 0, 'local filtering must not send a model request');
+  }
   const shot = (name) => page.screenshot({ path: join(root, name + '.png') });
   const send = async (text) => {
     const input = chat.getByLabel('向案件助手提问');

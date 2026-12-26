@@ -47,7 +47,31 @@ function storage(seed, save) {
   };
 }
 
-async function mount(port, { source, seed, sessionId, slot, theme, tokens }) {
+// The host already rendered the new-session control outside the frame.
+// Compose the action occupants with the same wide/children contract inside it.
+function SessionActions({ rows, close }) {
+  const group = React.useRef(null);
+  React.useLayoutEffect(() => {
+    // A single launcher/dialog is already selected by the sidebar click.
+    // Present the dialog itself. Never synthesize a click on plugin controls.
+    const el = group.current;
+    const launchers = el.querySelectorAll(':scope > button');
+    const dialogs = el.querySelectorAll(':scope > dialog');
+    if (launchers.length !== 1 || dialogs.length !== 1 || el.children.length !== 3) return;
+    const dialog = dialogs[0];
+    if (dialog.open) return;
+    dialog.showModal();
+    dialog.addEventListener('close', close);
+    return () => dialog.removeEventListener('close', close);
+  }, [close]);
+  const children = rows.reduceRight(
+    (child, row) => React.createElement(row.component, { wide: true }, child),
+    React.createElement('span', { 'data-slot-children': 'sidebar.session.action', hidden: true }),
+  );
+  return React.createElement('div', { ref: group, className: 'session-actions' }, children);
+}
+
+async function mount(port, { source, seed, sessionId, slot, entry, theme, tokens }) {
   const tell = (type, details = {}) => port.postMessage({ type, ...details });
   let trouble = false;
   function fail() {
@@ -128,8 +152,10 @@ async function mount(port, { source, seed, sessionId, slot, theme, tokens }) {
     );
     tell('selected', { key });
   }
-  const body =
-    slot === 'sidebar-right'
+  const action = entry === 'sidebar.session.action';
+  const body = action
+    ? entry
+    : slot === 'sidebar-right'
       ? 'sidebar.right.pane.tab'
       : slot === 'page'
         ? 'conversation.view'
@@ -222,23 +248,45 @@ async function mount(port, { source, seed, sessionId, slot, theme, tokens }) {
   } finally {
     URL.revokeObjectURL(url);
   }
-  const items = registry
-    .filter((r) => r.name === body && r.component)
-    .flatMap((row) => {
-      const key = row.key ?? row.id;
-      if (typeof key !== 'string') return [];
-      const link = registry.find((r) => r.name === 'sidebar.panellist' && r.id === key);
-      const label = link?.label ?? row.label ?? tabs.get(key)?.title;
-      const title = typeof label === 'function' ? label() : label;
-      return [{ key, title: typeof title === 'string' ? title : '' }];
-    });
-  if (!items.length || trouble) return fail();
   port.onmessage = ({ data }) => {
-    if (data.type === 'select' && current !== data.key) display(data.key);
+    if (data.type === 'select' && !action && current !== data.key) display(data.key);
     if (data.type === 'theme') palette(data.theme, data.tokens);
   };
-  tell('ready', { items });
-  display(items[0].key);
+  if (action) {
+    const rows = registry
+      .filter((r) => r.name === body && r.component)
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    if (!rows.length || trouble) return fail();
+    style(`
+      .session-actions{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px;padding:20px;min-height:100%}
+      .session-actions button{border:1px solid color-mix(in srgb,currentColor 18%,transparent);background:transparent;border-radius:8px;min-height:34px}
+      .session-actions > button{min-width:120px}
+      .session-actions button:hover{background:color-mix(in srgb,currentColor 6%,transparent)}
+      .session-actions dialog{color:inherit;background:var(--desk-canvas,Canvas);color-scheme:inherit!important;max-width:calc(100vw - 16px);scrollbar-width:thin}
+      .session-actions :is(dialog,input,textarea,button){border-color:color-mix(in srgb,currentColor 19%,transparent)!important}
+      .session-actions :is(input,textarea,button):focus-visible{outline:2px solid var(--desk-action,Highlight);outline-offset:1px}
+      .session-actions dialog::backdrop{background:var(--desk-canvas,Canvas)}
+      .session-actions dialog h2{margin:0 0 8px;font-size:17px}
+      .session-actions textarea{resize:vertical}
+      .session-actions :is(input,textarea,button){max-width:100%;min-width:0}
+    `);
+    tell('ready', { items: [{ key: body, title: '' }] });
+    root.render(React.createElement(SessionActions, { rows, close: () => tell('close') }));
+  } else {
+    const items = registry
+      .filter((r) => r.name === body && r.component)
+      .flatMap((row) => {
+        const key = row.key ?? row.id;
+        if (typeof key !== 'string') return [];
+        const link = registry.find((r) => r.name === 'sidebar.panellist' && r.id === key);
+        const label = link?.label ?? row.label ?? tabs.get(key)?.title;
+        const title = typeof label === 'function' ? label() : label;
+        return [{ key, title: typeof title === 'string' ? title : '' }];
+      });
+    if (!items.length || trouble) return fail();
+    tell('ready', { items });
+    display(items[0].key);
+  }
   window.addEventListener(
     'pagehide',
     () => {

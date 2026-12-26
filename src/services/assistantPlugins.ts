@@ -7,6 +7,7 @@ export type PluginPage = {
   title: string;
   version?: string;
   slot: PageSlot;
+  entry?: 'sidebar.session.action';
   digest: string;
 };
 export type PageChoice = {
@@ -55,6 +56,11 @@ export const imNotice =
   '首次绑定可在机器人面板选择微信扫码。已绑定的账号启动服务即可。收到消息后会使用所选模型的额度。';
 
 export function pluginSupport(bundle: PluginBundle) {
+  if (bundle.page?.entry === 'sidebar.session.action')
+    return {
+      label: '会话侧栏',
+      detail: '从会话左侧或这里打开插件的操作面板。页面不会自动读取案件或发送消息。',
+    };
   if (bundle.page)
     return {
       label: '会话插件页',
@@ -62,6 +68,21 @@ export function pluginSupport(bundle: PluginBundle) {
     };
   if (bundle.name === imBundle) return;
   if (bundle.community !== undefined || bundle.market) return;
+  if (!bundle.enabled && bundle.client === 'web' && !bundle.missing)
+    return {
+      label: '已停用',
+      detail: '启用后检查会话入口。部分插件需要专用的客户端服务。',
+    };
+  if (
+    bundle.enabled &&
+    bundle.rows.some((r) => r.enabled && r.phase === 'pending') &&
+    !bundle.rows.some((r) => r.enabled && r.phase === 'active')
+  )
+    return {
+      label: '等待依赖',
+      detail:
+        '插件已启用，所需服务尚未就绪。请在下方核对组件状态。依赖原生网页服务的插件暂时无法在此运行。',
+    };
   if (bundle.client === 'web-only' || (bundle.rows.length && bundle.rows.every((r) => r.web)))
     return { label: '仅限原生界面', detail: '此插件需要原生 Web 界面，案笺暂不提供该运行环境。' };
   if (bundle.client === 'web' || bundle.rows.some((r) => r.web))

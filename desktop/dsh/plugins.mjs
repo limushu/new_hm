@@ -60,7 +60,7 @@ function clientPage(profile, bundle, rows, load = false) {
     bundle.error ||
     bundle.availability === 'missing' ||
     [COMMUNITY, MARKET, '@xmanrui/dsh-im'].includes(bundle.name) ||
-    (rows.length && !rows.some((row) => row.enabled && row.phase !== 'failed'))
+    (rows.length && !rows.some((row) => row.enabled && !['failed', 'pending'].includes(row.phase)))
   )
     return;
   try {
@@ -81,13 +81,16 @@ function clientPage(profile, bundle, rows, load = false) {
     )
       return;
     const source = readFileSync(path, 'utf8');
-    const slot = source.includes('sidebar.panellist')
-      ? 'sidebar-left'
-      : source.includes('sidebar.right.pane.tab')
-        ? 'sidebar-right'
-        : source.includes('conversation.view')
-          ? 'page'
-          : undefined;
+    const action =
+      source.includes('sidebar.session.action') && !source.includes('sidebar.panellist');
+    const slot =
+      action || source.includes('sidebar.panellist')
+        ? 'sidebar-left'
+        : source.includes('sidebar.right.pane.tab')
+          ? 'sidebar-right'
+          : source.includes('conversation.view')
+            ? 'page'
+            : undefined;
     if (!slot || !source.includes('__ModuleLoader__')) return;
     const digest = createHash('sha256').update(source).digest('hex');
     const title =
@@ -105,6 +108,7 @@ function clientPage(profile, bundle, rows, load = false) {
       version: bundle.version,
       title,
       slot,
+      ...(action ? { entry: 'sidebar.session.action' } : {}),
       digest,
       ...(load ? { source } : {}),
     };

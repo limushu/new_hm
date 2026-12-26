@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { buildFixture } from './page-fixture.mjs';
 
 export async function verifyPlugins(call, root) {
   const fixture = join(root, '本地插件样案');
@@ -114,4 +115,56 @@ export async function verifyPlugins(call, root) {
   console.log(
     'Native plugins: local index, profile, stale source, offline install, disable, remove and protected preset passed.',
   );
+}
+
+export async function prepareSessionAction(call, root) {
+  const dir = join(root, '会话操作样案');
+  mkdirSync(dir);
+  const name = '@local/session-action-test';
+  buildFixture(dir, name);
+  writeFileSync(
+    join(dir, 'client.js'),
+    `window.__ModuleLoader__.load({id:'@local/session-action-test',factory(require){
+      const React=require('react'), h=React.createElement;
+      function Filter({wide,children}) {
+        const ref=React.useRef(null),[result,show]=React.useState('');
+        if(!wide || !children)throw Error('missing sidebar props');
+        return h(React.Fragment,null,children,
+          h('button',{onClick:()=>ref.current.showModal()},'筛选'),
+          h('dialog',{ref},h('form',{onSubmit:e=>{
+            e.preventDefault();show(new FormData(e.currentTarget).get('years').split(',').filter(y=>y==='2025').join());
+          }},h('input',{name:'years','aria-label':'测试年份',required:true}),
+          h('button',null,'本地筛选')),h('output',null,result),
+          h('button',{onClick:()=>ref.current.close()},'结束筛选')));
+      }
+      return {apply(ctx){ctx.slots.inject('sidebar.session.action',()=>ctx.slots.register(
+        {name:'sidebar.session.action',id:'local-filter'}, Filter))}};
+    }});`,
+  );
+  const result = await call({ kind: 'install', spec: 'file:' + dir.replaceAll('\\', '/') });
+  const entry = result.bundles?.find((b) => b.name === name)?.page;
+  assert.equal(entry?.entry, 'sidebar.session.action', JSON.stringify(result.problem));
+  assert.equal(entry.slot, 'sidebar-left');
+  assert.equal((await call({ kind: 'client', ...entry, digest: 'old' })).problem, 'changed');
+  return async (page, expect) => {
+    const link = page.locator('.aw-plugins').getByRole('button', { name: entry.title });
+    await link.click({ timeout: 30000 });
+    const surface = page.getByRole('region', { name: '插件页面' });
+    const frame = surface.frameLocator('iframe');
+    const field = frame.getByLabel('测试年份');
+    await field.fill('2024,2025');
+    // CDP viewport emulation displaces WebView2 cross-origin pointer coordinates.
+    // Use the keyboard for the native form inside the isolated frame.
+    await field.press('Enter');
+    await expect(frame.locator('output')).toHaveText('2025');
+    await frame.getByRole('button', { name: '结束筛选' }).press('Enter');
+    await expect(surface).toHaveCount(0);
+    await call({ kind: 'bundle', name, enabled: false });
+    assert.equal((await call({ kind: 'client', ...entry })).problem, 'changed');
+    await link.click();
+    await expect(surface.getByRole('alert')).toContainText('停用', { timeout: 20000 });
+    await surface.getByRole('button', { name: '返回对话' }).click();
+    await call({ kind: 'remove', name, version: entry.version });
+    console.log('Native session action: filter, return and stale entry passed.');
+  };
 }

@@ -20,7 +20,9 @@ pub fn configure(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::W
             .header("X-Content-Type-Options","nosniff")
             .header("Cache-Control","no-store")
             .header("Referrer-Policy","no-referrer")
-            .header("Content-Security-Policy","default-src 'none'; sandbox allow-scripts; script-src https://anjian-page.localhost/shell.js blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; worker-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors https://tauri.localhost http://localhost:1420 http://127.0.0.1:1420")
+            // Action plugins use local submit handlers. The parent opts in for
+            // those frames only. No form can navigate or send data off-device.
+            .header("Content-Security-Policy","default-src 'none'; sandbox allow-scripts allow-forms; script-src https://anjian-page.localhost/shell.js blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; worker-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors https://tauri.localhost http://localhost:1420 http://127.0.0.1:1420")
             .body(content.to_vec()).unwrap()
     })
 }
