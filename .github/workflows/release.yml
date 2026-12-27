@@ -28,6 +28,8 @@ jobs:
       - run: npm run format:check
       - run: npm run docs:check
       - run: npm run icons:check
+      - name: Check runtime packaging and legacy compatibility offline
+        run: python tests/native/runtime-payload.py
       - run: cargo test --locked -p hm-core -p hm-runtime -p hm-application
       - name: Verify ChatGPT authorization callbacks and per-provider network routing
         run: cargo test --locked -p hm-app --lib chatgpt
@@ -66,7 +68,7 @@ jobs:
       - name: Verify the production Windows app in an isolated workspace
         run: npm run test:native:release
         timeout-minutes: 10
-      - name: Verify standard DSH, native questions, persistent skill and Word drafting
+      - name: Verify offline deployment, upgrades, recovery, assistant and document workflows
         run: node --no-warnings tests/native/dsh.mjs target/release/hm-app.exe --website --bridge
         timeout-minutes: 16
       - name: Verify provider IPC, WeChat, scheduled execution and reopened history

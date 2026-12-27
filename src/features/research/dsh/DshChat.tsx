@@ -26,7 +26,7 @@ import { sameAddress, lastExchange, type Channel } from '../../../services/assis
 import { useChatDocuments } from '../chatDocuments';
 import TurnChoice from '../TurnChoice';
 import { providerTranscript } from './providerTranscript';
-import type { Turn } from '../research';
+import type { Turn } from '../../../services/research';
 import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import {
   BookOpen,
@@ -69,6 +69,7 @@ import type { PageChoice } from '../../../services/assistantPlugins';
 import { skillItems, downloadConversation, type MenuItem, actions } from './ComposerMenu';
 import './dsh.css';
 import { useComposerDrop } from './ComposerDrop';
+import { useCaseAttachments } from './useCaseAttachments';
 import { Activity } from './Activity';
 import { openAssistantPlugins } from '../../../services/assistantPlugins';
 import { useSubsystems } from '../../../platform/SubsystemProvider';
@@ -200,13 +201,37 @@ function ChatSession({
   const [agentBusy, setBusy] = useState(false);
   const [since, setSince] = useState(0);
   const [outcome, setOutcome] = useState<'idle' | 'failed' | 'stopped' | 'finished'>('idle');
-  const [selected, setSelected] = useState<FileRef[]>(
-    () => currentFiles?.selected ?? localDraft?.refs.flatMap((r) => (r.file ? [r.file] : [])) ?? [],
-  );
-  const [paths, setPaths] = useState<string[]>(
-    () => currentFiles?.paths ?? localDraft?.localPaths ?? [],
-  );
-  const [pendingFiles, setPendingFiles] = useState(0);
+  const generation = useRef(0);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const focus = () => requestAnimationFrame(() => input.current?.focus());
+  const [error, report] = useState('');
+  const {
+    selected,
+    setSelected,
+    paths,
+    setPaths,
+    pendingFiles,
+    caseTitle,
+    attachPaths,
+    pasteImages,
+    attach,
+    rename,
+    archiveDrops,
+  } = useCaseAttachments({
+    caseId,
+    work,
+    direct,
+    research: !!research,
+    generation,
+    report,
+    initialSelected: () =>
+      currentFiles?.selected ?? localDraft?.refs.flatMap((r) => (r.file ? [r.file] : [])) ?? [],
+    initialPaths: () => currentFiles?.paths ?? localDraft?.localPaths ?? [],
+    onAttach: () => {
+      show(undefined);
+      focus();
+    },
+  });
   const [machine] = useState(() => new SubmitMachine());
   const [escapes] = useState(
     () =>
@@ -230,11 +255,9 @@ function ChatSession({
   >(undefined);
   const preview = useCasePreview(basePanes, work);
   const { panes, open: previewMaterial, view: materialPreview, protectedEdit } = preview;
-  const caseTitle = work?.item.id === caseId ? work.item.title : undefined;
   const attachments = paths.length + selected.length;
 
   const [phase, setPhase] = useState('');
-  const [error, report] = useState('');
   const chat = useModelConversation({
     enabled: direct && !!route.connection,
     caseId,
@@ -271,7 +294,6 @@ function ChatSession({
           ...agentRows,
         ]
       : agentRows;
-  const pinFile = direct ? modelChat.original : harness.pinMaterial;
   const [questions, ask] = useState<Decision[]>([]);
   const [queued, queue] = useState<Echo[]>([]);
   const sidebarLabel = embedded ? '本案会话' : '案件工作区';
@@ -311,9 +333,7 @@ function ChatSession({
     panes.collapse();
     pages.open(name);
   };
-  const generation = useRef(0);
   const ready = useRef(false);
-  const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (!panes.modal) return;
     const escape = (e: KeyboardEvent) => {
@@ -348,105 +368,12 @@ function ChatSession({
       });
     else navigation.drafts.delete(key);
   }, [draft, draftKey, navigation.drafts, paths, selected, attachments]);
-  function attachPaths(files: string[]) {
-    if (!files.length) return;
-    if (research || (direct && !work)) {
-      report('请在案件中选择支持文件的服务后引用材料。');
-      return;
-    }
-    setPaths((list) => [...new Set([...list, ...files])]);
-    report('');
-    show(undefined);
-    focus();
-  }
   const dropping = useComposerDrop(
     card,
     !question && !listening && !pendingFiles,
     attachPaths,
     report,
   );
-  async function pasteImages(files: File[]) {
-    if (research || (direct && !work)) {
-      report('当前服务不能引用本地图片，请切换到支持附件的模型。');
-      return;
-    }
-    const g = generation.current;
-    setPendingFiles((n) => n + 1);
-    try {
-      const images = await Promise.allSettled(
-        files.map((file) => harness.stageImage(caseId, file)),
-      );
-      if (g !== generation.current) return;
-      attachPaths(images.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : [])));
-      const failed = images.find((r) => r.status === 'rejected');
-      if (failed)
-        report(
-          failed.reason instanceof Error ? failed.reason.message : '截图无法添加，请重新粘贴。',
-        );
-    } finally {
-      setPendingFiles((n) => n - 1);
-    }
-  }
-  function attach(id: string, name: string) {
-    if (research) {
-      report('数字员工只接受文字与工具参数。可在模型与服务中切换到主站对话以提供原件。');
-      return;
-    }
-    if (!work || work.item.id !== caseId || selected.some((f) => f.id === id)) return;
-    const g = generation.current;
-    setPendingFiles((n) => n + 1);
-    show(undefined);
-    report('');
-    focus();
-    void pinFile(caseId, id)
-      .then((file) => {
-        if (g !== generation.current) return;
-        if (file.name !== name) throw Error('材料已更名，请重新选择。');
-        setSelected((list) => (list.some((x) => x.id === id) ? list : [...list, file]));
-      })
-      .catch((e) => {
-        if (g === generation.current) report(name + ' · ' + errorMessage(e));
-      })
-      .finally(() => setPendingFiles((n) => n - 1));
-  }
-  function rename(id: string) {
-    if (selected.some((f) => f.id === id)) {
-      setSelected((list) => list.filter((f) => f.id !== id));
-      report('所选材料已更改，已移除这份引用。请重新选择。');
-    }
-  }
-  async function archiveDrops() {
-    if (!caseTitle || !work || !paths.length || pendingFiles) return;
-    const g = generation.current;
-    const snapshot = paths;
-    setPendingFiles((n) => n + 1);
-    try {
-      const result = await work.save('import_material_paths', {
-        target: { caseId, proceedingId: null, parentId: null },
-        paths: snapshot,
-      });
-      if (g !== generation.current) return;
-      const failures = result.errors.map((e) =>
-        typeof e === 'string' ? e : e.name + ' · ' + errorMessage(e.error),
-      );
-      const pinned: FileRef[] = [];
-      for (const material of result.materials) {
-        try {
-          pinned.push(await pinFile(caseId, material.id));
-        } catch (e) {
-          failures.push(material.name + ' 已归档，无法引用 · ' + errorMessage(e));
-        }
-      }
-      if (g !== generation.current) return;
-      setSelected((list) => [...list, ...pinned.filter((f) => !list.some((x) => x.id === f.id))]);
-      setPaths((list) => list.filter((p) => !snapshot.includes(p)));
-      report(failures.join('\n'));
-    } catch (e) {
-      if (g === generation.current) report(errorMessage(e));
-    } finally {
-      setPendingFiles((n) => n - 1);
-    }
-  }
   const append = useCallback((s: string) => {
     edit((prev) => (prev && prev !== '/' ? prev + '\n' + s : s));
     show(undefined);
@@ -1108,7 +1035,6 @@ function ChatSession({
     (name === 'plugins' && canManagePlugins) ||
     ['model', 'export', 'feedback', 'cases', 'library'].includes(name) ||
     (name === 'file' && direct && !!work);
-  const focus = () => requestAnimationFrame(() => input.current?.focus());
   // The installed skill registry belongs to this workspace, not to a menu or turn.
   // Coalesce the first click with idle preload. A failed read must remain retryable.
   const catalog = useMemo(() => {

@@ -8,8 +8,10 @@ import {
   mkdirSync,
   writeFileSync,
   copyFileSync,
+  renameSync,
   readFileSync,
   readdirSync,
+  statSync,
   existsSync,
 } from 'node:fs';
 import { basename, join, resolve, dirname } from 'node:path';
@@ -32,14 +34,61 @@ copyFileSync(
   join(root, 'dsh/sdk.zip'),
 );
 console.log('DSH verification workspace', root);
-for (const mode of ['--install-assistant-runtime', '--reuse-assistant-runtime']) {
+function deploy(mode, expected = 0) {
   const started = Date.now();
   const setup = spawnSync(exe, [mode], { cwd: root, windowsHide: true, timeout: 240000 });
-  assert.equal(setup.status, 0, mode + ' failed: ' + String(setup.error ?? setup.stderr));
-  console.log(mode, Date.now() - started, 'ms');
+  assert.equal(setup.status, expected, mode + ' failed: ' + String(setup.error ?? setup.stderr));
+  console.log(mode, Date.now() - started, 'ms', 'exit', setup.status);
 }
+const install = '--install-assistant-runtime';
+const reuse = '--reuse-assistant-runtime';
+const payload = join(root, 'dsh/sdk.zip');
+const marker = join(root, 'dsh/engine/.installed');
+const sdkEntry = join(root, 'dsh/engine/node_modules/@deepseek-ai/dsh-sdk-client/lib/index.js');
+deploy(install);
+const sdkId = readFileSync(marker, 'utf8');
+// In-place upgrades receive no archive at all. Lost files must request the
+// offline payload, and a damaged payload must not replace a working engine.
+renameSync(payload, payload + '.held');
+deploy(reuse);
+const identity = resolve('src-tauri/dsh-runtime/sdk.identity');
+if (existsSync(identity)) {
+  // Exercise marker migration on an isolated tree with all retained files.
+  // The offline packager tests the correspondence between the two digests.
+  const [, current, previous] = readFileSync(identity, 'ascii').trim().split(' ');
+  assert.equal(current, sdkId);
+  assert.notEqual(previous, current);
+  const inode = statSync(sdkEntry, { bigint: true }).ino;
+  const binding = join(root, 'dsh/engine/app/bridge/host.mjs');
+  const bridge = readFileSync(binding);
+  writeFileSync(binding, 'old bridge');
+  if (previous !== '-') writeFileSync(marker, previous);
+  deploy(reuse);
+  assert.equal(readFileSync(marker, 'utf8'), sdkId);
+  assert.deepEqual(readFileSync(binding), bridge);
+  assert.equal(statSync(sdkEntry, { bigint: true }).ino, inode);
+  assert.equal(existsSync(payload), false);
+}
+renameSync(sdkEntry, sdkEntry + '.held');
+deploy(reuse, 2);
+writeFileSync(sdkEntry, 'truncated');
+deploy(reuse, 2);
+renameSync(sdkEntry, sdkEntry + '.truncated');
+writeFileSync(payload, 'incomplete');
+deploy(install, 1);
+assert.equal(readFileSync(marker, 'utf8'), sdkId);
+renameSync(payload, payload + '.incomplete');
+renameSync(sdkEntry + '.held', sdkEntry);
+writeFileSync(marker, '0'.repeat(64));
+deploy(reuse, 2);
+writeFileSync(marker, sdkId);
+deploy(reuse);
+console.log(
+  'Deployment guards passed. Missing files, interrupted archive and incompatible version detected.',
+);
 for (const name of [
   'session-view.mjs',
+  'transport.mjs',
   'session-controls.mjs',
   'inbox.mjs',
   'launcher.mjs',
@@ -430,7 +479,7 @@ const port = await bind(loopback);
 try {
   if (hostedRunner) setHostedPolicy(true);
   await launch();
-  page.on('pageerror', (e) => console.error('WebView error', e.message));
+  page.on('pageerror', (e) => console.error('WebView error', e.stack || e.message));
   page.setDefaultTimeout(25000);
   assert.equal((await invoke('storage_info')).portable, true);
   assert.equal(await invoke('model_dsh_installed'), true);
@@ -684,6 +733,24 @@ try {
   console.log(
     'PASS: case creation from a different case, cancel, explicit target, 22 originals, copies and retry.',
   );
+  const dropped = join(root, '拖入材料.txt');
+  const content = Buffer.from('隔离材料'.repeat(10000) + '末段校验');
+  writeFileSync(dropped, content);
+  const imported = await invoke('import_material_paths', {
+    target: { caseId: targetId, proceedingId: null, parentId: null },
+    paths: [join(root, '已移走.txt'), dropped],
+  });
+  assert.equal(imported.imported, 1);
+  assert.equal(imported.errors.length, 1);
+  assert.equal(imported.errors[0].name, '已移走.txt');
+  assert.equal(imported.materials[0].name, '拖入材料.txt');
+  assert.deepEqual(readFileSync(dropped), content);
+  assert.ok(
+    readdirSync(target, { recursive: true })
+      .filter((path) => path.endsWith('.txt'))
+      .some((path) => readFileSync(join(target, path)).equals(content)),
+  );
+  console.log('PASS: native drop, missing path, original and complete archived bytes.');
   await expect(chat.getByRole('button', { name: '查看案件材料' }).last()).toBeEnabled();
   if (!process.argv.includes('--website')) {
     await chat.getByRole('button', { name: '查看案件材料' }).last().click();

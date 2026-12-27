@@ -3,7 +3,7 @@
 use super::{
     error,
     profiles::{self as chat, ModelConfig, ModelProvider},
-    LIMIT,
+    ModelTransport,
 };
 use crate::model_chat::context::{
     ModelUsage, API_TEXT_BYTES as MAX_TEXT, ATTACHMENT_BYTES as MAX_WIRE, HISTORY_TURNS,
@@ -14,7 +14,7 @@ use hm_runtime::platform::{DriverResult, IdentityDriver};
 use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::{collections::HashSet, time::Duration};
+use std::collections::HashSet;
 use tokio::sync::watch;
 
 const MAX_FILES: usize = 8;
@@ -298,9 +298,10 @@ impl Events {
     }
 }
 pub async fn stream(
+    transport: &impl ModelTransport,
     req: Request,
     mut cancel: watch::Receiver<bool>,
-    mut emit: impl FnMut(&str) -> DriverResult<()>,
+    mut emit: impl FnMut(&str) -> DriverResult<()> + Send,
 ) -> DriverResult<End> {
     if *cancel.borrow() {
         return Ok(End {
@@ -315,26 +316,15 @@ pub async fn stream(
         _=cancel.changed()=>Ok("stopped"),
         result=async{
             let profile=chat::describe(req.provider,&req.config)?;
-            let base=reqwest::Url::parse(&profile.endpoint).map_err(|_|error("research_model_endpoint_invalid"))?;
-            let mut client=reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).retry(reqwest::retry::never())
-                .connect_timeout(Duration::from_secs(10)).timeout(Duration::from_secs(180));
-            if chat::local(&base){client=client.no_proxy();}
-            let mut request=client.build().map_err(|_|error("research_offline"))?.post(base.join("chat/completions").map_err(|_|error("research_model_endpoint_invalid"))?);
-            if !req.config.token.is_empty(){request=request.bearer_auth(&req.config.token);}
+            let base = url::Url::parse(&profile.endpoint).map_err(|_| error("research_model_endpoint_invalid"))?;
             let mut body = json!({"model":req.config.model,"messages":req.messages,"stream":true});
             if req.provider != ModelProvider::Compatible {
                 body["stream_options"] = json!({"include_usage":true});
             }
-            let mut res=request.json(&body)
-                .send().await.map_err(|e| if e.is_connect(){error("model_connect_failed")}else{error("research_interrupted")})?;
-            if !res.status().is_success(){return Err(error(match res.status().as_u16(){401|403=>"research_unauthorized",402|429=>"research_limited",400|404|415=>"research_model_invalid",_=>"research_remote_error"}));}
-            if !res.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v|v.to_str().ok()).is_some_and(|v| v.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("text/event-stream")) {return Err(error("research_protocol_invalid"));}
-            let mut size=0;
-            while let Some(chunk)=res.chunk().await.map_err(|_|error("research_interrupted"))?{
-                size+=chunk.len() as u64;if size>LIMIT{return Err(error("research_protocol_invalid"));}
-                events.feed(&chunk,&mut emit)?;
-                if events.done{break;}
-            }
+            transport.stream(base, &req.config.token, body, |chunk| {
+                events.feed(chunk, &mut emit)?;
+                Ok(events.done)
+            }).await?;
             if !events.done {events.feed(b"\n\n",&mut emit)?;}
             if !events.done && !events.finished{return Err(error("research_interrupted"));}
             if events.answer.trim().is_empty(){return Err(error("research_no_text"));}
@@ -354,9 +344,11 @@ pub async fn stream(
 }
 #[cfg(test)]
 mod tests {
+    use super::super::http::ModelHttp;
     use super::*;
     use hm_core::{CreateCase, MaterialTarget};
     use hm_runtime::platform::DriverError;
+    use std::time::Duration;
     use std::{
         io::{BufRead, BufReader, Read, Write},
         net::TcpListener,
@@ -459,6 +451,64 @@ mod tests {
         assert_eq!(e.answer, seen);
     }
     #[tokio::test]
+    async fn replaceable_transport_keeps_selection_and_cancellation_local() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct Fixture(AtomicUsize);
+        impl ModelTransport for Fixture {
+            fn models(&self, base: &url::Url, token: &str) -> DriverResult<Value> {
+                assert_eq!(base.host_str(), Some("127.0.0.1"));
+                assert_eq!(token, "fixture-key");
+                Ok(json!({"data":[{"id":"fixture"},{"id":""}]}))
+            }
+            async fn stream(
+                &self,
+                base: url::Url,
+                token: &str,
+                body: Value,
+                mut consume: impl FnMut(&[u8]) -> DriverResult<bool> + Send,
+            ) -> DriverResult<()> {
+                assert_eq!(base.host_str(), Some("127.0.0.1"));
+                assert_eq!(token, "fixture-key");
+                assert_eq!(body, json!({"model":"fixture","stream":true,"messages":[]}));
+                self.0.fetch_add(1, Ordering::Relaxed);
+                assert!(!consume(
+                    b"data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n"
+                )?);
+                assert!(consume(b"data: [DONE]\n\n")?);
+                Ok(())
+            }
+        }
+        let transport = Fixture(AtomicUsize::new(0));
+        let endpoint = "http://127.0.0.1:8080/v1";
+        let provider = ModelProvider::Compatible;
+        let list = chat::models(
+            &transport,
+            &Credential(String::new()),
+            provider,
+            Some(endpoint),
+            "Bearer fixture-key",
+        )
+        .unwrap();
+        assert_eq!(list, ["fixture"]);
+        for stopped in [true, false] {
+            let (_tx, rx) = watch::channel(stopped);
+            let req = Request {
+                provider,
+                messages: vec![],
+                config: ModelConfig {
+                    model: list[0].clone(),
+                    token: "fixture-key".into(),
+                    window_tokens: None,
+                    endpoint: Some(endpoint.into()),
+                },
+            };
+            let end = stream(&transport, req, rx, |_| Ok(())).await.unwrap();
+            assert_eq!(end.answer, if stopped { "" } else { "ok" });
+        }
+        assert_eq!(transport.0.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test]
     async fn only_an_unestablished_connection_is_retryable() {
         for accepted in [true, false] {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -486,7 +536,7 @@ mod tests {
                 messages: vec![],
             };
             let (_tx, rx) = watch::channel(false);
-            let outcome = stream(req, rx, |_| panic!("unexpected response")).await;
+            let outcome = stream(&ModelHttp, req, rx, |_| panic!("unexpected response")).await;
             if let Some(server) = server {
                 server.join().unwrap();
             }
@@ -542,7 +592,7 @@ mod tests {
             };
             let (tx, rx) = watch::channel(false);
             let mut seen = String::new();
-            let outcome = stream(req, rx, |delta| {
+            let outcome = stream(&ModelHttp, req, rx, |delta| {
                 seen.push_str(delta);
                 if stop {
                     tx.send(true).unwrap();
@@ -602,7 +652,7 @@ mod tests {
         };
         let (_tx, rx) = watch::channel(false);
         let mut chunks = vec![];
-        let end = stream(req, rx, |s| {
+        let end = stream(&ModelHttp, req, rx, |s| {
             chunks.push(s.to_owned());
             Ok(())
         })

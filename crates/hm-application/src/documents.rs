@@ -1,5 +1,5 @@
 use hm_core::{MaterialTarget, Store};
-use hm_runtime::platform::{Document, DriverError, DriverResult};
+use hm_runtime::platform::{Document, DriverError, DriverResult, LocalFilesystemDriver};
 use serde::Serialize;
 
 #[derive(Clone, Copy, Default, serde::Deserialize)]
@@ -76,18 +76,58 @@ pub fn import_documents(
     target: &MaterialTarget,
     documents: Vec<Box<dyn Document>>,
 ) -> DriverResult<ImportReport> {
+    import_sources(|| Ok(store), target, documents.into_iter().map(Ok))
+}
+
+/// Open dropped paths lazily, after validating the batch size. The local
+/// driver owns path interpretation. Only one document handle is held at a time.
+pub fn import_paths(
+    workspace: &crate::workspace::WorkspaceCell,
+    target: &MaterialTarget,
+    paths: Vec<std::path::PathBuf>,
+    driver: &dyn LocalFilesystemDriver,
+) -> DriverResult<ImportReport> {
+    let sources = paths.into_iter().map(|path| {
+        driver.open_document(&path).map_err(|error| ImportIssue {
+            name: path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+            error,
+        })
+    });
+    // A slow device must not occupy the workspace lock while opening a path.
+    import_sources(|| workspace.lock(), target, sources)
+}
+
+fn import_sources<S: std::ops::Deref<Target = Store>>(
+    acquire: impl Fn() -> DriverResult<S>,
+    target: &MaterialTarget,
+    documents: impl ExactSizeIterator<Item = Result<Box<dyn Document>, ImportIssue>>,
+) -> DriverResult<ImportReport> {
     if documents.len() > 500 {
         return Err(DriverError::invalid_state("import_limit_exceeded"));
     }
     let mut report = ImportReport::default();
-    for mut document in documents {
+    for source in documents {
+        let mut document = match source {
+            Ok(document) => document,
+            Err(issue) => {
+                report.errors.push(issue);
+                continue;
+            }
+        };
         let name = document.name().to_owned();
-        let result = document.open().and_then(|mut reader| {
-            store
-                .import_reader(target, &name, &mut reader)
-                .map_err(crate::errors::core_error)
-        });
-        match result {
+        let mut reader = match document.open() {
+            Ok(reader) => reader,
+            Err(error) => {
+                report.errors.push(ImportIssue { name, error });
+                continue;
+            }
+        };
+        let store = acquire()?;
+        match store.import_reader(target, &name, &mut reader) {
             Ok(id) => {
                 let item = store.material(&id).map_err(crate::errors::core_error)?;
                 report.materials.push(ArchivedMaterial {
@@ -96,7 +136,10 @@ pub fn import_documents(
                 });
                 report.imported += 1;
             }
-            Err(error) => report.errors.push(ImportIssue { name, error }),
+            Err(error) => report.errors.push(ImportIssue {
+                name,
+                error: crate::errors::core_error(error),
+            }),
         }
     }
     Ok(report)
@@ -320,7 +363,10 @@ mod tests {
             .is_err()
         );
 
-        let id = artifact::archive(&cell, &case, &root, &pin, |_| Ok(())).unwrap();
+        let title = cell.lock().unwrap().case_header(&case).unwrap().item.title;
+        let id = artifact::archive(&cell, &case, &title, &root, &pin, |_| Ok(()), || Ok(()))
+            .unwrap()
+            .material;
         let source = |case_id: &str| WordSource::CaseMaterial {
             case_id: case_id.into(),
             id: id.clone(),

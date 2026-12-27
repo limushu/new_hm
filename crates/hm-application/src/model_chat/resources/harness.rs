@@ -1,4 +1,5 @@
 //! Application data and confirmed document imports for the desktop assistant.
+pub mod access;
 pub mod artifact;
 pub mod filing;
 use super::{err, expired};
@@ -269,25 +270,6 @@ fn page(items: impl Iterator<Item = Value>, offset: usize) -> Value {
     json!({"rows":rows, "next_offset":next})
 }
 
-/// Applies only after the driver has verified a local, case-scoped owner grant.
-/// Other operations still require interaction on the device.
-#[derive(Debug, PartialEq, Eq)]
-pub enum OwnerReview {
-    Read,
-    Material,
-    Confirm,
-    Desktop,
-}
-
-pub fn owner_review(kind: &str) -> OwnerReview {
-    match kind {
-        "provide" => OwnerReview::Read,
-        "material" => OwnerReview::Material,
-        "archive" | "filing" => OwnerReview::Confirm,
-        _ => OwnerReview::Desktop,
-    }
-}
-
 /// Do not disclose internal file IDs or let a remote caller select by path,
 /// substring or list position. Reuse the pinned copy path used on desktop.
 pub fn unique_material<'a>(files: &'a [MaterialChoice], name: &str) -> Result<&'a str> {
@@ -402,14 +384,7 @@ mod owner_tests {
     use super::*;
 
     #[test]
-    fn case_access_never_approves_writes_or_ambiguous_materials() {
-        assert_eq!(owner_review("provide"), OwnerReview::Read);
-        for action in ["archive", "filing"] {
-            assert_eq!(owner_review(action), OwnerReview::Confirm);
-        }
-        for action in ["delivery", "create_case", "delete", ""] {
-            assert_eq!(owner_review(action), OwnerReview::Desktop);
-        }
+    fn owner_cannot_select_ambiguous_or_unavailable_materials() {
         let file = |key: &str| MaterialChoice {
             key: key.to_owned(),
             name: "合同.docx".to_owned(),

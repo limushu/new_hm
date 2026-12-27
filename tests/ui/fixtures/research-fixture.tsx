@@ -773,7 +773,7 @@ Object.assign(window, {
               connection: 'fixture-connection',
             }
           : null;
-      if (name === 'research_files' || name === 'research_draft_files') {
+      if (name === 'research_draft_files') {
         if (args.caseId !== 'case-fixture' || (args.ids as string[]).some((id) => id !== 'file-a'))
           throw Error('材料不在本案');
         return (args.ids as string[]).map((id) => ({
@@ -1133,8 +1133,6 @@ Object.assign(window, {
           steps,
         };
       }
-      if (name === 'research_model_status')
-        return args.provider === 'deepseek' ? 'synthetic-chat' : null;
       if (name === 'research_tools')
         return {
           connection: 'fixture',

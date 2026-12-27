@@ -81,6 +81,7 @@ async fn run<T: Send + 'static>(
         .await
         .map_err(|_| error("research_unavailable"))?
 }
+use hm_application::model_chat::providers::http::ModelHttp;
 use hm_application::model_chat::providers::profiles::{self as chat, ModelProfile, ModelProvider};
 #[tauri::command]
 pub async fn research_models(
@@ -90,7 +91,13 @@ pub async fn research_models(
     token: String,
 ) -> DriverResult<Vec<String>> {
     run(app, move |s| {
-        chat::models(s.0.as_ref(), provider, endpoint.as_deref(), &token)
+        chat::models(
+            &ModelHttp,
+            s.0.as_ref(),
+            provider,
+            endpoint.as_deref(),
+            &token,
+        )
     })
     .await
 }
@@ -114,7 +121,14 @@ pub async fn research_model_save(
                 return Err(super::error("research_endpoint_expired"));
             }
         }
-        chat::save_profile(s.0.as_ref(), provider, endpoint.as_deref(), &token, &model)
+        chat::save_profile(
+            &ModelHttp,
+            s.0.as_ref(),
+            provider,
+            endpoint.as_deref(),
+            &token,
+            &model,
+        )
     })
     .await
 }
@@ -132,15 +146,6 @@ pub async fn research_model_profile(
     .await
 }
 #[tauri::command]
-pub async fn research_model_status(
-    app: AppHandle,
-    provider: ModelProvider,
-) -> DriverResult<Option<String>> {
-    Ok(research_model_profile(app, provider)
-        .await?
-        .map(|p| p.model))
-}
-#[tauri::command]
 pub async fn research_model_remove(app: AppHandle, provider: ModelProvider) -> DriverResult<()> {
     run(app, move |s| {
         let _guard = s.1.lock().map_err(|_| error("research_unavailable"))?;
@@ -149,30 +154,6 @@ pub async fn research_model_remove(app: AppHandle, provider: ModelProvider) -> D
     .await
 }
 use hm_application::model_chat::providers::completions::{self as conversation, FilePreview};
-
-#[tauri::command]
-pub async fn research_files(
-    app: AppHandle,
-    case_id: String,
-    ids: Vec<String>,
-    provider: String,
-) -> DriverResult<Vec<FilePreview>> {
-    let originals = app
-        .state::<hm_application::model_chat::ModelChat>()
-        .catalog()
-        .into_iter()
-        .find(|(id, _)| *id == provider)
-        .ok_or_else(|| error("research_model_invalid"))?
-        .1
-        .originals;
-    tauri::async_runtime::spawn_blocking(move || {
-        let cell = app.state::<crate::AppState>();
-        let store = cell.0.lock()?;
-        conversation::inspect_files(&store, &case_id, &ids, originals)
-    })
-    .await
-    .map_err(|_| error("research_unavailable"))?
-}
 
 #[tauri::command]
 pub async fn research_draft_files(

@@ -129,21 +129,10 @@ impl Host {
     }
     pub(super) async fn tool(self: &Arc<Self>, id: &str, name: &str, args: Value) -> Result<Value> {
         self.verify()?;
-        if self.im_dir.is_some()
-            && name != "features"
-            && (self.case == Uuid::nil().to_string()
-                || !matches!(
-                    name,
-                    "workspace" | "case_context" | "case_material" | "archive_material"
-                )
-                || args["area"] == "cases"
-                || args.get("case_id").is_some_and(|v| v != &self.case))
-        {
-            return Err(error("机器人仅能请求当前关联案件的资料"));
-        }
+        use harness::access::Tool;
         let case = &self.case;
-        let value = match name {
-            "im_send" => {
+        let value = match self.tool_scope().authorize(name, &args)? {
+            Tool::ImSend => {
                 super::im::deliver(
                     self,
                     id,
@@ -152,13 +141,13 @@ impl Host {
                 )
                 .await?
             }
-            "features" => json!({
+            Tool::Features => json!({
                 "case_attached": case != &Uuid::nil().to_string(),
                 "navigation": harness::feature_map(),
             }),
-            "workspace" => self.workspace_query(id, args).await?,
-            "create_case" => self.file_case(id, true, args).await?,
-            "archive_material" => {
+            Tool::Workspace => self.workspace_query(id, args).await?,
+            Tool::CreateCase => self.file_case(id, true, args).await?,
+            Tool::ArchiveMaterial => {
                 let path = arg(&args, "path")?;
                 // Keep the single-output receipt linked to its conversation file.
                 let candidate = self.cwd.join(path);
@@ -172,7 +161,7 @@ impl Host {
                     self.file_case(id, false, args).await?
                 }
             }
-            "case_context" => {
+            Tool::CaseContext => {
                 self.case_title()?;
                 let text = self.summary()?;
                 self.review(
@@ -186,7 +175,7 @@ impl Host {
                 }
                 json!({"text":text})
             }
-            "case_material" => {
+            Tool::CaseMaterial => {
                 let title = self.case_title()?;
                 let files =
                     harness::material_choices(&self.window.state::<crate::AppState>().0, case)?;
@@ -218,7 +207,6 @@ impl Host {
                     Ok::<_,super::DriverError>(json!({"path":dunce::simplified(&path),"name":pin.name,"working_copy":true}))
                 }).await.map_err(closed)??
             }
-            _ => return Err(error("research_arguments_invalid")),
         };
         self.verify()?;
         Ok(value)

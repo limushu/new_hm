@@ -89,6 +89,60 @@ fn pathless_provider_archives_bytes_and_releases_grant() {
     assert_eq!(drops.load(Ordering::SeqCst), 1);
 }
 #[test]
+fn native_drop_limits_access_and_preserves_partial_success() {
+    use hm_application::{documents::import_paths, workspace::WorkspaceCell};
+    use std::path::{Path, PathBuf};
+    struct Local<'a> {
+        cell: &'a WorkspaceCell,
+        opens: AtomicUsize,
+        drops: Arc<AtomicUsize>,
+    }
+    impl LocalFilesystemDriver for Local<'_> {
+        fn pick_files(&self, _: &str, _: bool) -> DriverResult<Option<Vec<PathBuf>>> {
+            unreachable!()
+        }
+        fn pick_folder(&self, _: &str) -> DriverResult<Option<PathBuf>> {
+            unreachable!()
+        }
+        fn open_document(&self, path: &Path) -> DriverResult<Box<dyn Document>> {
+            assert!(
+                self.cell.try_lock().is_ok(),
+                "provider called under workspace lock"
+            );
+            self.opens.fetch_add(1, Ordering::SeqCst);
+            if path == Path::new("missing.txt") {
+                return Err(DriverError::invalid_state("missing"));
+            }
+            Ok(document(
+                self.drops.clone(),
+                path == Path::new("broken.txt"),
+            ))
+        }
+    }
+    let (_dir, store, target) = workspace();
+    let cell = WorkspaceCell::new(store, || {});
+    let driver = Local {
+        cell: &cell,
+        opens: AtomicUsize::new(0),
+        drops: Arc::default(),
+    };
+    let oversized = vec![PathBuf::from("file.txt"); 501];
+    let error = import_paths(&cell, &target, oversized, &driver).unwrap_err();
+    assert_eq!(error.code, "import_limit_exceeded");
+    assert_eq!(driver.opens.load(Ordering::SeqCst), 0);
+    let paths = ["missing.txt", "broken.txt", "ok.txt"].map(PathBuf::from);
+    let report = import_paths(&cell, &target, paths.into(), &driver).unwrap();
+    assert_eq!(report.errors.len(), 2);
+    assert_eq!(report.errors[0].name, "missing.txt");
+    assert_eq!(report.imported, 1);
+    assert_eq!(driver.drops.load(Ordering::SeqCst), 2);
+    let store = cell.lock().unwrap();
+    assert_eq!(store.materials().unwrap().len(), 1);
+    let path = store.material_path(&report.materials[0].id).unwrap();
+    assert_eq!(std::fs::read(path).unwrap(), b"provider bytes");
+}
+
+#[test]
 fn interrupted_provider_leaves_no_row_or_partial_object_and_other_files_continue() {
     let (dir, store, target) = workspace();
     let drops = Arc::new(AtomicUsize::new(0));

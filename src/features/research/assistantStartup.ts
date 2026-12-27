@@ -4,7 +4,12 @@ import { harness, type Route } from '../../services/dsh';
 import { modelChat, officialChat } from '../../services/modelChat';
 import { nativeRuntime } from '../../services/repository';
 import { generalChatId } from './caseAssistant';
-import { modelProfile, primaryModels, type ModelProfile, type ModelProvider } from './research';
+import {
+  modelProfile,
+  primaryModels,
+  type ModelProfile,
+  type ModelProvider,
+} from '../../services/research';
 
 export function chatProvider(id?: string) {
   return primaryModels.find((p) => p === id);

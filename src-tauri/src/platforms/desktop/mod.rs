@@ -12,6 +12,9 @@ use tauri_plugin_opener::OpenerExt;
 
 pub struct DesktopPlatform(pub tauri::AppHandle);
 impl LocalFilesystemDriver for DesktopPlatform {
+    fn open_document(&self, path: &Path) -> DriverResult<Box<dyn hm_runtime::platform::Document>> {
+        documents::open_local(path.to_owned())
+    }
     fn pick_files(&self, title: &str, multiple: bool) -> DriverResult<Option<Vec<PathBuf>>> {
         let dialog = self.0.dialog().file().set_title(title);
         let files = if multiple {

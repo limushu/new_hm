@@ -29,9 +29,12 @@ pub trait MaterialPrintDriver: Send + Sync {
     fn pin(&self, path: &Path) -> DriverResult<std::fs::File>;
     fn submit(&self, path: &Path, printer: &str) -> DriverResult<()>;
 }
-/// Legacy directory workflows (backup and receipt attachment).
-/// This contract explicitly requires a local filesystem; document providers do not.
+/// Native drops, backup and receipt attachment require local paths. External
+/// document providers, including mobile pickers, need not expose a filesystem.
 pub trait LocalFilesystemDriver: Send + Sync {
+    fn open_document(&self, _path: &Path) -> DriverResult<Box<dyn super::Document>> {
+        Err(super::DriverError::unsupported("native_drop"))
+    }
     fn pick_files(&self, title: &str, multiple: bool) -> DriverResult<Option<Vec<PathBuf>>>;
     fn pick_folder(&self, title: &str) -> DriverResult<Option<PathBuf>>;
 }

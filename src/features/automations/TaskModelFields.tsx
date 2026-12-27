@@ -5,7 +5,7 @@ import Button from '../../components/Button';
 import { modelChat, type ModelChoice } from '../../services/modelChat';
 import { errorMessage } from '../../services/errors';
 import { ConnectionDialog } from '../research/ResearchSettings';
-import { primaryModels } from '../research/research';
+import { primaryModels } from '../../services/research';
 import { taskProviders } from './taskModels';
 import type { DigestPlanner } from '../../platform/scheduledTasks';
 

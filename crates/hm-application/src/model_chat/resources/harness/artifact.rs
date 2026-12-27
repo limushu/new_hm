@@ -241,16 +241,37 @@ pub fn preview_word(
     format.preview(&bytes)
 }
 
+#[derive(Debug)]
+pub struct Archived {
+    pub material: String,
+    pub name: String,
+}
+
+/// Recheck ownership after reading the file. Check the approved destination
+/// and commit under one workspace lock, just like a confirmed batch.
 pub fn archive(
     workspace: &WorkspaceCell,
     case: &str,
+    approved_title: &str,
     root: &Path,
     expected: &Artifact,
     verify: impl Fn(&File) -> DriverResult<()>,
-) -> DriverResult<String> {
+    check_owner: impl FnOnce() -> DriverResult<()>,
+) -> DriverResult<Archived> {
+    let dest = super::filing::Destination::confirmed(case, approved_title)?;
     let bytes = read(root, expected, verify)?;
+    check_owner()?;
     let store = workspace.lock()?;
-    archive_bytes(&store, &documents::target(case), expected, &bytes)
+    dest.check(&store)
+        .map_err(|_| err("model_thread_changed"))?;
+    let material = archive_bytes(&store, &documents::target(case), expected, &bytes)?;
+    // Use the store's disambiguated name. Never retry an already committed
+    // write merely because its display name could not be read.
+    let name = store
+        .material(&material)
+        .map(|m| m.name)
+        .unwrap_or_else(|_| expected.name.clone());
+    Ok(Archived { material, name })
 }
 
 pub(super) fn archive_bytes(
@@ -299,7 +320,32 @@ mod tests {
             .into_bytes();
         fs::write(&file, &bytes).unwrap();
         let first = inspect(&root, name, |_| Ok(())).unwrap();
-        let save = |item: &Artifact| archive(&cell, case, &root, item, |_| Ok(()));
+        let title = cell.lock().unwrap().case_header(case).unwrap().item.title;
+        let save = |item: &Artifact| {
+            archive(&cell, case, &title, &root, item, |_| Ok(()), || Ok(())).map(|r| r.material)
+        };
+        let count = cell.lock().unwrap().case_files(case).unwrap().len();
+        assert!(archive(
+            &cell,
+            case,
+            "过期的案名",
+            &root,
+            &first,
+            |_| Ok(()),
+            || Ok(())
+        )
+        .is_err());
+        assert!(archive(
+            &cell,
+            case,
+            &title,
+            &root,
+            &first,
+            |_| Ok(()),
+            || Err(err("sync_account_changed"))
+        )
+        .is_err());
+        assert_eq!(cell.lock().unwrap().case_files(case).unwrap().len(), count);
         let id = save(&first).unwrap();
         assert_eq!(id, save(&first).unwrap());
         let material = cell.lock().unwrap().material_path(&id).unwrap();

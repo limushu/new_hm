@@ -1,12 +1,17 @@
 import { useState, type Dispatch, type SetStateAction } from 'react';
 import { Paperclip } from 'lucide-react';
 import type { Material } from '../../domain/types';
-import type { ModelProvider } from './research';
-import { attachmentMode } from './conversation';
+
+// Local draft only. A model connection never determines this preview.
+function attachmentMode(name: string) {
+  if (/\.(?:txt|md|docx)$/i.test(name)) return '正文';
+  if (/\.(?:pdf|png|jpe?g|webp)$/i.test(name)) return '原件';
+  return null;
+}
+
 export default function AttachmentPicker({
   materials: all,
   caseId,
-  provider,
   busy,
   ids,
   setIds,
@@ -14,7 +19,6 @@ export default function AttachmentPicker({
 }: {
   materials: Material[];
   caseId: string;
-  provider: ModelProvider | 'local';
   busy: boolean;
   ids: string[];
   setIds: Dispatch<SetStateAction<string[]>>;
@@ -41,7 +45,7 @@ export default function AttachmentPicker({
         {materials
           .filter((m) => m.name.toLocaleLowerCase().includes(filter.toLocaleLowerCase()))
           .map((m) => {
-            const mode = attachmentMode(m.name, provider);
+            const mode = attachmentMode(m.name);
             return (
               <label key={m.id} className="research-file-line">
                 <input

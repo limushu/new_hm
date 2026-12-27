@@ -3,8 +3,7 @@ import type { CaseFile, SaveAction, Workspace } from '../../domain/types';
 import Button from '../../components/Button';
 import { useAction } from '../../components/useAction';
 import AttachmentPicker from './AttachmentPicker';
-import { invoke } from './research';
-import type { FilePreview } from './conversation';
+import { research, type FilePreview } from '../../services/research';
 
 export default function ZhiheDraft({
   item,
@@ -44,7 +43,6 @@ export default function ZhiheDraft({
       <AttachmentPicker
         caseId={item.id}
         materials={data.materials}
-        provider="local"
         busy={a.busy}
         ids={ids}
         setIds={setIds}
@@ -69,10 +67,7 @@ export default function ZhiheDraft({
             disabled={a.busy || !question.trim()}
             onClick={() =>
               void a.run(async () => {
-                const files = await invoke<FilePreview[]>('research_draft_files', {
-                  caseId: item.id,
-                  ids,
-                });
+                const files = await research.draftFiles(item.id, ids);
                 setDraft({ text: question.trim(), files });
               })
             }

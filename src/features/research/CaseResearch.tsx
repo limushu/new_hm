@@ -20,8 +20,7 @@ import {
 } from './caseAssistant';
 import { modelChat, modelHistory, officialChat, type Capabilities } from '../../services/modelChat';
 import {
-  invoke,
-  labels,
+  research,
   status,
   modelProfile,
   primaryModels,
@@ -29,11 +28,11 @@ import {
   type ModelProvider,
   primaryTool,
   promptKey,
-  argsFor,
   type Catalog,
   type Provider,
   type Turn,
-} from './research';
+} from '../../services/research';
+import { labels } from './research';
 import './research.css';
 import './case-assistant.css';
 import './case-workspace.css';
@@ -240,7 +239,7 @@ function ResearchWorkspace({
       modelProfile('deepseek'),
       modelProfile('openai'),
       modelProfile('compatible'),
-      item ? invoke<string | null>('research_thread', { caseId: item.id }) : Promise.resolve(null),
+      item ? research.thread(item.id) : Promise.resolve(null),
       modelChat.catalog().then(async (catalog) => ({
         catalog,
         plan: catalog.some(([id, c]) => id === 'chatgpt' && c.installed)
@@ -319,7 +318,8 @@ function ResearchWorkspace({
     if (!open || website || provider !== 'zhihe' || !configured.zhihe) return;
     let live = true;
     setCatalog(null);
-    void invoke<Catalog>('research_tools')
+    void research
+      .tools()
       .then((c) => {
         if (live) {
           setCatalog(c);
@@ -534,11 +534,7 @@ function ResearchWorkspace({
   async function askResearch(text: string) {
     if (!tool || !catalog || !configured.zhihe)
       throw Error('请先在模型与服务中连接智合数字员工并选择工具。');
-    const answer = await invoke<string>('research_call', {
-      connection: catalog.connection,
-      name: tool.name,
-      arguments: argsFor(tool, extra, text, researchTurns),
-    });
+    const answer = await research.ask(catalog.connection, tool, extra, text, researchTurns);
     setResearchTurns((prev) => [...prev, { question: text, answer }]);
   }
   useEffect(() => setResearchTurns([]), [scopeId]);
@@ -653,10 +649,7 @@ function ResearchWorkspace({
                           disabled={a.busy || pinned === link}
                           onClick={() =>
                             void a.run(async () => {
-                              await invoke('research_pin', {
-                                caseId: item.id,
-                                url: link.trim() || null,
-                              });
+                              await research.pin(item.id, link.trim() || null);
                               setPinned(link);
                               setNotice(link ? '已记住本案会话' : '已移除本案会话链接');
                             })
@@ -667,9 +660,7 @@ function ResearchWorkspace({
                         <Button
                           icon={ArrowUpRight}
                           disabled={a.busy || pinned !== link}
-                          onClick={() =>
-                            void a.run(() => invoke('research_open', { caseId: item.id }))
-                          }
+                          onClick={() => void a.run(() => research.open(item.id))}
                         >
                           {pinned ? '打开已关联会话' : '打开智合网页'}
                         </Button>

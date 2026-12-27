@@ -3,6 +3,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
     fs, io,
+    io::Write,
     os::windows::fs::MetadataExt,
     path::Path,
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -25,6 +26,10 @@ fn write_bindings(folder: &Path) -> io::Result<()> {
     let bindings = folder.join("bridge");
     fs::create_dir_all(&bindings)?;
     fs::write(bindings.join("host.mjs"), HOST)?;
+    fs::write(
+        bindings.join("transport.mjs"),
+        include_str!("../../desktop/dsh/transport.mjs"),
+    )?;
     fs::write(
         bindings.join("im-host.mjs"),
         include_str!("../../desktop/dsh/im-host.mjs"),
@@ -73,36 +78,79 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 // Only update its standard status label and progress control. Silent setup
 // supplies no page, and the operation never depends on a UI acknowledgement.
 #[derive(Clone, Copy)]
-struct Progress(usize);
+struct Progress {
+    label: usize,
+    bar: usize,
+    limit: usize,
+}
 impl Progress {
+    fn new(page: usize) -> Self {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetDlgItem, SendMessageTimeoutW, SMTO_ABORTIFHUNG,
+        };
+        let mut result = Self {
+            label: 0,
+            bar: 0,
+            limit: 0,
+        };
+        if page != 0 {
+            // SAFETY: Windows validates the page and child handles. Query
+            // PBM_GETRANGE once. A blocked installer gets no further calls.
+            unsafe {
+                result.label = GetDlgItem(page as _, 1006) as usize;
+                result.bar = GetDlgItem(page as _, 1004) as usize;
+                if result.bar != 0 {
+                    SendMessageTimeoutW(
+                        result.bar as _,
+                        0x407,
+                        0,
+                        0,
+                        SMTO_ABORTIFHUNG,
+                        150,
+                        &mut result.limit,
+                    );
+                }
+            }
+        }
+        result
+    }
+
     fn show(self, label: &str, percent: usize) {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
-            GetDlgItem, SendMessageTimeoutW, SMTO_ABORTIFHUNG, WM_SETTEXT,
+            PostMessageW, SendMessageTimeoutW, SMTO_ABORTIFHUNG, WM_SETTEXT,
         };
-        if self.0 == 0 {
+        if self.limit == 0 {
+            return;
+        }
+        // SAFETY: PBM_SETPOS carries only a numeric value. Do not block
+        // extraction workers on synchronous UI updates for every percentage.
+        unsafe {
+            PostMessageW(
+                self.bar as _,
+                0x402,
+                self.limit.saturating_mul(percent) / 100,
+                0,
+            );
+        }
+        if self.label == 0 || (5..95).contains(&percent) && !percent.is_multiple_of(10) {
             return;
         }
         let text = format!("{label}  {percent}%")
             .encode_utf16()
             .chain([0])
             .collect::<Vec<_>>();
-        let send = |id: i32, msg: u32, w: usize, l: isize| {
-            let mut result = 0;
-            // SAFETY: Windows validates the opaque page and child handles.
-            // WM_SETTEXT is synchronous and the UTF-16 string outlives this call.
-            unsafe {
-                let control = GetDlgItem(self.0 as _, id);
-                if !control.is_null() {
-                    SendMessageTimeoutW(control, msg, w, l, SMTO_ABORTIFHUNG, 150, &mut result);
-                }
-            }
-            result
-        };
-        send(1006, WM_SETTEXT, 0, text.as_ptr() as isize);
-        let limit = send(1004, 0x407, 0, 0); // PBM_GETRANGE (upper bound)
-        if limit > 0 {
-            send(1004, 0x402, limit.saturating_mul(percent) / 100, 0);
-        } // PBM_SETPOS
+        // SAFETY: WM_SETTEXT is synchronous. Never post a borrowed pointer.
+        unsafe {
+            SendMessageTimeoutW(
+                self.label as _,
+                WM_SETTEXT,
+                0,
+                text.as_ptr() as isize,
+                SMTO_ABORTIFHUNG,
+                150,
+                std::ptr::null_mut(),
+            );
+        }
     }
 }
 
@@ -117,12 +165,18 @@ fn owned_directory(path: &Path) -> io::Result<bool> {
 }
 
 // Windows supplies size and attributes with each directory listing. Do not
-// open, read or rehash 43k individual files on the same-SDK upgrade path.
+// open, read or rehash individual files on the same-SDK upgrade path.
 fn reusable(dest: &Path, sha: &str, progress: Progress) -> io::Result<bool> {
-    if INVENTORY.is_empty()
-        || !owned_directory(dest)?
-        || fs::read_to_string(dest.join(".installed"))? != sha
-    {
+    if INVENTORY.is_empty() || !owned_directory(dest)? {
+        return Ok(false);
+    }
+    let marker = dest.join(".installed");
+    let meta = fs::symlink_metadata(&marker)?;
+    if !meta.is_file() || !ordinary(&meta) || meta.len() != 64 {
+        return Ok(false);
+    }
+    let installed = fs::read_to_string(marker)?;
+    if installed != sha && Some(installed.as_str()) != option_env!("ANJIAN_PREVIOUS_SDK_SHA") {
         return Ok(false);
     }
     let mut dirs: HashMap<&str, HashMap<&str, u64>> = HashMap::new();
@@ -222,8 +276,12 @@ fn extract(data: &[u8], dest: &Path, progress: Progress) -> io::Result<()> {
                         let end = (start + chunk).min(files.len());
                         for (index, path) in &files[start..end] {
                             let mut item = zip.by_index(*index)?;
-                            let mut file = fs::File::create_new(path)?;
+                            let mut file = io::BufWriter::with_capacity(
+                                item.size().clamp(8192, 262144) as usize,
+                                fs::File::create_new(path)?,
+                            );
                             let written = io::copy(&mut item, &mut file)?;
+                            file.flush()?;
                             if written != item.size() {
                                 return Err(io::ErrorKind::UnexpectedEof.into());
                             }
@@ -278,7 +336,7 @@ fn install_app(folder: &Path, sha: &str) -> io::Result<()> {
 }
 
 pub fn deploy(reuse_only: bool) -> Result<bool> {
-    let progress = Progress(
+    let progress = Progress::new(
         std::env::args()
             .nth(2)
             .and_then(|s| s.parse().ok())
@@ -299,13 +357,21 @@ pub fn deploy(reuse_only: bool) -> Result<bool> {
             .tempdir_in(&dest)?;
         install_app(staged.path(), sha)?;
         publish(&staged, &dest.join("app"))?;
+        // Only migrate a complete legacy superset, after updating the bridge.
+        let marker = dest.join(".installed");
+        if fs::read_to_string(&marker)? != sha {
+            let mut next = tempfile::NamedTempFile::new_in(&dest)?;
+            next.write_all(sha.as_bytes())?;
+            next.persist(marker)?;
+        }
     } else {
         if reuse_only {
             return Ok(false);
         }
         progress.show("正在校验助手安装包", 4);
         let data = fs::read(root.join("sdk.zip"))?;
-        if format!("{:x}", Sha256::digest(&data)) != sha {
+        let expected = option_env!("ANJIAN_SDK_ARCHIVE_SHA").ok_or("missing archive digest")?;
+        if format!("{:x}", Sha256::digest(&data)) != expected {
             return Err("invalid deployment archive".into());
         }
         let tmp = tempfile::Builder::new()

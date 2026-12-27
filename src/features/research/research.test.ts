@@ -1,5 +1,11 @@
 import { expect, test } from 'vitest';
-import { argsFor, primaryTool, promptKey, researchQuestion, type Tool } from './research';
+import {
+  argsFor,
+  primaryTool,
+  promptKey,
+  researchQuestion,
+  type Tool,
+} from '../../services/research';
 const ask: Tool = {
   name: 'dispatch_task',
   description: '',

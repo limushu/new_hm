@@ -1,7 +1,7 @@
 // 案笺 Windows adapter. HarnessClient owns execution, tools, scheduling and session persistence.
 import { formatFileMention } from '@deepseek-ai/dsh-file-reference/grammar';
 import { HarnessClient } from '@deepseek-ai/dsh-sdk-client';
-import { createServer } from 'node:http';
+import { createSessionTransport } from './transport.mjs';
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { join } from 'node:path';
@@ -12,7 +12,6 @@ let imHost,
   imMode = false;
 const send = (type, value) =>
   process.stdout.write((imMode ? '\nANJIAN_IM ' : '') + JSON.stringify({ type, ...value }) + '\n');
-const key = randomUUID() + randomUUID();
 const pending = new Map();
 const activity = new Set();
 // session.event can reach this process before session/query returns the
@@ -106,45 +105,23 @@ let client,
   config,
   patch,
   closing = false;
-const server = createServer((req, res) =>
-  handle(req, res).catch(() => {
-    if (!res.headersSent) res.writeHead(400);
-    res.end();
-  }),
-);
-// Reuse the private loopback transport for UI-only commands. Model/MCP
-// credentials cannot authorize this channel. Never replay a lost edit.
-const controlKey = randomUUID() + randomUUID();
-const controls = new Map();
-let controlLink;
-server.on('upgrade', (req, socket) => {
-  if (
-    req.url !== '/controls' ||
-    req.headers.origin ||
-    controlLink ||
-    req.headers.authorization !== 'Bearer ' + controlKey
-  )
-    return socket.destroy();
-  controlLink = socket;
-  socket.on('error', () => socket.destroy());
-  socket.on('close', () => {
-    controlLink = undefined;
-    for (const finish of controls.values()) finish(false);
-  });
-  socket.write(
-    'HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: anjian\r\n\r\n',
-  );
-  const lines = createInterface({ input: socket });
-  lines.on('error', () => socket.destroy());
-  lines.on('line', (line) => {
-    try {
-      const { id, accepted, reason } = JSON.parse(line);
-      controls.get(id)?.(accepted === true, reason);
-    } catch {
-      socket.destroy();
-    }
-  });
+const transport = createSessionTransport({
+  isRemote: () => imMode,
+  route: () => config,
+  availableTools,
+  dispatchTool,
+  cancel,
+  onModel(res, session, request) {
+    pending.set(request.id, {
+      kind: 'model',
+      res,
+      observe: imMode ? () => {} : meter.observe(session),
+    });
+    send('phase', { text: '正在等待模型响应…' });
+    send('model', request);
+  },
 });
+const { key, controlKey } = transport;
 function control({ id, message, operation, text }) {
   const ref = referencedInputs.get(message);
   const action = { kind: operation };
@@ -155,12 +132,7 @@ function control({ id, message, operation, text }) {
   if (operation === 'edit') {
     action.content = [{ type: 'text', text: [text, ...(ref?.mentions ?? [])].join('\n') }];
   }
-  if (!controlLink || controls.has(id))
-    return send('controlled', { id, rejected: '会话连接不可用' });
-  const timer = setTimeout(() => controls.get(id)?.(false), operation === 'page' ? 90000 : 8000);
-  controls.set(id, (accepted, reason) => {
-    controls.delete(id);
-    clearTimeout(timer);
+  const queued = transport.requestControl({ id, message, action }, (accepted, reason) => {
     if (accepted && operation === 'remove') referencedInputs.delete(message);
     send('controlled', {
       id,
@@ -177,7 +149,7 @@ function control({ id, message, operation, text }) {
           : '这条消息的状态已变化',
     });
   });
-  controlLink.write(JSON.stringify({ id, message, action }) + '\n');
+  if (!queued) send('controlled', { id, rejected: '会话连接不可用' });
 }
 function cancel(id) {
   const p = pending.get(id);
@@ -196,13 +168,7 @@ function ask(kind, detail, signal) {
   });
 }
 function availableTools() {
-  return tools.filter((t) =>
-    imMode
-      ? t.name === 'features' ||
-        (config.caseAttached &&
-          ['workspace', 'case_context', 'case_material', 'archive_material'].includes(t.name))
-      : config.caseAttached || !['case_material', 'case_context'].includes(t.name),
-  );
+  return tools.filter((t) => config.toolNames.has(t.name));
 }
 function dispatchTool(request, name, args, signal) {
   return new Promise((resolve) => {
@@ -217,65 +183,6 @@ function dispatchTool(request, name, args, signal) {
     if (signal?.aborted) return abort();
     signal?.addEventListener('abort', abort, { once: true });
     send('tool', { id: request, name, args });
-  });
-}
-async function mcp({ method, params, id }, res) {
-  if (imMode) return res.writeHead(404).end();
-  if (id == null) return res.writeHead(202).end();
-  const available = availableTools();
-  const reply = { jsonrpc: '2.0', id };
-  if (method === 'initialize')
-    reply.result = {
-      protocolVersion: params.protocolVersion,
-      capabilities: { tools: {} },
-      serverInfo: { name: 'anjian', version: '2.0.2' },
-    };
-  else if (method === 'tools/list') reply.result = { tools: available };
-  else if (method === 'ping') reply.result = {};
-  else if (method === 'tools/call' && available.some((t) => t.name === params.name)) {
-    const request = randomUUID();
-    res.once('close', () => cancel(request));
-    const response = await dispatchTool(request, params.name, params.arguments ?? {});
-    reply.result = {
-      isError: !!(response.error || response.cancelled),
-      content: [{ type: 'text', text: JSON.stringify(response) }],
-    };
-  } else reply.error = { code: -32601, message: 'Method not found' };
-  res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(reply));
-}
-async function handle(req, res) {
-  if (req.headers.origin || req.headers.authorization !== 'Bearer ' + key)
-    return res.writeHead(403).end();
-  if (req.method !== 'POST') return res.writeHead(405).end();
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of req) {
-    if ((size += chunk.length) > 24 * 1024 * 1024) return res.writeHead(413).end();
-    chunks.push(chunk);
-  }
-  const body = JSON.parse(Buffer.concat(chunks));
-  if (req.url === '/mcp') return mcp(body, res);
-  if (
-    req.url !== (config.responses ? '/v1/responses' : '/v1/chat/completions') ||
-    body.model !== config.model
-  )
-    return res.writeHead(400).end();
-  const id = randomUUID();
-  const session = config.responses
-    ? (body.prompt_cache_key ?? req.headers['session-id'])
-    : undefined;
-  pending.set(id, { kind: 'model', res, observe: imMode ? () => {} : meter.observe(session) });
-  res.once('close', () => cancel(id));
-  send('phase', { text: '正在等待模型响应…' });
-  send('model', {
-    id,
-    body,
-    affinity: config.responses
-      ? {
-          'session-id': req.headers['session-id'],
-          'x-client-request-id': req.headers['x-client-request-id'],
-        }
-      : undefined,
   });
 }
 const calls = new Map();
@@ -408,7 +315,7 @@ async function start({
   responses,
   window,
   resume,
-  caseAttached,
+  tools: toolNames,
   efforts = [],
   imageInput = false,
   effort,
@@ -424,9 +331,9 @@ async function start({
         ),
       }
     : {};
-  config = { session, model, responses, caseAttached };
-  await new Promise((ok, fail) => server.once('error', fail).listen(0, '127.0.0.1', ok));
-  const origin = 'http://127.0.0.1:' + server.address().port;
+  config = { session, model, responses, toolNames: new Set(toolNames) };
+  const port = await transport.listen();
+  const origin = 'http://127.0.0.1:' + port;
   const api = responses ? 'openai-responses' : 'openai-completions';
   // On resume the SDK inherits the prior effort for an identical provider/model
   // when the caller omits it. Distinguish explicit and automatic configuration
@@ -464,7 +371,7 @@ async function start({
                 {
                   id: 'anjian-session-controls',
                   name: new URL('./session-controls.mjs', import.meta.url).href,
-                  config: { port: server.address().port, sessionId: session },
+                  config: { port, sessionId: session },
                 },
               ],
             },
@@ -741,9 +648,7 @@ function fail(e) {
 async function close() {
   if (closing) return;
   closing = true;
-  controlLink?.destroy();
-  server.close();
-  server.closeAllConnections();
+  transport.close();
   for (const id of pending.keys()) cancel(id);
   await client?.close().catch(() => {});
   await imHost?.close().catch(() => {});

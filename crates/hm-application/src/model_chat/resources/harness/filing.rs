@@ -63,7 +63,18 @@ impl Destination {
         })
     }
 
-    fn check(&self, store: &Store) -> Result<()> {
+    pub(super) fn confirmed(case: &str, title: &str) -> Result<Self> {
+        if Uuid::parse_str(case).map_or(true, |id| id.is_nil()) || title.trim().is_empty() {
+            return Err(err("model_thread_changed"));
+        }
+        Ok(Self {
+            id: case.to_owned(),
+            title: title.to_owned(),
+            create: None,
+        })
+    }
+
+    pub(super) fn check(&self, store: &Store) -> Result<()> {
         if self.create.is_some() {
             if store
                 .case_index()

@@ -1,8 +1,26 @@
 fn main() {
     println!("cargo:rerun-if-changed=dsh-runtime/sdk.sha256");
+    println!("cargo:rerun-if-changed=dsh-runtime/sdk.identity");
     if let Ok(digest) = std::fs::read_to_string("dsh-runtime/sdk.sha256") {
-        assert!(digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()));
-        println!("cargo:rustc-env=ANJIAN_SDK_SHA={digest}");
+        let valid = |s: &str| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit());
+        assert!(valid(&digest));
+        println!("cargo:rustc-env=ANJIAN_SDK_ARCHIVE_SHA={digest}");
+        if let Ok(record) = std::fs::read_to_string("dsh-runtime/sdk.identity") {
+            let mut parts = record.split_whitespace();
+            let archive = parts.next().expect("SDK archive digest");
+            let runtime = parts.next().expect("SDK file identity");
+            let previous = parts.next().expect("legacy SDK marker");
+            assert_eq!(archive, digest, "stale SDK identity file");
+            assert!(valid(runtime) && parts.next().is_none());
+            println!("cargo:rustc-env=ANJIAN_SDK_SHA={runtime}");
+            if previous != "-" {
+                assert!(valid(previous));
+                println!("cargo:rustc-env=ANJIAN_PREVIOUS_SDK_SHA={previous}");
+            }
+        } else {
+            // Previously prepared developer payloads had no separate identity.
+            println!("cargo:rustc-env=ANJIAN_SDK_SHA={digest}");
+        }
     }
     #[cfg(windows)]
     index_runtime();

@@ -1,7 +1,7 @@
 //! Local, revocable grants for the QR owner's private conversation. The IM
 //! frame and the model have no IPC for granting access.
 use super::{call_host, closed, error, Host, Result, Sessions};
-use hm_application::model_chat::resources::harness::{owner_review, OwnerReview};
+use hm_application::model_chat::resources::harness::access::OwnerReview;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{fs, io::Write, path::PathBuf};
@@ -116,7 +116,8 @@ async fn verified(host: &Host, call: &str) -> Option<(String, Value)> {
 }
 
 pub(in super::super) async fn trusted_material(host: &Host, call: &str) -> bool {
-    owner_review("material") == OwnerReview::Material && verified(host, call).await.is_some()
+    host.tool_scope().owner_review("material", None) == OwnerReview::Material
+        && verified(host, call).await.is_some()
 }
 
 pub(in super::super) async fn review_owner(
@@ -125,11 +126,10 @@ pub(in super::super) async fn review_owner(
     kind: &str,
     detail: &Value,
 ) -> Result<Option<Value>> {
-    let decision = owner_review(kind);
-    if host.im_dir.is_none()
-        || matches!(decision, OwnerReview::Desktop | OwnerReview::Material)
-        || (kind == "filing" && detail["existing_case"].as_str() != Some(host.case.as_str()))
-    {
+    let decision = host
+        .tool_scope()
+        .owner_review(kind, detail["existing_case"].as_str());
+    if matches!(decision, OwnerReview::Desktop | OwnerReview::Material) {
         return Ok(None);
     }
     let Some((expected, grant)) = verified(host, call).await else {

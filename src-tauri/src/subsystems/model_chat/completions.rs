@@ -3,6 +3,7 @@ use super::{error, AppHandle, Manager};
 use hm_application::model_chat::{
     providers::{
         completions as conversation,
+        http::ModelHttp,
         profiles::{self as chat, ModelProvider},
     },
     *,
@@ -54,7 +55,12 @@ impl ModelDriver for Completions {
         Box::pin(async move {
             let (app, p, expected) = (self.app.clone(), self.provider, connection.to_owned());
             tauri::async_runtime::spawn_blocking(move || {
-                chat::choices(app.state::<ModelCredentials>().0.as_ref(), p, &expected)
+                chat::choices(
+                    &ModelHttp,
+                    app.state::<ModelCredentials>().0.as_ref(),
+                    p,
+                    &expected,
+                )
             })
             .await
             .map_err(|_| error("research_unavailable"))?
@@ -144,7 +150,9 @@ impl ModelDriver for Completions {
             })
             .await
             .map_err(|_| error("research_unavailable"))??;
-            let end = conversation::stream(req, cancel, |s| events(Event::Delta(s.into()))).await?;
+            let end =
+                conversation::stream(&ModelHttp, req, cancel, |s| events(Event::Delta(s.into())))
+                    .await?;
             let state = match end.state {
                 "complete" => Finish::Complete,
                 "length" => Finish::Length,

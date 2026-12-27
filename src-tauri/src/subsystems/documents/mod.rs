@@ -1,7 +1,5 @@
 use crate::platforms::NativeDrivers;
 use crate::{access, AppState};
-#[cfg(desktop)]
-use hm_application::documents::ImportIssue;
 use hm_application::documents::ImportReport;
 use hm_application::{
     documents::{open_word, save_word, WordSnapshot, WordSource},
@@ -100,7 +98,7 @@ pub fn pick_materials(
     let Some(documents) = platform.documents.pick(&dialog_title, true)? else {
         return Ok(ImportReport::default());
     };
-    import_selected(&state, &target, documents)
+    hm_application::documents::import_documents(&*state.0.lock()?, &target, documents)
 }
 #[tauri::command(async)]
 pub fn import_material_paths(
@@ -110,37 +108,12 @@ pub fn import_material_paths(
     paths: Vec<PathBuf>,
 ) -> Result<ImportReport, DriverError> {
     platform.manifest().require(Capability::NativeDrop)?;
-    #[cfg(desktop)]
-    {
-        if paths.len() > 500 {
-            return Err(DriverError::invalid_state("import_limit_exceeded"));
-        }
-        let mut report = ImportReport::default();
-        for path in paths {
-            match crate::platforms::desktop::documents::open_local(path.clone()) {
-                Ok(document) => {
-                    let imported = import_selected(&state, &target, vec![document])?;
-                    report.imported += imported.imported;
-                    report.materials.extend(imported.materials);
-                    report.errors.extend(imported.errors);
-                }
-                Err(error) => report.errors.push(ImportIssue {
-                    name: path
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .into_owned(),
-                    error,
-                }),
-            }
-        }
-        Ok(report)
-    }
-    #[cfg(mobile)]
-    {
-        let _ = (state, target, paths);
-        Err(DriverError::unsupported("native_drop"))
-    }
+    hm_application::documents::import_paths(
+        &state.0,
+        &target,
+        paths,
+        platform.local_filesystem.as_ref(),
+    )
 }
 #[tauri::command(async)]
 pub fn material_preview(
@@ -262,16 +235,4 @@ pub fn export_material(
         .documents
         .export(&dialog_title, &item.name, &mut source)
         .map(|exported| exported.is_some())
-}
-
-fn import_selected(
-    state: &AppState,
-    target: &MaterialTarget,
-    documents: Vec<Box<dyn hm_runtime::platform::Document>>,
-) -> Result<ImportReport, DriverError> {
-    let store = state
-        .0
-        .lock()
-        .map_err(|_| DriverError::invalid_state("storage_unavailable"))?;
-    hm_application::documents::import_documents(&store, target, documents)
 }

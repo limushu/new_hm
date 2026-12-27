@@ -36,9 +36,12 @@ function checkViews(dir) {
         )
       )
         problems.push(file + ' accesses the native SDK directly');
+      // Include hooks and re-exports. A .ts helper must not expose a generic
+      // command function to a view while hiding the platform import.
       if (
-        file.endsWith('.tsx') &&
-        /(?:from\s+|import\s*\(\s*)['"][^'"]*\/platform\/ipc['"]/.test(source)
+        /(?:from\s+|import\s*\(\s*|import\s*|require\s*\(\s*)['"][^'"]*\/platform\/ipc(?:\.[jt]s)?['"]|\bnativeInvoke\b/.test(
+          source,
+        )
       )
         problems.push(file + ' bypasses the application use case');
     }
@@ -46,6 +49,22 @@ function checkViews(dir) {
 }
 checkViews('src/features');
 checkViews('src/components');
+function checkServiceImports(dir) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const file = join(dir, entry.name);
+    if (entry.isDirectory()) checkServiceImports(file);
+    else if (/\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file)) {
+      if (
+        /(?:from\s+|import\s*\(\s*|import\s*|require\s*\(\s*)['"][^'"]*\/(?:features|components)\//.test(
+          readFileSync(file, 'utf8'),
+        )
+      )
+        problems.push(file + ' imports a view from a service or platform adapter');
+    }
+  }
+}
+checkServiceImports('src/services');
+checkServiceImports('src/platform');
 // Conversation lifecycle is shared. Only a driver translates its private states into public model errors.
 for (const file of [
   'src/features/research/useModelConversation.ts',

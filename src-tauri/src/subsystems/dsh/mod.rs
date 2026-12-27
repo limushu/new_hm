@@ -555,6 +555,15 @@ pub async fn dsh_dispatch(window: WebviewWindow, id: String, message: Value) -> 
     }
 }
 impl Host {
+    fn tool_scope(&self) -> harness::access::Scope<'_> {
+        use harness::access::{Channel, Scope};
+        let channel = if self.im_dir.is_some() {
+            Channel::Remote
+        } else {
+            Channel::Desktop
+        };
+        Scope::new(&self.case, channel)
+    }
     fn verify(&self) -> Result<()> {
         if !self.active.load(Ordering::SeqCst) {
             return Err(closed(()));
@@ -603,7 +612,7 @@ impl Host {
         let output = child.stdout.take().ok_or_else(|| closed(()))?;
         let result = (|| {
             self.verify()?;
-            self.send(json!({"type":"start","imDir":self.im_dir,"prepare":prepare,"session":self.session,"resume":resume,"home":self.home,"cwd":self.cwd,"caseAttached":self.case!=Uuid::nil().to_string(),
+            self.send(json!({"type":"start","imDir":self.im_dir,"prepare":prepare,"session":self.session,"resume":resume,"home":self.home,"cwd":self.cwd,"tools":self.tool_scope().tools(),
                 "imageInput":self.image_input,"efforts":self.efforts,"effort":self.route.reasoning_effort,"model":self.route.model,"responses":self.route.provider=="chatgpt","window":self.route.window_tokens}))?;
             for line in BufReader::new(output).lines() {
                 let line = line.map_err(closed)?;

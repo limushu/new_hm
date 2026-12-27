@@ -265,32 +265,17 @@ pub(super) fn save(
     root: &Path,
     file: &Artifact,
 ) -> Result<Value> {
-    if case == uuid::Uuid::nil().to_string() || case_title.trim().is_empty() {
-        return Err(error("model_thread_changed"));
-    }
     let store = window.state::<AppState>();
     let dir = Root::pin(root)?;
-    let material = artifact::archive(&store.0, case, root, file, |handle| {
-        dir.check(handle)?;
-        verify_owner(window, case, owner)?;
-        let header = store
-            .0
-            .lock()?
-            .case_header(case)
-            .map_err(|_| error("model_thread_changed"))?;
-        if header.item.title != case_title {
-            return Err(error("model_thread_changed"));
-        }
-        Ok(())
-    })?;
-    // The store may disambiguate the visible name on a same-name import.
-    let name = store
-        .0
-        .lock()
-        .ok()
-        .and_then(|s| s.material(&material).ok())
-        .map(|m| m.name)
-        .unwrap_or_else(|| file.name.clone());
+    let artifact::Archived { material, name } = artifact::archive(
+        &store.0,
+        case,
+        case_title,
+        root,
+        file,
+        |handle| dir.check(handle),
+        || verify_owner(window, case, owner),
+    )?;
     Ok(json!({
         "type":"entry","kind":"receipt","file":file,"material":material,
         "caseId":case,"archivedName":name,

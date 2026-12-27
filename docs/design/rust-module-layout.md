@@ -62,7 +62,7 @@ src/platform/
 
 Document 是不透明资源，不是可跨平台传递的路径。它拥有名称，并能从头打开读取流；借用流不能超过资源的生命周期。驱动持有提供器的访问许可，在资源释放时撤销。Android URI、iOS 安全访问和桌面路径都封装在驱动内。
 
-材料导入：TS → pick_materials → DocumentDriver::pick → hm-application::documents → Store::import_reader。拖入路径仅在桌面入口转换成 Document，此后的业务流程相同。归档后的文件使用应用内部存储，继续由 hm-core 管理。
+选择文件时，`pick_materials` 通过 `DocumentDriver::pick` 获取 Document。拖入时，`import_material_paths` 调用 `hm-application::documents::import_paths`，按需经 `LocalFilesystemDriver::open_document` 打开本地资源。两个入口共用 `import_sources` 的数量检查、逐文件处理和结果汇总，通过 `Store::import_reader` 归档。归档后的文件继续由 hm-core 管理。
 
 导出：Store 校验并定位已归档材料 → DocumentDriver::export。接口接收名称与读取流，不要求目标提供器有本地路径。桌面实现先完整写入同目录临时文件、同步，再替换目标；读取失败不会提前覆盖原文件。
 

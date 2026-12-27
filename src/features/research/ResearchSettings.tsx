@@ -15,7 +15,8 @@ import Dialog from '../../components/Dialog';
 import Select from '../../components/Select';
 import { useAction } from '../../components/useAction';
 import { nativeRuntime } from '../../services/repository';
-import { invoke, labels, modelProfile, status, type Provider } from './research';
+import { labels } from './research';
+import { research, modelProfile, status, type Provider } from '../../services/research';
 import { modelChat, officialChat, type Access, type ModelStatus } from '../../services/modelChat';
 import { errorMessage } from '../../services/errors';
 import ChatGptSettings, { type PlanDraft } from './ChatGptSettings';
@@ -353,11 +354,11 @@ function CredentialSettings({
             : !token.trim() && !current)
       }
       onSubmit={async () => {
-        if (provider === 'zhihe') await invoke('research_configure', { endpoint, token });
+        if (provider === 'zhihe') await research.configure(endpoint, token);
         else if (provider === 'compatible')
-          await invoke('research_model_save', { provider, token, endpoint, model });
+          await research.saveModel({ provider, token, endpoint, model });
         else if (!models.length) {
-          const list = await invoke<string[]>('research_models', { provider, token });
+          const list = await research.models(provider, token);
           if (!list.length) throw new Error('此凭据没有可用模型');
           setModels(list);
           setModel(
@@ -366,7 +367,7 @@ function CredentialSettings({
               : (list.find((id) => /flash|gpt-4o-mini/i.test(id)) ?? list[0]),
           );
           return false;
-        } else await invoke('research_model_save', { provider, token, model });
+        } else await research.saveModel({ provider, token, model });
       }}
     >
       <fieldset disabled={a.busy}>{providers}</fieldset>
@@ -475,10 +476,7 @@ function CredentialSettings({
                 disabled={a.busy}
                 onClick={() =>
                   void a.run(async () => {
-                    await invoke(
-                      provider === 'zhihe' ? 'research_disconnect' : 'research_model_remove',
-                      provider === 'zhihe' ? {} : { provider },
-                    );
+                    await research.disconnect(provider);
                     onRemove();
                     setCurrent('');
                     setSavedEndpoint('');

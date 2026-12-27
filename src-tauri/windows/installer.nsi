@@ -1,6 +1,6 @@
 ; Tauri NSIS template (Apache-2.0 OR MIT). Vendored 2026-10-18.
 ; Source: https://github.com/tauri-apps/tauri/blob/dev/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi
-; Local changes: stable identity, owned shortcut migration and explicit HM icons.
+; Local changes: stable identity, owned shortcuts, icons and offline runtime reuse.
 ; Other installer behavior follows upstream.
 Unicode true
 ManifestDPIAware true
@@ -13,8 +13,8 @@ ManifestDPIAwareness PerMonitorV2
 !if "{{compression}}" == "none"
   SetCompress off
 !else
-  ; Set the compression algorithm. We default to LZMA.
-  SetCompressor /SOLID "{{compression}}"
+  ; A skipped SDK must not be decompressed to reach the next file.
+  SetCompressor "{{compression}}"
 !endif
 
 ; Keep above !include to stay ahead of any plugin command
@@ -291,16 +291,20 @@ Function PageReinstall
     !endif
     ${NSD_OnClick} $R3 PageReinstallUpdateSelection
 
-    ; Check the first radio button if this the first time
-    ; we enter this page or if the second button wasn't
-    ; selected the last time we were on this page
+    ; Preserve the engine on normal upgrades. Respect an explicit uninstall,
+    ; same-version repair, WiX migration and the downgrade policy.
+    ${If} $ReinstallPageCheck == ""
+    ${AndIf} $R0 = 1
+    ${AndIf} $WixMode <> 1
+      StrCpy $ReinstallPageCheck 2
+    ${EndIf}
     ${If} $ReinstallPageCheck <> 2
       SendMessage $R2 ${BM_SETCHECK} ${BST_CHECKED} 0
+      ${NSD_SetFocus} $R2
     ${Else}
       SendMessage $R3 ${BM_SETCHECK} ${BST_CHECKED} 0
+      ${NSD_SetFocus} $R3
     ${EndIf}
-
-    ${NSD_SetFocus} $R2
     nsDialogs::Show
   ${EndIf}
 FunctionEnd
@@ -322,6 +326,10 @@ Function PageLeaveReinstall
 
   ; In update mode, always proceeds without uninstalling
   ${If} $UpdateMode = 1
+    Goto reinst_done
+  ${EndIf}
+  ${If} $PassiveMode = 1
+  ${AndIf} $R0 = 1
     Goto reinst_done
   ${EndIf}
 
@@ -664,29 +672,68 @@ Section Install
 
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
-  ; Copy main executable
-  File "${MAINBINARYSRCPATH}"
+  ; Copy main executable to a unique staging name in the destination.
+  ; The old app stays in place if checking or unpacking the SDK fails.
+  ClearErrors
+  GetTempFileName $1 "$INSTDIR"
+  IfErrors assistant_failed
+  StrCpy $2 "$1.exe"
+  Delete "$1"
+  IfFileExists "$2" assistant_failed
+  File "/oname=$2" "${MAINBINARYSRCPATH}"
 
   ; Copy resources
   {{#each resources_dirs}}
     CreateDirectory "$INSTDIR\\{{this}}"
   {{/each}}
   {{#each resources}}
-    File /a "/oname={{this.[1]}}" "{{no-escape @key}}"
+    !searchreplace resource_path "{{this.[1]}}" "/" "\"
+    !searchreplace resource_key "${resource_path}" "\\" "\"
+    !if "${resource_key}" == "dsh\sdk.zip"
+      IfFileExists "$INSTDIR\dsh\engine\.installed" 0 assistant_full
+        DetailPrint "正在检查已安装的助手组件…"
+        ClearErrors
+        ExecWait '"$2" --reuse-assistant-runtime "$mui.InstFilesPage"' $0
+        IfErrors assistant_cleanup
+        StrCmp $0 "0" assistant_ready
+        StrCmp $0 "2" assistant_full assistant_cleanup
+      assistant_full:
+        ; This file is already deflated and verified by the staged executable.
+        SetCompress off
+        File /a "/oname=dsh\sdk.zip" "{{no-escape @key}}"
+        !if "{{../compression}}" != "none"
+          SetCompress auto
+        !endif
+        DetailPrint "正在安装案件助手组件，请稍候…"
+        ClearErrors
+        ExecWait '"$2" --install-assistant-runtime "$mui.InstFilesPage"' $0
+        IfErrors assistant_cleanup
+        StrCmp $0 "0" 0 assistant_cleanup
+        Delete "$INSTDIR\dsh\sdk.zip"
+      assistant_ready:
+    !else
+      File /a "/oname={{this.[1]}}" "{{no-escape @key}}"
+    !endif
+    !undef resource_key
+    !undef resource_path
   {{/each}}
 
-  ; Provision the assistant before offering to launch the application.
-  IfFileExists "$INSTDIR\dsh\sdk.zip" 0 assistant_deployed
-    DetailPrint "正在安装案件助手组件，请稍候…"
-    ClearErrors
-    ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --install-assistant-runtime "$mui.InstFilesPage"' $0
-    IfErrors assistant_failed
-    StrCmp $0 "0" assistant_ok assistant_failed
-    assistant_failed:
-      SetErrorLevel 1
-      Abort "案件助手组件未安装成功。请检查可用空间后重新安装。"
-    assistant_ok:
-      Delete "$INSTDIR\dsh\sdk.zip"
+  ; Replace the app atomically on the same volume after successful deployment.
+  ; A just-exited image can briefly remain busy. Retry only the rename,
+  ; never re-run the deployment on this path.
+  StrCpy $3 20
+  assistant_activate:
+    System::Call 'kernel32::MoveFileExW(w r2, w "$INSTDIR\${MAINBINARYNAME}.exe", i 1) i.r0'
+    StrCmp $0 "0" 0 assistant_deployed
+    IntOp $3 $3 - 1
+    StrCmp $3 "0" assistant_cleanup
+    Sleep 100
+    Goto assistant_activate
+  assistant_cleanup:
+    Delete "$2"
+  assistant_failed:
+    SetErrorLevel 1
+    Abort "未能更新案笺或助手组件。请退出案笺并检查可用空间，然后重试。"
   assistant_deployed:
 
   ; Copy external binaries

@@ -24,6 +24,7 @@ for (const name of [
   'im-host.mjs',
   'management.json',
   'host.mjs',
+  'transport.mjs',
   'skills',
 ])
   cpSync(resolve('desktop/dsh', name), join(bridge, name), { recursive: true });
@@ -255,7 +256,14 @@ async function run({
     home: state,
     cwd,
     model,
-    caseAttached,
+    tools: [
+      'features',
+      'im_send',
+      'workspace',
+      'create_case',
+      'archive_material',
+      ...(caseAttached ? ['case_context', 'case_material'] : []),
+    ],
     resume,
     prepare,
     responses,

@@ -1,6 +1,7 @@
 import { modelChat, officialChat } from '../../services/modelChat';
 import { agentTasks } from '../../platform/agentTasks';
-import { labels, type Provider } from '../research/research';
+import { labels } from '../research/research';
+import type { Provider } from '../../services/research';
 
 export function taskProviderName(provider: string) {
   return provider === officialChat.id

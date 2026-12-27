@@ -1,5 +1,7 @@
 # 子系统边界与运行时
 
+Windows 安装、材料导入、案件助手权限和归档的现状与实测见[安装耗时与子系统审计](windows-deployment-audit.md)。
+
 2026-11-17 用户确认的长期首要目标：建立和复用公共抽象框架，平台差异仅通过驱动契约接入。实施约束见 [AGENTS.md](../../AGENTS.md)，本次日历/通知边界见[设备日历与通知子系统](../device-calendar-reminders.md)。下文保留此前阶段的实现记录。
 
 2026-10-20。补充[跨平台架构](cross-platform-architecture.md)，记录本次实际实现与后续提炼边界。
