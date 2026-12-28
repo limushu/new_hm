@@ -31,5 +31,5 @@ Windows 开发验收。入口在会话目录的“任务与分支”里。只有
 ## 可复现验证
 
 - 公共逻辑位于 [board/links.rs](../../crates/hm-application/src/model_chat/board/links.rs)。执行 `cargo test --locked -p hm-application --lib work_runs` 核对授权、账号、两个任务之间的隔离和过期状态。
-- Windows 传输位于 [companion.rs](../../src-tauri/src/subsystems/model_chat/companion.rs)。执行 `cargo test --locked -p hm-app --lib companion` 验证来源与主机检查。
+- Windows 传输位于 [companion.rs](../../src-tauri/src/ipc/model_chat/companion/mod.rs)。执行 `cargo test --locked -p hm-app --lib companion` 验证来源与主机检查。
 - [端到端验证](../../tests/native/agent-companion.mjs) 随 Windows 的模型会话验收执行。在隔离工作区打开两个 Edge 上下文，查看同一任务、暂停、取消停止、确认单步停止、撤回一个连接再撤回全部，最后核对主机不再接受连接。

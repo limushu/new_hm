@@ -288,8 +288,8 @@ impl Store {
         }
         let mut sources = vec![];
         for (case, id, name) in rows {
-            crate::people::valid_id(&case)?;
-            crate::people::valid_id(&id)?;
+            crate::cases::people::valid_id(&case)?;
+            crate::cases::people::valid_id(&id)?;
             crate::materials::valid_name(&name)?;
             let path = materials.join(&case).join(&id).join(&name).canonicalize()?;
             if !path.starts_with(&materials) {
@@ -328,8 +328,8 @@ impl Store {
                 [&material.id],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )?;
-            crate::people::valid_id(&case)?;
-            crate::people::valid_id(&material.id)?;
+            crate::cases::people::valid_id(&case)?;
+            crate::cases::people::valid_id(&material.id)?;
             crate::materials::valid_name(&name)?;
             let root = self.material_root()?;
             let path = root

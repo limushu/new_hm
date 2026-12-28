@@ -85,7 +85,7 @@
 
 | 场景 | 核对要点 | 公共模块及驱动 |
 | --- | --- | --- |
-| 中途补充、暂停、排队及恢复 | 在原请求返回前改口，检查旧工具执行次数为零。队列更改版本后旧内容不能发送。恢复时已经提交的请求沿用原标识 | 公共层 `controls.rs`、`agent/directions.rs` 和 `jobs.rs`。桌面装配在 `src-tauri/src/subsystems/model_chat.rs`。界面 `SessionDock.tsx` |
+| 中途补充、暂停、排队及恢复 | 在原请求返回前改口，检查旧工具执行次数为零。队列更改版本后旧内容不能发送。恢复时已经提交的请求沿用原标识 | 公共层 `controls.rs`、`agent/directions.rs` 和 `jobs.rs`。桌面装配在 `src-tauri/src/ipc/model_chat/mod.rs`。界面 `SessionDock.tsx` |
 | 独立资料库和技能 | 空库以外的多库关联，个人和本案范围，旧资料迁移，修改、停用、重启及重复保存 | 公共层 `skills.rs`、`resources/collections.rs`、`resources/store.rs`。位置选取和原件获取经 ResourceDriver |
 | 跨会话用底本起草 | 入库后替换外部文件，重启并另开会话。核实所选摘录、本案依据和成稿差异，确认后核对 Word 末段、原件字节和回执。另测原样副本 | 公共层 `resources/reading.rs`、`resources/drafting.rs` 与核心 Word 修改器。界面 `CompositionReview.tsx` |
 | 长任务和会话压缩 | 连读 18 组原文使累计长度高于请求预算，旧结果显示省略标记并保留原始运行数据。检查历史用量、撤销、缺失旧字段、跨账号拒绝、变更后原确认失效 | 公共层 `agent/pruning.rs`、`compaction.rs` 和 `context.rs`，桌面 `model_compact`，会话 `CompactConversation.tsx` 和 `ContextMeter.tsx` |
@@ -100,7 +100,7 @@
 | 分支、团队、工作流与作业管理 | 选定检查点后只能取已确认的同路由问答，按任务编号核实完成回执。成员、依赖、留言、暂缓和版本按账号和本案隔离。模型可拟分工，实际调度须经人确认 | 公共层 `model_chat/board`、`task_runtime`、`tests/work_runs`。Tauri 的 `model_board` 负责核对工作区、装配驱动和调度。`WorkBoard`、`WorkPlanner`、`WorkRun` 共用 `workBoard.ts`。浏览器 `agent-board.spec.ts` 与 Windows `agent-board.mjs` |
 | 连接扩展并控制实际外发 | 安装版本化 JSON 清单，显式连接，按账号和案件授权到资源与工具。只披露选中项，返回的文本和说明视作外部数据。读取按段核对正文。调用预览绑定服务、参数、版本、授权和一次性编号。提交前重查目录，重放或撤权时不发出工具调用 | 公共用例 `model_chat/connectors`，`inventory.rs` 维护安装版本、授权和回执，`tools.rs` 提供会话提案。Windows 装配 `StreamableHttp`，Tauri `model_connectors` 校验窗口及用户。`ExtensionCatalog`、`ExtensionDetail`、`Extensions`。`agent-connectors.spec.ts` 和 `tests/native/agent-connectors.mjs` |
 | 核对资料库或临时目录的 PDF 文字层 | 只读获准文件，物理页序保留无文字页。查词、续读、命中前后的原句定位和同一份文件的 SHA-256 在不同入口一致。资料库旧摘录回查和复制时按账号、案件、技能或库版本和原件再校验。只复制摘录及定位信息 | `attachments/pdf_text.rs`、`passage.rs`、`resources/{text,reading}.rs`、`sources/mod.rs`。Windows 目录驱动按原始字节交付，`LibraryReader`、`AgentSteps`、`sourceCitation.ts`。`tests/native/agent-bundle.mjs` 对照临时目录和技能包内同一份 PDF，剪贴板使用测试接收器 |
-| 在本机其他浏览器管理单个任务 | 两分钟单次配对码与主窗口确认分开。已授权浏览器一小时内只能查该任务状态，选择允许控制后可暂停或停止。命令按看见的状态版本核对。退出案笺清空授权，断开浏览器不改变任务 | 公共层 `board/links.rs`、`board/control.rs`，Windows `src-tauri/src/subsystems/model_chat/companion.rs` 提供回环地址和进度页。`TaskClients` 管理邀请和连接。`tests/native/agent-companion.mjs` 通过两个独立的 Edge 上下文检查进度、权限、撤销及端口关闭 |
+| 在本机其他浏览器管理单个任务 | 两分钟单次配对码与主窗口确认分开。已授权浏览器一小时内只能查该任务状态，选择允许控制后可暂停或停止。命令按看见的状态版本核对。退出案笺清空授权，断开浏览器不改变任务 | 公共层 `board/links.rs`、`board/control.rs`，Windows `src-tauri/src/ipc/model_chat/companion/mod.rs` 提供回环地址和进度页。`TaskClients` 管理邀请和连接。`tests/native/agent-companion.mjs` 通过两个独立的 Edge 上下文检查进度、权限、撤销及端口关闭 |
 | 从本案以前的摘录查争点 | 人工整理已读原句。资料库副本与案卷原件区分，临时线索可标注。新话题在本机检索、再次核对后由用户选择 | `agent/evidence/ledger` 管理来源绑定、日期、意见、按版本复核和 `case.evidence.search`，原文仅存于原会话办理记录。`EvidenceBook.tsx` 提供按日期筛选排序、批量查看和插入草稿，`tests/native/agent-sources.mjs` 用 Windows 开发构建验证换话题、原件核对、草稿、逐项选择和删除标注。仅本机，删除来源会话将删除关联标注 |
 | 在多层文件夹中定位现场照片 | 用户按当前待选行查看图片，能看到位置、字节数和已看同件的提示，可翻阅图片。授予名称不授予图片读取 | `agent/permissions/photos.rs` 校验账号、会话和当前待确认项，`sources/photos.rs` 做体积和长宽检查，`platforms/windows/sources.rs` 打开已核对的文件。`tests/native/agent-sources.mjs` 读取实际 PNG、比较同件、拦截替换和核对出站内容 |
 | 从命令打开当前工具清单 | 使用相同工作设置、模型、会话与当前草稿发现扩展，区分仅拟计划和被停用的工具 | `ModelChat::discover_draft` 与 `ToolDirectory.tsx`，Windows 受控服务验证停用工具的目录状态与实际请求，`tests/ui/agent-commands.spec.ts` 验证窄屏、全角斜杠、输入法、草稿和无发送 |
@@ -130,7 +130,7 @@
 
 - 会话工作区支持既有本机文件夹内的 UTF-8 TXT、MD、Markdown、CSV 与日志，单件最多 512 KiB。每级最多检查 2,048 项。仅汇总通过会话工具执行的变更，不监控外部编辑和 Git。磁盘写入期间独占目标，写前在本机会话库保留副本。断电时可能存在未完成写入，需查看待核实记录。删除后的恢复仅还原文字字节和路径，不含原来的权限或附加数据流。没有授予命令行权限。
 
-- 会话文本检查由 `model_chat/privacy.rs` 统一执行，主要覆盖常见密钥前缀、授权头、具名的密码和令牌、带凭据的网址以及私钥标记。未命名密码、变形编码和二进制原件仍需用户自行核对。导入历史按识别结果遮挡。旧记录的显示保护不会删除旧库和既有归档中的原文。输入框在点击遮挡前仍保留可编辑的草稿。
+- 会话文本检查由 `model_chat/conversation/privacy.rs` 统一执行，主要覆盖常见密钥前缀、授权头、具名的密码和令牌、带凭据的网址以及私钥标记。未命名密码、变形编码和二进制原件仍需用户自行核对。导入历史按识别结果遮挡。旧记录的显示保护不会删除旧库和既有归档中的原文。输入框在点击遮挡前仍保留可编辑的草稿。
 
 - 消息型连接使用本机摘录，保留早期问答的首尾、用户更正、原文位置及未完成计划。摘录不超过 12 KiB，优先级和缺失轮数可查。未覆盖的中段仍应查原话。不会另发一次请求生成摘要，也无法改写服务端维护的上下文。
 - 通用 Windows 目录查找按名称递归匹配，最多检查 25,000 个条目、24 层子目录或 10 秒。本机预览上限为 2,048 项、1 MiB 名称文本。每次确认最多 32 项、10,000 字节。未覆盖与跳过条目另行提示。DOCX、TXT、MD、CSV 与 PDF 文字层可在已选文件中定位正文。Windows 当前待选列表可逐张查看 PNG 和 JPEG。单张最多 16 MiB、4800 万像素，单边最多 32768 像素。列表版本依据创建和修改时间及长度，已看文件按字节摘要比对。未做图像理解、相似照片识别或自动移除。模型只收到用户选中的相对名称。整理资料库走独立的原件校验与分类预算。

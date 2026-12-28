@@ -1,66 +1,59 @@
-# Rust 能力接口与驱动分层
+# Rust 目录与调用路径
 
-核心业务只依赖稳定的业务模型和字节流。应用层依赖能力接口，驱动实现接口，Tauri 负责装配与 IPC。新增平台对已有能力的支持通常只需要新增驱动及装配；新增业务规则或无法由旧契约表达的能力仍需扩展相应层。
+每个模块用一个入口。只有一个文件时使用 `名称.rs`，拆出子模块后改用 `名称/mod.rs`。入口和实现放在同一个目录里。原有公共导出保留，调用端无需跟着文件移动修改业务代码。
 
-## 依赖方向
+## 从需求定位代码
 
-```mermaid
-flowchart TD
-  UI[TS 界面] --> IPC[Tauri IPC / 子系统入口]
-  IPC --> App[hm-application 用例编排]
-  App --> Core[hm-core 业务规则与事务]
-  App --> Ports[hm-runtime 能力契约]
-  Drivers[平台驱动] --> Ports
-  Root[Tauri 装配层] --> Drivers
-  Root --> IPC
-```
+| 要修改的内容 | 从哪里开始 | 负责什么 |
+| --- | --- | --- |
+| 案件和材料规则 | [hm-core](../../crates/hm-core/src/lib.rs) | 案件、材料、日程、备份的校验与存储事务 |
+| 可复用的业务操作 | [hm-application](../../crates/hm-application/src/lib.rs) | 调用同一份工作区数据，协调授权、执行、失败清理和重试 |
+| 设备能力契约 | [hm-runtime](../../crates/hm-runtime/src/platform/mod.rs) | 定义驱动方法、能力声明、权限和错误类型 |
+| 前端命令 | [ipc](../../src-tauri/src/ipc/mod.rs) | 按能力注册命令，检查窗口与请求参数，调用公共服务 |
+| 平台或模型实现 | [platforms](../../src-tauri/src/platforms/mod.rs) | 选择、构造和注入设备驱动与模型连接 |
+| 启动、恢复和退出 | [bootstrap.rs](../../src-tauri/src/bootstrap.rs) | 打开工作区、注册宿主服务、启动和停止后台任务 |
 
-hm-core 不依赖 hm-runtime、hm-application 或 Tauri；hm-application 不依赖 Tauri、操作系统 SDK 或平台驱动。驱动不决定案件归属、材料命名冲突和事务规则。
+## 一个例子
 
-## 当前目录
+通过文件选择器或拖拽导入材料，均由 [documents 命令](../../src-tauri/src/ipc/documents.rs) 调用 [DocumentService](../../crates/hm-application/src/documents/service.rs)。服务通过 [DocumentDriver](../../crates/hm-runtime/src/platform/documents.rs) 取得文件流，交给 [Store](../../crates/hm-core/src/materials/mod.rs) 写入并校验。增加一种文件提供器时，在平台侧实现该契约并注册。修改案件归属和重名冲突规则时，在公共层改一次。
+
+## 常用目录
 
 ```text
 crates/
   hm-core/src/
-    materials.rs                 归档、校验与失败清理
-    store.rs, backup.rs          仓库事务、恢复日志和 DirectoryCommit 契约
+    cases/            案件、人员、流程、记录和费用
+    case_system/      资源、属性与关系
+    materials/        归档、Office 文件、批注和包校验
+    agenda/           日程、任务变更和提醒时机
+    store/            数据库、工作区读取、迁移与存储位置
+    backup/           一致快照、恢复与同步数据
   hm-application/src/
-    documents/service.rs        文件选择、拖入、交接、导出与打印会话
-    audio.rs                    录音、听写与转写共用的会话和锁
-    backup/operations.rs        目录与归档文件的备份、确认和恢复
-    workspace.rs                工作区锁、整体替换与变更通知
-    sync/workspace.rs           账号、前台租约、冲突、快照与云端应用
-    identity/session.rs         串行读取和交互式账号操作
-    host.rs                     主题、开机启动与托盘偏好
-    research/service.rs         研究会话、案件链接与服务配置
-    model_chat/providers/plan.rs 套餐设置接口与模型能力目录
+    audio/            录音、听写与转写
+    documents/        导入、交接、导出与打印
+    backup/  sync/    工作区恢复与云端应用
+    identity/         账号和会话
+    model_chat/       模型、业务工具与会话
+      conversation/   上下文、记忆和模型切换
+      materials/      引文、原件及文档读取
+      tasks/          执行、调度和恢复
+      turn.rs         单轮发送与结果写入
+    automations/      定时任务与用户授权
   hm-runtime/src/platform/
-    documents.rs, ports.rs      文档、目录、打印、浏览器与宿主接口
-    local_file.rs               标准文件系统的快照读取与链接检查
-    backup.rs                   备份传输与文档提供器适配
-    assistant.rs                已安装助手的进程启动契约
-    speech.rs, recording.rs     语音任务与录音会话契约
-    error.rs, capabilities.rs   驱动错误与已安装能力检查
-    sandbox.rs                  缺少本地能力时的明确错误
+                      驱动契约、能力校验和错误类型
 src-tauri/src/
-  lib.rs                        应用启动与命令注册
-  ipc/                          参数、窗口授权、线程调度和结果传递
-  subsystems/
-    mod.rs                      宿主插件注册、启动与退出顺序
-    agenda/, maintenance/       设备日程协调与维护任务
-    automations.rs, automations/ 自动化任务、后台调度和消息入口
-    model_chat.rs, dsh/         模型命令、SDK 会话、协议与工具衔接
-    updates/                    桌面更新检查与安装
-  platforms/
-    mod.rs, models.rs           驱动选择、注入与能力声明
-    models/                     智合网页、套餐和兼容接口实现
-    desktop/                    对话框、导出、托盘、桌面窗口与系统打开
-    windows/                    目录固定、助手启动、凭据与设备驱动
-    mobile/                     沙箱适配，原生接口由 tauri-plugin-hm-* 提供
-src/platform/
-  recording.ts                  录音 IPC 客户端、按 Rust 描述选择后端
-  recording-webview.ts          旧 WebView 录音兼容实现
+  lib.rs              共享宿主状态与应用入口
+  bootstrap.rs        装配与生命周期
+  ipc/                命令注册及各能力的宿主适配
+    model_chat/       模型配置、会话、工具与归档
+    dsh/              标准 SDK 会话、插件与工具通信
+    background/       后台任务、状态与前台恢复
+  platforms/          desktop、windows、mobile 和 models
 ```
+
+宿主中需要长期运行的任务与它所属的能力相邻。命令接收公共服务，具体的系统实现由平台装配层选择。移动端的原生实现位于 `crates/tauri-plugin-hm-*`。
+
+[目录与依赖检查](../../scripts/check-subsystem-boundaries.mjs) 随 `npm run check` 运行，检查同名文件与目录并存、命令分散或遗漏、越层引用及公共用例中的平台分支。
 
 ## 文档契约
 

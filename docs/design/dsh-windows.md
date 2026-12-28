@@ -30,13 +30,13 @@
 ## 2.0.3 正式版范围
 
 - DSH-36、DSH-37、DSH-40、DSH-41、DSH-42。会话模块按 [上游源码及绑定范围](../../desktop/dsh/ui/NOTICE.md) 接入。问询、审批和计划预览挂在当前会话弹窗内。选项与目标以会话回执为准。目标工具仍由 SDK 检查当前轮权限，不模拟人类发言或自动续问。
-- DSH-38、DSH-39。公共建案与归档用例在 hm-application 的 model_chat/resources/harness/filing 中。Windows 适配器在 src-tauri/src/subsystems/dsh/filing.rs 核实目标案、原件与确认。新案和指定目标案都不更改当前会话归属。
+- DSH-38、DSH-39。公共建案与归档用例在 hm-application 的 model_chat/resources/harness/filing 中。Windows 适配器在 src-tauri/src/ipc/dsh/filing.rs 核实目标案、原件与确认。新案和指定目标案都不更改当前会话归属。
 - DSH-43。SDK 的 session/query 和 session/wait 负责接收和等待。desktop/dsh/session-controls.mjs 使用同版 SessionCommandController 处理编辑、删除、插话和停止，限本进程根会话。停止保留未开始的消息。会话进程正常关闭时，SDK 会取消剩余排队消息，重开不再发送。恢复界面通过同版 inbox 投影读取待发消息，模型连接不因查看历史或排队操作发起请求。
 - DSH-44。CaseInspector 复用案件、当事人、流程、任务与材料记录，案件视图默认打开概览。资料引用依然由用户选择。
 
 ## 2.0.2 正式版范围
 
-- DSH-30。ChatGPT 驱动在 src-tauri/src/platforms/models/chatgpt.rs 读取模型支持的思考档位。每个连接与模型在本机保存选择，桌面路由复核档位。desktop/dsh/host.mjs 通过标准 SDK 的模型配置传递选择，恢复默认时解除显式设置。沿用原会话、模型和缓存标识。
+- DSH-30。ChatGPT 驱动在 src-tauri/src/platforms/models/chatgpt/mod.rs 读取模型支持的思考档位。每个连接与模型在本机保存选择，桌面路由复核档位。desktop/dsh/host.mjs 通过标准 SDK 的模型配置传递选择，恢复默认时解除显式设置。沿用原会话、模型和缓存标识。
 - DSH-31。desktop/dsh/session-view.mjs 按 SDK 事件汇总主会话和子任务，并从服务响应的用量字段补记推理数量。用量附加记录只保存事件定位信息和计数。界面将推理列为输出的子项，缓存命中率使用缓存读取量除以总输入。重试事件和有用量回执的调用分列，均不换算为周额度。用量页面不向模型提问。
 - DSH-32、DSH-33。案笺通过 desktop/dsh/skills 中的工作区与材料技能解释案件检索和归档位置。文件引用与材料复制由 hm-application 的 model_chat/resources/harness 处理，桌面层提供文件访问。模型 API 路径不预先注入材料全文。智合网站沿用其原件上传接口。
 - DSH-34、DSH-35。CaseResearch 使用统一会话工作区。标准预设控制模型会话中的工具选择、计划、问询、技能加载和子任务。智合网站、定时任务和提醒保留原驱动。Windows 安装器调用 src-tauri/src/assistant_install.rs 部署组件，匹配的组件可复用。
@@ -47,7 +47,7 @@
 
 - DSH-27。CaseResearch 只挂载 DshChat。删除旧对话页、独立材料研究对话表单和旧发送栏。面板状态归工作区，活动会话按案件、服务和连接隔离。服务切换后，历史、问询和发送动作沿用同一组界面组件。
 - DSH-28。模型 API 走标准 SDK 会话。智合主站使用原有网页登录、原件上传和接收回执的驱动，数字员工使用所选研究工具。二者的服务限制仍然适用。主站不转发对话给其他模型，不显示未提供的本机权限、技能或用量数据。
-- DSH-29。desktop/dsh/host.mjs 保留标准预设，在供应商未提供窗口大小时交给 SDK 处理。界面仅按已知容量展示占比。案件归属、文件版本和归档校验位于 hm-application 的 model_chat/resources/harness，桌面驱动在 src-tauri/src/subsystems/dsh。会话目录内的工作文件和案件中的材料副本分开保存。
+- DSH-29。desktop/dsh/host.mjs 保留标准预设，在供应商未提供窗口大小时交给 SDK 处理。界面仅按已知容量展示占比。案件归属、文件版本和归档校验位于 hm-application 的 model_chat/resources/harness，桌面驱动在 src-tauri/src/ipc/dsh。会话目录内的工作文件和案件中的材料副本分开保存。
 
 ### 离线核对范围
 
@@ -66,7 +66,7 @@
 ## 2.0.2-beta.4 本地预览
 
 - DSH-17、DSH-18。案件页面限制左栏范围，右侧案卷与发送栏共用材料预览。案件引用通过公共附件读取器按版本提取，单次总计最多 10 万个正文字。拖入本地文件默认提供路径，用户也可选归入本案并引用，沿用材料导入用例。
-- DSH-19。交付卡片来自 SDK 的交付事件和可识别的本地文档链接。历史记录补取已保存的交付事件。会话工作目录按账户和案件隔离。公共应用层的 model_chat/resources/harness/artifact.rs 管理归档前的文件校验与字节保存。Windows 的 subsystems/dsh/outputs.rs 核对目录与句柄，接入打开、定位、导出及归档。卡片与 archive_material 共用同一归档操作。仅限当前工作目录内允许的文件。
+- DSH-19。交付卡片来自 SDK 的交付事件和可识别的本地文档链接。历史记录补取已保存的交付事件。会话工作目录按账户和案件隔离。公共应用层的 model_chat/resources/harness/artifact.rs 管理归档前的文件校验与字节保存。Windows 的 ipc/dsh/outputs.rs 核对目录与句柄，接入打开、定位、导出及归档。卡片与 archive_material 共用同一归档操作。仅限当前工作目录内允许的文件。
 - DSH-20。会话等待 SDK 的 session/wait 结束。运行时显示实际工具和耗时，结束后清单按轮次收进消息。工具执行失败可展开查看详情。
 - DSH-21。快速包兼容已有 beta.3。Responses 连接声明支持显式 strict 字段，允许适配器保留可选参数。没有改动 SDK 工具实现或重试策略。
 
@@ -83,7 +83,7 @@
 打开案件助手后，左侧是独立对话和按案件分组的历史会话。在案件内可打开右侧案卷，也能在输入框用 `@` 引用材料。输入 `/` 或点加号可选命令和技能。菜单内的权限切换调用原生命令。恢复会话保留该会话已有权限，包括先前启用的完全权限。
 
 - `desktop/dsh/host.mjs` 使用官方 `sdk-preset` 的默认标准预设。工具选择、文档生成、技能读写、目标、计划和重试由 SDK 管理。恢复会话时通过 SDK 的只读会话接口读取权限、计划和目标供界面展示。
-- 案笺提供现有模型连接、[工作区说明](../../desktop/dsh/skills/anjian-workspace/SKILL.md)和[材料说明](../../desktop/dsh/skills/anjian-materials/SKILL.md)。本地服务只注册 `features`、`workspace`、`case_context`、`case_material`。应用层 `resources/harness.rs` 提供业务查询，Windows 端 `subsystems/dsh` 负责连接、账户范围与私有资料授权。
+- 案笺提供现有模型连接、[工作区说明](../../desktop/dsh/skills/anjian-workspace/SKILL.md)和[材料说明](../../desktop/dsh/skills/anjian-materials/SKILL.md)。本地服务只注册 `features`、`workspace`、`case_context`、`case_material`。应用层 `resources/harness/mod.rs` 提供业务查询，Windows 端 `ipc/dsh` 负责连接、账户范围与私有资料授权。
 - 旧版提供的保存技能、模板选择、模板目录、读取底本和套用文书工具均已撤下。原有资料仍可通过加号菜单里的模板库浏览。外部模板库和用户创建的技能保留在原位置。旧技能若明确依赖已撤下的工具，原指令可能无法沿用。
 - 安装包与 beta.1 分目录，安装期间部署组件。账户、工作区和已保存的会话沿用原数据目录。SDK 主目录按账户隔离，系统用户目录保持原路径。未开启遥测。
 
@@ -104,7 +104,7 @@
 ## 2.0.1 实现边界
 
 - 引擎采用官方 [DeepSeek Harness SDK](https://github.com/deepseek-ai/deepseek-harness/tree/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/sdk/client) 的标准 sdk 配置。版本与完整性摘要在 desktop/dsh/package-lock.json。desktop/dsh/host.mjs 负责连接 SDK、转发会话事件和提供 MCP 服务。推理循环、内置工具、计划、技能发现、问询和会话恢复由 SDK 执行。desktop/dsh/ui 保留上游组件来源与许可。
-- 案笺通过现有模型驱动核对连接、目标和本机凭据。Windows 边界位于 src-tauri/src/subsystems/dsh。会话进程只得到本机临时连接令牌。固定地址的本机 HTTP 服务仅监听回环地址，使用每个进程独立的随机令牌。高权限插件管理、运行时配置工具和遥测不开放。文件及命令操作通过 SDK 的单次审批。应用会话、技能和可执行运行环境留在本机。
+- 案笺通过现有模型驱动核对连接、目标和本机凭据。Windows 边界位于 src-tauri/src/ipc/dsh。会话进程只得到本机临时连接令牌。固定地址的本机 HTTP 服务仅监听回环地址，使用每个进程独立的随机令牌。高权限插件管理、运行时配置工具和遥测不开放。文件及命令操作通过 SDK 的单次审批。应用会话、技能和可执行运行环境留在本机。
 - 业务用例位于 crates/hm-application/src/model_chat/resources 及其 harness 模块。已有资源库保存底本版本和访问范围，技能保存 library 标识。每次读写核对账户、案件、底本和审批。文件另存沿用 hm-core 的 Word、Office、归档及读取接口。会话工具 features 提供功能和入口索引，只有已注册的操作可从 DSH 直接执行。
 - Android 和 iOS 保留原有助手。本次只打包 Windows x64 的 Node 和 SDK 依赖。安装包使用既有签名和升级流程。开发验证执行 python scripts/prepare-dsh-runtime.py 后运行 npx tauri build --debug --ci --no-bundle --config src-tauri/tauri.dsh.conf.json。
 - tests/native/dsh.mjs 使用隔离数据库、测试文档和本机推理应答服务，启动打包后的程序及真实 SDK，验证问询、工具、保存技能、跨案件读取、样式、末段、原件及恢复。模型的实际推理质量、个人套餐登录及真实微信送达需使用对应账号验收。

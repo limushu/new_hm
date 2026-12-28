@@ -2,6 +2,16 @@
 
 了解系统分层、设计选择与任务怎样运行，见[案笺 Agent 架构与运行图](https://github.com/limushu/new_hm/blob/v1.10.29/docs/design/agent-architecture.md#十一windows-11029-的能力边界)。想看检索与原件操作，见[查卷与证据示例](https://github.com/limushu/new_hm/blob/5d328d71f9ef17a092106d6e25382cefb2b05e6b/docs/design/case-agent-flow.md)。
 
+## Windows 2.0.19
+
+本版统一 Rust 子系统目录与宿主入口，沿用现有工作区和会话格式。目录索引见 [Rust 目录与调用路径](rust-module-layout.md)。
+
+| 编号 | 使用入口 | 验收条件 |
+| --- | --- | --- |
+| SYS-07 | 案件 → 材料、案件助手 → 归档 | 选择和拖入同一份样件都能归入指定案件，结果字节与原件一致。跨案件归档取消时不写入，重试不会写错案件。 |
+| SYS-08 | 案件助手 → 历史会话、自动化任务、设置 → 备份 | 统一命令入口后，重启可以打开原会话，定时任务沿用原案件，恢复旧工作区后材料可读。目录与注册检查能发现未注册、重复或跨层命令。 |
+| SYS-09 | 设置 → 账号登录 → 浏览器返回 | 本机回调分段到达也能完成登录回调处理。无关路径返回 404，随后正确路径返回 200，响应不回显授权码。 |
+
 ## Windows 2.0.18
 
 本版继续整理会话连接职责，修复材料引用和 Windows 插件页面的问题。沿用前一版的安装与升级机制。
@@ -81,7 +91,7 @@
 | PL-08 | 插件 → IM 机器人 → 选择工作区 → 启动并打开机器人面板 | 用已装的 5.14.1 检查微信扫码入口、飞书切换和会话记录。未授权显示未绑定。插件或组件停用后不能启动。关闭面板再进入复用同一服务，停止后旧面板失效。 |
 | PL-09 | 案件助手 → 插件 → IM 机器人 | 使用隔离样案和本机模拟模型，检查启动不调用模型。机器人只使用本次选择的模型和工作区，停服、退出或切换账号后停止。请求案件资料或归档仍需在案笺确认。真实平台扫码、发信和回复需要本人验收。 |
 
-公共命令和回执在 `src/services/assistantPlugins.ts`，视图在 `src/features/research/dsh/Plugins.tsx`。Windows 驱动在 `src-tauri/src/subsystems/dsh`，按账户隔离只读目录进程。目录使用市场作者发布的 format 1 索引，由 `desktop/dsh/community-market.mjs` 装配 SDK 目录服务。安装继续走 `desktop/dsh/plugins.mjs` 的插件管理器。
+公共命令和回执在 `src/services/assistantPlugins.ts`，视图在 `src/features/research/dsh/Plugins.tsx`。Windows 驱动在 `src-tauri/src/ipc/dsh`，按账户隔离只读目录进程。目录使用市场作者发布的 format 1 索引，由 `desktop/dsh/community-market.mjs` 装配 SDK 目录服务。安装继续走 `desktop/dsh/plugins.mjs` 的插件管理器。
 
 机器人生命周期在 `src/services/assistantRobot.ts`，Windows 的 `dsh/im.rs` 提供隔离面板和受限的管理请求通道。`desktop/dsh/im-host.mjs` 装配标准 SDK 与已安装的插件，`im-panel.js` 加载插件自己的管理界面。每个账号、工作区的机器人会话和配置单独保留在本机。安装、升级和打开详情都不会自动启动监听。
 
@@ -93,7 +103,7 @@
 | PL-01 | Windows 案件助手 → 插件，或输入 /plugins | 读取本机插件，切换时保留草稿。用隔离账户测试启停、重开后读取、更换账户拒绝旧操作和受保护的核心配置。取消不写入，查看目录不发送消息。 |
 | PL-02 | 插件 → 安装、发现 | 在独立样案中验证随附包管理器安装和移除本地插件、启用自定义索引、添加测试源、搜索和移除。拒绝过期的来源修改，遇到不兼容版本时展示错误。首次升级无需导入旧会话或重新保存标签。 |
 
-标签组件由 `src/components/TagEditor.tsx` 共用。材料筛选沿用 `materialTags.ts` 的案件和程序范围，父标签只用于筛选。插件入口由 `src/services/assistantPlugins.ts` 协调，Windows 命令在 `src-tauri/src/subsystems/dsh` 核对身份，通过 `desktop/dsh/plugins.mjs` 调用内核插件管理和索引服务。插件配置只保留在当前设备的账户目录内，原生 Web 界面专用插件不提供案笺界面。
+标签组件由 `src/components/TagEditor.tsx` 共用。材料筛选沿用 `materialTags.ts` 的案件和程序范围，父标签只用于筛选。插件入口由 `src/services/assistantPlugins.ts` 协调，Windows 命令在 `src-tauri/src/ipc/dsh` 核对身份，通过 `desktop/dsh/plugins.mjs` 调用内核插件管理和索引服务。插件配置只保留在当前设备的账户目录内，原生 Web 界面专用插件不提供案笺界面。
 
 ## Windows 2.0.10
 
@@ -173,7 +183,7 @@
 | DSH-43 | 发送栏上方的排队消息 | 同文发送三次后，分别编辑、删除和插话。过期操作失败时不撤下其他消息。停止当前轮，待发消息可见且保留文件引用，手动续问后只执行一次。正常关闭连接的取消记录不能重放。 |
 | DSH-44 | 案件 → 案件助手 → 右侧案卷 | 默认显示本案概览，可查当前流程、案号、法院、法官、当事人、案情、近期节点和未完成待办。切到材料可预览、引用。窄屏点「案卷」打开，切案不带入上案信息，查看本身不请求模型。 |
 
-公共用例位于 `hm-application/model_chat/resources/harness/filing`，复用 `hm-core` 的建案和材料保存。Windows 在 `src-tauri/src/subsystems/dsh/filing.rs` 核对文件句柄、账户和确认回执。`desktop/dsh/host.mjs` 暴露业务工具，SDK 负责会话调度和目标权限。
+公共用例位于 `hm-application/model_chat/resources/harness/filing`，复用 `hm-core` 的建案和材料保存。Windows 在 `src-tauri/src/ipc/dsh/filing.rs` 核对文件句柄、账户和确认回执。`desktop/dsh/host.mjs` 暴露业务工具，SDK 负责会话调度和目标权限。
 
 会话模块从同版上游源码接入，来源及适配范围见 [会话组件说明](../../desktop/dsh/ui/NOTICE.md)。`src/features/research/dsh` 绑定案卷材料、服务目录、桌面弹窗和旧记录，`desktop/dsh/host.mjs` 转发 SDK 回执和公开事件。desktop/dsh/session-controls.mjs 把队列交给同版会话控制器，desktop/dsh/inbox.mjs 使用同版收件箱投影恢复待发消息。右侧案卷读取当前工作区的案件记录。
 

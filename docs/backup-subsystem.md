@@ -18,9 +18,9 @@ flowchart TD
 
 ## 职责与调用
 
-- `crates/hm-core/src/backup.rs`：SQLite 在线快照、材料 SHA-256 清单、完整性/外键/版本/材料引用校验、恢复前副本、恢复日志和失败回滚。
+- `crates/hm-core/src/backup/mod.rs`：SQLite 在线快照、材料 SHA-256 清单、完整性/外键/版本/材料引用校验、恢复前副本、恢复日志和失败回滚。
 - `crates/hm-core/src/backup/archive.rs`：将已验证快照流式打包为 ZIP；从流读取、限量解包、拒绝越界路径/软链接/重复或额外文件，再完整校验。
-- `crates/hm-application/src/backup.rs`：`BackupService` 编排快照和传输，管理单份待确认备份、不可重用令牌、取消与临时文件生命周期；界面不接触提供器 URL 或暂存路径。
+- `crates/hm-application/src/backup/mod.rs`：`BackupService` 编排快照和传输，管理单份待确认备份、不可重用令牌、取消与临时文件生命周期；界面不接触提供器 URL 或暂存路径。
 - `crates/hm-runtime/src/platform/backup.rs`：`BackupDriver::export/select` 契约。驱动接收读取流、返回拥有访问权限的 `Document`；取消返回 `None`，失败返回 `DriverError`。`FileBackupDriver` 复用文档提供器，不重复实现安全访问授权。
 - [公共备份服务](../crates/hm-application/src/backup/operations.rs)管理能力检查、状态串行化和恢复。目录恢复与压缩包恢复共用工作区替换检查。[宿主命令](../src-tauri/src/ipc/backup.rs)传入参数和服务。
 - `src-tauri/src/platforms/mod.rs`：按已安装能力装配驱动。桌面和 iOS 提供 `backup-files`，Android 未安装驱动时不开入口；`backup-transfer` 仍仅表示旧的桌面目录工作流。
@@ -59,7 +59,7 @@ flowchart TD
 
 iOS 更新可能更换应用容器 UUID，而数据库中的旧 `backup_directory` 仍是绝对路径。此前只在设置为空时写入默认值，会让自动和手动备份继续访问旧容器并返回权限错误。
 
-[LocalBackupTarget](../crates/hm-application/src/backup.rs) 在公共应用层接收当前工作区根目录和位置策略：托管目标每次解析为当前根目录下的 `backups`，数据库字段仅保留为显示兼容缓存；可自选位置的桌面端继续尊重用户选定目录，失败时不静默切换到其他磁盘。平台装配选择策略，不在页面或用例里匹配 Apple 路径字符串。自动、手动及安装更新前的检查点复用此目标。每日去重和成功日期写入也在同一公共用例中；只有快照完成后才标记日期，真实失败仍显示错误。
+[LocalBackupTarget](../crates/hm-application/src/backup/mod.rs) 在公共应用层接收当前工作区根目录和位置策略：托管目标每次解析为当前根目录下的 `backups`，数据库字段仅保留为显示兼容缓存；可自选位置的桌面端继续尊重用户选定目录，失败时不静默切换到其他磁盘。平台装配选择策略，不在页面或用例里匹配 Apple 路径字符串。自动、手动及安装更新前的检查点复用此目标。每日去重和成功日期写入也在同一公共用例中；只有快照完成后才标记日期，真实失败仍显示错误。
 
 回归迁移整个工作区目录并让旧地址不可再作为目录使用，核对案件、材料和历史备份保留；另外验证自选目录和失败不更新日期。iOS 构建验收向旧版工作区种入过期容器地址，重启后要求备份目标修复、日期推进，并校验新快照的数据库与材料 SHA-256。此修复不把本地自动备份变为 iCloud 自动同步。
 

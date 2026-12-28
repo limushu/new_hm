@@ -8,12 +8,12 @@ Windows 安装、材料导入、案件助手权限和归档的现状与实测见
 
 ## 当前调用方式
 
-外部入口按业务能力调用 [hm-application](../../crates/hm-application/src/lib.rs) 的公共服务。Tauri 的 [ipc](../../src-tauri/src/ipc/mod.rs) 和 [subsystems](../../src-tauri/src/subsystems/mod.rs) 属于宿主。它们可以引用公共服务，公共服务不依赖宿主。平台差异在[启动装配](../../src-tauri/src/platforms/mod.rs)和[模型装配](../../src-tauri/src/platforms/models.rs)中选择，工作区沿用同一份 Store。目录职责见 [Rust 能力接口与驱动分层](rust-module-layout.md)。
+外部调用按业务能力进入 [hm-application](../../crates/hm-application/src/lib.rs)，复用同一份 Store。[IPC 注册表](../../src-tauri/src/ipc/mod.rs) 汇总前端可调用的命令，[启动入口](../../src-tauri/src/bootstrap.rs) 负责装配和退出。设备和模型的实现分别在[平台装配](../../src-tauri/src/platforms/mod.rs)与[模型装配](../../src-tauri/src/platforms/models/mod.rs)中注册。目录职责见 [Rust 能力接口与驱动分层](rust-module-layout.md)。
 
 | 调用目标 | 应用规则与状态 | 驱动或设备职责 |
 | --- | --- | --- |
 | 材料、助手文件、打印 | [DocumentService](../../crates/hm-application/src/documents/service.rs) 统一导入、导出长度、打印预检和提交。助手归档另核对目标案件和原件版本 | DocumentDriver 管理文件授权，PinnedDirectory 校验句柄，MaterialPrintDriver 提交打印 |
-| 录音、转写、听写 | [AudioService](../../crates/hm-application/src/audio.rs) 共用会话和锁 | RecordingDriver 与 SpeechDriver 处理设备权限和任务 |
+| 录音、转写、听写 | [AudioService](../../crates/hm-application/src/audio/mod.rs) 共用会话和锁 | RecordingDriver 与 SpeechDriver 处理设备权限和任务 |
 | 备份与云同步 | [WorkspaceBackups](../../crates/hm-application/src/backup/operations.rs) 和 [WorkspaceSync](../../crates/hm-application/src/sync/workspace.rs) 共用 [WorkspaceCell::replace](../../crates/hm-application/src/workspace.rs) | BackupDriver 传输文件，SyncDriver 访问云存储，DirectoryCommit 完成暂存目录提交 |
 | 登录、研究与系统偏好 | IdentitySession 协调账号访问，ResearchService 管理研究会话，HostService 校验主题和启动能力 | 凭据、系统浏览器、窗口和自启动由设备实现 |
 | 模型与助手 | ModelChat 管理应用模型用例，PlanAccount 暴露账号设置。SDK 继续管理助手对话 | 模型驱动处理连接和授权，AssistantRuntimeDriver 为目录、插件与会话选择受控启动入口 |
@@ -44,23 +44,12 @@ Windows 安装、材料导入、案件助手权限和归档的现状与实测见
 
 当前 Rust 文件布局与已接入调用链见 [Rust 模块边界](rust-module-layout.md)。
 
-## 本次实现
+## 宿主和后台任务
 
-```text
-crates/hm-runtime/
-  src/lib.rs                   能力与子系统状态契约，不依赖 Tauri/SQLite
-  src/lifecycle.rs             周期任务作用域与停止信号
-src-tauri/src/subsystems/
-  mod.rs                       桌面装配入口、manifest 查询、退出停止
-  host/mod.rs                      窗口/图标/托盘/自启动，拥有 HostState
-  updates/mod.rs                   更新服务，拥有 UpdateState
-  maintenance/mod.rs               备份与提醒的桌面周期协调器
-  health.rs                    诊断快照与通知通道
-  mobile.rs                    移动启动/恢复前台与备份机会
-src/platform/
-  subsystems.ts                前端能力契约与支持判断
-  SubsystemProvider.tsx        获取当前运行时描述，供页面消费
-```
+- [生命周期](../../crates/hm-runtime/src/lifecycle.rs) 提供周期任务作用域与停止信号。
+- [宿主命令](../../src-tauri/src/ipc/host.rs) 读取能力清单并转发窗口偏好。[桌面驱动](../../src-tauri/src/platforms/desktop/lifecycle.rs) 管理窗口、图标、托盘与退出。
+- [后台任务](../../src-tauri/src/ipc/background/mod.rs) 协调定时任务、备份与提醒。[移动端](../../src-tauri/src/ipc/background/mobile.rs) 在恢复前台时触发同一备份入口。
+- [更新命令](../../src-tauri/src/ipc/updates/mod.rs) 检查确认状态并建立备份。[更新运行时](../../src-tauri/src/ipc/updates/runtime.rs) 共用手动和定时检查的结果。
 
 hm-core 不依赖 hm-runtime；两者由 Tauri 应用层装配。hm-runtime 不依赖宿主 API，Android/iOS 可以复用契约和生命周期工具，但不应复用桌面的长期轮询策略。
 

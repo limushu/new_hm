@@ -40,10 +40,10 @@
 
 ## 执行和授权边界
 
-- `crates/hm-application/src/model_chat/panels.rs` 和 `panels/store.rs` 持有清单、预览、授权、版本与执行用例。本机 SQLite 以账号、案件或独立会话范围和组件编号为键，每范围至多 12 个。预览十分钟内有效。确认时重读原件并校验整包 SHA-256，导入文件只读。摘要不能证明发布者身份。
+- `crates/hm-application/src/model_chat/panels/mod.rs` 和 `panels/store.rs` 持有清单、预览、授权、版本与执行用例。本机 SQLite 以账号、案件或独立会话范围和组件编号为键，每范围至多 12 个。预览十分钟内有效。确认时重读原件并校验整包 SHA-256，导入文件只读。摘要不能证明发布者身份。
 - `panels/wasm.rs` 实现可替换的运行驱动。使用 [Wasmi](https://docs.rs/wasmi/2.0.6/wasmi/index.html) 的[执行预算](https://docs.rs/wasmi/2.0.6/wasmi/struct.Config.html#method.consume_fuel)和[实例限制](https://docs.rs/wasmi/2.0.6/wasmi/struct.StoreLimitsBuilder.html)。单次预算 8,000,000 单位，函数至多 256 个，表至多一张、1,024 项。不接受导入或启动函数。采用循环分派以免依赖原生尾调用优化。预算约束指令执行，不能直接换算为秒数。解释器与宿主在同一进程中运行，未做独立进程或操作系统级隔离。
 - `panels/tool.rs` 向公共工具注册表提供 `panel.transform`。模型申请的输入最多 3,072 字节，分享的结果最多 9,000 字节。审核前后用同一版本重算，对照输入、输出、组件版本、包摘要、账号和案件。权限核对使用完整本机参数，后续模型请求中的助手调用摘要省略处理文字。用户自己写进问题或引用的材料仍按普通会话规则发送。
-- `src-tauri/src/subsystems/model_chat.rs` 装配驱动并核对当前账号，使用既有文档选择器。`LocalPanels.tsx`、`useLocalPanels.ts` 和 `composerCommands.ts` 按能力和位置渲染。组件文字作为纯文本显示，不能提供网页、任意脚本、样式或宿主回调。用户确认更新后刷新当前窗口中的入口，没有开发服务器监听或未确认的自动下载。
+- `src-tauri/src/ipc/model_chat/mod.rs` 装配驱动并核对当前账号，使用既有文档选择器。`LocalPanels.tsx`、`useLocalPanels.ts` 和 `composerCommands.ts` 按能力和位置渲染。组件文字作为纯文本显示，不能提供网页、任意脚本、样式或宿主回调。用户确认更新后刷新当前窗口中的入口，没有开发服务器监听或未确认的自动下载。
 
 ## 复验
 

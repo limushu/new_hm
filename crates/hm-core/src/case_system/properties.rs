@@ -49,7 +49,7 @@ fn validate(property: &mut ObjectProperty) -> Result<()> {
         PropertyKind::Date => property
             .value
             .as_str()
-            .is_some_and(|s| crate::people::checked_date(s).is_ok()),
+            .is_some_and(|s| crate::cases::people::checked_date(s).is_ok()),
         PropertyKind::Select => property
             .value
             .as_str()

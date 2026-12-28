@@ -36,7 +36,7 @@ Windows 1.10.7 接入了第一组智能体工具。案件内的每个提问可�
 
 2026 年 12 月 15 日调整。先补 ARCH-02 的授权与发现，再验收用户在对话中创建、管理和复用 Skill 的能力。市场分发列为后续候选。参见[下一周期范围](case-agent-version-map.md#下一周期)和[运行图与对照验收](agent-capabilities-and-skills.md)。下方保留旧版观察。
 
-截至 Windows 1.10.9，案笺可以恢复指定会话。历史入口按案名和话题标题过滤。模型可以查找本案文件、阅读原文、查询时间线和概况，每轮最多六步。新话题自动召回旧讨论、个人偏好记忆和通用技能加载均为待开发能力。[历史入口](../../src/features/research/ChatHistory.tsx) · [案件工具](../../crates/hm-application/src/model_chat/agent.rs)
+截至 Windows 1.10.9，案笺可以恢复指定会话。历史入口按案名和话题标题过滤。模型可以查找本案文件、阅读原文、查询时间线和概况，每轮最多六步。新话题自动召回旧讨论、个人偏好记忆和通用技能加载均为待开发能力。[历史入口](../../src/features/research/ChatHistory.tsx) · [案件工具](../../crates/hm-application/src/model_chat/agent/mod.rs)
 
 DeepSeek Harness 的会话查询可以先找出匹配的会话，再定位其中的发言。技能系统先列出名称和用途，模型选中后才读取详细说明。其社区另有插件将个人偏好与工作区记忆分别保存，并索引历史发言。这三种机制在案笺中分别对应找回旧讨论、复用操作方法和记住律师的工作习惯。[会话查询](https://deepseek-harness.github.io/deepseek-harness/reference/subsystems/session-query) · [技能系统](https://deepseek-harness.github.io/deepseek-harness/reference/subsystems/skills) · [社区记忆插件](https://github.com/douglarek/dsh-memory)
 
@@ -61,7 +61,7 @@ DeepSeek Harness 的会话查询可以先找出匹配的会话，再定位其中
 | 第 1 轮给出一条纠正，随后连续发送短问题 | 第 33 轮的请求仍含该纠正，第 34 轮的请求已经没有，历史中 34 轮均可查看。该案另开话题，首个请求也没有这条纠正。 |
 | 同案连续发送两条各 72,000 个 UTF-8 字节的中文问题 | 第一条送达，第二条因累计文本超限在本地被拒绝，模拟服务仅收到一次请求。旧轮次和本轮问题合计计入 128 KiB 文本限额。 |
 
-消息型 API 使用最近最多 32 组问答，本轮的工具交互也占用该请求的历史名额。旧问答的文件引用会在组装时按材料标识及摘要重新校验。工具按案件读取，每次最多 2,400 个字符，每轮最多六步。智合网页则沿服务端原话题续接，案笺可以核对自己提交的内容，服务端最终给基础模型的上下文不可见。[历史窗口](../../crates/hm-application/src/model_chat/mod.rs) · [历史与附件组装](../../crates/hm-application/src/model_chat/providers/completions.rs) · [查阅循环](../../crates/hm-application/src/model_chat/agent.rs) · [网页会话](../../crates/hm-application/src/model_chat/providers/website.rs)
+消息型 API 使用最近最多 32 组问答，本轮的工具交互也占用该请求的历史名额。旧问答的文件引用会在组装时按材料标识及摘要重新校验。工具按案件读取，每次最多 2,400 个字符，每轮最多六步。智合网页则沿服务端原话题续接，案笺可以核对自己提交的内容，服务端最终给基础模型的上下文不可见。[历史窗口](../../crates/hm-application/src/model_chat/mod.rs) · [历史与附件组装](../../crates/hm-application/src/model_chat/providers/completions.rs) · [查阅循环](../../crates/hm-application/src/model_chat/agent/mod.rs) · [网页会话](../../crates/hm-application/src/model_chat/providers/website.rs)
 
 ### 目标设计
 

@@ -277,9 +277,9 @@ flowchart TD
 
 | 顺序与需求 | 现有代码及问题 | 下一步交付与退出条件 |
 | --- | --- | --- |
-| A · ARCH-01 任务与恢复 | 当前会话与连接相关。待处理轮次、历史和定时执行各有记录。[模型会话](../../crates/hm-application/src/model_chat/mod.rs) · [中断记录](../../crates/hm-application/src/model_chat/jobs.rs) · [定时入口](../../crates/hm-application/src/model_chat/scheduled.rs) | 先统一任务标识、状态、动作回执与查询视图。在旧数据上验证恢复、取消、切换连接和并发领取。旧记录缺少执行凭据时保留原记录并提示核对。 |
-| B · ARCH-02 工具与技能 | 供应商可替换。内置工具仍用固定枚举，主循环含具体业务分支，部分能力依赖前端匹配用户措辞。[模型契约](../../crates/hm-application/src/model_chat/contracts.rs) · [执行循环](../../crates/hm-application/src/model_chat/agent.rs) · [页面意图识别](../../src/features/research/chatToolIntent.ts) | 建立一份带权限和版本的能力目录，统一发现、审批和执行。以读材料、写原件和外发三种效果验收，再验证添加第四项能力时的改动范围。 |
-| C · CTX-02 与 MEM-01 | 当前消息模式按字节和轮次选取近期完整问答，工具轮次占用上限。托管会话只能观察自己提交的内容。[预算实现](../../crates/hm-application/src/model_chat/context.rs) · [会话历史](../../crates/hm-application/src/model_chat/history.rs) | 加入任务约束、输入清单、原话检索、可撤回更正和有来源的压缩。测试隔天、跨案、长会话及模型切换，实际请求与选材清单一致。 |
+| A · ARCH-01 任务与恢复 | 当前会话与连接相关。待处理轮次、历史和定时执行各有记录。[模型会话](../../crates/hm-application/src/model_chat/mod.rs) · [中断记录](../../crates/hm-application/src/model_chat/tasks/jobs.rs) · [定时入口](../../crates/hm-application/src/model_chat/tasks/scheduled.rs) | 先统一任务标识、状态、动作回执与查询视图。在旧数据上验证恢复、取消、切换连接和并发领取。旧记录缺少执行凭据时保留原记录并提示核对。 |
+| B · ARCH-02 工具与技能 | 供应商可替换。内置工具仍用固定枚举，主循环含具体业务分支，部分能力依赖前端匹配用户措辞。[模型契约](../../crates/hm-application/src/model_chat/contracts.rs) · [执行循环](../../crates/hm-application/src/model_chat/agent/mod.rs) · [页面意图识别](../../src/features/research/chatToolIntent.ts) | 建立一份带权限和版本的能力目录，统一发现、审批和执行。以读材料、写原件和外发三种效果验收，再验证添加第四项能力时的改动范围。 |
+| C · CTX-02 与 MEM-01 | 当前消息模式按字节和轮次选取近期完整问答，工具轮次占用上限。托管会话只能观察自己提交的内容。[预算实现](../../crates/hm-application/src/model_chat/conversation/context.rs) · [会话历史](../../crates/hm-application/src/model_chat/history/mod.rs) | 加入任务约束、输入清单、原话检索、可撤回更正和有来源的压缩。测试隔天、跨案、长会话及模型切换，实际请求与选材清单一致。 |
 | D · RAG-01 与 KG-01 | 现有工具能按文件名查询和分段读取，已有独立的专家委托路径。[本地工具](../../crates/hm-application/src/model_chat/agent/tools.rs) · [委托](../../crates/hm-application/src/model_chat/agent/delegation.rs) | 先打通证据回跳，测全文基准，再评估混合检索、关系召回及矛盾发现。仅在漏查率或核对成本改善且隔离测试通过后启用。 |
 
 运行时、模型驱动、业务用例和平台实现的回归结果分别登记。开发顺序在[版本与需求地图](case-agent-version-map.md#下一周期)维护。具体办案示例放在[查卷、证据与原件操作](case-agent-flow.md)，用于校验上述架构。
@@ -308,10 +308,10 @@ flowchart TD
 
 | 持有者 | 保存与决策 | 可复现的验收 |
 | --- | --- | --- |
-| [模型会话公共层](../../crates/hm-application/src/model_chat/task_runtime.rs) | 一次提问对应一个原请求编号。每次继续接收或提交选择使用新的尝试编号。提交前由本地数据库原子登记，尝试表只存标识，不复制案卷正文。 | 两个执行器同时领取同一编号，仅一个成功。旧版会话缺少尝试登记时，要求原会话与原请求同时匹配。 |
+| [模型会话公共层](../../crates/hm-application/src/model_chat/tasks/task_runtime.rs) | 一次提问对应一个原请求编号。每次继续接收或提交选择使用新的尝试编号。提交前由本地数据库原子登记，尝试表只存标识，不复制案卷正文。 | 两个执行器同时领取同一编号，仅一个成功。旧版会话缺少尝试登记时，要求原会话与原请求同时匹配。 |
 | [自动化公共层](../../crates/hm-application/src/automations/agent_tasks/recovery.rs) | 运行编号沿用原请求编号。依据待处理记录和已保存轮次恢复进度。只有复用模式才把核实的会话留给下次执行。 | 在等待选择、已提交选择和保存答复后三个时刻退出。重开运行记录，依次核对“继续回答”“继续接收”和“打开会话”。同一会话的其他答复不能替代本次结果。 |
 | [消息投递公共层](../../crates/hm-application/src/automations/personal/messages.rs) | 已授权的定时任务只投递完整、已保存的非空答复。发送前再核对绑定、暂停状态和发送权。驱动只向指定目标发送并返回结果。 | 已排队但未交给驱动时取消。已交给驱动却丢失回执时显示未确认。保留已受理记录，不能据此推断手机已读。三者重启均不重发。 |
-| [Windows 装配](../../src-tauri/src/subsystems/automations/tasks.rs)与[运行记录](../../src/features/automations/ScheduledTasksPage.tsx) | 宿主提供当前账号、调用公共用例和驱动，页面显示结果并打开原会话。 | 用隔离数据启动 Windows 客户端，模拟已保存答复但调度记录仍处于执行中。重启后核对原运行编号及会话，模型请求计数不增加。 |
+| [Windows 装配](../../src-tauri/src/ipc/automations/tasks.rs)与[运行记录](../../src/features/automations/ScheduledTasksPage.tsx) | 宿主提供当前账号、调用公共用例和驱动，页面显示结果并打开原会话。 | 用隔离数据启动 Windows 客户端，模拟已保存答复但调度记录仍处于执行中。重启后核对原运行编号及会话，模型请求计数不增加。 |
 
 **本批边界。** 对话内容、定时计划和投递回执各有唯一持有者。需要人继续回答时，原执行器退出并取消未发送的投递。用户后来在对话中完成选择，任务可以展示已保存的答复，投递仍显示未完成。跨步骤的授权续接、用户改口后的版本检查和统一取消留在 ARCH-01 后续验收。
 
@@ -343,11 +343,11 @@ flowchart TB
 
 ### 以查本案待办为例
 
-1. [定时任务入口](../../crates/hm-application/src/model_chat/scheduled.rs)把保存的案件范围交给对话用例。独立工作区没有本案权限。查全部在办案件另需台账授权。
+1. [定时任务入口](../../crates/hm-application/src/model_chat/tasks/scheduled.rs)把保存的案件范围交给对话用例。独立工作区没有本案权限。查全部在办案件另需台账授权。
 2. [内置工具表](../../crates/hm-application/src/model_chat/agent/registry.rs)登记结构化参数示例、用途和授权类别。模型见到的 JSON 示例由同一个 Rust 类型生成。工具表目前包含概况、时间线、未完成待办、材料目录、分段阅读、在办台账、本人微信草稿。产品功能索引可以解释更多入口，不能授予执行权。
-3. 模型提议 `{"tool":"tasks","offset":0}`。[公共执行层](../../crates/hm-application/src/model_chat/agent.rs)检查本轮权限、重复调用和步数。传入别的案件编号会因参数不合法被拒绝。[业务查询](../../crates/hm-core/src/case_register.rs)先按当前案件和未完成状态过滤，再按计划日期分页。每页最多十项，日期为空排在末尾。
+3. 模型提议 `{"tool":"tasks","offset":0}`。[公共执行层](../../crates/hm-application/src/model_chat/agent/mod.rs)检查本轮权限、重复调用和步数。传入别的案件编号会因参数不合法被拒绝。[业务查询](../../crates/hm-core/src/cases/case_register.rs)先按当前案件和未完成状态过滤，再按计划日期分页。每页最多十项，日期为空排在末尾。
 4. [本地工具](../../crates/hm-application/src/model_chat/agent/tools.rs)将结果作为资料送回模型。模型可据此续查或形成答复。计划日期不用于推定法定期限。Windows 负责提供时钟和已装配的驱动，新增这个查询无须改动任何模型驱动。
-5. [上下文选择](../../crates/hm-application/src/model_chat/context.rs)先保留当前任务及工具交互，再从最近一轮向前加入连续、完整的历史。消息模式最多保留 32 轮，超限历史仍可在会话中查看。托管会话的历史由服务端维护，案笺无法测量其内部截断。完整问题和工具协议优先于产品索引。
+5. [上下文选择](../../crates/hm-application/src/model_chat/conversation/context.rs)先保留当前任务及工具交互，再从最近一轮向前加入连续、完整的历史。消息模式最多保留 32 轮，超限历史仍可在会话中查看。托管会话的历史由服务端维护，案笺无法测量其内部截断。完整问题和工具协议优先于产品索引。
 
 ### 怎么核对一次回答
 
@@ -386,14 +386,14 @@ flowchart TD
 ```
 
 - **人决定范围**。本次只引用选中内容、查本案、查在办台账分别授权。模型能介绍产品入口。只有本轮被允许的工具可以执行。定时任务保存自己的范围，不能借用打开的聊天页权限。
-- **案笺主持执行**。[内置目录](../../crates/hm-application/src/model_chat/agent/registry.rs)把模型可申请的动作限制为读取和拟稿，工具名、版本与授权类别随实现登记。[执行循环](../../crates/hm-application/src/model_chat/agent.rs)处理参数、去重、步数和继续提问。新增的当事人查询每页最多十人，只返回姓名及本案关系。上轮实际请求中可查看模型成功请求的工具标识，如 `case.parties@1`。自动准备台账、专家委托和写回分别保留各自的业务记录。
-- **业务子系统负责落地**。[审批规则](../../crates/hm-application/src/model_chat/actions.rs)在各自的本机数据库记录动作版本、请求编号、决定和目标内容的摘要。Word 由[材料写回用例](../../crates/hm-application/src/model_chat/documents.rs)复核原件、选择项和署名。已确认且文件写入中断时，只允许按原决定核对或重试。微信由[消息用例](../../crates/hm-application/src/automations/personal/messages.rs)核对账号、绑定与内容，提交前先持久化发送状态。真实结果未知时不自动补发。驱动只处理具体协议。
+- **案笺主持执行**。[内置目录](../../crates/hm-application/src/model_chat/agent/registry.rs)把模型可申请的动作限制为读取和拟稿，工具名、版本与授权类别随实现登记。[执行循环](../../crates/hm-application/src/model_chat/agent/mod.rs)处理参数、去重、步数和继续提问。新增的当事人查询每页最多十人，只返回姓名及本案关系。上轮实际请求中可查看模型成功请求的工具标识，如 `case.parties@1`。自动准备台账、专家委托和写回分别保留各自的业务记录。
+- **业务子系统负责落地**。[审批规则](../../crates/hm-application/src/model_chat/tasks/actions.rs)在各自的本机数据库记录动作版本、请求编号、决定和目标内容的摘要。Word 由[材料写回用例](../../crates/hm-application/src/model_chat/materials/documents.rs)复核原件、选择项和署名。已确认且文件写入中断时，只允许按原决定核对或重试。微信由[消息用例](../../crates/hm-application/src/automations/personal/messages.rs)核对账号、绑定与内容，提交前先持久化发送状态。真实结果未知时不自动补发。驱动只处理具体协议。
 - **对话和任务共享执行层**。消息型和托管型模型都走上述授权。模型驱动适配连接、历史传输与回执。桌面装配层检查当前工作区身份，提供文件和消息驱动。Windows 时钟触发定时任务。新话题使用当前供应商的默认连接，从历史恢复仍按原连接核对。
 
 ### 本案要点如何帮助下一轮
 
 1. 在回答下选择「记为本案要点」，或在「要点」里搜索本机本案历史问题或回答。搜索按子串匹配，最多返回最近 30 条。查看原话可对照轮次、引用名和已记录的查阅摘录。旧版本没有保存的出处保持空白。
-2. 确认一条不超过 400 字的要点后，[本机要点库](../../crates/hm-application/src/model_chat/memory.rs)关联账号、案件、原轮次和版本。保存时允许当前模型连接使用。更正后旧版本的所有授权失效。仅停用当前连接或从全部连接撤回都保留原问答。旧记录没有账号标识时按当前本机工作区处理。
+2. 确认一条不超过 400 字的要点后，[本机要点库](../../crates/hm-application/src/model_chat/conversation/memory.rs)关联账号、案件、原轮次和版本。保存时允许当前模型连接使用。更正后旧版本的所有授权失效。仅停用当前连接或从全部连接撤回都保留原问答。旧记录没有账号标识时按当前本机工作区处理。
 3. 新问题处于「可查阅本案」的普通主办对话时，按最近更正顺序选取最多 6 条，含说明和序列化开销最多 4096 个 UTF-8 字节。每步先保证当前请求与工具交互可提交，剩余空间不足时省略要点并标明数量。随后选择能完整带入的历史轮次。历史搜索结果和整段来源不会因为保存一条要点而自动上传。
 4. 用量环分别显示下一次的预算和完成请求的实际记录。核对要点编号、材料版本、工具和历史轮数。仅引用、独立对话、定时任务、原件审阅和单独委托的研究不会自动加入要点。授权变更后停止后续注入，已提交内容、旧答复或服务端保留的上下文不能通过本地撤回消除。
 5. 例子：原问答写了「已签收六箱」，核对后只保存「已签收五箱，还有一箱待查」。同案新话题可引用更正及编号。换连接时先核对要点，再允许使用。换到另案搜索不应找到此条。是否采纳和如何表述仍需核对模型答复。
@@ -441,9 +441,9 @@ flowchart LR
 | --- | --- | --- |
 | 功能知识 | [产品功能索引](../assistant-capabilities.json)与本机能力清单 | 解释功能、入口与限制。索引中的条目不会自动注册为动作 |
 | 工具申请 | [公共注册表](../../crates/hm-application/src/model_chat/agent/registry.rs)与[本轮权限](../../crates/hm-application/src/model_chat/agent/capabilities.rs) | 从同一份定义生成名称、工具协议、指南和准入判定。普通对话和自动化使用同一模型子系统 |
-| 执行与回执 | [动作策略](../../crates/hm-application/src/model_chat/actions.rs)和具体业务用例 | 仅开放读取与提案。交互发送、Word 写回经用户确认。自动化按配置的授权范围复核。模型不能构造确认 |
+| 执行与回执 | [动作策略](../../crates/hm-application/src/model_chat/tasks/actions.rs)和具体业务用例 | 仅开放读取与提案。交互发送、Word 写回经用户确认。自动化按配置的授权范围复核。模型不能构造确认 |
 | 驱动边界 | [模型契约](../../crates/hm-application/src/model_chat/contracts.rs)与[桌面文件驱动](../../src-tauri/src/platforms/desktop/mod.rs) | 驱动负责服务协议和系统窗口。安装、授权、调用成功各自独立 |
 
-**会话与连接**　[切换用例](../../crates/hm-application/src/model_chat/switching.rs)在同一事务中核对原会话与待接收请求，记录旧轮次的文档来源，切换后续请求的连接。保留本地会话编号。消息式驱动使用最多六轮可见问答摘录，服务端会话驱动从空游标起步，首次普通问答在预算允许时带入文字。跨服务切换需先确认。若手动切换了自动化原会话，任务下次按任务指定连接另开会话，不把新对话发回旧服务。
+**会话与连接**　[切换用例](../../crates/hm-application/src/model_chat/conversation/switching.rs)在同一事务中核对原会话与待接收请求，记录旧轮次的文档来源，切换后续请求的连接。保留本地会话编号。消息式驱动使用最多六轮可见问答摘录，服务端会话驱动从空游标起步，首次普通问答在预算允许时带入文字。跨服务切换需先确认。若手动切换了自动化原会话，任务下次按任务指定连接另开会话，不把新对话发回旧服务。
 
 **扩展顺序**　每个子系统先列出业务意图、输入输出、授权范围和副作用。只读工具检查访问范围、版本与分页。写操作先出可编辑提案，确认后由业务用例幂等提交，返回可打开的记录。凭据、登录授权、永久删除等保留本人操作入口。当前未实现所有子系统的自动接入。

@@ -69,6 +69,7 @@ checkServiceImports('src/platform');
 for (const file of [
   'src/features/research/useModelConversation.ts',
   'crates/hm-application/src/model_chat/mod.rs',
+  'crates/hm-application/src/model_chat/turn.rs',
 ]) {
   if (/['"]main_chat_[a-z_]+['"]/.test(readFileSync(file, 'utf8'))) {
     problems.push(file + ' handles a provider-private chat state');
@@ -77,8 +78,17 @@ for (const file of [
 // Rust module boundaries inside the Tauri crate aren't visible to Cargo.
 // The composition root may select platform modules. IPC receives typed services.
 function checkRustModules(dir, check) {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+  const entries = readdirSync(dir, { withFileTypes: true });
+  const directories = new Set(
+    entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name),
+  );
+  for (const entry of entries) {
     const file = dir + '/' + entry.name;
+    if (entry.name.endsWith('.rs') && directories.has(entry.name.slice(0, -3))) {
+      problems.push(
+        file + ' splits a module across two entries. Move its root into the directory as mod.rs',
+      );
+    }
     if (entry.isDirectory()) checkRustModules(file, check);
     else if (entry.name.endsWith('.rs')) {
       const source = readFileSync(file, 'utf8').replace(/^\s*\/\/.*$/gm, '');
@@ -97,21 +107,41 @@ for (const root of ['crates/hm-core/src', 'crates/hm-application/src']) {
     }
   });
 }
-for (const root of ['src-tauri/src/ipc', 'src-tauri/src/subsystems']) {
-  checkRustModules(root, (file, source) => {
-    if (file === 'src-tauri/src/subsystems/mod.rs') return;
-    if (/\b(?:platforms|windows_sys|os::(?:windows|unix))::|\bNativeDrivers\b/.test(source)) {
-      problems.push(file + ' depends on a concrete platform or driver registry');
-    }
-    if (
-      root.endsWith('/ipc') &&
-      /\b[A-Z]\w*Driver\b|\b(?:tauri_plugin_\w+|std::fs|Capability)::|\b(?:PrintSession|RecordingService|SpeechService|BackupService|SyncService)\b/.test(
-        source,
-      )
-    ) {
-      problems.push(file + ' bypasses the public subsystem service');
-    }
-  });
+checkRustModules('crates/hm-runtime/src', () => {});
+const registryFile = 'src-tauri/src/ipc/mod.rs';
+const commands = new Map();
+checkRustModules('src-tauri/src', (file, source) => {
+  if (file !== registryFile && /\btauri::generate_handler!/.test(source)) {
+    problems.push(file + ' creates a second command registry');
+  }
+  const ipc = file.startsWith('src-tauri/src/ipc/');
+  if (ipc && /\b(?:platforms|windows_sys|os::(?:windows|unix))::|\bNativeDrivers\b/.test(source)) {
+    problems.push(file + ' depends on a concrete platform or driver registry');
+  }
+  if (!/#\[tauri::command\b/.test(source)) return;
+  if (!ipc) problems.push(file + ' declares commands outside the IPC directory');
+  if (
+    /\b[A-Z]\w*Driver\b|\b(?:tauri_plugin_\w+|std::fs|Capability)::|\b(?:PrintSession|RecordingService|SpeechService|BackupService|SyncService)\b/.test(
+      source,
+    )
+  ) {
+    problems.push(file + ' bypasses the public subsystem service');
+  }
+  for (const [, name] of source.matchAll(
+    /#\[tauri::command[^\]]*\]\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)/g,
+  )) {
+    if (commands.has(name))
+      problems.push(file + ' repeats command ' + name + ' from ' + commands.get(name));
+    commands.set(name, file);
+  }
+});
+const registry = readFileSync(registryFile, 'utf8').match(
+  /tauri::generate_handler!\[([\s\S]*?)\]\s*\)/,
+)?.[1];
+if (!registry) problems.push('Missing IPC registry');
+for (const [, name] of (registry ?? '').matchAll(/^\s*(?:\w+::)+(\w+),?\s*$/gm)) {
+  if (!commands.delete(name)) problems.push('Unknown or repeated command in IPC registry: ' + name);
 }
+for (const [name, file] of commands) problems.push(file + ' does not register command ' + name);
 if (problems.length) throw Error(problems.join('\n'));
 console.log('Public crates and UI use the subsystem dependency boundaries.');

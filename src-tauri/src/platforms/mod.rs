@@ -173,7 +173,7 @@ pub fn setup(app: &mut tauri::App) -> Result<RuntimeManifest, Box<dyn std::error
     #[cfg(not(any(windows, target_os = "ios")))]
     let calendar: Box<dyn hm_runtime::platform::CalendarDriver> =
         Box::new(hm_runtime::platform::UnavailableCalendar);
-    crate::subsystems::agenda::setup(app, notifications, calendar);
+    crate::ipc::agenda::setup(app, notifications, calendar);
     #[cfg(target_os = "ios")]
     let recording = tauri_plugin_hm_recording::driver(app.handle());
     #[cfg(windows)]
@@ -234,7 +234,7 @@ pub fn setup(app: &mut tauri::App) -> Result<RuntimeManifest, Box<dyn std::error
     };
     #[cfg(not(any(windows, target_os = "ios")))]
     let identity = || Box::new(hm_runtime::platform::UnavailableIdentity);
-    app.manage(crate::subsystems::model_chat::ModelCredentials(
+    app.manage(crate::ModelCredentials(
         identity(),
         std::sync::Mutex::new(()),
     ));

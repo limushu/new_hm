@@ -13,7 +13,7 @@
 ## 已接通的分层
 
 - [SyncDriver](../crates/hm-runtime/src/platform/sync.rs)：发现系统存储账号、打开绑定会话、读写不可变内容和条件发布。平台专属账号与记录版本保持不透明。
-- [SyncService](../crates/hm-application/src/sync.rs)：版本基线、SHA-256 内容寻址、上传/下载、并发检测、保留双方版本和延迟应用。
+- [SyncService](../crates/hm-application/src/sync/mod.rs)：版本基线、SHA-256 内容寻址、上传/下载、并发检测、保留双方版本和延迟应用。
 - [工作区目录](../crates/hm-application/src/identity/catalog.rs)：先请求账号服务器验证用户，再从带 RLS 的目录取得工作区。Supabase 只保存身份和目录，不保存案件、录音和材料。
 - [核心快照](../crates/hm-core/src/backup/sync.rs)：复制一致的 SQLite，校验材料，去除设备设置和提醒送达记录，计算逻辑指纹。网络阶段不持有业务 Store 锁。
 - [前台租约](../crates/hm-application/src/sync/lease.rs)：公共 `SyncActivity` 通过宿主端口核对窗口状态，原生结果优先于网页提示；每次云端请求前后复核，退后台使旧租约失效，恢复时重新建立租约。WebView 更新串行执行，并在返回页面、恢复焦点和周期检查时重新读取；手动暂停不会被恢复事件重新开启。iOS 仅在宿主驱动中读取当前窗口的 UIKit 场景状态；系统临时弹层不作为退后台。原生查询不在业务数据库锁内执行。

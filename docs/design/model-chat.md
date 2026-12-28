@@ -16,7 +16,7 @@
 | [模型契约](../../crates/hm-application/src/model_chat/contracts.rs) | 输入、历史模式、附件能力、配置状态、回调、会话终态和可替换的 ModelDriver |
 | [应用服务](../../crates/hm-application/src/model_chat/mod.rs) | 动态驱动注册、案件及连接归属、访问检查、请求并发和取消、成功轮次的上下文、进程内会话上限 |
 | [提供器实现](../../crates/hm-application/src/model_chat/providers/) | API 配置、消息及附件组装、SSE 解码，另有服务方网页话题与回复位置校验 |
-| [原生装配](../../src-tauri/src/subsystems/model_chat.rs) | 绑定当前平台可用的驱动和凭据存储，对本机主窗口提供同一组对话命令 |
+| [原生装配](../../src-tauri/src/ipc/model_chat/mod.rs) | 绑定当前平台可用的驱动和凭据存储，对本机主窗口提供同一组对话命令 |
 | [界面服务](../../src/services/modelChat.ts) | 封装 IPC 和流事件。普通对话页与材料研究页共用同一发送入口 |
 | [案件操作](../../src/features/research/caseAssistant.ts) | 生成可编辑的引用和保存草案，确认后调用原有案件待办及工作记录命令 |
 

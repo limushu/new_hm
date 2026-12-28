@@ -1,6 +1,114 @@
 use crate::{access, AppState};
 use hm_core::*;
 use tauri::State;
+
+#[tauri::command(async)]
+pub fn load_workspace(state: State<'_, AppState>) -> std::result::Result<Workspace, String> {
+    access(&state, |s| s.workspace())
+}
+#[tauri::command(async)]
+pub fn storage_info(location: State<'_, StorageLocation>) -> StorageLocation {
+    location.inner().clone()
+}
+#[tauri::command(async)]
+pub fn save_calendar_event(
+    state: State<'_, AppState>,
+    input: CalendarEvent,
+) -> std::result::Result<(), String> {
+    access(&state, |s| s.save_calendar_event(input))
+}
+#[tauri::command(async)]
+pub fn delete_calendar_event(
+    state: State<'_, AppState>,
+    id: String,
+) -> std::result::Result<(), String> {
+    access(&state, |s| s.delete_calendar_event(&id))
+}
+#[tauri::command(async)]
+pub fn create_case(
+    state: State<'_, AppState>,
+    input: CreateCase,
+) -> std::result::Result<Case, String> {
+    access(&state, |s| s.create_case(input))
+}
+#[tauri::command(async)]
+pub fn update_case(
+    state: State<'_, AppState>,
+    input: UpdateCase,
+) -> std::result::Result<CaseHeader, String> {
+    access(&state, |s| {
+        let id = input.id.clone();
+        s.update_case(input)?;
+        s.case_header(&id)
+    })
+}
+#[tauri::command(async)]
+pub fn set_case_status(
+    state: State<'_, AppState>,
+    id: String,
+    status_id: String,
+) -> std::result::Result<CaseHeader, String> {
+    access(&state, |s| {
+        s.set_case_status(&id, &status_id)?;
+        s.case_header(&id)
+    })
+}
+#[tauri::command(async)]
+pub fn add_proceeding(
+    state: State<'_, AppState>,
+    case_id: String,
+    kind: String,
+    parent_id: Option<String>,
+    name: Option<String>,
+) -> std::result::Result<String, String> {
+    access(&state, |s| {
+        s.add_named_proceeding(&case_id, &kind, parent_id.as_deref(), name.as_deref())
+    })
+}
+#[tauri::command(async)]
+pub fn select_proceeding(
+    state: State<'_, AppState>,
+    case_id: String,
+    proceeding_id: String,
+) -> std::result::Result<(), String> {
+    access(&state, |s| s.select_proceeding(&case_id, &proceeding_id))
+}
+#[tauri::command(async)]
+pub fn update_proceeding(
+    state: State<'_, AppState>,
+    input: UpdateProceeding,
+) -> std::result::Result<(), String> {
+    access(&state, |s| s.update_proceeding(input))
+}
+#[tauri::command(async)]
+pub fn add_task(state: State<'_, AppState>, input: AddTask) -> std::result::Result<String, String> {
+    access(&state, |s| s.add_task(input))
+}
+#[tauri::command(async)]
+pub fn toggle_task(
+    state: State<'_, AppState>,
+    id: String,
+    completed: bool,
+) -> std::result::Result<(), String> {
+    access(&state, |s| s.toggle_task(&id, completed))
+}
+#[tauri::command(async)]
+pub fn add_record(
+    state: State<'_, AppState>,
+    case_id: String,
+    body: String,
+) -> std::result::Result<String, String> {
+    access(&state, |s| s.add_record(&case_id, &body))
+}
+#[tauri::command(async)]
+pub fn trash_case(state: State<'_, AppState>, id: String) -> std::result::Result<(), String> {
+    access(&state, |s| s.trash_case(&id))
+}
+#[tauri::command(async)]
+pub fn restore_case(state: State<'_, AppState>, id: String) -> std::result::Result<(), String> {
+    access(&state, |s| s.restore_case(&id))
+}
+
 #[tauri::command(async)]
 pub fn save_work_event(
     state: State<'_, AppState>,

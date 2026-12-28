@@ -24,3 +24,10 @@ pub fn autostart_status(host: State<'_, HostService>) -> Result<bool, DriverErro
 pub fn set_autostart(host: State<'_, HostService>, enabled: bool) -> Result<(), DriverError> {
     host.set_autostart(enabled)
 }
+
+#[tauri::command]
+pub fn subsystem_manifest(
+    state: tauri::State<'_, crate::RuntimeState>,
+) -> hm_runtime::RuntimeManifest {
+    state.manifest.clone()
+}

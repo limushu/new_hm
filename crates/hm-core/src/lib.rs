@@ -1,34 +1,20 @@
+//! Shared business rules and the transactional workspace store.
+mod agenda;
 mod backup;
+pub mod case_system;
+mod cases;
+mod materials;
+pub mod models;
+pub mod store;
+
+pub use agenda::{reminder_timing, task_change, ReminderTiming};
 pub use backup::{
     BackupArchive, PreparedBackup, PreparedSyncSnapshot, SyncSnapshot, SyncSnapshotManifest,
 };
-mod case_overview;
-pub mod case_register;
-pub mod case_system;
-mod example;
-mod ledger;
-mod materials;
-pub mod task_change;
-pub use materials::INLINE_BINARY_BYTES;
-pub mod models;
-mod people;
-mod records;
-mod relations;
-mod reminders;
-pub use reminders::{reminder_timing, ReminderTiming};
-pub mod office;
-pub mod package;
-mod representation;
-mod schedule;
-mod stages;
-mod storage_location;
-pub mod store;
-pub mod word_comments;
-mod workflows;
-mod workspace;
+pub use cases::case_register;
+pub use materials::{office, package, word_comments, INLINE_BINARY_BYTES};
 pub use models::*;
-pub use storage_location::StorageLocation;
-pub use store::{DirectoryCommit, Store};
+pub use store::{DirectoryCommit, StorageLocation, Store};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

@@ -47,12 +47,12 @@
 
 | 业务 | 公共规则和数据归属 | 驱动和装配 |
 | --- | --- | --- |
-| 案件助手工具 | `hm-application/src/model_chat/resources/harness/access.rs` 的 `Scope` 统一工具可见性、执行校验和远程确认范围。服务端每次执行独立检查。 | `src-tauri/src/subsystems/dsh` 解析真实会话、渠道与可撤销的本人授权。Node 接入层按允许列表注册工具，标准 SDK 继续处理会话与工具调度。 |
+| 案件助手工具 | `hm-application/src/model_chat/resources/harness/access.rs` 的 `Scope` 统一工具可见性、执行校验和远程确认范围。服务端每次执行独立检查。 | `src-tauri/src/ipc/dsh` 解析真实会话、渠道与可撤销的本人授权。Node 接入层按允许列表注册工具，标准 SDK 继续处理会话与工具调度。 |
 | 归档 | 同目录 `artifact.rs`、`filing.rs` 共用目标案件检查，原件版本、目标与授权满足条件才写入。材料记录由 `hm-core` 的 Store 持有。 | 桌面 `outputs.rs` 负责本机文件与确认交互。 |
-| 材料导入 | `hm-application/src/documents.rs` 的 `import_sources` 统一 500 份上限、逐项失败、归档和结果汇总。 | `hm-runtime` 定义文件驱动契约。桌面驱动将拖入的路径打开为 Document，选择器返回的 Document 进入同一个用例。 |
+| 材料导入 | `hm-application/src/documents/mod.rs` 的 `import_sources` 统一 500 份上限、逐项失败、归档和结果汇总。 | `hm-runtime` 定义文件驱动契约。桌面驱动将拖入的路径打开为 Document，选择器返回的 Document 进入同一个用例。 |
 | 研究与模型配置 | 页面及自动化使用 `src/services/research.ts` 的具名接口。删除未引用的旧会话辅助代码和两个无调用方的命令。 | 通用 IPC 留在 `src/platform` 与服务层。边界检查覆盖 TS 和 TSX，并检查服务、平台适配器对页面的反向依赖。 |
 | 会话和附件 | `useCaseAttachments.ts` 管理当前会话的附件、粘贴、归档后引用和过期结果。 | `DshChat.tsx` 装配输入和会话状态，`desktop/dsh/transport.mjs` 处理回环连接、请求分流和控制通道，`host.mjs` 对接标准 SDK。 |
-| 兼容模型接口 | `providers/profiles.rs` 管理连接与模型选择，`providers/completions.rs` 管理消息、取消与流式解码。 | `ModelTransport` 由 `providers/http.rs` 实现，`src-tauri/src/subsystems/model_chat` 装配。测试用替换驱动和本地 HTTP 服务核对请求数、取消、分片和中断。 |
+| 兼容模型接口 | `providers/profiles.rs` 管理连接与模型选择，`providers/completions.rs` 管理消息、取消与流式解码。 | `ModelTransport` 由 `providers/http.rs` 实现，`src-tauri/src/platforms/models/mod.rs` 装配。测试用替换驱动和本地 HTTP 服务核对请求数、取消、分片和中断。 |
 
 ### 2.0.17 审计时的剩余风险
 
