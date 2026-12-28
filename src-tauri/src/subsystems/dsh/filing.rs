@@ -1,13 +1,10 @@
 //! Native file handles and the one-shot confirmation for case filing.
 //! Only a receipt crosses the MCP boundary. The host remains bound to its original case.
-use super::{closed, error, outputs::Root, Host, Result};
+use super::{closed, error, Host, Result};
 use hm_application::model_chat::resources::harness::filing::{self, Batch, Destination};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{
-    path::{Component, Path, PathBuf, Prefix},
-    sync::Arc,
-};
+use std::{path::Path, sync::Arc};
 use tauri::Manager;
 
 #[derive(Deserialize)]
@@ -25,50 +22,24 @@ struct Archive {
 }
 
 struct Source {
-    guard: Root,
+    guard: Box<dyn hm_runtime::platform::PinnedDirectory>,
     display: String,
     batch: Batch,
 }
 impl Source {
-    fn inspect(cwd: &Path, input: &str) -> Result<Self> {
-        let invalid = || error("请提供本地文件或目录的完整路径，或会话工作区内的相对路径");
-        if input.trim().is_empty() || input.chars().any(char::is_control) {
-            return Err(invalid());
-        }
-        let raw = PathBuf::from(input);
-        if raw.components().any(|p| matches!(p, Component::ParentDir)) {
-            return Err(invalid());
-        }
-        let path = if raw.is_absolute() {
-            // Do not implicitly access network shares, device paths or other streams.
-            if !matches!(raw.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(),Prefix::Disk(_)))
-            {
-                return Err(invalid());
-            }
-            raw
-        } else {
-            if raw.has_root()
-                || !raw
-                    .components()
-                    .all(|p| matches!(p, Component::Normal(_) | Component::CurDir))
-            {
-                return Err(invalid());
-            }
-            cwd.join(raw)
-        };
-        if path.file_name().is_none()
-            || path
-                .components()
-                .any(|c| matches!(c,Component::Normal(n) if n.to_string_lossy().contains(':')))
-        {
-            return Err(invalid());
-        }
+    fn inspect(
+        documents: &hm_application::documents::DocumentService,
+        cwd: &Path,
+        input: &str,
+    ) -> Result<Self> {
+        let invalid = || error("agent_workspace_path");
+        let path = documents.resolve_source(cwd, input)?;
         let parent = path.parent().ok_or_else(invalid)?;
-        let parent_guard = Root::pin(parent)?;
+        let parent_guard = documents.pin_directory(parent)?;
         let meta =
             std::fs::symlink_metadata(&path).map_err(|_| error("未找到可归档的本地文件或目录"))?;
         let (root, guard, single) = if meta.is_dir() {
-            (path.as_path(), Root::pin(&path)?, None)
+            (path.as_path(), documents.pin_directory(&path)?, None)
         } else if meta.is_file() {
             (
                 parent,
@@ -118,9 +89,17 @@ impl Host {
                 Some(req.path),
             )
         };
+        let window = self.window.clone();
         let cwd = self.cwd.clone();
         let source = tauri::async_runtime::spawn_blocking(move || {
-            path.map(|p| Source::inspect(&cwd, &p)).transpose()
+            path.map(|p| {
+                Source::inspect(
+                    &window.state::<hm_application::documents::DocumentService>(),
+                    &cwd,
+                    &p,
+                )
+            })
+            .transpose()
         })
         .await
         .map_err(closed)??;

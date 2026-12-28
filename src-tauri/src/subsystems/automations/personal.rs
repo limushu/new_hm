@@ -1,7 +1,7 @@
 //! Assemble the local schedule, per-workspace consent, model tool and device transport.
 use super::{local, workspace_owner as owner, Automations};
-use crate::platforms::NativeDrivers;
-use crate::subsystems::{identity::with_local_owner, sync::SyncState};
+use hm_application::identity::IdentitySession;
+use hm_application::sync::WorkspaceSync;
 use hm_application::{
     automations::personal::{Dispatch, PersonalInboxDriver, Planner},
     model_chat::ModelChat,
@@ -44,9 +44,8 @@ pub enum Action {
     Test,
 }
 fn driver(app: &AppHandle) -> Result<Arc<dyn PersonalInboxDriver>, String> {
-    app.state::<NativeDrivers>()
-        .personal_inbox
-        .clone()
+    app.try_state::<Arc<dyn PersonalInboxDriver>>()
+        .map(|driver| driver.inner().clone())
         .ok_or_else(|| "personal_wechat_unavailable".into())
 }
 fn status(app: &AppHandle) -> Result<Value, String> {
@@ -95,28 +94,30 @@ pub(super) fn send_message(
         .personal_send
         .lock()
         .map_err(|_| "personal_wechat_busy")?;
-    with_local_owner(app, |current| {
-        if current != expected {
-            return Err(DriverError::invalid_state("sync_account_changed"));
-        }
-        app.state::<SyncState>().check_workspace_owner(current)?;
-        let permit = state
-            .lock()
-            .map_err(DriverError::io)?
-            .authorize_message(current, id, binding, text)
-            .map_err(hm_application::errors::core_error)?;
-        let result = match permit {
-            Dispatch::Existing(status) => return Ok(status),
-            Dispatch::Ready(permit) => permit.send(d.as_ref()),
-        };
-        state
-            .lock()
-            .map_err(DriverError::io)?
-            .finish_message(current, id, &result)
-            .map_err(DriverError::io)?;
-        Ok(result.key().to_owned())
-    })
-    .map_err(|e| e.detail.unwrap_or(e.code))
+    app.state::<IdentitySession>()
+        .with_local_owner(|current| {
+            if current != expected {
+                return Err(DriverError::invalid_state("sync_account_changed"));
+            }
+            app.state::<WorkspaceSync>()
+                .check_workspace_owner(current)?;
+            let permit = state
+                .lock()
+                .map_err(DriverError::io)?
+                .authorize_message(current, id, binding, text)
+                .map_err(hm_application::errors::core_error)?;
+            let result = match permit {
+                Dispatch::Existing(status) => return Ok(status),
+                Dispatch::Ready(permit) => permit.send(d.as_ref()),
+            };
+            state
+                .lock()
+                .map_err(DriverError::io)?
+                .finish_message(current, id, &result)
+                .map_err(DriverError::io)?;
+            Ok(result.key().to_owned())
+        })
+        .map_err(|e| e.detail.unwrap_or(e.code))
 }
 fn edit(app: &AppHandle, a: Action) -> Result<Value, String> {
     let d = driver(app)?;
@@ -274,8 +275,9 @@ fn dispatch(app: &AppHandle, d: &dyn PersonalInboxDriver, owner_id: &str) -> Res
         .lock()
         .map_err(|_| "personal_wechat_busy")?;
     let today = chrono::Local::now().date_naive().to_string();
-    let result = with_local_owner(app, |current| {
-        app.state::<SyncState>().check_workspace_owner(current)?;
+    let result = app.state::<IdentitySession>().with_local_owner(|current| {
+        app.state::<WorkspaceSync>()
+            .check_workspace_owner(current)?;
         let started = state
             .lock()
             .map_err(DriverError::io)?

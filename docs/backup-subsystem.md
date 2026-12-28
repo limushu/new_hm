@@ -22,7 +22,7 @@ flowchart TD
 - `crates/hm-core/src/backup/archive.rs`：将已验证快照流式打包为 ZIP；从流读取、限量解包、拒绝越界路径/软链接/重复或额外文件，再完整校验。
 - `crates/hm-application/src/backup.rs`：`BackupService` 编排快照和传输，管理单份待确认备份、不可重用令牌、取消与临时文件生命周期；界面不接触提供器 URL 或暂存路径。
 - `crates/hm-runtime/src/platform/backup.rs`：`BackupDriver::export/select` 契约。驱动接收读取流、返回拥有访问权限的 `Document`；取消返回 `None`，失败返回 `DriverError`。`FileBackupDriver` 复用文档提供器，不重复实现安全访问授权。
-- `src-tauri/src/subsystems/backup/mod.rs`：备份 IPC、能力检查、状态串行化与工作区锁协调。旧的目录备份命令也归属这里；维护调度仍触发同一核心快照规则。
+- [公共备份服务](../crates/hm-application/src/backup/operations.rs)管理能力检查、状态串行化和恢复。目录恢复与压缩包恢复共用工作区替换检查。[宿主命令](../src-tauri/src/ipc/backup.rs)传入参数和服务。
 - `src-tauri/src/platforms/mod.rs`：按已安装能力装配驱动。桌面和 iOS 提供 `backup-files`，Android 未安装驱动时不开入口；`backup-transfer` 仍仅表示旧的桌面目录工作流。
 
 `export_backup_archive` 先在工作区锁内取得完整快照，再释放工作区锁、打开提供器。驱动成功只代表文件提供器接受完整文件，不宣称 iCloud 已完成远端上传。文件选择器与其传输不占用应用主线程或长期持有工作区锁。

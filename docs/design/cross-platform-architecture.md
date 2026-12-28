@@ -19,7 +19,7 @@ iOS 可以进入适配阶段，先做到可编译、可启动、案件数据可�
 | `src-tauri/tauri.android.conf.json`、`tauri.ios.conf.json` | 平台配置占位                          | 仍为旧产品名；没有原生工程和构建验收证据                              |
 | `src/services/repository.ts`                               | 类型化 command、明确的开发内存预览    | desktopRuntime 实际仅代表 isTauri，不能区分手机与桌面                 |
 | 窄屏 CSS、案件关闭按钮和 mobile-utilities                  | 已有移动布局与触摸基础                | 系统返回、安全区、键盘、页面恢复需原生验证                            |
-| `src-tauri/src/subsystems/documents/mod.rs`                | UUID 复制归档、asset 预览、完整备份   | 选择器结果统一 into_path，不能据此保证 Android URI/iOS 文档提供器可用 |
+| `src-tauri/src/ipc/documents.rs` | 材料命令和预览授权 | 调用 DocumentService，系统提供器可以返回无本机路径的读取流 |
 | `src/features/materials/Recorder.tsx`                      | WebView 前台录音                      | 仅 WebM/Opus，整段录音经 JS 内存和 IPC，不适合作为跨平台唯一实现      |
 | `src-tauri/src/desktop.rs`                                 | 每分钟提醒、自动备份、签名更新        | 手机挂起后线程不保证运行，不能承担移动端提醒或每日定时备份            |
 | `.github/workflows/ci.yml`                                 | 前端、Linux 核心、Windows 编译        | 尚无 Android/iOS/macOS 原生检查                                       |

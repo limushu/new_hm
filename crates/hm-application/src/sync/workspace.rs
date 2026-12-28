@@ -1,11 +1,13 @@
-//! Foreground orchestration. Cloud I/O never owns the business database lock.
-use crate::{platforms::NativeDrivers, AppState};
-use hm_application::{
+//! Foreground sync orchestration shared by interactive and background callers.
+//! Cloud I/O never owns the business database lock.
+use super::{IncomingVersion, SyncActivity, SyncConflict, SyncReport, SyncService};
+use crate::{
+    audio::AudioService,
     errors::core_error,
-    identity::CloudWorkspace,
-    sync::{IncomingVersion, SyncActivity, SyncConflict, SyncReport, SyncService},
+    identity::{CloudWorkspace, IdentitySession},
+    workspace::WorkspaceCell,
 };
-use hm_core::{StorageLocation, SyncSnapshot};
+use hm_core::SyncSnapshot;
 use hm_runtime::platform::{DriverError, DriverResult, ReplicaIdentity, SyncDriver, SyncSupport};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -14,8 +16,12 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Manager, State};
 
+struct SyncContext<'a> {
+    workspace: &'a WorkspaceCell,
+    audio: &'a AudioService,
+    identity: &'a IdentitySession,
+}
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Preferences {
@@ -35,15 +41,15 @@ impl Default for Preferences {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncStatus {
-    installed: bool,
-    configured: bool,
-    enabled: bool,
-    phase: String,
-    error_code: Option<String>,
-    last_success_at: Option<String>,
-    workspace_label: Option<String>,
-    conflict: Option<SyncConflict>,
-    incoming: Option<IncomingVersion>,
+    pub installed: bool,
+    pub configured: bool,
+    pub enabled: bool,
+    pub phase: String,
+    pub error_code: Option<String>,
+    pub last_success_at: Option<String>,
+    pub workspace_label: Option<String>,
+    pub conflict: Option<SyncConflict>,
+    pub incoming: Option<IncomingVersion>,
 }
 impl Default for SyncStatus {
     fn default() -> Self {
@@ -72,7 +78,7 @@ struct Work {
     lease: u64,
     snapshot: Option<CachedSnapshot>,
 }
-pub struct SyncState {
+pub struct WorkspaceSync {
     directory: PathBuf,
     driver: Arc<dyn SyncDriver>,
     activity: SyncActivity,
@@ -83,14 +89,14 @@ pub struct SyncState {
 fn unavailable() -> DriverError {
     DriverError::invalid_state("sync_unavailable")
 }
-/// Both interactive and scheduled operations must match the local workspace.
-pub(super) fn workspace_owner(app: &AppHandle) -> DriverResult<String> {
-    let owner = super::identity::local_owner(app)?;
-    app.state::<SyncState>().check_workspace_owner(&owner)?;
-    Ok(owner)
-}
-impl SyncState {
-    pub(super) fn check_workspace_owner(&self, owner: &str) -> DriverResult<()> {
+impl WorkspaceSync {
+    pub fn workspace_owner(&self, identity: &IdentitySession) -> DriverResult<String> {
+        identity.with_local_owner(|owner| {
+            self.check_workspace_owner(owner)?;
+            Ok(owner.to_owned())
+        })
+    }
+    pub fn check_workspace_owner(&self, owner: &str) -> DriverResult<()> {
         if SyncService::stored_identity(&self.directory)?
             .is_some_and(|stored| stored.user_id != owner)
         {
@@ -98,7 +104,7 @@ impl SyncState {
         }
         Ok(())
     }
-    fn status(&self) -> DriverResult<SyncStatus> {
+    pub fn status(&self) -> DriverResult<SyncStatus> {
         Ok(self.status.lock().map_err(|_| unavailable())?.clone())
     }
     fn preferences(&self) -> DriverResult<Preferences> {
@@ -160,68 +166,141 @@ impl SyncState {
         Ok(status.clone())
     }
 }
-pub fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    let directory = app
-        .state::<StorageLocation>()
-        .data_directory
-        .join("sync-private");
-    let path = directory.join("sync-preferences.json");
-    // Damaged optional cloud configuration must never prevent offline launch.
-    let loaded = (|| -> DriverResult<Preferences> {
-        if !path.exists() {
-            return Ok(Preferences::default());
+impl WorkspaceSync {
+    pub fn new(
+        root: &std::path::Path,
+        driver: Arc<dyn SyncDriver>,
+        host: Arc<dyn hm_runtime::platform::HostDriver>,
+    ) -> Self {
+        let directory = root.join("sync-private");
+        let path = directory.join("sync-preferences.json");
+        // Damaged optional cloud configuration must never prevent offline launch.
+        let loaded = (|| -> DriverResult<Preferences> {
+            if !path.exists() {
+                return Ok(Preferences::default());
+            }
+            if std::fs::metadata(&path)?.len() > 4096 {
+                return Err(unavailable());
+            }
+            let value: Preferences =
+                serde_json::from_slice(&std::fs::read(path)?).map_err(|_| unavailable())?;
+            if value.format != 1 {
+                return Err(unavailable());
+            }
+            Ok(value)
+        })();
+        let damaged = loaded.is_err();
+        let preferences = loaded.unwrap_or_default();
+        let status = SyncStatus {
+            error_code: damaged.then(|| "sync_configuration_invalid".into()),
+            enabled: preferences.enabled,
+            phase: if preferences.enabled {
+                "pending"
+            } else {
+                "disabled"
+            }
+            .into(),
+            ..Default::default()
+        };
+        Self {
+            directory,
+            driver,
+            activity: SyncActivity::new(host),
+            preferences: Mutex::new(preferences),
+            status: Mutex::new(status),
+            work: Mutex::new(Work::default()),
         }
-        if std::fs::metadata(&path)?.len() > 4096 {
-            return Err(unavailable());
+    }
+    pub fn provider(&self) -> Option<String> {
+        self.driver.provider().map(str::to_owned)
+    }
+    pub fn presence(&self, foreground: bool) -> DriverResult<bool> {
+        self.activity.refresh(Some(foreground))
+    }
+    pub fn refresh_status(&self) -> DriverResult<SyncStatus> {
+        self.support()?;
+        self.status()
+    }
+    pub fn workspaces(&self, identity: &IdentitySession) -> DriverResult<Vec<CloudWorkspace>> {
+        if !self.support()?.configured {
+            return Err(DriverError::invalid_state("cloud_not_configured"));
         }
-        let value: Preferences =
-            serde_json::from_slice(&std::fs::read(path)?).map_err(|_| unavailable())?;
-        if value.format != 1 {
-            return Err(unavailable());
+        let lease = self.activity.current();
+        self.activity.refresh(None)?;
+        identity.try_access(|s| s.verified_user_id())?;
+        let storage = self.driver.connect_storage()?;
+        self.check(lease)?;
+        identity.try_access(|service| {
+            let user = service.verified_user_id()?;
+            if SyncService::stored_identity(&self.directory)?
+                .is_some_and(|old| old.user_id != user || old.storage != storage)
+            {
+                return Err(DriverError::invalid_state("sync_account_changed"));
+            }
+            let workspaces = service.cloud_workspaces(&storage)?.workspaces;
+            self.activity.refresh(None)?;
+            self.check(lease)?;
+            Ok(workspaces)
+        })
+    }
+    /// Logout/restore/disable invalidates existing transport leases immediately.
+    pub fn pause(&self, reconcile: bool) -> DriverResult<()> {
+        self.activity.invalidate();
+        let persisted = self.change_preferences(|p| {
+            p.enabled = false;
+            p.reconcile |= reconcile;
+        });
+        let mut status = self.status.lock().map_err(|_| unavailable())?;
+        status.enabled = false;
+        status.phase = "disabled".into();
+        status.incoming = None;
+        status.conflict = None;
+        persisted
+    }
+
+    pub fn run(
+        &self,
+        workspace: &WorkspaceCell,
+        audio: &AudioService,
+        identity: &IdentitySession,
+        action: SyncAction,
+    ) -> DriverResult<SyncStatus> {
+        let context = SyncContext {
+            workspace,
+            audio,
+            identity,
+        };
+        let lease = self.activity.current();
+        match perform(&context, self, action, lease) {
+            Ok(status) => Ok(status),
+            Err(error) => {
+                if self.activity.current() == lease {
+                    let mut status = self.status.lock().map_err(|_| unavailable())?;
+                    self.activity.check(lease)?;
+                    if ["sync_local_changed", "sync_incoming_expired"]
+                        .contains(&error.code.as_str())
+                    {
+                        status.incoming = None;
+                    }
+                    if error.code == "sync_conflict_expired" {
+                        status.conflict = None;
+                    }
+                    status.phase = if error.code == "sync_local_changed" {
+                        "pending"
+                    } else {
+                        "error"
+                    }
+                    .into();
+                    status.error_code = Some(error.code.clone());
+                }
+                Err(error)
+            }
         }
-        Ok(value)
-    })();
-    let damaged = loaded.is_err();
-    let preferences = loaded.unwrap_or_default();
-    let status = SyncStatus {
-        error_code: damaged.then(|| "sync_configuration_invalid".into()),
-        enabled: preferences.enabled,
-        phase: if preferences.enabled {
-            "pending"
-        } else {
-            "disabled"
-        }
-        .into(),
-        ..Default::default()
-    };
-    app.manage(SyncState {
-        directory,
-        driver: app.state::<NativeDrivers>().sync.clone(),
-        activity: SyncActivity::new(app.state::<NativeDrivers>().host.clone()),
-        preferences: Mutex::new(preferences),
-        status: Mutex::new(status),
-        work: Mutex::new(Work::default()),
-    });
-    Ok(())
-}
-/// Logout/restore/disable invalidates existing transport leases immediately.
-pub(crate) fn pause(app: &AppHandle, reconcile: bool) -> DriverResult<()> {
-    let state = app.state::<SyncState>();
-    state.activity.invalidate();
-    let persisted = state.change_preferences(|p| {
-        p.enabled = false;
-        p.reconcile |= reconcile;
-    });
-    let mut status = state.status.lock().map_err(|_| unavailable())?;
-    status.enabled = false;
-    status.phase = "disabled".into();
-    status.incoming = None;
-    status.conflict = None;
-    persisted
+    }
 }
 fn context(
-    app: &AppHandle,
-    state: &SyncState,
+    ctx: &SyncContext<'_>,
+    state: &WorkspaceSync,
     workspace: Option<&str>,
     lease: u64,
 ) -> DriverResult<(ReplicaIdentity, String)> {
@@ -229,7 +308,7 @@ fn context(
         .activity
         .guard(state.driver.clone(), lease)
         .storage_account()?;
-    super::identity::verified(app, |service| {
+    ctx.identity.try_access(|service| {
         let user = service.verified_user_id()?;
         // Never bind a previous user's local dataset to a newly signed-in user.
         let stored = SyncService::stored_identity(&state.directory)?;
@@ -266,12 +345,12 @@ fn context(
     })
 }
 fn verify_current(
-    app: &AppHandle,
-    state: &SyncState,
+    ctx: &SyncContext<'_>,
+    state: &WorkspaceSync,
     identity: &ReplicaIdentity,
     lease: u64,
 ) -> DriverResult<()> {
-    let user = super::identity::verified(app, |s| s.verified_user_id())?;
+    let user = ctx.identity.try_access(|s| s.verified_user_id())?;
     if user != identity.user_id
         || state
             .activity
@@ -283,10 +362,9 @@ fn verify_current(
     }
     Ok(())
 }
-fn snapshot(app: &AppHandle, work: &mut Work) -> DriverResult<()> {
-    let state = app.state::<AppState>();
+fn snapshot(ctx: &SyncContext<'_>, work: &mut Work) -> DriverResult<()> {
     let prepared = {
-        let store = state.0.lock().map_err(|_| unavailable())?;
+        let store = ctx.workspace.lock().map_err(|_| unavailable())?;
         if work.snapshot.as_ref().is_some_and(|s| {
             s.generation == store.sync_generation()
                 && s.captured.elapsed() < Duration::from_secs(60)
@@ -297,7 +375,13 @@ fn snapshot(app: &AppHandle, work: &mut Work) -> DriverResult<()> {
     };
     let generation = prepared.generation;
     let snapshot = prepared.finish().map_err(core_error)?;
-    if state.0.lock().map_err(|_| unavailable())?.sync_generation() != generation {
+    if ctx
+        .workspace
+        .lock()
+        .map_err(|_| unavailable())?
+        .sync_generation()
+        != generation
+    {
         return Err(DriverError::invalid_state("sync_local_changed"));
     }
     work.snapshot = Some(CachedSnapshot {
@@ -308,49 +392,40 @@ fn snapshot(app: &AppHandle, work: &mut Work) -> DriverResult<()> {
     Ok(())
 }
 fn apply(
-    app: &AppHandle,
-    state: &SyncState,
+    ctx: &SyncContext<'_>,
+    state: &WorkspaceSync,
     lease: u64,
     snapshot: &SyncSnapshot,
     expected: &str,
 ) -> DriverResult<()> {
-    state.activity.refresh(None)?;
     state.check(lease)?;
-    // Same ordering as restore: recording -> transcription -> business store.
-    let recording = app.state::<super::recording::RecordingState>();
-    let capture = recording
-        .0
-        .try_lock()
-        .map_err(|_| DriverError::invalid_state("sync_workspace_busy"))?;
-    let speech = app.state::<super::speech::SpeechState>();
-    let transcription = speech
-        .0
-        .try_lock()
-        .map_err(|_| DriverError::invalid_state("sync_workspace_busy"))?;
-    if capture.state().is_some() || transcription.has_pending() {
-        return Err(DriverError::invalid_state("sync_workspace_busy"));
-    }
-    let business = app.state::<AppState>();
-    let mut store = business.0.lock().map_err(|_| unavailable())?;
-    state.check(lease)?;
-    snapshot.apply(&mut store, expected).map_err(core_error)?;
-    store.mark_changed();
-    Ok(())
+    ctx.workspace.replace(
+        ctx.audio,
+        "sync_workspace_busy",
+        || state.activity.refresh(None).map(|_| ()),
+        |store| {
+            state.check(lease)?;
+            snapshot
+                .apply(store, expected)
+                .map(|_| ())
+                .map_err(core_error)
+        },
+    )
 }
 fn perform(
-    app: &AppHandle,
-    state: &SyncState,
-    action: Action,
+    ctx: &SyncContext<'_>,
+    state: &WorkspaceSync,
+    action: SyncAction,
     lease: u64,
 ) -> DriverResult<SyncStatus> {
     let mut work = match state.work.try_lock() {
         Ok(work) => work,
-        Err(_) if matches!(action, Action::Tick) => return state.status(),
+        Err(_) if matches!(action, SyncAction::Tick) => return state.status(),
         Err(_) => return Err(DriverError::invalid_state("sync_busy")),
     };
     state.activity.refresh(None)?;
     state.check(lease)?;
-    let enabling = matches!(action, Action::Enable(_));
+    let enabling = matches!(action, SyncAction::Enable(_));
     if !enabling && !state.preferences()?.enabled {
         return state.status();
     }
@@ -360,10 +435,10 @@ fn perform(
     }
     if enabling || work.service.is_none() || work.lease != lease {
         let selected = match &action {
-            Action::Enable(id) => id.as_deref(),
+            SyncAction::Enable(id) => id.as_deref(),
             _ => None,
         };
-        let (identity, label) = context(app, state, selected, lease)?;
+        let (identity, label) = context(ctx, state, selected, lease)?;
         state.check(lease)?;
         let mut service = SyncService::open(
             state.activity.guard(state.driver.clone(), lease),
@@ -397,30 +472,30 @@ fn perform(
         }
     }
     verify_current(
-        app,
+        ctx,
         state,
         work.identity.as_ref().ok_or_else(unavailable)?,
         lease,
     )?;
     state.check(lease)?;
-    if matches!(action, Action::Tick) && state.status()?.conflict.is_some() {
+    if matches!(action, SyncAction::Tick) && state.status()?.conflict.is_some() {
         return state.status();
     }
     state.status.lock().map_err(|_| unavailable())?.phase = "syncing".into();
     let report = match action {
-        Action::Apply(token) => {
+        SyncAction::Apply(token) => {
             let report = work
                 .service
                 .as_mut()
                 .ok_or_else(unavailable)?
                 .apply_prepared(&token, |snapshot, expected| {
-                    apply(app, state, lease, snapshot, expected)
+                    apply(ctx, state, lease, snapshot, expected)
                 })?;
             work.snapshot = None;
             report
         }
-        Action::Resolve(token, use_local) => {
-            snapshot(app, &mut work)?;
+        SyncAction::Resolve(token, use_local) => {
+            snapshot(ctx, &mut work)?;
             let Work {
                 service, snapshot, ..
             } = &mut *work;
@@ -428,7 +503,7 @@ fn perform(
                 &token,
                 use_local,
                 &snapshot.as_ref().ok_or_else(unavailable)?.snapshot,
-                |snapshot, expected| apply(app, state, lease, snapshot, expected),
+                |snapshot, expected| apply(ctx, state, lease, snapshot, expected),
             )?;
             if !use_local {
                 work.snapshot = None;
@@ -436,7 +511,7 @@ fn perform(
             report
         }
         _ => {
-            snapshot(app, &mut work)?;
+            snapshot(ctx, &mut work)?;
             let Work {
                 service, snapshot, ..
             } = &mut *work;
@@ -448,126 +523,16 @@ fn perform(
     };
     state.check(lease)?;
     let current = work.snapshot.as_ref().is_none_or(|cache| {
-        app.state::<AppState>()
-            .0
+        ctx.workspace
             .lock()
             .map(|s| s.sync_generation() == cache.generation)
             .unwrap_or(false)
     });
     state.remember_report(lease, report, current)
 }
-enum Action {
+pub enum SyncAction {
     Enable(Option<String>),
     Tick,
     Apply(String),
     Resolve(String, bool),
-}
-async fn run(app: AppHandle, action: Action) -> DriverResult<SyncStatus> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<SyncState>();
-        let lease = state.activity.current();
-        match perform(&app, &state, action, lease) {
-            Ok(status) => Ok(status),
-            Err(error) => {
-                if state.activity.current() == lease {
-                    let mut status = state.status.lock().map_err(|_| unavailable())?;
-                    state.activity.check(lease)?;
-                    if ["sync_local_changed", "sync_incoming_expired"]
-                        .contains(&error.code.as_str())
-                    {
-                        status.incoming = None;
-                    }
-                    if error.code == "sync_conflict_expired" {
-                        status.conflict = None;
-                    }
-                    status.phase = if error.code == "sync_local_changed" {
-                        "pending"
-                    } else {
-                        "error"
-                    }
-                    .into();
-                    status.error_code = Some(error.code.clone());
-                }
-                Err(error)
-            }
-        }
-    })
-    .await
-    .map_err(|_| unavailable())?
-}
-#[tauri::command]
-pub fn native_sync_provider(platform: State<'_, NativeDrivers>) -> Option<String> {
-    platform.sync.provider().map(str::to_owned)
-}
-#[tauri::command]
-pub async fn sync_status(app: AppHandle) -> DriverResult<SyncStatus> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<SyncState>();
-        state.support()?;
-        state.status()
-    })
-    .await
-    .map_err(|_| unavailable())?
-}
-#[tauri::command]
-pub async fn sync_workspaces(app: AppHandle) -> DriverResult<Vec<CloudWorkspace>> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<SyncState>();
-        if !state.support()?.configured {
-            return Err(DriverError::invalid_state("cloud_not_configured"));
-        }
-        let lease = state.activity.current();
-        state.activity.refresh(None)?;
-        super::identity::verified(&app, |s| s.verified_user_id())?;
-        let storage = state.driver.connect_storage()?;
-        state.check(lease)?;
-        super::identity::verified(&app, |service| {
-            let user = service.verified_user_id()?;
-            if SyncService::stored_identity(&state.directory)?
-                .is_some_and(|old| old.user_id != user || old.storage != storage)
-            {
-                return Err(DriverError::invalid_state("sync_account_changed"));
-            }
-            let workspaces = service.cloud_workspaces(&storage)?.workspaces;
-            state.activity.refresh(None)?;
-            state.check(lease)?;
-            Ok(workspaces)
-        })
-    })
-    .await
-    .map_err(|_| unavailable())?
-}
-#[tauri::command]
-pub async fn sync_enable(app: AppHandle, workspace_id: Option<String>) -> DriverResult<SyncStatus> {
-    run(app, Action::Enable(workspace_id)).await
-}
-#[tauri::command(async)]
-pub fn sync_disable(app: AppHandle) -> DriverResult<SyncStatus> {
-    pause(&app, false)?;
-    app.state::<SyncState>().status()
-}
-#[tauri::command]
-pub async fn sync_presence(app: AppHandle, foreground: bool) -> DriverResult<bool> {
-    // UIKit answers on the main queue; never wait for it from that queue.
-    tauri::async_runtime::spawn_blocking(move || {
-        app.state::<SyncState>().activity.refresh(Some(foreground))
-    })
-    .await
-    .map_err(|_| unavailable())?
-}
-#[tauri::command]
-pub async fn sync_tick(app: AppHandle) -> DriverResult<SyncStatus> {
-    run(app, Action::Tick).await
-}
-#[tauri::command]
-pub async fn sync_apply_pending(app: AppHandle, token: String) -> DriverResult<SyncStatus> {
-    run(app, Action::Apply(token)).await
-}
-#[tauri::command]
-pub async fn sync_resolve(
-    app: AppHandle,
-    token: String,
-    use_local: bool,
-) -> DriverResult<SyncStatus> {
-    run(app, Action::Resolve(token, use_local)).await
 }

@@ -8,18 +8,18 @@ Windows 新增驱动及案件研究接入见[设备配置与验收](../windows-d
 | --- | --- | --- | --- |
 | 待办摘要发到本人微信 | [定时任务、本人授权与发送记录](../../crates/hm-application/src/automations/personal.rs)决定何时投递，[主模型发送技能](../../crates/hm-application/src/model_chat/digest_skill.rs)可按用户授权参与 | 暂无个人微信驱动 | [Windows 微信驱动](../../src-tauri/src/platforms/windows/personal_wechat.rs)负责扫码、系统加密存储与微信接口。[宿主装配](../../src-tauri/src/subsystems/automations/personal.rs)在执行前复核当前账号和任务授权 |
 | 窗口外观与安全区 | [HostDriver](../../crates/hm-runtime/src/platform/ports.rs)、[主题 Provider](../../src/components/ThemeProvider.tsx)、[颜色规则](../../src/domain/accent.ts) | [Rust 桥](../../crates/tauri-plugin-hm-host/src/mobile.rs) → [UIKit / WebView](../../crates/tauri-plugin-hm-host/ios/Sources/HostPlugin.swift)，原生背景与 CSS 安全区各自明确负责 | 桌面沿用窗口驱动；Android 经同一 Rust 移动桥接入 [Kotlin HostPlugin](../../crates/tauri-plugin-hm-host/android/src/main/java/com/limushu/hm/host/HostPlugin.kt)，统一系统栏、显示缺口、键盘和主题 |
-| 录音 | [RecordingDriver](../../crates/hm-runtime/src/platform/recording.rs)、[RecordingService](../../crates/hm-application/src/recording.rs) | [Rust 桥](../../crates/tauri-plugin-hm-recording/src/ios.rs) → [Swift AVFoundation](../../crates/tauri-plugin-hm-recording/ios/Sources/RecordingPlugin.swift) | 桌面保留 WebView 后端；Android 未接原生录音 |
+| 录音 | [RecordingDriver](../../crates/hm-runtime/src/platform/recording.rs)、[RecordingService](../../crates/hm-application/src/recording.rs) | [Rust 桥](../../crates/tauri-plugin-hm-recording/src/ios.rs) → [Swift AVFoundation](../../crates/tauri-plugin-hm-recording/ios/Sources/RecordingPlugin.swift) | [Windows 录音](../../src-tauri/src/platforms/windows/recording.rs)，桌面允许 WebView 回退。Android 暂无原生录音 |
 | 文件 | [DocumentDriver](../../crates/hm-runtime/src/platform/documents.rs) | [Rust 桥](../../crates/tauri-plugin-hm-documents/src/mobile.rs) → [Swift 系统文件](../../crates/tauri-plugin-hm-documents/ios/Sources/DocumentsPlugin.swift) | [桌面文件驱动](../../src-tauri/src/platforms/desktop/documents.rs)；Android 经同一移动桥接入 [Storage Access Framework](../../crates/tauri-plugin-hm-documents/android/src/main/java/com/limushu/hm/documents/DocumentsPlugin.kt)，URI 不进入业务层 |
-| 转文字 | [SpeechDriver](../../crates/hm-runtime/src/platform/speech.rs)、[SpeechService](../../crates/hm-application/src/speech.rs) | [Rust 桥](../../crates/tauri-plugin-hm-speech/src/ios.rs) → [Apple Speech](../../crates/tauri-plugin-hm-speech/ios/Sources/SpeechEngine.swift) | 当前未安装相应驱动 |
+| 转文字 | [SpeechDriver](../../crates/hm-runtime/src/platform/speech.rs)、[SpeechService](../../crates/hm-application/src/speech.rs) | [Rust 桥](../../crates/tauri-plugin-hm-speech/src/ios.rs) → [Apple Speech](../../crates/tauri-plugin-hm-speech/ios/Sources/SpeechEngine.swift) | [Windows 本机转写](../../src-tauri/src/platforms/windows/speech.rs)，可用性取决于已安装的识别器 |
 | 备份文件 | [BackupDriver](../../crates/hm-runtime/src/platform/backup.rs)、[BackupService](../../crates/hm-application/src/backup.rs) | 复用系统文件驱动，可主动选择 iCloud 云盘 | 桌面复用文件对话框；Android 复用文件提供器驱动与完整 ZIP 用例；不是自动同步 |
-| 账号登录 | [IdentityDriver](../../crates/hm-runtime/src/platform/identity.rs)、[IdentityService](../../crates/hm-application/src/identity.rs) | [Rust 桥](../../crates/tauri-plugin-hm-identity/src/ios.rs) → [系统授权窗口](../../crates/tauri-plugin-hm-identity/ios/Sources/IdentityPlugin.swift) / [本机钥匙串](../../crates/tauri-plugin-hm-identity/ios/Sources/IdentityCredentials.swift) | 桌面与 Android 暂为 `UnavailableIdentity`，相应驱动待接入 |
-| 持续同步 | [SyncDriver / SyncSession](../../crates/hm-runtime/src/platform/sync.rs)、[SyncService](../../crates/hm-application/src/sync.rs) | 新增 [CloudKit Rust 驱动](../../crates/tauri-plugin-hm-cloudkit/src/ios.rs) → [CloudKit 数据库适配](../../crates/tauri-plugin-hm-cloudkit/ios/Sources/CloudDatabase.swift) | 当前使用 `UnavailableSync`；Mac、Windows、Google Drive、OneDrive 驱动待接 |
+| 账号登录 | [IdentityDriver](../../crates/hm-runtime/src/platform/identity.rs)、[IdentityService](../../crates/hm-application/src/identity.rs) | [Rust 桥](../../crates/tauri-plugin-hm-identity/src/ios.rs) → [系统授权窗口](../../crates/tauri-plugin-hm-identity/ios/Sources/IdentityPlugin.swift) / [本机钥匙串](../../crates/tauri-plugin-hm-identity/ios/Sources/IdentityCredentials.swift) | [Windows 登录与凭据](../../src-tauri/src/platforms/windows/identity.rs)，其余桌面平台和 Android 使用 `UnavailableIdentity` |
+| 持续同步 | [SyncDriver / SyncSession](../../crates/hm-runtime/src/platform/sync.rs)、[WorkspaceSync](../../crates/hm-application/src/sync/workspace.rs) 与 [SyncService](../../crates/hm-application/src/sync.rs) | 新增 [CloudKit Rust 驱动](../../crates/tauri-plugin-hm-cloudkit/src/ios.rs) → [CloudKit 数据库适配](../../crates/tauri-plugin-hm-cloudkit/ios/Sources/CloudDatabase.swift) | [Windows CloudKit Web Services](../../src-tauri/src/platforms/windows/cloud.rs)，其余桌面平台和 Android 使用 `UnavailableSync` |
 | 系统通知 | [NotificationDriver](../../crates/hm-runtime/src/platform/agenda.rs)、[NotificationService](../../crates/hm-application/src/agenda/notifications.rs) | [Rust 桥](../../crates/tauri-plugin-hm-agenda/src/ios.rs) → [UserNotifications](../../crates/tauri-plugin-hm-agenda/ios/Sources/AgendaNotifications.swift)，未来通知由系统排程 | [桌面通知驱动](../../src-tauri/src/platforms/desktop/notifications.rs)使用同一用例处理到期即时提醒；Android 未接 |
-| 系统日历 | [CalendarDriver](../../crates/hm-runtime/src/platform/agenda.rs)、[CalendarService](../../crates/hm-application/src/agenda/calendar.rs) | 同一 Rust 桥 → [EventKit](../../crates/tauri-plugin-hm-agenda/ios/Sources/AgendaCalendar.swift)，用户选择日程与目标日历后维护单向副本 | 返回不可用；Windows / Mac / Android 日历驱动待接 |
+| 系统日历 | [CalendarDriver](../../crates/hm-runtime/src/platform/agenda.rs)、[CalendarService](../../crates/hm-application/src/agenda/calendar.rs) | 同一 Rust 桥 → [EventKit](../../crates/tauri-plugin-hm-agenda/ios/Sources/AgendaCalendar.swift)，用户选择日程与目标日历后维护单向副本 | [Windows Outlook](../../src-tauri/src/platforms/windows/calendar.rs)，其余桌面平台和 Android 返回不可用 |
 
 Android 系统返回接入公共 [返回栈](../../src/platform/backNavigation.ts)，菜单、编辑浮层、案件未保存确认和主导航按优先级处理；只有安装 `system-back` 能力的宿主注册原生返回监听。新增浮层复用公共 Dialog；独立预览或编辑器也须注册其返回处理，不能让事件穿透到案件页。Android 的范围和 SDK/模拟器/真机验证分别见 [Android 测试版](../android-release.md)。
 
-新 CloudKit 插件由 [subsystems/mod.rs](../../src-tauri/src/subsystems/mod.rs) 注册，在平台装配中注入 `NativeDrivers.sync`。查询 `native_sync_provider` 只返回已安装的驱动名称，**不代表容器、登录或同步已可用**。驱动存在、服务已装配、具备发行权限和真实账号验收分别记录。
+新 CloudKit 插件由 [subsystems/mod.rs](../../src-tauri/src/subsystems/mod.rs) 注册，通过[平台装配](../../src-tauri/src/platforms/mod.rs)将 SyncDriver 注入 WorkspaceSync。查询 `native_sync_provider` 只返回已安装的驱动名称，**不代表容器、登录或同步已可用**。驱动存在、服务已装配、具备发行权限和真实账号验收分别记录。
 
 系统提醒与日历也在同一装配边界注册。公共 [WorkspaceCell](../../crates/hm-application/src/workspace.rs) 在持久化业务变更后释放 Store 锁，再通知[设备日程协调器](../../src-tauri/src/subsystems/agenda/mod.rs)；页面保存、云端应用和备份恢复使用同一机制。授权状态、系统副本 ID 与排程状态留在设备本地。接口和操作边界见[设备日历与通知](../device-calendar-reminders.md)；持续开发须遵循根目录 [AGENTS.md](../../AGENTS.md) 的抽象框架原则。
 
@@ -33,7 +33,7 @@ Android 系统返回接入公共 [返回栈](../../src/platform/backNavigation.t
 - 托管账号：[Supabase 部署与接入](../managed-identity.md)。目录和删除函数已真实部署；新增账号设置 UI、通用用例与 iOS 安全驱动。Apple OAuth 与删除授权撤销凭据已配置，Google/Microsoft 未配置；真实登录与云存储授权未验收。
 - 激活：1.8.0（32.1）已在实际 IPA 核验 `AnjianCloudKitContainer` 和 CloudKit Production 权限；默认模拟器/普通构建仍不激活。插件加载和配置查询不访问 CKContainer，用户须单独开启同步。
 
-iPadOS 复用 iOS 驱动。Mac 虽然也有 CloudKit SDK，Tauri 的 iOS Swift 插件桥不能直接当作 Mac 接入，仍需自己的桥接、装配、签名和验收。Windows 后续通过统一端口接 OneDrive/Google Drive 或适用的 CloudKit Web 授权方案，不会自动读取 Apple 私有容器。
+iPadOS 复用 iOS 驱动。Mac 虽然也有 CloudKit SDK，Tauri 的 iOS Swift 插件桥不能直接当作 Mac 接入，仍需自己的桥接、装配、签名和验收。Windows 通过 CloudKit Web Services 访问私有数据库，需另行授权。
 
 ## 2026-11-16 验证记录
 
@@ -47,7 +47,7 @@ CloudKit 测试编译真实 SDK 代码，但数据库通过测试适配器替换
 
 ## 2026-11-17 自动同步候选验证
 
-[宿主同步编排](../../src-tauri/src/subsystems/sync/mod.rs)、[前台调度](../../src/platform/SyncProvider.tsx)和[工作区目录](../../crates/hm-application/src/identity/catalog.rs)现已接通。前台/保存后检查，下载先暂存；没有未保存编辑和未处理音频任务时才应用，并复核本机指纹。退出、恢复备份和退后台使旧同步租约失效。并发修改按整份工作区版本处理，保留双方版本，当前没有字段级自动合并。
+[公共同步服务](../../crates/hm-application/src/sync/workspace.rs)、[宿主同步入口](../../src-tauri/src/ipc/sync.rs)、[前台调度](../../src/platform/SyncProvider.tsx)和[工作区目录](../../crates/hm-application/src/identity/catalog.rs)现已接通。前台/保存后检查，下载先暂存；没有未保存编辑和未处理音频任务时才应用，并复核本机指纹。退出、恢复备份和退后台使旧同步租约失效。并发修改按整份工作区版本处理，保留双方版本，当前没有字段级自动合并。
 
 客户端/隐私清单源码 `a3d2686` 的[移动检查](https://github.com/limushu/new_hm/actions/runs/43991968234)通过 Android 编译、iOS 构建/启动/持久化和 **27 项原生测试**，其中 CloudKit 5 项。相关[应用检查](https://github.com/limushu/new_hm/actions/runs/43993510190)通过前端、Rust/Clippy 与 Windows 构建。之后的改动为部署/签名工具与文档，不改变被测 Swift 驱动和客户端代码。
 

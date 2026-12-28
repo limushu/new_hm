@@ -25,7 +25,7 @@ use tokio::{
 };
 
 #[derive(Default)]
-pub(super) struct Server(Mutex<Option<SocketAddr>>);
+pub(crate) struct Server(Mutex<Option<SocketAddr>>);
 fn unavailable() -> hm_runtime::platform::DriverError {
     error("agent_companion_unavailable")
 }
@@ -57,14 +57,12 @@ pub(super) async fn host(
         tauri::async_runtime::spawn(serve(window.clone(), at, listener));
     }
     if open_browser {
-        use tauri_plugin_opener::OpenerExt;
         let addr = serving
             .filter(|_| !panel.devices.is_empty())
             .ok_or_else(unavailable)?;
         window
-            .app_handle()
-            .opener()
-            .open_url(format!("http://{addr}/"), None::<&str>)
+            .state::<std::sync::Arc<dyn hm_runtime::platform::BrowserDriver>>()
+            .open_url(&format!("http://{addr}/"))
             .map_err(|_| unavailable())?;
     }
     Ok(CompanionView {

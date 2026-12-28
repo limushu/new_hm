@@ -21,38 +21,42 @@ hm-core 不依赖 hm-runtime、hm-application 或 Tauri；hm-application 不依�
 
 ```text
 crates/
-  hm-core/src/materials.rs       import_reader：流式归档、校验、失败清理
+  hm-core/src/
+    materials.rs                 归档、校验与失败清理
+    store.rs, backup.rs          仓库事务、恢复日志和 DirectoryCommit 契约
   hm-application/src/
-    documents.rs                资源导入、逐文件错误汇总、释放访问资源
-    recording.rs                会话编排、状态检查、归档失败保留产物
-    speech.rs                   设备内转写任务、草稿保存
-    backup.rs                   完整备份文件传输、待确认恢复令牌
+    documents/service.rs        文件选择、拖入、交接、导出与打印会话
+    audio.rs                    录音、听写与转写共用的会话和锁
+    backup/operations.rs        目录与归档文件的备份、确认和恢复
+    workspace.rs                工作区锁、整体替换与变更通知
+    sync/workspace.rs           账号、前台租约、冲突、快照与云端应用
+    identity/session.rs         串行读取和交互式账号操作
+    host.rs                     主题、开机启动与托盘偏好
+    research/service.rs         研究会话、案件链接与服务配置
+    model_chat/providers/plan.rs 套餐设置接口与模型能力目录
   hm-runtime/src/platform/
-    documents.rs                Document / DocumentDriver 契约
-    backup.rs                   BackupDriver / FileBackupDriver 契约
-    speech.rs                   SpeechDriver / SpeechJob 契约
-    recording.rs                RecordingDriver / RecordingSession 契约
-    error.rs                    标准驱动错误分类
-    ports.rs                    Host / ExternalOpen / LocalFilesystem 独立接口
-    capabilities.rs             底层能力校验
-    sandbox.rs                  未接入的宿主和本地文件系统能力
+    documents.rs, ports.rs      文档、目录、打印、浏览器与宿主接口
+    local_file.rs               标准文件系统的快照读取与链接检查
+    backup.rs                   备份传输与文档提供器适配
+    assistant.rs                已安装助手的进程启动契约
+    speech.rs, recording.rs     语音任务与录音会话契约
+    error.rs, capabilities.rs   驱动错误与已安装能力检查
+    sandbox.rs                  缺少本地能力时的明确错误
 src-tauri/src/
-  lib.rs                        组装与命令注册
-  ipc/                          工作区、宿主 IPC
+  lib.rs                        应用启动与命令注册
+  ipc/                          参数、窗口授权、线程调度和结果传递
   subsystems/
-    documents/                  文档 IPC、预览和旧凭据入口
-    recording/                  原生及兼容录音服务与 IPC
-    speech/                     转写服务与 IPC
-    backup/                     本机/文件备份与恢复 IPC
-    host/                       桌面宿主生命周期
-    updates/                    更新检查与安装
-    maintenance/                备份和提醒协调
+    mod.rs                      宿主插件注册、启动与退出顺序
+    agenda/, maintenance/       设备日程协调与维护任务
+    automations.rs, automations/ 自动化任务、后台调度和消息入口
+    model_chat.rs, dsh/         模型命令、SDK 会话、协议与工具衔接
+    updates/                    桌面更新检查与安装
   platforms/
-    mod.rs                      驱动选择、注入与能力声明
-    desktop/documents.rs        对话框、文档流、临时文件完成后导出
-    desktop/mod.rs              宿主、本地目录和系统打开实现
-    desktop/windows_icon.rs     Windows Shell / 任务栏实现
-    mobile/documents.rs         显式返回不支持，等待真实原生桥接
+    mod.rs, models.rs           驱动选择、注入与能力声明
+    models/                     智合网页、套餐和兼容接口实现
+    desktop/                    对话框、导出、托盘、桌面窗口与系统打开
+    windows/                    目录固定、助手启动、凭据与设备驱动
+    mobile/                     沙箱适配，原生接口由 tauri-plugin-hm-* 提供
 src/platform/
   recording.ts                  录音 IPC 客户端、按 Rust 描述选择后端
   recording-webview.ts          旧 WebView 录音兼容实现
@@ -62,9 +66,9 @@ src/platform/
 
 Document 是不透明资源，不是可跨平台传递的路径。它拥有名称，并能从头打开读取流；借用流不能超过资源的生命周期。驱动持有提供器的访问许可，在资源释放时撤销。Android URI、iOS 安全访问和桌面路径都封装在驱动内。
 
-选择文件时，`pick_materials` 通过 `DocumentDriver::pick` 获取 Document。拖入时，`import_material_paths` 调用 `hm-application::documents::import_paths`，按需经 `LocalFilesystemDriver::open_document` 打开本地资源。两个入口共用 `import_sources` 的数量检查、逐文件处理和结果汇总，通过 `Store::import_reader` 归档。归档后的文件继续由 hm-core 管理。
+材料选择和拖入都调用 `DocumentService::import`。选择器提供带访问许可的 `Document`，本地拖入按需打开路径。公共 `import_sources` 校验数量并逐项汇总结果，再由 `Store::import_reader` 归档。对话框和打开来源的操作在获取工作区锁之前完成。
 
-导出：Store 校验并定位已归档材料 → DocumentDriver::export。接口接收名称与读取流，不要求目标提供器有本地路径。桌面实现先完整写入同目录临时文件、同步，再替换目标；读取失败不会提前覆盖原文件。
+`DocumentService::export_material` 在锁内定位并打开已归档材料，释放锁后交给文档提供器。导出材料或助手生成的字节都核对写入长度。取消、短写和成功分别返回不同结果。
 
 选择器返回 None 表示取消；权限拒绝、中断、不支持、状态错误和 I/O 失败由标准 DriverError 分类。文档、录音和宿主驱动 IPC 保留结构化错误字段；前端统一将错误码翻译为中文。旧业务校验通过显式 legacy_error 路径保留原提示，尚未全部迁移。原生选择器标题通过 dialogTitle 从前端语言资源传入。
 
@@ -80,9 +84,9 @@ iOS 已接入 AVFoundation 原生录音驱动，支持权限、暂停与中断�
 
 ## 有意保留的迁移边界
 
-旧凭据附加和桌面备份目录选择仍使用 LocalFilesystemDriver。完整备份已新增独立 BackupService / BackupDriver 文件传输，iOS 和桌面通过 DocumentDriver 提供器接入，Android 不开放尚未安装的能力。详见[备份子系统](../backup-subsystem.md)。
+凭据附加和桌面备份目录依赖本地文件系统。完整备份通过 `BackupDriver` 传输，可由 `FileBackupDriver` 复用系统文档提供器。详见[备份子系统](../backup-subsystem.md)。
 
-host、updates、maintenance 仍含部分 Tauri 生命周期和 IPC，暂未全部提炼为独立能力端口。后续按真实功能需要拆分，不创建无人调用的接口或空的平台目录。
+桌面更新、后台调度和 SDK 进程通信仍由宿主负责。驱动按平台在启动时装配。注册一种能力不代表用户已授权。新增入口应调用已有应用服务，新增平台实现应在装配处注册。
 
 ## 验证
 
@@ -94,8 +98,8 @@ hm-application 的无平台测试使用内存提供器和测试录音驱动，�
 
 前端 src/i18n/zh-CN.ts 保存错误文案、能力名称和原生对话框标题；src/platform/ipc.ts 统一将 IPC 拒绝转换为可读 Error，同时保留机器字段。批量导入逐项返回 name 和结构化 error，文件名作为数据保留原文。
 
-本轮已迁移新驱动接口、原生录音会话和文档操作入口。hm-core 的既有 Validation(String)、旧更新与维护提示仍有中文文案，后续需按业务类别逐步改为稳定错误码。品牌名称、历史安装路径以及用户内容不做英文改名。
+hm-core 的既有 Validation(String)、旧更新与维护提示仍有中文文案，后续需按业务类别逐步改为稳定错误码。品牌名称、历史安装路径以及用户内容不做英文改名。
 
-## 驱动接入与同步准备
+## 驱动接入与同步
 
-现有录音、文件、转写及新 CloudKit 的 Rust/Swift 位置见[平台驱动地图](platform-driver-map.md)。同步内核和 iOS 驱动正在准备，真实账号、容器及生产权限尚未接通，不等同于已发布云同步。
+[WorkspaceSync](../../crates/hm-application/src/sync/workspace.rs) 通过 `SyncDriver` 访问云端。装配层在 Windows 注册[CloudKit Web Services 驱动](../../src-tauri/src/platforms/windows/cloud.rs)，在 iOS 注册 CloudKit 驱动。缺少对应能力的平台返回不支持。驱动接入和真实账号验收的范围见[平台驱动地图](platform-driver-map.md)。

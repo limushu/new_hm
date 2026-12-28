@@ -1,5 +1,6 @@
 //! User-initiated MCP calls to the explicitly configured Zhihe employee.
 //! No workspace access, automatic tool execution, roots, sampling, or filesystem.
+mod service;
 #[cfg(test)]
 mod transport_tests;
 use hm_runtime::platform::{DriverError, DriverResult};
@@ -10,6 +11,7 @@ use reqwest::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+pub use service::{ResearchService, Status};
 use std::{
     io::{BufRead, BufReader, Read},
     time::Duration,

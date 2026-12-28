@@ -74,5 +74,44 @@ for (const file of [
     problems.push(file + ' handles a provider-private chat state');
   }
 }
+// Rust module boundaries inside the Tauri crate aren't visible to Cargo.
+// The composition root may select platform modules. IPC receives typed services.
+function checkRustModules(dir, check) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const file = dir + '/' + entry.name;
+    if (entry.isDirectory()) checkRustModules(file, check);
+    else if (entry.name.endsWith('.rs')) {
+      const source = readFileSync(file, 'utf8').replace(/^\s*\/\/.*$/gm, '');
+      check(file, source);
+    }
+  }
+}
+for (const root of ['crates/hm-core/src', 'crates/hm-application/src']) {
+  checkRustModules(root, (file, source) => {
+    if (
+      /\b(?:os::(?:windows|unix)|windows_sys|tauri|objc2|jni)::|\bcfg(?:_attr)?!?\s*\([^)]*\b(?:windows|unix|target_os|desktop|mobile)\b/.test(
+        source,
+      )
+    ) {
+      problems.push(file + ' selects an OS inside a shared use case');
+    }
+  });
+}
+for (const root of ['src-tauri/src/ipc', 'src-tauri/src/subsystems']) {
+  checkRustModules(root, (file, source) => {
+    if (file === 'src-tauri/src/subsystems/mod.rs') return;
+    if (/\b(?:platforms|windows_sys|os::(?:windows|unix))::|\bNativeDrivers\b/.test(source)) {
+      problems.push(file + ' depends on a concrete platform or driver registry');
+    }
+    if (
+      root.endsWith('/ipc') &&
+      /\b[A-Z]\w*Driver\b|\b(?:tauri_plugin_\w+|std::fs|Capability)::|\b(?:PrintSession|RecordingService|SpeechService|BackupService|SyncService)\b/.test(
+        source,
+      )
+    ) {
+      problems.push(file + ' bypasses the public subsystem service');
+    }
+  });
+}
 if (problems.length) throw Error(problems.join('\n'));
 console.log('Public crates and UI use the subsystem dependency boundaries.');

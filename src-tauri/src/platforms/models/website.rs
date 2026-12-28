@@ -1,9 +1,15 @@
-use super::official as web;
-use super::{error, AppHandle, Manager, WebviewWindow};
+mod official;
+use self::official as web;
+use super::{error, AppHandle, Manager};
 use hm_application::model_chat::*;
 use hm_runtime::platform::DriverResult;
+use tauri::WebviewWindow;
 use tokio::sync::watch;
-pub(super) struct Website(pub AppHandle);
+pub(super) fn register(app: &AppHandle) -> std::sync::Arc<dyn ModelDriver> {
+    app.manage(web::MainAccount::default());
+    std::sync::Arc::new(Website(app.clone()))
+}
+struct Website(AppHandle);
 impl Website {
     fn window(&self) -> DriverResult<WebviewWindow> {
         self.0

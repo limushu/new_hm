@@ -10,28 +10,27 @@ use hm_runtime::RuntimeManifest;
 use std::sync::Arc;
 #[cfg(windows)]
 pub(crate) use windows::identity::receive_callback;
-#[cfg(windows)]
-pub(crate) use windows::sources::{LocalSource, WorkspacePicker};
+mod models;
 
-pub struct NativeDrivers {
+struct Drivers {
     #[cfg(desktop)]
-    pub personal_inbox: Option<Arc<dyn hm_application::automations::personal::PersonalInboxDriver>>,
-    pub host: Arc<dyn HostDriver>,
-    pub external_open: Box<dyn ExternalOpenDriver>,
-    pub material_print: Option<Box<dyn hm_runtime::platform::MaterialPrintDriver>>,
-    pub print_session: hm_application::material_print::PrintSession,
-    pub local_filesystem: Arc<dyn LocalFilesystemDriver>,
-    pub documents: Arc<dyn DocumentDriver>,
-    pub sync: Arc<dyn hm_runtime::platform::SyncDriver>,
+    personal_inbox: Option<Arc<dyn hm_application::automations::personal::PersonalInboxDriver>>,
+    host: Arc<dyn HostDriver>,
+    external_open: Box<dyn ExternalOpenDriver>,
+    material_print: Option<Box<dyn hm_runtime::platform::MaterialPrintDriver>>,
+    local_filesystem: Arc<dyn LocalFilesystemDriver>,
+    documents: Arc<dyn DocumentDriver>,
+    sync: Arc<dyn hm_runtime::platform::SyncDriver>,
     manifest: RuntimeManifest,
 }
-impl NativeDrivers {
-    pub fn manifest(&self) -> RuntimeManifest {
-        self.manifest.clone()
-    }
+pub(crate) fn open_store(path: &std::path::Path) -> hm_core::Result<hm_core::Store> {
+    #[cfg(windows)]
+    return hm_core::Store::open_with_directory_commit(path, windows::commit_directory);
+    #[cfg(not(windows))]
+    hm_core::Store::open(path)
 }
 
-pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+pub fn setup(app: &mut tauri::App) -> Result<RuntimeManifest, Box<dyn std::error::Error>> {
     use tauri::Manager;
     #[cfg(windows)]
     let device = app.path().app_local_data_dir()?.join("windows-device");
@@ -39,7 +38,7 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let vault = windows::identity::Vault(device.join("credentials"));
     #[cfg(desktop)]
     #[allow(unused_mut)]
-    let mut drivers = NativeDrivers {
+    let mut drivers = Drivers {
         #[cfg(windows)]
         personal_inbox: Some(Arc::new(windows::personal_wechat::Wechat::new(
             vault.clone(),
@@ -52,7 +51,6 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         material_print: Some(Box::new(windows::printing::WindowsPrint)),
         #[cfg(not(windows))]
         material_print: None,
-        print_session: Default::default(),
         local_filesystem: Arc::new(desktop::DesktopPlatform(app.handle().clone())),
         documents: Arc::new(desktop::documents::DesktopDocuments(app.handle().clone())),
         #[cfg(not(windows))]
@@ -134,11 +132,10 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     };
     #[cfg(mobile)]
     #[allow(unused_mut)]
-    let mut drivers = NativeDrivers {
+    let mut drivers = Drivers {
         host: Arc::from(tauri_plugin_hm_host::driver(app.handle())),
         external_open: Box::new(mobile::SandboxPlatform),
         material_print: None,
-        print_session: Default::default(),
         local_filesystem: Arc::new(mobile::SandboxPlatform),
         documents: Arc::from(tauri_plugin_hm_documents::driver(app.handle())),
         #[cfg(target_os = "ios")]
@@ -183,21 +180,20 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let recording = Box::new(windows::recording::Microphone);
     #[cfg(not(any(windows, target_os = "ios")))]
     let recording = Box::new(hm_runtime::platform::UnavailableRecording);
-    app.manage(crate::subsystems::recording::RecordingState(
-        std::sync::Mutex::new(hm_application::recording::RecordingService::new(recording)),
-    ));
     #[cfg(target_os = "ios")]
     let speech = tauri_plugin_hm_speech::driver(app.handle());
     #[cfg(windows)]
     let speech = Box::new(windows::speech::Speech);
     #[cfg(not(any(windows, target_os = "ios")))]
     let speech = Box::new(hm_runtime::platform::UnavailableSpeech);
-    app.manage(crate::subsystems::speech::SpeechState(
-        std::sync::Mutex::new(hm_application::speech::SpeechService::new(speech)),
+    let manifest = Arc::new(drivers.manifest);
+    app.manage(hm_application::audio::AudioService::new(
+        manifest.clone(),
+        recording,
+        speech,
+        cfg!(desktop),
     ));
-    app.manage(crate::subsystems::dictation::DictationState::default());
-    let backup: Box<dyn hm_runtime::platform::BackupDriver> = if drivers
-        .manifest
+    let backup: Box<dyn hm_runtime::platform::BackupDriver> = if manifest
         .require(hm_runtime::Capability::BackupFiles)
         .is_ok()
     {
@@ -207,10 +203,26 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     } else {
         Box::new(hm_runtime::platform::UnavailableBackup)
     };
-    app.manage(crate::subsystems::backup::BackupState(
-        std::sync::Mutex::new(hm_application::backup::BackupService::new(backup)),
+    app.manage(hm_application::backup::WorkspaceBackups::new(
+        manifest.clone(),
+        drivers.local_filesystem.clone(),
+        backup,
     ));
-    app.manage(drivers);
+    app.manage(hm_application::documents::DocumentService::new(
+        manifest.clone(),
+        drivers.documents,
+        drivers.local_filesystem.clone(),
+        drivers.external_open,
+        drivers.material_print,
+    ));
+    app.manage(hm_application::host::HostService::new(
+        manifest.clone(),
+        drivers.host.clone(),
+    ));
+    #[cfg(desktop)]
+    if let Some(inbox) = drivers.personal_inbox {
+        app.manage(inbox);
+    }
     #[cfg(target_os = "ios")]
     let identity = || tauri_plugin_hm_identity::driver(app.handle());
     #[cfg(windows)]
@@ -222,16 +234,42 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     };
     #[cfg(not(any(windows, target_os = "ios")))]
     let identity = || Box::new(hm_runtime::platform::UnavailableIdentity);
-    app.manage(crate::subsystems::model_chat::official::MainAccount::default());
     app.manage(crate::subsystems::model_chat::ModelCredentials(
         identity(),
         std::sync::Mutex::new(()),
     ));
-    app.manage(crate::subsystems::research::Research {
-        credentials: identity(),
-        session: Default::default(),
-    });
-    crate::subsystems::model_chat::setup(app.handle());
-    crate::subsystems::identity::setup(app, identity())?;
-    Ok(())
+    let browser =
+        Arc::new(Browser(app.handle().clone())) as Arc<dyn hm_runtime::platform::BrowserDriver>;
+    app.manage(hm_application::research::ResearchService::new(
+        identity(),
+        browser.clone(),
+    ));
+    app.manage(browser);
+    models::setup(app.handle(), &manifest, drivers.local_filesystem);
+    use hm_application::identity::{
+        HostedIdentity, IdentityService, IdentitySession, PublicIdentityConfig,
+    };
+    let config: PublicIdentityConfig =
+        serde_json::from_str(include_str!("../../../supabase/client.public.json"))?;
+    app.manage(IdentitySession::new(IdentityService::new(
+        identity(),
+        Box::new(HostedIdentity::new(config)?),
+    )));
+    app.manage(hm_application::sync::WorkspaceSync::new(
+        &app.state::<hm_core::StorageLocation>().data_directory,
+        drivers.sync,
+        drivers.host,
+    ));
+    Ok((*manifest).clone())
+}
+
+struct Browser(tauri::AppHandle);
+impl hm_runtime::platform::BrowserDriver for Browser {
+    fn open_url(&self, url: &str) -> hm_runtime::platform::DriverResult<()> {
+        use tauri_plugin_opener::OpenerExt;
+        self.0
+            .opener()
+            .open_url(url, None::<&str>)
+            .map_err(hm_runtime::platform::DriverError::io)
+    }
 }

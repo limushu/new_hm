@@ -1,6 +1,6 @@
 use super::{local, status, AutomationStatus, Automations};
-use crate::subsystems::identity::verified;
 use hm_application::automations::ScheduledTasks;
+use hm_application::identity::IdentitySession;
 use hm_runtime::platform::DriverError;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -23,7 +23,7 @@ pub fn dispatch(app: &AppHandle) -> Result<(), String> {
         .claim_sms(now.timestamp())
         .map_err(|e| e.to_string())?;
     let Some(job) = job else { return Ok(()) };
-    let result = crate::subsystems::identity::serialized(app, |id| {
+    let result = app.state::<IdentitySession>().serialized(|id| {
         ScheduledTasks::dispatch_sms(id, &job, &now.date_naive().to_string())
             .map_err(|s| DriverError::invalid_state(&s))
     });
@@ -62,12 +62,17 @@ fn edit_subscription(app: &AppHandle, request: SmsSetting) -> Result<Value, Stri
             let phone =
                 hm_application::identity::digest_sms::MainlandPhone::try_from(phone.as_str())
                     .map_err(|e| e.code)?;
-            let id = verified(app, |s| s.sms_challenge(&phone)).map_err(|e| e.code)?;
+            let id = app
+                .state::<IdentitySession>()
+                .try_access(|s| s.sms_challenge(&phone))
+                .map_err(|e| e.code)?;
             return Ok(json!({"challenge":id}));
         }
         SmsSetting::Verify { challenge, code } => {
-            let (owner, recipient) =
-                verified(app, |s| s.sms_verify(challenge, &code)).map_err(|e| e.code)?;
+            let (owner, recipient) = app
+                .state::<IdentitySession>()
+                .try_access(|s| s.sms_verify(challenge, &code))
+                .map_err(|e| e.code)?;
             state
                 .lock()?
                 .bind(&owner, &recipient.binding.to_string(), &recipient.masked)
@@ -89,7 +94,9 @@ fn edit_subscription(app: &AppHandle, request: SmsSetting) -> Result<Value, Stri
             if let Some((owner, binding)) = binding {
                 // Stop locally even while offline. A later unlink also clears the hosted record.
                 let _ = app.emit("daily-digest-changed", ());
-                verified(app, |s| s.sms_unlink(&owner, &binding)).map_err(|e| e.code)?;
+                app.state::<IdentitySession>()
+                    .try_access(|s| s.sms_unlink(&owner, &binding))
+                    .map_err(|e| e.code)?;
                 state
                     .lock()?
                     .forget_recipient(&owner, &binding)

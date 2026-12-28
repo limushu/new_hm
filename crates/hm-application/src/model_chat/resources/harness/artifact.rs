@@ -10,7 +10,7 @@ use hm_runtime::platform::{DriverError, DriverResult};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{self, File},
     io::Read,
     path::{Path, PathBuf},
 };
@@ -96,24 +96,7 @@ pub fn check_document(text: &str) -> DriverResult<()> {
     Ok(())
 }
 
-pub(super) fn ordinary(meta: &fs::Metadata) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        // Includes directory junctions as well as symbolic links.
-        if meta.file_attributes() & 0x400 != 0 {
-            return false;
-        }
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if meta.is_file() && meta.nlink() != 1 {
-            return false;
-        }
-    }
-    !meta.is_symlink()
-}
+pub(super) use hm_runtime::platform::local_file::ordinary;
 
 // Hash large deliverables in chunks. Only export and archive need a byte copy.
 pub(super) fn digest(
@@ -172,15 +155,7 @@ pub(super) fn snapshot(
     if !canonical.starts_with(&base) {
         return Err(invalid());
     }
-    let mut opts = OpenOptions::new();
-    opts.read(true);
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        // Open a reparse point itself and exclude other writers during the copy.
-        opts.share_mode(1).custom_flags(0x0020_0000);
-    }
-    let file = opts.open(&source).map_err(|_| expired())?;
+    let file = hm_runtime::platform::local_file::open_snapshot(&source).map_err(|_| expired())?;
     let before = file.metadata().map_err(|_| expired())?;
     if !ordinary(&before) || !before.is_file() {
         return Err(invalid());

@@ -137,6 +137,9 @@ pub(crate) fn receive_callback(
     while Instant::now() < until {
         match listener.accept() {
             Ok((mut stream, _)) => {
+                // On Windows the accepted socket inherits the listener's nonblocking mode.
+                // Use bounded blocking reads so a partial request can finish arriving.
+                stream.set_nonblocking(false)?;
                 stream.set_read_timeout(Some(Duration::from_millis(700)))?;
                 stream.set_write_timeout(Some(Duration::from_secs(1)))?;
                 let mut line = String::new();

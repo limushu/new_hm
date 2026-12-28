@@ -16,6 +16,23 @@ impl WorkspaceCell {
             changed: Box::new(changed),
         }
     }
+    /// Full database replacements share a single guard and notify observers
+    /// after release even when the replacement resets the generation counter.
+    pub(crate) fn replace<T>(
+        &self,
+        audio: &crate::audio::AudioService,
+        busy: &str,
+        prepare: impl FnOnce() -> DriverResult<()>,
+        replace: impl FnOnce(&mut Store) -> DriverResult<T>,
+    ) -> DriverResult<T> {
+        audio.while_idle(busy, || {
+            prepare()?;
+            let mut store = self.lock()?;
+            let result = replace(&mut store)?;
+            store.mark_changed();
+            Ok(result)
+        })
+    }
     pub fn lock(&self) -> DriverResult<WorkspaceGuard<'_>> {
         self.store
             .lock()

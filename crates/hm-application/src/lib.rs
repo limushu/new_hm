@@ -1,8 +1,10 @@
 //! Use cases depend on core rules and driver contracts, never Tauri or OS APIs.
+pub mod audio;
 pub mod automations;
 pub mod backup;
 pub mod dictation;
 pub mod documents;
+pub mod host;
 pub mod material_print;
 pub mod model_chat;
 pub mod recording;

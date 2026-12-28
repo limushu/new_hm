@@ -1,7 +1,9 @@
+pub mod assistant;
 pub mod calendar;
 pub mod cloud;
 pub mod identity;
 pub mod personal_wechat;
+pub(super) mod pinned;
 pub mod printing;
 pub mod recording;
 pub mod sources;
@@ -121,4 +123,20 @@ pub fn manifest() -> hm_runtime::RuntimeManifest {
         sub.capabilities.push(cap);
     }
     m
+}
+
+/// Antivirus scanners can transiently hold a staged file without delete sharing.
+pub(super) fn commit_directory(
+    source: &std::path::Path,
+    target: &std::path::Path,
+) -> std::io::Result<()> {
+    for _ in 1..40 {
+        match std::fs::rename(source, target) {
+            Err(error) if matches!(error.raw_os_error(), Some(5 | 32 | 33)) => {
+                std::thread::sleep(std::time::Duration::from_millis(50))
+            }
+            result => return result,
+        }
+    }
+    std::fs::rename(source, target)
 }

@@ -46,7 +46,7 @@ Edge Function 使用平台注入的 `SUPABASE_URL`、`SUPABASE_ANON_KEY`、`SUPA
 
 ## 客户端接入与剩余工作
 
-当前调用链为[账号设置](../src/features/settings/AccountSettings.tsx) → [账号 IPC](../src-tauri/src/subsystems/identity/mod.rs) → [IdentityService](../crates/hm-application/src/identity.rs) → [IdentityDriver](../crates/hm-runtime/src/platform/identity.rs) / [托管 HTTP 适配](../crates/hm-application/src/identity/hosted.rs)。iOS/iPadOS 使用 [Rust 桥](../crates/tauri-plugin-hm-identity/src/ios.rs) → [ASWebAuthenticationSession](../crates/tauri-plugin-hm-identity/ios/Sources/IdentityPlugin.swift) 与[设备专属钥匙串](../crates/tauri-plugin-hm-identity/ios/Sources/IdentityCredentials.swift)。桌面及 Android 返回未支持，不以浏览器存储代替安全驱动。
+当前调用链为[账号设置](../src/features/settings/AccountSettings.tsx) → [账号 IPC](../src-tauri/src/ipc/identity.rs) → [IdentityService](../crates/hm-application/src/identity.rs) → [IdentityDriver](../crates/hm-runtime/src/platform/identity.rs) / [托管 HTTP 适配](../crates/hm-application/src/identity/hosted.rs)。iOS/iPadOS 使用 [Rust 桥](../crates/tauri-plugin-hm-identity/src/ios.rs) → [ASWebAuthenticationSession](../crates/tauri-plugin-hm-identity/ios/Sources/IdentityPlugin.swift) 与[设备专属钥匙串](../crates/tauri-plugin-hm-identity/ios/Sources/IdentityCredentials.swift)。桌面及 Android 返回未支持，不以浏览器存储代替安全驱动。
 
 登录采用随机 PKCE S256，严格检查回调并向 Auth user 接口验证身份；绑定必须返回同一个案笺用户，最后一种登录方式不能解绑。刷新凭据只写入原生钥匙串，标记 WhenUnlockedThisDeviceOnly 且不参与 iCloud Keychain；UI IPC 仅返回公开账号资料，不返回访问/刷新令牌。凭据不进入 localStorage、普通设置、SQLite 或同步快照；服务端的 secret/service_role 不进入原生客户端。阻塞网络与系统授权在独立工作线程运行，不获取业务数据库锁。
 

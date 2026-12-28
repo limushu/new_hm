@@ -1,8 +1,7 @@
-use crate::{access, AppState};
+use crate::AppState;
 #[cfg(windows)]
 use std::sync::Mutex;
 use tauri::Manager;
-use tauri_plugin_autostart::ManagerExt;
 
 // Wry injects even main-frame scripts in Windows child frames. The unused
 // JavaScript path plugin assumes its bootstrap has already run there. Remove
@@ -16,10 +15,10 @@ pub(crate) fn prepare_webviews(handle: &tauri::AppHandle) {
 #[derive(Default)]
 pub struct HostState {
     #[cfg(windows)]
-    icons: Mutex<Vec<crate::platforms::desktop::windows_icon::TaskbarIcon>>,
+    icons: Mutex<Vec<super::windows_icon::TaskbarIcon>>,
 }
 
-pub(super) fn configure(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+pub(crate) fn configure(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -37,12 +36,10 @@ pub(super) fn configure(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<t
                 return;
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                let close_to_tray =
-                    access(&window.state::<AppState>(), |s| s.setting("close_to_tray"))
-                        .ok()
-                        .flatten()
-                        .is_none_or(|v| v != "false");
-                if close_to_tray {
+                if window
+                    .try_state::<hm_application::host::HostService>()
+                    .is_none_or(|host| host.close_to_tray(&window.state::<AppState>().0))
+                {
                     api.prevent_close();
                     let _ = window.hide();
                 }
@@ -50,24 +47,13 @@ pub(super) fn configure(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<t
         })
 }
 
-#[tauri::command]
-pub fn quit_app(app: tauri::AppHandle) {
-    app.exit(0);
-}
-#[tauri::command]
-pub fn autostart_status(app: tauri::AppHandle) -> Result<bool, String> {
-    app.autolaunch().is_enabled().map_err(|e| e.to_string())
-}
-#[tauri::command]
-pub fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
-    if enabled {
-        app.autolaunch().enable()
-    } else {
-        app.autolaunch().disable()
-    }
-    .map_err(|e| e.to_string())
-}
-pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+pub(crate) fn setup(
+    app: &mut tauri::App,
+    #[cfg_attr(not(windows), allow(unused_variables))] report: fn(
+        &tauri::AppHandle,
+        std::collections::BTreeMap<String, String>,
+    ),
+) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(HostState::default());
     // Explicitly set the window icon as well as the executable/installer icons.
     // This also covers the separately-created legacy portable window.
@@ -78,14 +64,14 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
             {
                 let owned = window.clone();
                 window.run_on_main_thread(move || {
-                    match crate::platforms::desktop::windows_icon::set_taskbar_icon(&owned) {
+                    match super::windows_icon::set_taskbar_icon(&owned) {
                         Ok(icon) => {
                             if let Ok(mut icons) = owned.state::<HostState>().icons.lock() {
                                 icons.push(icon);
                             }
                         }
                         Err(error) => {
-                            super::health::report(
+                            report(
                                 owned.app_handle(),
                                 std::collections::BTreeMap::from([("iconError".into(), error)]),
                             );
@@ -99,12 +85,12 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
     {
         let handle = app.handle().clone();
         std::thread::spawn(move || {
-            let result = crate::platforms::desktop::windows_icon::refresh_shell_icons(&handle);
+            let result = super::windows_icon::refresh_shell_icons(&handle);
             let status = match result {
                 Ok(()) => ("iconCacheReady".into(), "true".into()),
                 Err(error) => ("iconCacheError".into(), error),
             };
-            super::health::report(&handle, std::collections::BTreeMap::from([status]));
+            report(&handle, std::collections::BTreeMap::from([status]));
         });
     }
     let show = tauri::menu::MenuItem::with_id(app, "show", "打开案笺", true, None::<&str>)?;

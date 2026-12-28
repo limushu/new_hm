@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-const bridge = readFileSync('src-tauri/src/subsystems/model_chat/official/page.js', 'utf8');
+const bridge = readFileSync('src-tauri/src/platforms/models/website/official/page.js', 'utf8');
 const origin = 'https://www.zhiexa.com';
 const t1 = { cid: null, round: null, count: 0, question: '记住青竹' };
 const t2 = { cid: 'test-cid', round: 'r1', count: 1, question: '哪两个字？' };

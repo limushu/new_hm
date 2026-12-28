@@ -44,7 +44,7 @@ impl Automations {
     }
 }
 pub(super) fn workspace_owner(app: &AppHandle) -> Result<String, String> {
-    super::sync::workspace_owner(app).map_err(|e| e.code)
+    crate::workspace_owner(app).map_err(|e| e.code)
 }
 pub fn tick(app: &AppHandle, manual: bool) -> Result<(), String> {
     let state = app.state::<Automations>();

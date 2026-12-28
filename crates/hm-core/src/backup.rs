@@ -14,28 +14,9 @@ mod sync;
 pub use archive::{BackupArchive, PreparedBackup};
 pub use sync::{PreparedSyncSnapshot, SyncSnapshot, SyncSnapshotManifest};
 
-fn rename_staged(source: &Path, target: &Path) -> Result<()> {
-    // Windows scanners may briefly hold a just-written file without delete sharing.
-    // Retry only transient sharing/access errors; never replace an existing destination.
-    for attempt in 0..40 {
-        match std::fs::rename(source, target) {
-            Ok(()) => return Ok(()),
-            Err(error)
-                if cfg!(windows)
-                    && matches!(error.raw_os_error(), Some(5 | 32 | 33))
-                    && attempt < 39 =>
-            {
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
-            Err(error) => {
-                return Err(Error::Validation(format!(
-                    "无法完成目录 {}：{error}",
-                    target.display()
-                )));
-            }
-        }
-    }
-    unreachable!()
+fn rename_staged(commit: DirectoryCommit, source: &Path, target: &Path) -> Result<()> {
+    commit(source, target)
+        .map_err(|error| Error::Validation(format!("无法完成目录 {}：{error}", target.display())))
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -128,7 +109,11 @@ struct RestoreJournal {
     old_directory: String,
 }
 
-pub(crate) fn recover_on_open(connection: &mut Connection, directory: &Path) -> Result<()> {
+pub(crate) fn recover_on_open(
+    connection: &mut Connection,
+    directory: &Path,
+    commit: DirectoryCommit,
+) -> Result<()> {
     let journal_path = directory.join("restore-journal.json");
     if !journal_path.exists() {
         return Ok(());
@@ -165,7 +150,7 @@ pub(crate) fn recover_on_open(connection: &mut Connection, directory: &Path) -> 
     Store::migrate(connection)?;
     let generation_name = format!("materials-restore-{}", Uuid::new_v4());
     let generation = directory.join(&generation_name);
-    rename_staged(&recovered, &generation)?;
+    rename_staged(commit, &recovered, &generation)?;
     connection.execute("INSERT INTO settings(key,value) VALUES('materials_directory',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[&generation_name])?;
     connection.execute("INSERT INTO settings(key,value) VALUES('recovery_notice','上次恢复未完成，已自动退回恢复前副本。可重新选择备份恢复。') ON CONFLICT(key) DO UPDATE SET value=excluded.value",[])?;
     std::fs::remove_file(journal_path)?;
@@ -258,7 +243,7 @@ impl Store {
             &Uuid::new_v4().to_string()[..8]
         );
         let final_path = destination.join(name);
-        rename_staged(stage.path(), &final_path)?;
+        rename_staged(self.commit_directory, stage.path(), &final_path)?;
         if retain {
             let mut backups = std::fs::read_dir(&destination)?
                 .filter_map(|e| e.ok())
@@ -366,7 +351,7 @@ impl Store {
             file.sync_all()?;
         }
         let result = (|| -> Result<()> {
-            rename_staged(&stage_materials, &generation)?;
+            rename_staged(self.commit_directory, &stage_materials, &generation)?;
             self.connection.restore(
                 "main",
                 root.join("workspace.sqlite3"),
@@ -393,7 +378,7 @@ impl Store {
         })();
         if let Err(error) = result {
             // A failed restore must not leave a journal that later rolls back new work.
-            recover_on_open(&mut self.connection, &directory)?;
+            recover_on_open(&mut self.connection, &directory, self.commit_directory)?;
             return Err(error);
         }
         Ok(recovery)

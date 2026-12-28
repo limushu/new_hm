@@ -1,17 +1,27 @@
 //! Only the native transport can resolve credentials and destinations. Each SDK
 //! POST revalidates the route, including model selection and the active account.
 use super::{error, Host, Result};
-use crate::subsystems::model_chat::{
-    chatgpt::{openai_image_input, ChatGpt},
-    ModelCredentials,
-};
+use crate::subsystems::model_chat::ModelCredentials;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use hm_application::model_chat::providers::profiles::{self, ModelProvider};
+use hm_application::model_chat::{providers::plan::openai_image_input, Async};
 use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
 use tauri::Manager;
+
+/// The plan driver binds each HTTP request to its configured account and endpoint.
+/// Neither the SDK nor its settings UI receives the credential.
+pub(crate) trait PlanTransport: Send + Sync {
+    fn assistant_capabilities(&self, connection: &str, model: &str) -> Result<(Vec<String>, bool)>;
+    fn assistant_history_keys(&self, connection: &str, model: &str) -> Result<Vec<String>>;
+    fn authorize_request<'a>(
+        &'a self,
+        connection: &'a str,
+        model: &'a str,
+    ) -> Async<'a, reqwest::RequestBuilder>;
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -27,7 +37,7 @@ pub(super) fn model_capabilities(
     r: &Route,
 ) -> Result<(Vec<String>, bool)> {
     let (levels, image_input) = if r.provider == "chatgpt" {
-        w.state::<Arc<ChatGpt>>()
+        w.state::<Arc<dyn PlanTransport>>()
             .assistant_capabilities(&r.connection, &r.model)?
     } else {
         (
@@ -55,7 +65,7 @@ pub(super) fn history_keys(w: &tauri::WebviewWindow, r: &Route) -> Result<Vec<St
     use sha2::{Digest, Sha256};
     if r.provider == "chatgpt" {
         return w
-            .state::<Arc<ChatGpt>>()
+            .state::<Arc<dyn PlanTransport>>()
             .assistant_history_keys(&r.connection, &r.model);
     }
     let store = w.state::<ModelCredentials>();
@@ -81,20 +91,16 @@ impl Host {
         if body["model"] != r.model || body["stream"] != true {
             return Err(error("research_model_invalid"));
         }
-        let (client, token, url) = if r.provider == "chatgpt" {
-            let api = self.window.state::<Arc<ChatGpt>>();
-            let (client, token, _, _) = api.inference(&r.connection, Some(&r.model)).await?;
+        let request = if r.provider == "chatgpt" {
+            let api = self.window.state::<Arc<dyn PlanTransport>>();
+            let request = api.authorize_request(&r.connection, &r.model).await?;
             body["store"] = json!(false);
             if let Some(obj) = body.as_object_mut() {
                 obj.remove("previous_response_id");
                 obj.remove("conversation");
                 obj.remove("background");
             }
-            (
-                client,
-                token,
-                Url::parse("https://api.openai.com/v1/responses").unwrap(),
-            )
+            request
         } else {
             let provider = provider(&r.provider)?;
             let (p, token, direct) = {
@@ -113,17 +119,15 @@ impl Host {
             let url = Url::parse(&p.endpoint)
                 .and_then(|u| u.join("chat/completions"))
                 .map_err(|_| error("research_model_endpoint_invalid"))?;
-            (
-                c.build().map_err(|_| error("research_offline"))?,
-                token,
-                url,
-            )
+            let request = c.build().map_err(|_| error("research_offline"))?.post(url);
+            if token.is_empty() {
+                request
+            } else {
+                request.bearer_auth(token)
+            }
         };
         self.verify()?;
-        let mut request = client
-            .post(url)
-            .header("Accept", "text/event-stream")
-            .json(&body);
+        let mut request = request.header("Accept", "text/event-stream").json(&body);
         // Preserve only the SDK's own Responses session identifiers.
         // The loopback Authorization, cookies and host never leave this machine.
         if r.provider == "chatgpt" {
@@ -137,9 +141,6 @@ impl Host {
                     }
                 }
             }
-        }
-        if !token.is_empty() {
-            request = request.bearer_auth(token);
         }
         request
             .send()

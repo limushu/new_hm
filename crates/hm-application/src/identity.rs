@@ -1,6 +1,8 @@
 //! Unified identity. The backend verifies identity; native drivers own authorization
 //! and credentials. Workspace data, preferences and backup snapshots never own tokens.
 mod catalog;
+mod session;
+pub use session::IdentitySession;
 pub mod digest_sms;
 mod digest_wechat;
 mod hosted;

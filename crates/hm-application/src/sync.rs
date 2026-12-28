@@ -1,5 +1,6 @@
 //! Offline-first replica synchronization. No Tauri, OAuth, Apple SDK or cloud paths.
 mod lease;
+mod workspace;
 use crate::{backup::BackupSummary, errors::core_error};
 use hm_core::{SyncSnapshot, SyncSnapshotManifest};
 use hm_runtime::platform::{
@@ -13,6 +14,7 @@ use std::{
     io::{Cursor, Read, Write},
     path::{Path, PathBuf},
 };
+pub use workspace::{SyncAction, SyncStatus, WorkspaceSync};
 
 fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))

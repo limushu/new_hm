@@ -1,20 +1,17 @@
-//! Composition and local IPC boundary. The application layer coordinates every model turn.
+//! Local IPC boundary. The application layer coordinates every model turn.
+use hm_application::documents::DocumentService;
 use hm_application::model_chat::*;
 use hm_runtime::platform::{DriverError, DriverResult};
-use std::sync::Arc;
 use tauri::{AppHandle, Manager, WebviewWindow};
 #[cfg(windows)]
 pub(crate) mod chatgpt;
 #[cfg(windows)]
-mod companion;
-mod completions;
+pub(crate) mod companion;
 pub(crate) mod configuration;
 pub(crate) struct ModelCredentials(
     pub Box<dyn hm_runtime::platform::IdentityDriver>,
     pub std::sync::Mutex<()>,
 );
-pub(crate) mod official;
-mod website;
 
 fn error(code: &str) -> DriverError {
     DriverError::invalid_state(code)
@@ -25,56 +22,6 @@ fn local(w: &WebviewWindow) -> DriverResult<()> {
     } else {
         Err(error("permission_denied"))
     }
-}
-pub(crate) fn setup(app: &AppHandle) {
-    use hm_application::model_chat::providers::profiles::ModelProvider::*;
-    #[cfg(windows)]
-    app.manage(companion::Server::default());
-    #[cfg(windows)]
-    app.manage(super::dsh::Sessions::default());
-    let mut drivers: Vec<Arc<dyn ModelDriver>> = vec![Arc::new(website::Website(app.clone()))];
-    #[cfg(windows)]
-    {
-        let plan = Arc::new(chatgpt::ChatGpt::new(app.clone()));
-        app.manage(plan.clone());
-        drivers.push(plan);
-    }
-    for (id, p) in [
-        ("deepseek", Deepseek),
-        ("openai", Openai),
-        ("compatible", Compatible),
-    ] {
-        drivers.push(Arc::new(completions::Completions::new(app.clone(), id, p)));
-    }
-    let path = app
-        .state::<hm_core::StorageLocation>()
-        .data_directory
-        .join("assistant-history.sqlite3");
-    let native = app.state::<crate::platforms::NativeDrivers>();
-    let chat = ModelChat::new(drivers)
-        .with_manifest(&native.manifest())
-        .with_history(path)
-        .with_evidence_ledger(LedgerFiles(app.clone()))
-        .with_panels(panels::Wasm);
-    #[cfg(windows)]
-    let chat = chat
-        .with_workspace(crate::platforms::WorkspacePicker(
-            native.local_filesystem.clone(),
-            app.state::<hm_core::StorageLocation>()
-                .data_directory
-                .clone(),
-        ))
-        .with_resources(crate::platforms::LocalSource(
-            native.local_filesystem.clone(),
-        ))
-        .with_source(crate::platforms::LocalSource(
-            native.local_filesystem.clone(),
-        ))
-        .with_source(sources::wikisource::Wikisource)
-        .with_source(sources::crossref::Crossref)
-        .with_web_reader(sources::web::Https)
-        .with_connectors(connectors::StreamableHttp);
-    app.manage(chat);
 }
 #[tauri::command(async)]
 pub fn case_assistant_tool(
@@ -151,7 +98,7 @@ pub fn model_context_budget(
     model: Option<String>,
 ) -> DriverResult<context::ContextBudget> {
     local(&window)?;
-    draft.note_owner = Some(super::sync::workspace_owner(window.app_handle())?);
+    draft.note_owner = Some(crate::workspace_owner(window.app_handle())?);
     window.state::<ModelChat>().context_budget_for(
         draft,
         Some(&window.state::<crate::AppState>().0),
@@ -172,7 +119,7 @@ pub fn model_pending_turn(
         provider,
         connection,
         conversation_id.as_deref(),
-        || super::sync::workspace_owner(window.app_handle()),
+        || crate::workspace_owner(window.app_handle()),
     )
 }
 #[tauri::command(async)]
@@ -186,7 +133,7 @@ pub fn model_locate_source(
     local(&window)?;
     let model = window.state::<ModelChat>();
     let app = window.state::<crate::AppState>();
-    let session = model.session(&super::sync::workspace_owner(window.app_handle())?, &id)?;
+    let session = model.session(&crate::workspace_owner(window.app_handle())?, &id)?;
     session.locate_source(&app.0, &case_id, turn, step)
 }
 
@@ -206,7 +153,7 @@ pub async fn model_recover_next(
             &provider,
             &connection,
             &conversation_id,
-            &super::sync::workspace_owner(window.app_handle())?,
+            &crate::workspace_owner(window.app_handle())?,
         )
         .await
 }
@@ -216,7 +163,7 @@ pub fn assistant_read_permissions(
     request: grants::Manage,
 ) -> DriverResult<Vec<grants::ReadLease>> {
     local(&window)?;
-    let owner = super::sync::workspace_owner(window.app_handle())?;
+    let owner = crate::workspace_owner(window.app_handle())?;
     window
         .state::<ModelChat>()
         .history()?
@@ -321,13 +268,6 @@ pub fn create_skill_material(
     )
 }
 
-struct LedgerFiles(AppHandle);
-impl attachments::CaseFiles for LedgerFiles {
-    fn case_file(&self, case: &str, id: &str) -> DriverResult<(String, std::fs::File)> {
-        attachments::CaseFiles::case_file(&self.0.state::<crate::AppState>().0, case, id)
-    }
-}
-
 #[tauri::command(async)]
 pub fn model_panels(
     window: WebviewWindow,
@@ -335,14 +275,12 @@ pub fn model_panels(
     action: panels::Action,
 ) -> DriverResult<panels::Panel> {
     let owner = skill_owner(&window, &case_id)?;
-    let platform = window.state::<crate::platforms::NativeDrivers>();
-    window.state::<ModelChat>().panels(
-        &owner,
-        &case_id,
-        action,
-        platform.documents.as_ref(),
-        || verify_owner(&window, &case_id, &owner),
-    )
+    let documents = window.state::<DocumentService>();
+    window
+        .state::<ModelChat>()
+        .panels(&owner, &case_id, action, documents.inner(), || {
+            verify_owner(&window, &case_id, &owner)
+        })
 }
 
 #[tauri::command(async)]
@@ -363,7 +301,7 @@ pub fn model_evidence(
 
 pub(super) fn skill_owner(window: &WebviewWindow, case_id: &str) -> DriverResult<String> {
     local(window)?;
-    let owner = super::sync::workspace_owner(window.app_handle())?;
+    let owner = crate::workspace_owner(window.app_handle())?;
     if case_id != "00000000-0000-0000-0000-000000000000" {
         agent::CaseReader::check_case(&window.state::<crate::AppState>().0, case_id)?;
     }
@@ -384,13 +322,13 @@ pub fn preview_chat_import(
     connection: String,
 ) -> DriverResult<Option<history::import::Preview>> {
     let owner = skill_owner(&window, &case_id)?;
-    let platform = window.state::<crate::platforms::NativeDrivers>();
+    let documents = window.state::<DocumentService>();
     window.state::<ModelChat>().preview_archive(
         &owner,
         &case_id,
         &provider,
         &connection,
-        platform.documents.as_ref(),
+        documents.inner(),
         || verify_owner(&window, &case_id, &owner),
     )
 }
@@ -426,14 +364,12 @@ pub fn exchange_skill_bundle(
     action: resources::bundle::Action,
 ) -> DriverResult<resources::bundle::Reply> {
     let owner = skill_owner(&window, &case_id)?;
-    let platform = window.state::<crate::platforms::NativeDrivers>();
-    window.state::<ModelChat>().exchange_bundle(
-        &owner,
-        &case_id,
-        action,
-        platform.documents.as_ref(),
-        || verify_owner(&window, &case_id, &owner),
-    )
+    let documents = window.state::<DocumentService>();
+    window
+        .state::<ModelChat>()
+        .exchange_bundle(&owner, &case_id, action, documents.inner(), || {
+            verify_owner(&window, &case_id, &owner)
+        })
 }
 #[tauri::command(async)]
 pub fn pick_skill_file(
@@ -441,8 +377,8 @@ pub fn pick_skill_file(
     case_id: String,
 ) -> DriverResult<Option<skills::exchange::Preview>> {
     let owner = skill_owner(&window, &case_id)?;
-    let platform = window.state::<crate::platforms::NativeDrivers>();
-    let file = skills::exchange::pick(platform.documents.as_ref())?;
+    let documents = window.state::<DocumentService>();
+    let file = skills::exchange::pick(documents.inner())?;
     if skill_owner(&window, &case_id)? != owner {
         return Err(error("sync_account_changed"));
     }
@@ -456,13 +392,11 @@ pub fn export_skill_file(
     base: skills::Base,
 ) -> DriverResult<bool> {
     let owner = skill_owner(&window, &case_id)?;
-    let platform = window.state::<crate::platforms::NativeDrivers>();
-    window.state::<ModelChat>().history()?.export_skill(
-        &owner,
-        &case_id,
-        base,
-        platform.documents.as_ref(),
-    )
+    let documents = window.state::<DocumentService>();
+    window
+        .state::<ModelChat>()
+        .history()?
+        .export_skill(&owner, &case_id, base, documents.inner())
 }
 #[tauri::command(async)]
 pub fn case_chat_notes(
@@ -473,7 +407,7 @@ pub fn case_chat_notes(
     request: memory::Action,
 ) -> DriverResult<Vec<memory::Entry>> {
     local(&window)?;
-    let owner = super::sync::workspace_owner(window.app_handle())?;
+    let owner = crate::workspace_owner(window.app_handle())?;
     let app = window.state::<crate::AppState>();
     agent::CaseReader::check_case(&app.0, &case_id)?;
     window.state::<ModelChat>().history()?.case_notes(
@@ -492,7 +426,7 @@ pub fn reject_chat_word_edit(
     turn: usize,
 ) -> DriverResult<()> {
     local(&window)?;
-    let owner = super::sync::workspace_owner(window.app_handle())?;
+    let owner = crate::workspace_owner(window.app_handle())?;
     let chat = window.state::<ModelChat>();
     chat.session(&owner, &id)?.reject_word_edit(&case_id, turn)
 }
@@ -521,8 +455,6 @@ pub fn export_model_activity(
     session: String,
     digest: String,
 ) -> DriverResult<bool> {
-    use crate::platforms::NativeDrivers;
-    use hm_runtime::Capability;
     let owner = skill_owner(&window, &case_id)?;
     let view = window.state::<ModelChat>().history()?.activity(
         &owner,
@@ -534,16 +466,9 @@ pub fn export_model_activity(
     if skill_owner(&window, &case_id)? != owner {
         return Err(error("sync_account_changed"));
     }
-    let platform = window.state::<NativeDrivers>();
-    platform.manifest().require(Capability::FileExport)?;
-    platform
-        .documents
-        .export(
-            "保存脱敏运行记录",
-            "会话运行记录.json",
-            &mut bytes.as_slice(),
-        )
-        .map(|v| v.is_some())
+    window
+        .state::<DocumentService>()
+        .export_bytes("保存脱敏运行记录", "会话运行记录.json", &bytes)
 }
 #[tauri::command]
 pub async fn model_connectors(
@@ -645,7 +570,7 @@ pub fn model_history_list(window: WebviewWindow) -> DriverResult<Vec<history::Se
     window
         .state::<ModelChat>()
         .history()?
-        .list_for_owner(&super::sync::workspace_owner(window.app_handle())?)
+        .list_for_owner(&crate::workspace_owner(window.app_handle())?)
 }
 #[tauri::command(async)]
 pub fn model_history_open(
@@ -655,7 +580,7 @@ pub fn model_history_open(
     local(&window)?;
     window
         .state::<ModelChat>()
-        .session(&super::sync::workspace_owner(window.app_handle())?, &id)?
+        .session(&crate::workspace_owner(window.app_handle())?, &id)?
         .turns()
 }
 #[tauri::command]
@@ -670,7 +595,7 @@ pub async fn archive_chat_document(
     let model = window.state::<ModelChat>();
     let app = window.state::<crate::AppState>();
     model
-        .session(&super::sync::workspace_owner(window.app_handle())?, &id)?
+        .session(&crate::workspace_owner(window.app_handle())?, &id)?
         .archive_document(&app.0, &case_id, turn, &name)
         .await
 }
@@ -685,7 +610,7 @@ pub fn apply_chat_word_edit(
     confirmed_mixed: Option<Vec<usize>>,
 ) -> DriverResult<String> {
     local(&window)?;
-    let owner = super::sync::workspace_owner(window.app_handle())?;
+    let owner = crate::workspace_owner(window.app_handle())?;
     let chat = window.state::<ModelChat>();
     let session = chat.session(&owner, &id)?;
     let app = window.state::<crate::AppState>();
@@ -708,7 +633,7 @@ pub fn archive_chat_transcript(
     id: String,
 ) -> DriverResult<String> {
     local(&window)?;
-    let owner = super::sync::workspace_owner(window.app_handle())?;
+    let owner = crate::workspace_owner(window.app_handle())?;
     let chat = window.state::<ModelChat>();
     let session = chat.session(&owner, &id)?;
     let app = window.state::<crate::AppState>();
@@ -723,26 +648,20 @@ pub async fn export_chat_document(
     turn: usize,
     name: String,
 ) -> DriverResult<bool> {
-    use crate::platforms::NativeDrivers;
-    use hm_runtime::Capability;
     local(&window)?;
     let model = window.state::<ModelChat>();
-    let owner = super::sync::workspace_owner(window.app_handle())?;
+    let owner = crate::workspace_owner(window.app_handle())?;
     let bytes = model
         .session(&owner, &id)?
         .document_bytes(&case_id, turn, &name)
         .await?;
     let app = window.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        if super::sync::workspace_owner(&app)? != owner {
+        if crate::workspace_owner(&app)? != owner {
             return Err(error("sync_account_changed"));
         }
-        let platform = app.state::<NativeDrivers>();
-        platform.manifest().require(Capability::FileExport)?;
-        platform
-            .documents
-            .export("保存对话文件", &name, &mut bytes.as_slice())
-            .map(|r| r.is_some())
+        app.state::<DocumentService>()
+            .export_bytes("保存对话文件", &name, &bytes)
     })
     .await
     .map_err(|_| error("storage_unavailable"))?
@@ -758,7 +677,7 @@ pub fn save_chat_work(
     local(&window)?;
     let model = window.state::<ModelChat>();
     let app = window.state::<crate::AppState>();
-    let session = model.session(&super::sync::workspace_owner(window.app_handle())?, &id)?;
+    let session = model.session(&crate::workspace_owner(window.app_handle())?, &id)?;
     let store = app.0.lock()?;
     session.review_work(&store, &case_id, turn, review)
 }
@@ -772,7 +691,7 @@ pub fn model_tool_catalog(
     draft: Option<CatalogDraft>,
 ) -> DriverResult<Vec<agent::ToolInfo>> {
     local(&window)?;
-    let owner = super::sync::workspace_owner(window.app_handle())?;
+    let owner = crate::workspace_owner(window.app_handle())?;
     if let Some(case) = case_id
         .as_deref()
         .filter(|id| *id != "00000000-0000-0000-0000-000000000000")
@@ -802,7 +721,9 @@ pub fn model_tool_catalog(
 #[tauri::command]
 pub fn model_dsh_installed(window: WebviewWindow) -> DriverResult<bool> {
     local(&window)?;
-    Ok(cfg!(windows) && option_env!("ANJIAN_SDK_SHA").is_some())
+    Ok(window
+        .try_state::<Box<dyn hm_runtime::platform::AssistantRuntimeDriver>>()
+        .is_some_and(|driver| driver.installed()))
 }
 #[tauri::command]
 pub fn model_catalog(window: WebviewWindow) -> DriverResult<Vec<(&'static str, Capabilities)>> {
@@ -812,7 +733,7 @@ pub fn model_catalog(window: WebviewWindow) -> DriverResult<Vec<(&'static str, C
 #[tauri::command]
 pub async fn model_switch(window: WebviewWindow, edit: SwitchModel) -> DriverResult<()> {
     local(&window)?;
-    let owner = super::sync::workspace_owner(window.app_handle())?;
+    let owner = crate::workspace_owner(window.app_handle())?;
     window.state::<ModelChat>().switch_model(edit, &owner).await
 }
 #[tauri::command]
@@ -914,7 +835,7 @@ pub async fn model_send(
     let owner = if state.prepare_interactive(&mut request)? {
         let app = window.app_handle().clone();
         Some(
-            tauri::async_runtime::spawn_blocking(move || super::sync::workspace_owner(&app))
+            tauri::async_runtime::spawn_blocking(move || crate::workspace_owner(&app))
                 .await
                 .map_err(|_| error("identity_service_unavailable"))??,
         )
@@ -931,7 +852,7 @@ pub async fn model_send(
                     .as_deref()
                     .filter(|_| !matches!(event, Event::Delta(_)))
                 {
-                    if super::sync::workspace_owner(window.app_handle())? != expected {
+                    if crate::workspace_owner(window.app_handle())? != expected {
                         return Err(error("sync_account_changed"));
                     }
                 }

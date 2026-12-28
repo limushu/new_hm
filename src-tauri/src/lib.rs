@@ -9,6 +9,12 @@ use hm_core::{
 use tauri::{Manager, State};
 
 pub(crate) struct AppState(WorkspaceCell);
+pub(crate) fn workspace_owner(
+    app: &tauri::AppHandle,
+) -> hm_runtime::platform::DriverResult<String> {
+    app.state::<hm_application::sync::WorkspaceSync>()
+        .workspace_owner(&app.state::<hm_application::identity::IdentitySession>())
+}
 pub(crate) fn access<T>(
     state: &AppState,
     action: impl FnOnce(&mut Store) -> hm_core::Result<T>,
@@ -155,7 +161,7 @@ pub fn run() {
             );
             #[cfg(mobile)]
             let location = StorageLocation::sandbox(&app.path().app_local_data_dir()?);
-            let store = Store::open(&location.data_directory.join("workspace.sqlite3"))?;
+            let store = platforms::open_store(&location.data_directory.join("workspace.sqlite3"))?;
             #[cfg(desktop)]
             let local_backup = hm_application::backup::LocalBackupTarget::configurable(
                 location.data_directory.clone(),
@@ -191,9 +197,10 @@ pub fn run() {
             if std::env::args().any(|a| a == "--zhihe-login-test") {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
-                    if let Some(main) = handle.get_webview_window("main") {
-                        let _ = subsystems::model_chat::official::open_account(main).await;
-                    }
+                    let _ = handle
+                        .state::<hm_application::model_chat::ModelChat>()
+                        .connect("zhihe-main")
+                        .await;
                 });
             }
             Ok(())
@@ -228,25 +235,25 @@ pub fn run() {
             subsystems::agenda::agenda_calendar_link,
             subsystems::agenda::agenda_calendar_attach,
             subsystems::agenda::agenda_calendar_detach,
-            subsystems::recording::native_recording_support,
-            subsystems::recording::start_native_recording,
-            subsystems::recording::pause_native_recording,
-            subsystems::recording::resume_native_recording,
-            subsystems::recording::finish_native_recording,
-            subsystems::recording::cancel_native_recording,
-            subsystems::recording::native_recording_state,
-            subsystems::recording::archive_native_recording,
-            subsystems::speech::speech_support,
-            subsystems::speech::start_transcription,
-            subsystems::speech::transcription_state,
-            subsystems::speech::cancel_transcription,
-            subsystems::speech::discard_transcription,
-            subsystems::speech::save_transcription,
-            subsystems::dictation::start_dictation,
-            subsystems::dictation::finish_dictation,
-            subsystems::dictation::dictation_state,
-            subsystems::dictation::stop_dictation_transcription,
-            subsystems::dictation::discard_dictation,
+            ipc::recording::native_recording_support,
+            ipc::recording::start_native_recording,
+            ipc::recording::pause_native_recording,
+            ipc::recording::resume_native_recording,
+            ipc::recording::finish_native_recording,
+            ipc::recording::cancel_native_recording,
+            ipc::recording::native_recording_state,
+            ipc::recording::archive_native_recording,
+            ipc::speech::speech_support,
+            ipc::speech::start_transcription,
+            ipc::speech::transcription_state,
+            ipc::speech::cancel_transcription,
+            ipc::speech::discard_transcription,
+            ipc::speech::save_transcription,
+            ipc::dictation::start_dictation,
+            ipc::dictation::finish_dictation,
+            ipc::dictation::dictation_state,
+            ipc::dictation::stop_dictation_transcription,
+            ipc::dictation::discard_dictation,
             ipc::host::set_window_theme,
             #[cfg(mobile)]
             subsystems::mobile::resume_runtime,
@@ -262,8 +269,8 @@ pub fn run() {
             ipc::workspace::delete_fee_plan,
             ipc::workspace::save_fee_allocation,
             ipc::workspace::save_fee_agreement,
-            subsystems::documents::pick_receipt_file,
-            subsystems::documents::save_ledger_with_receipt,
+            ipc::documents::pick_receipt_file,
+            ipc::documents::save_ledger_with_receipt,
             storage_info,
             save_calendar_event,
             delete_calendar_event,
@@ -311,29 +318,29 @@ pub fn run() {
             ipc::workspace::set_setting,
             ipc::workspace::due_reminders,
             ipc::workspace::acknowledge_reminder,
-            subsystems::documents::pick_materials,
-            subsystems::documents::import_material_paths,
-            subsystems::documents::material_preview,
-            subsystems::documents::open_word_document,
-            subsystems::documents::save_word_document,
-            subsystems::documents::open_material,
-            subsystems::documents::prepare_material_print,
-            subsystems::documents::print_materials,
-            subsystems::documents::export_material,
-            subsystems::recording::save_recording,
-            subsystems::documents::create_text_document,
-            subsystems::documents::read_text_document,
-            subsystems::backup::choose_backup_directory,
-            subsystems::backup::run_backup,
-            subsystems::sync::native_sync_provider,
-            subsystems::sync::sync_status,
-            subsystems::sync::sync_workspaces,
-            subsystems::sync::sync_enable,
-            subsystems::sync::sync_disable,
-            subsystems::sync::sync_presence,
-            subsystems::sync::sync_tick,
-            subsystems::sync::sync_apply_pending,
-            subsystems::sync::sync_resolve,
+            ipc::documents::pick_materials,
+            ipc::documents::import_material_paths,
+            ipc::documents::material_preview,
+            ipc::documents::open_word_document,
+            ipc::documents::save_word_document,
+            ipc::documents::open_material,
+            ipc::documents::prepare_material_print,
+            ipc::documents::print_materials,
+            ipc::documents::export_material,
+            ipc::recording::save_recording,
+            ipc::documents::create_text_document,
+            ipc::documents::read_text_document,
+            ipc::backup::choose_backup_directory,
+            ipc::backup::run_backup,
+            ipc::sync::native_sync_provider,
+            ipc::sync::sync_status,
+            ipc::sync::sync_workspaces,
+            ipc::sync::sync_enable,
+            ipc::sync::sync_disable,
+            ipc::sync::sync_presence,
+            ipc::sync::sync_tick,
+            ipc::sync::sync_apply_pending,
+            ipc::sync::sync_resolve,
             subsystems::model_chat::model_tool_catalog,
             subsystems::model_chat::model_catalog,
             subsystems::model_chat::model_dsh_installed,
@@ -425,33 +432,33 @@ pub fn run() {
             subsystems::model_chat::configuration::research_model_profile,
             subsystems::model_chat::configuration::research_model_remove,
             subsystems::model_chat::configuration::research_draft_files,
-            subsystems::research::research_open,
-            subsystems::research::research_pin,
-            subsystems::research::research_thread,
-            subsystems::research::research_status,
-            subsystems::research::research_configure,
-            subsystems::research::research_disconnect,
-            subsystems::research::research_tools,
-            subsystems::research::research_call,
-            subsystems::identity::identity_status,
-            subsystems::identity::identity_sign_in,
-            subsystems::identity::identity_link,
-            subsystems::identity::identity_unlink,
-            subsystems::identity::identity_sign_out,
-            subsystems::identity::identity_delete_account,
-            subsystems::backup::export_backup_archive,
-            subsystems::backup::pick_backup_archive,
-            subsystems::backup::restore_backup_archive,
-            subsystems::backup::discard_backup_archive,
-            subsystems::backup::pick_restore_backup,
-            subsystems::backup::apply_restore_backup,
+            ipc::research::research_open,
+            ipc::research::research_pin,
+            ipc::research::research_thread,
+            ipc::research::research_status,
+            ipc::research::research_configure,
+            ipc::research::research_disconnect,
+            ipc::research::research_tools,
+            ipc::research::research_call,
+            ipc::identity::identity_status,
+            ipc::identity::identity_sign_in,
+            ipc::identity::identity_link,
+            ipc::identity::identity_unlink,
+            ipc::identity::identity_sign_out,
+            ipc::identity::identity_delete_account,
+            ipc::backup::export_backup_archive,
+            ipc::backup::pick_backup_archive,
+            ipc::backup::restore_backup_archive,
+            ipc::backup::discard_backup_archive,
+            ipc::backup::pick_restore_backup,
+            ipc::backup::apply_restore_backup,
             subsystems::maintenance::background_status,
             #[cfg(desktop)]
-            subsystems::host::quit_app,
+            ipc::host::quit_app,
             #[cfg(desktop)]
-            subsystems::host::autostart_status,
+            ipc::host::autostart_status,
             #[cfg(desktop)]
-            subsystems::host::set_autostart,
+            ipc::host::set_autostart,
             #[cfg(desktop)]
             subsystems::updates::check_update,
             #[cfg(desktop)]
@@ -462,7 +469,7 @@ pub fn run() {
         .build(context)
         .expect("应用启动失败");
     #[cfg(windows)]
-    subsystems::host::prepare_webviews(app.handle());
+    platforms::desktop::lifecycle::prepare_webviews(app.handle());
     app.run(|app, event| match event {
         tauri::RunEvent::Exit => subsystems::shutdown(app),
         #[cfg(mobile)]

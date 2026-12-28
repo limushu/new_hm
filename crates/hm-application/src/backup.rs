@@ -1,7 +1,9 @@
-//! Snapshot/restore orchestration is shared by every transport. The host serializes calls.
+//! Snapshot/restore orchestration shared by every transport.
+mod operations;
 use crate::errors::core_error;
 use hm_core::{BackupArchive, BackupInfo, PreparedBackup, Store};
 use hm_runtime::platform::{BackupDriver, DriverError, DriverResult};
+pub use operations::WorkspaceBackups;
 use serde::Serialize;
 use std::path::PathBuf;
 

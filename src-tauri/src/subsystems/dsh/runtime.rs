@@ -1,10 +1,9 @@
-//! Windows installation provisions the runtime. Sessions only launch it.
+//! Orchestrate the SDK protocol on the process supplied by the installed driver.
 use super::{error, Host, Result};
+use hm_runtime::platform::{AssistantProcess, AssistantRuntimeDriver};
 use serde_json::{json, Value};
 use std::{
-    fs,
     io::{BufRead, BufReader, Write},
-    os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{mpsc, Mutex},
@@ -16,71 +15,15 @@ fn io<T>(_: T) -> super::DriverError {
     error("dsh_runtime_unavailable")
 }
 
-fn command(window: &WebviewWindow, home: &Path, cwd: &Path, script: &str) -> Result<Command> {
-    let runtime = window.path().resource_dir().map_err(io)?.join("dsh/engine");
-    let runtime = dunce::simplified(&runtime);
-    let digest = option_env!("ANJIAN_SDK_SHA").ok_or_else(|| error("dsh_runtime_missing"))?;
-    let node = runtime.join("node_modules/node-win-x64/bin/node.exe");
-    let bridge = runtime.join("app/bridge").join(script);
-    if fs::read_to_string(runtime.join(".installed"))
-        .ok()
-        .as_deref()
-        != Some(digest)
-        || !node.is_file()
-        || !bridge.is_file()
-    {
-        return Err(error("dsh_runtime_missing"));
-    }
-    let tmp = home.join("temp");
-    for dir in [home, cwd, &tmp] {
-        fs::create_dir_all(dir).map_err(io)?
-    }
-    let mut cmd = Command::new(node);
-    cmd.env_clear()
-        .current_dir(cwd)
-        .arg(bridge)
-        .creation_flags(0x08000000);
-    for key in [
-        "HOME",
-        "USERPROFILE",
-        "APPDATA",
-        "LOCALAPPDATA",
-        "SystemRoot",
-        "SystemDrive",
-        "WINDIR",
-        "Path",
-        "PATHEXT",
-        "ComSpec",
-        "ProgramFiles",
-        "ProgramFiles(x86)",
-        "ProgramW6432",
-        "NUMBER_OF_PROCESSORS",
-        "PROCESSOR_ARCHITECTURE",
-    ] {
-        if let Some(value) = std::env::var_os(key) {
-            cmd.env(key, value);
-        }
-    }
-    // Isolate sessions from other accounts without redirecting the user's Desktop,
-    // Documents and installed Windows applications into a synthetic home.
-    cmd.env("DSH_HOME", home);
-    // Include user-level skills via the SDK's secondary skills root. Do not
-    // reuse another program's sessions, profiles, credentials or model settings.
-    if let Some(profile) = std::env::var_os("USERPROFILE") {
-        let user = PathBuf::from(profile).join(".dsh");
-        if user.join("skills").is_dir() {
-            cmd.env("DSH_AGENTS_HOME", &user);
-        }
-        let primary = user.join("dsh-runtimes/dsh-primary-runtime");
-        if primary.join("dependencies/python/python.exe").is_file() {
-            cmd.env("DSH_PRIMARY_RUNTIME", primary);
-        }
-    }
-    cmd.env("DSH_BUNDLED_SKILL_DIR", runtime.join("app/skills"))
-        .env("TMP", &tmp)
-        .env("TEMP", &tmp)
-        .stderr(Stdio::null());
-    Ok(cmd)
+fn command(
+    window: &WebviewWindow,
+    home: &Path,
+    cwd: &Path,
+    process: AssistantProcess,
+) -> Result<Command> {
+    window
+        .state::<Box<dyn AssistantRuntimeDriver>>()
+        .command(home, cwd, process)
 }
 
 // Only the read-only market reader is reusable. Keep its SDK search index
@@ -166,7 +109,7 @@ pub(super) fn plugins(window: &WebviewWindow, root: &Path, request: &Value) -> R
         window,
         &root.join("home"),
         &root.join("plugin-setup"),
-        "plugins.mjs",
+        AssistantProcess::Plugins,
     )?;
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped());
     let mut reader = READER.lock().map_err(io)?;
@@ -223,7 +166,7 @@ pub(super) fn inspect(
         window,
         &root.join("home"),
         &root.join("work").join(case),
-        "catalog.mjs",
+        AssistantProcess::Catalog,
     )?
     .args(session)
     .stdin(Stdio::null())
@@ -239,10 +182,15 @@ impl Host {
     pub(super) fn spawn(&self) -> Result<Child> {
         self.verify()?;
         self.event(json!({"type":"phase","text":"正在连接案件助手…"}));
-        command(&self.window, &self.home, &self.cwd, "host.mjs")?
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .map_err(io)
+        command(
+            &self.window,
+            &self.home,
+            &self.cwd,
+            AssistantProcess::Session,
+        )?
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(io)
     }
 }

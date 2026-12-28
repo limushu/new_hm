@@ -1,6 +1,8 @@
+mod service;
 use hm_core::{MaterialTarget, Store};
 use hm_runtime::platform::{Document, DriverError, DriverResult, LocalFilesystemDriver};
 use serde::Serialize;
+pub use service::{preview_path, DocumentService, MaterialInput};
 
 #[derive(Clone, Copy, Default, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -11,6 +13,18 @@ pub enum FileAction {
     ChooseApplication,
 }
 impl FileAction {
+    fn handoff(
+        self,
+        driver: &dyn hm_runtime::platform::ExternalOpenDriver,
+        path: &std::path::Path,
+    ) -> DriverResult<()> {
+        match self {
+            FileAction::ChooseApplication => driver.choose_application(path),
+            FileAction::Open => driver.open_file(path),
+            FileAction::Reveal => driver.reveal_file(path),
+        }
+    }
+
     pub fn capability(self) -> hm_runtime::Capability {
         use hm_runtime::Capability;
         match self {
@@ -45,11 +59,7 @@ pub fn open_material_file(
     {
         return Err(DriverError::invalid_state("external_format_unsupported"));
     }
-    match action {
-        FileAction::ChooseApplication => driver.choose_application(&path),
-        FileAction::Open => driver.open_file(&path),
-        FileAction::Reveal => driver.reveal_file(&path),
-    }
+    action.handoff(driver, &path)
 }
 
 #[derive(Debug, Serialize)]

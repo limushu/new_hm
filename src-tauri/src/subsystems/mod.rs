@@ -2,23 +2,15 @@
 pub mod agenda;
 #[cfg(desktop)]
 pub mod automations;
-pub mod backup;
-pub mod dictation;
-pub mod documents;
 #[cfg(windows)]
 pub mod dsh;
 mod health;
 #[cfg(desktop)]
-pub mod host;
-pub mod identity;
+use crate::platforms::desktop::lifecycle;
 pub mod maintenance;
 #[cfg(mobile)]
 pub mod mobile;
 pub mod model_chat;
-pub mod recording;
-pub mod research;
-pub mod speech;
-pub mod sync;
 #[cfg(desktop)]
 pub mod updates;
 use hm_runtime::RuntimeManifest;
@@ -48,7 +40,7 @@ pub fn configure(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::W
         .plugin(tauri_plugin_hm_identity::init())
         .plugin(tauri_plugin_hm_cloudkit::init());
     #[cfg(desktop)]
-    let builder = maintenance::configure(updates::configure(host::configure(builder)));
+    let builder = maintenance::configure(updates::configure(lifecycle::configure(builder)));
     builder
 }
 
@@ -59,8 +51,7 @@ pub fn subsystem_manifest(state: State<'_, RuntimeState>) -> RuntimeManifest {
 
 pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(health::RuntimeHealth::default());
-    crate::platforms::setup(app)?;
-    let mut manifest = app.state::<crate::platforms::NativeDrivers>().manifest();
+    let mut manifest = crate::platforms::setup(app)?;
     let model_installed = app
         .state::<hm_application::model_chat::ModelChat>()
         .catalog()
@@ -82,10 +73,9 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             vec![]
         },
     });
-    sync::setup(app)?;
     #[cfg(desktop)]
     {
-        host::setup(app)?;
+        lifecycle::setup(app, health::report)?;
         let workers = WorkerScope::default();
         updates::setup(app, &workers)?;
         automations::setup(app);

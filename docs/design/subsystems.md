@@ -6,6 +6,22 @@ Windows 安装、材料导入、案件助手权限和归档的现状与实测见
 
 2026-10-20。补充[跨平台架构](cross-platform-architecture.md)，记录本次实际实现与后续提炼边界。
 
+## 当前调用方式
+
+外部入口按业务能力调用 [hm-application](../../crates/hm-application/src/lib.rs) 的公共服务。Tauri 的 [ipc](../../src-tauri/src/ipc/mod.rs) 和 [subsystems](../../src-tauri/src/subsystems/mod.rs) 属于宿主。它们可以引用公共服务，公共服务不依赖宿主。平台差异在[启动装配](../../src-tauri/src/platforms/mod.rs)和[模型装配](../../src-tauri/src/platforms/models.rs)中选择，工作区沿用同一份 Store。目录职责见 [Rust 能力接口与驱动分层](rust-module-layout.md)。
+
+| 调用目标 | 应用规则与状态 | 驱动或设备职责 |
+| --- | --- | --- |
+| 材料、助手文件、打印 | [DocumentService](../../crates/hm-application/src/documents/service.rs) 统一导入、导出长度、打印预检和提交。助手归档另核对目标案件和原件版本 | DocumentDriver 管理文件授权，PinnedDirectory 校验句柄，MaterialPrintDriver 提交打印 |
+| 录音、转写、听写 | [AudioService](../../crates/hm-application/src/audio.rs) 共用会话和锁 | RecordingDriver 与 SpeechDriver 处理设备权限和任务 |
+| 备份与云同步 | [WorkspaceBackups](../../crates/hm-application/src/backup/operations.rs) 和 [WorkspaceSync](../../crates/hm-application/src/sync/workspace.rs) 共用 [WorkspaceCell::replace](../../crates/hm-application/src/workspace.rs) | BackupDriver 传输文件，SyncDriver 访问云存储，DirectoryCommit 完成暂存目录提交 |
+| 登录、研究与系统偏好 | IdentitySession 协调账号访问，ResearchService 管理研究会话，HostService 校验主题和启动能力 | 凭据、系统浏览器、窗口和自启动由设备实现 |
+| 模型与助手 | ModelChat 管理应用模型用例，PlanAccount 暴露账号设置。SDK 继续管理助手对话 | 模型驱动处理连接和授权，AssistantRuntimeDriver 为目录、插件与会话选择受控启动入口 |
+
+例如从新入口导入案件材料，只需提供工作区、材料目标和 `MaterialInput`。公共服务决定数量上限、取消和失败处理。新增文件提供器实现 `DocumentDriver` 并注册即可。文件提供器可直接给读取流，无需虚构本地路径。
+
+`npm run check` 运行[依赖方向检查](../../scripts/check-subsystem-boundaries.mjs)。检查覆盖公共库的平台分支、IPC 直接访问驱动、宿主模块绕过装配层引用平台实现。真实操作仍需用可替换驱动及原生入口分别测试。
+
 ## 设计原则
 
 子系统是拥有一组职责、接口、状态和生命周期的模块。业务子系统与系统适配器分开：案件和收费规则不因操作系统改变；文件提供器和通知调度可以替换实现。采用显式调用与编译期装配，不增加动态插件发现、服务定位器或通用事件总线。

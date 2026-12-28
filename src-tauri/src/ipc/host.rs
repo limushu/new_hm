@@ -1,19 +1,26 @@
-use crate::platforms::NativeDrivers;
+use hm_application::host::HostService;
 use hm_runtime::platform::DriverError;
 use tauri::State;
 
 // Native iOS appearance completes on UIKit's main queue. Keep the bridge wait
 // off that queue, as with recording and speech commands.
 #[tauri::command(async)]
-pub fn set_window_theme(
-    platform: State<'_, NativeDrivers>,
-    theme: String,
-) -> Result<(), DriverError> {
-    let theme = match theme.as_str() {
-        "system" => None,
-        "dark" => Some("dark"),
-        "light" => Some("light"),
-        _ => return Err(DriverError::invalid_state("theme_invalid")),
-    };
-    platform.host.set_theme(theme)
+pub fn set_window_theme(host: State<'_, HostService>, theme: String) -> Result<(), DriverError> {
+    host.set_theme(&theme)
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+pub fn quit_app(app: tauri::AppHandle) {
+    app.exit(0);
+}
+#[cfg(desktop)]
+#[tauri::command]
+pub fn autostart_status(host: State<'_, HostService>) -> Result<bool, DriverError> {
+    host.autostart()
+}
+#[cfg(desktop)]
+#[tauri::command]
+pub fn set_autostart(host: State<'_, HostService>, enabled: bool) -> Result<(), DriverError> {
+    host.set_autostart(enabled)
 }

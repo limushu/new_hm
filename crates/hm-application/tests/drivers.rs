@@ -1,6 +1,15 @@
-use hm_application::{documents::import_documents, recording::RecordingService};
+use hm_application::{
+    audio::AudioService,
+    backup::WorkspaceBackups,
+    documents::{import_documents, preview_path, DocumentService, MaterialInput},
+    host::HostService,
+    recording::RecordingService,
+    sync::WorkspaceSync,
+    workspace::WorkspaceCell,
+};
 use hm_core::{CreateCase, MaterialTarget, Store};
 use hm_runtime::platform::*;
+use hm_runtime::RuntimeManifest;
 use std::io::{Cursor, Read};
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
@@ -71,6 +80,103 @@ fn workspace() -> (tempfile::TempDir, Store, MaterialTarget) {
     };
     (dir, store, target)
 }
+struct Dialog {
+    cell: Arc<WorkspaceCell>,
+    calls: AtomicUsize,
+    bytes: std::sync::Mutex<Vec<u8>>,
+}
+impl Dialog {
+    fn new(cell: Arc<WorkspaceCell>) -> Self {
+        Self {
+            cell,
+            calls: AtomicUsize::new(0),
+            bytes: Default::default(),
+        }
+    }
+}
+impl DocumentDriver for Dialog {
+    fn pick(&self, title: &str, _: bool) -> DriverResult<Option<Vec<Box<dyn Document>>>> {
+        assert!(self.cell.try_lock().is_ok());
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        if title == "cancel" {
+            return Ok(None);
+        }
+        if title == "archive" {
+            return Ok(Some(vec![Box::new(MemoryDocument {
+                name: "backup.zip".into(),
+                bytes: self.bytes.lock().unwrap().clone(),
+                drops: Arc::default(),
+                fail: false,
+            })]));
+        }
+        Ok(Some(vec![
+            document(Arc::default(), true),
+            document(Arc::default(), false),
+        ]))
+    }
+    fn export(&self, title: &str, _: &str, source: &mut dyn Read) -> DriverResult<Option<u64>> {
+        assert!(self.cell.try_lock().is_ok());
+        if title == "cancel" {
+            return Ok(None);
+        }
+        let mut bytes = self.bytes.lock().unwrap();
+        bytes.clear();
+        let len = source.read_to_end(&mut bytes)?;
+        Ok(Some(if title == "short" { 0 } else { len as u64 }))
+    }
+}
+#[test]
+fn document_service_checks_capabilities_before_opening_and_verifies_export() {
+    let (_dir, store, target) = workspace();
+    let cell = Arc::new(WorkspaceCell::new(store, || {}));
+    let dialog = Arc::new(Dialog::new(cell.clone()));
+    let service = |manifest| {
+        DocumentService::new(
+            Arc::new(manifest),
+            dialog.clone(),
+            Arc::new(SandboxPlatform),
+            Box::new(SandboxPlatform),
+            None,
+        )
+    };
+    let mobile = service(RuntimeManifest::mobile());
+    let denied = mobile
+        .import(&cell, &target, MaterialInput::Picker("open"))
+        .unwrap_err();
+    assert_eq!(denied.kind, DriverErrorKind::Unsupported);
+    assert_eq!(dialog.calls.load(Ordering::SeqCst), 0);
+    let files = service(RuntimeManifest::desktop());
+    let cancelled = files
+        .import(&cell, &target, MaterialInput::Picker("cancel"))
+        .unwrap();
+    assert_eq!(cancelled.imported, 0);
+    assert!(cancelled.errors.is_empty());
+    let report = files
+        .import(&cell, &target, MaterialInput::Picker("open"))
+        .unwrap();
+    assert_eq!((report.errors.len(), report.imported), (1, 1));
+    let id = &report.materials[0].id;
+    assert!(preview_path(&cell, id, Some("unrelated-case")).is_err());
+    assert!(!files.export_material(&cell, id, "cancel").unwrap());
+    assert_eq!(
+        files.export_material(&cell, id, "short").unwrap_err().code,
+        "document_export_incomplete"
+    );
+    assert!(files.export_material(&cell, id, "save").unwrap());
+    assert_eq!(*dialog.bytes.lock().unwrap(), b"provider bytes");
+    let mut long = vec![9; 131_072];
+    long.extend_from_slice("最后一段".as_bytes());
+    assert!(files.export_bytes("save", "回复.txt", &long).unwrap());
+    assert_eq!(*dialog.bytes.lock().unwrap(), long);
+    let print = files.prepare_print(
+        &cell,
+        || panic!("owner requested on an unsupported platform"),
+        target.case_id,
+        vec![id.clone()],
+    );
+    assert!(matches!(print,Err(e) if e.kind==DriverErrorKind::Unsupported));
+}
+
 #[test]
 fn pathless_provider_archives_bytes_and_releases_grant() {
     let (_dir, store, target) = workspace();
@@ -90,14 +196,13 @@ fn pathless_provider_archives_bytes_and_releases_grant() {
 }
 #[test]
 fn native_drop_limits_access_and_preserves_partial_success() {
-    use hm_application::{documents::import_paths, workspace::WorkspaceCell};
     use std::path::{Path, PathBuf};
-    struct Local<'a> {
-        cell: &'a WorkspaceCell,
+    struct Local {
+        cell: Arc<WorkspaceCell>,
         opens: AtomicUsize,
         drops: Arc<AtomicUsize>,
     }
-    impl LocalFilesystemDriver for Local<'_> {
+    impl LocalFilesystemDriver for Local {
         fn pick_files(&self, _: &str, _: bool) -> DriverResult<Option<Vec<PathBuf>>> {
             unreachable!()
         }
@@ -120,18 +225,29 @@ fn native_drop_limits_access_and_preserves_partial_success() {
         }
     }
     let (_dir, store, target) = workspace();
-    let cell = WorkspaceCell::new(store, || {});
-    let driver = Local {
-        cell: &cell,
+    let cell = Arc::new(WorkspaceCell::new(store, || {}));
+    let driver = Arc::new(Local {
+        cell: cell.clone(),
         opens: AtomicUsize::new(0),
         drops: Arc::default(),
-    };
+    });
+    let files = DocumentService::new(
+        Arc::new(RuntimeManifest::desktop()),
+        Arc::new(Dialog::new(cell.clone())),
+        driver.clone(),
+        Box::new(SandboxPlatform),
+        None,
+    );
     let oversized = vec![PathBuf::from("file.txt"); 501];
-    let error = import_paths(&cell, &target, oversized, &driver).unwrap_err();
+    let error = files
+        .import(&cell, &target, MaterialInput::Dropped(oversized))
+        .unwrap_err();
     assert_eq!(error.code, "import_limit_exceeded");
     assert_eq!(driver.opens.load(Ordering::SeqCst), 0);
     let paths = ["missing.txt", "broken.txt", "ok.txt"].map(PathBuf::from);
-    let report = import_paths(&cell, &target, paths.into(), &driver).unwrap();
+    let report = files
+        .import(&cell, &target, MaterialInput::Dropped(paths.into()))
+        .unwrap();
     assert_eq!(report.errors.len(), 2);
     assert_eq!(report.errors[0].name, "missing.txt");
     assert_eq!(report.imported, 1);
@@ -470,4 +586,188 @@ fn unsupported_capture_returns_typed_error_without_a_session() {
         DriverErrorKind::Unsupported
     );
     assert_eq!(service.state(), None);
+}
+
+#[test]
+fn workspace_replacement_blocks_live_audio_before_pausing_sync_and_notifies_once() {
+    let (dir, store, target) = workspace();
+    let id = store
+        .import_reader(
+            &target,
+            "原始材料.txt",
+            &mut Cursor::new("首段\n复核末段".as_bytes()),
+        )
+        .unwrap();
+    let events = Arc::new(AtomicUsize::new(0));
+    let observed = events.clone();
+    let cell = Arc::new(WorkspaceCell::new(store, move || {
+        observed.fetch_add(1, Ordering::SeqCst);
+    }));
+    let manifest = Arc::new(RuntimeManifest::desktop());
+    let backups = WorkspaceBackups::new(
+        manifest.clone(),
+        Arc::new(SandboxPlatform),
+        Box::new(FileBackupDriver(Arc::new(Dialog::new(cell.clone())))),
+    );
+    let sync = WorkspaceSync::new(
+        dir.path(),
+        Arc::new(UnavailableSync),
+        Arc::new(SandboxPlatform),
+    );
+    let audio = AudioService::new(
+        manifest,
+        Box::new(TestRecorder {
+            drops: Arc::default(),
+        }),
+        Box::new(UnavailableSpeech),
+        false,
+    );
+    let folder = tempfile::tempdir().unwrap();
+    let info = cell
+        .lock()
+        .unwrap()
+        .create_backup(folder.path(), false)
+        .unwrap();
+    let path = std::path::Path::new(&info.directory);
+    backups.export(&cell, "export").unwrap().unwrap();
+    let candidate = backups.select("archive").unwrap().unwrap();
+    let archive =
+        |token: &str, confirmed| backups.restore_archive(&cell, &audio, token, confirmed, &sync);
+    let directory = |confirmed| backups.restore_directory(&cell, &audio, path, confirmed, &sync);
+    let prefs = dir.path().join("sync-private/sync-preferences.json");
+    assert_eq!(
+        archive("stale", true).unwrap_err().code,
+        "backup_candidate_expired"
+    );
+    assert!(directory(false).is_err());
+    assert!(archive(&candidate.token, false).is_err());
+    audio.start_recording().unwrap();
+    assert_eq!(directory(true).unwrap_err().code, "backup_workspace_busy");
+    audio.pause_recording().unwrap();
+    assert_eq!(
+        archive(&candidate.token, true).unwrap_err().code,
+        "backup_workspace_busy"
+    );
+    audio.cancel_recording().unwrap();
+    assert!(!prefs.exists());
+    assert_eq!(events.load(Ordering::SeqCst), 0);
+    directory(true).unwrap();
+    assert!(prefs.exists());
+    assert_eq!(events.load(Ordering::SeqCst), 1);
+    archive(&candidate.token, true).unwrap();
+    assert_eq!(events.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        archive(&candidate.token, true).unwrap_err().code,
+        "backup_candidate_expired"
+    );
+    let restored = cell.lock().unwrap().material_path(&id).unwrap();
+    assert_eq!(
+        std::fs::read(restored).unwrap(),
+        "首段\n复核末段".as_bytes()
+    );
+}
+
+#[test]
+fn host_checks_installation_and_propagates_driver_errors() {
+    #[derive(Default)]
+    struct Host(std::sync::Mutex<Option<String>>);
+    impl HostDriver for Host {
+        fn set_theme(&self, theme: Option<&str>) -> DriverResult<()> {
+            *self.0.lock().unwrap() = theme.map(str::to_owned);
+            Ok(())
+        }
+    }
+    let host = Arc::new(Host::default());
+    let service = HostService::new(Arc::new(RuntimeManifest::desktop()), host.clone());
+    service.set_theme("dark").unwrap();
+    let unsupported = HostService::new(Arc::new(RuntimeManifest::mobile()), host.clone());
+    assert_eq!(
+        unsupported.set_theme("light").unwrap_err().kind,
+        DriverErrorKind::Unsupported
+    );
+    assert_eq!(
+        service.set_theme("other").unwrap_err().code,
+        "theme_invalid"
+    );
+    assert_eq!(host.0.lock().unwrap().as_deref(), Some("dark"));
+    service.set_theme("system").unwrap();
+    assert!(host.0.lock().unwrap().is_none());
+    assert_eq!(
+        service.set_autostart(true).unwrap_err().kind,
+        DriverErrorKind::Unsupported
+    );
+}
+
+#[test]
+fn damaged_cloud_preferences_do_not_prevent_start_or_enable_sync() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("sync-private");
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("sync-preferences.json");
+    std::fs::write(&path, b"{").unwrap();
+    let start = || {
+        WorkspaceSync::new(
+            root.path(),
+            Arc::new(UnavailableSync),
+            Arc::new(SandboxPlatform),
+        )
+    };
+    let session = start();
+    assert!(session.provider().is_none());
+    let status = session.status().unwrap();
+    assert!(!status.enabled);
+    assert_eq!(
+        status.error_code.as_deref(),
+        Some("sync_configuration_invalid")
+    );
+    session.pause(true).unwrap();
+    let recovered = start().status().unwrap();
+    assert!(!recovered.enabled);
+    assert!(recovered.error_code.is_none());
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(saved["reconcile"], true);
+}
+
+#[test]
+fn research_uses_an_injected_browser_and_never_opens_untrusted_links() {
+    use hm_application::research::{ResearchService, WEB_HOME};
+    use std::sync::Mutex;
+    #[derive(Default)]
+    struct Vault(Mutex<Option<String>>);
+    impl IdentityDriver for Vault {
+        fn installed(&self) -> bool {
+            true
+        }
+        fn load(&self, _: &str) -> DriverResult<Option<String>> {
+            Ok(self.0.lock().unwrap().clone())
+        }
+        fn save(&self, _: &str, link: Option<&str>) -> DriverResult<()> {
+            *self.0.lock().unwrap() = link.map(str::to_owned);
+            Ok(())
+        }
+        fn authorize(&self, _: &str, _: &str) -> DriverResult<String> {
+            unreachable!()
+        }
+    }
+    #[derive(Default)]
+    struct Browser(Mutex<Vec<String>>);
+    impl BrowserDriver for Browser {
+        fn open_url(&self, url: &str) -> DriverResult<()> {
+            self.0.lock().unwrap().push(url.to_owned());
+            Ok(())
+        }
+    }
+    let browser = Arc::new(Browser::default());
+    let service = ResearchService::new(Box::<Vault>::default(), browser.clone());
+    let case_id = uuid::Uuid::new_v4().to_string();
+    assert!(service
+        .pin(
+            case_id.clone(),
+            Some("https://example.org/untrusted".into())
+        )
+        .is_err());
+    assert!(service.open("bad-key".into()).is_err());
+    service.pin(case_id.clone(), Some(WEB_HOME.into())).unwrap();
+    service.open(case_id).unwrap();
+    assert_eq!(*browser.0.lock().unwrap(), [WEB_HOME]);
 }

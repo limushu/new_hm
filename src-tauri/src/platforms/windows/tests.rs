@@ -75,11 +75,18 @@ fn loopback_ignores_other_routes() {
     l.set_nonblocking(true).unwrap();
     let addr = l.local_addr().unwrap();
     let server = std::thread::spawn(move || identity::receive(l, Duration::from_secs(3)));
-    for path in ["/unrelated", "/auth/callback?code=test"] {
+    for (path, status) in [
+        ("/unrelated", "404 Not Found"),
+        ("/auth/callback?code=test", "200 OK"),
+    ] {
         let mut s = TcpStream::connect(addr).unwrap();
-        write!(s, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:47382\r\n\r\n").unwrap();
+        write!(s, "GET {path} HTTP/1.1\r\n").unwrap();
+        // The callback can arrive in multiple packets after accept.
+        std::thread::sleep(Duration::from_millis(140));
+        s.write_all(b"Host: 127.0.0.1:47382\r\n\r\n").unwrap();
         let mut response = String::new();
         s.read_to_string(&mut response).unwrap();
+        assert!(response.starts_with(&format!("HTTP/1.1 {status}\r\n")));
         assert!(!response.contains("code=test"))
     }
     assert_eq!(

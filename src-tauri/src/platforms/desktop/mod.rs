@@ -1,4 +1,6 @@
 pub mod documents;
+pub(crate) mod lifecycle;
+use tauri_plugin_autostart::ManagerExt;
 pub mod notifications;
 #[cfg(windows)]
 pub(crate) mod windows_icon;
@@ -12,6 +14,17 @@ use tauri_plugin_opener::OpenerExt;
 
 pub struct DesktopPlatform(pub tauri::AppHandle);
 impl LocalFilesystemDriver for DesktopPlatform {
+    #[cfg(windows)]
+    fn pin_directory(
+        &self,
+        path: &Path,
+    ) -> DriverResult<Box<dyn hm_runtime::platform::PinnedDirectory>> {
+        super::windows::pinned::pin(path)
+    }
+    #[cfg(windows)]
+    fn resolve_source(&self, cwd: &Path, input: &str) -> DriverResult<PathBuf> {
+        super::windows::pinned::resolve_source(cwd, input)
+    }
     fn open_document(&self, path: &Path) -> DriverResult<Box<dyn hm_runtime::platform::Document>> {
         documents::open_local(path.to_owned())
     }
@@ -141,6 +154,17 @@ impl ExternalOpenDriver for DesktopPlatform {
     }
 }
 impl HostDriver for DesktopPlatform {
+    fn autostart(&self) -> DriverResult<bool> {
+        self.0.autolaunch().is_enabled().map_err(DriverError::io)
+    }
+    fn set_autostart(&self, enabled: bool) -> DriverResult<()> {
+        if enabled {
+            self.0.autolaunch().enable()
+        } else {
+            self.0.autolaunch().disable()
+        }
+        .map_err(DriverError::io)
+    }
     fn set_theme(&self, theme: Option<&str>) -> DriverResult<()> {
         let theme = theme.map(|value| {
             if value == "dark" {

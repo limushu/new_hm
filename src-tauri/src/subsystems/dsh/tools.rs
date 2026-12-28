@@ -80,9 +80,16 @@ impl Host {
         let title = self.case_title()?;
         let root = self.cwd.clone();
         let path = path.to_owned();
-        let file = tauri::async_runtime::spawn_blocking(move || outputs::inspect(&root, &path))
-            .await
-            .map_err(closed)??;
+        let window = self.window.clone();
+        let file = tauri::async_runtime::spawn_blocking(move || {
+            outputs::inspect(
+                &window.state::<hm_application::documents::DocumentService>(),
+                &root,
+                &path,
+            )
+        })
+        .await
+        .map_err(closed)??;
         self.review(
             id,
             "archive",

@@ -6,7 +6,14 @@ use std::{
 };
 use uuid::Uuid;
 
+/// Complete one staged directory on the same filesystem. The driver may
+/// retry transient host errors but must never copy or replace business data.
+pub type DirectoryCommit = fn(&Path, &Path) -> std::io::Result<()>;
+fn commit_directory(source: &Path, target: &Path) -> std::io::Result<()> {
+    std::fs::rename(source, target)
+}
 pub struct Store {
+    pub(crate) commit_directory: DirectoryCommit,
     pub(crate) connection: Connection,
     pub(crate) directory: Option<PathBuf>,
 }
@@ -41,6 +48,12 @@ pub(crate) fn map_case(r: &rusqlite::Row<'_>) -> rusqlite::Result<Case> {
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
+        Self::open_with_directory_commit(path, commit_directory)
+    }
+    pub fn open_with_directory_commit(
+        path: &Path,
+        commit_directory: DirectoryCommit,
+    ) -> Result<Self> {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             std::fs::create_dir_all(parent)?;
         }
@@ -49,7 +62,7 @@ impl Store {
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
         let mut connection = Connection::open(path)?;
-        crate::backup::recover_on_open(&mut connection, directory)?;
+        crate::backup::recover_on_open(&mut connection, directory, commit_directory)?;
         let version: i64 = connection.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if version > 0 && version < 9 {
             let safety = directory.join("migration-backups");
@@ -63,20 +76,21 @@ impl Store {
                 None,
             )?;
         }
-        let mut store = Self::initialize(connection)?;
+        let mut store = Self::initialize(connection, commit_directory)?;
         store.directory = Some(directory.to_path_buf());
         Ok(store)
     }
     pub fn memory() -> Result<Self> {
-        Self::initialize(Connection::open_in_memory()?)
+        Self::initialize(Connection::open_in_memory()?, commit_directory)
     }
-    fn initialize(mut connection: Connection) -> Result<Self> {
+    fn initialize(mut connection: Connection, commit_directory: DirectoryCommit) -> Result<Self> {
         connection.busy_timeout(Duration::from_secs(5))?;
         connection.execute_batch(
             "PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;",
         )?;
         Self::migrate(&mut connection)?;
         Ok(Self {
+            commit_directory,
             connection,
             directory: None,
         })

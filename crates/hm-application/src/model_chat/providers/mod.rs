@@ -4,6 +4,7 @@ use hm_runtime::platform::DriverResult;
 const LIMIT: u64 = 2 * 1024 * 1024;
 pub mod completions;
 pub mod http;
+pub mod plan;
 pub mod profiles;
 pub mod responses;
 pub mod website;

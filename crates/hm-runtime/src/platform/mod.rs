@@ -4,6 +4,8 @@ pub use agenda::{
     DeviceNotification, LocalDateTime, NotificationDriver, NotificationMode, NotificationRecord,
     NotificationSupport, UnavailableCalendar, UnavailableNotifications,
 };
+mod assistant;
+pub use assistant::{AssistantProcess, AssistantRuntimeDriver};
 mod backup;
 mod documents;
 pub use backup::{BackupDriver, FileBackupDriver, UnavailableBackup};
@@ -26,9 +28,13 @@ pub use sync::{
     CloudIdentity, ReplicaIdentity, SyncDriver, SyncHead, SyncSession, SyncSupport, UnavailableSync,
 };
 mod capabilities;
+pub mod local_file;
 mod ports;
 mod sandbox;
-pub use ports::{ExternalOpenDriver, HostDriver, LocalFilesystemDriver, MaterialPrintDriver};
+pub use ports::{
+    BrowserDriver, ExternalOpenDriver, HostDriver, LocalFilesystemDriver, MaterialPrintDriver,
+    PinnedDirectory,
+};
 pub use sandbox::SandboxPlatform;
 
 #[cfg(test)]

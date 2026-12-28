@@ -36,7 +36,7 @@
 
 ## 2.0.2 正式版范围
 
-- DSH-30。ChatGPT 驱动在 src-tauri/src/subsystems/model_chat/chatgpt.rs 读取模型支持的思考档位。每个连接与模型在本机保存选择，桌面路由复核档位。desktop/dsh/host.mjs 通过标准 SDK 的模型配置传递选择，恢复默认时解除显式设置。沿用原会话、模型和缓存标识。
+- DSH-30。ChatGPT 驱动在 src-tauri/src/platforms/models/chatgpt.rs 读取模型支持的思考档位。每个连接与模型在本机保存选择，桌面路由复核档位。desktop/dsh/host.mjs 通过标准 SDK 的模型配置传递选择，恢复默认时解除显式设置。沿用原会话、模型和缓存标识。
 - DSH-31。desktop/dsh/session-view.mjs 按 SDK 事件汇总主会话和子任务，并从服务响应的用量字段补记推理数量。用量附加记录只保存事件定位信息和计数。界面将推理列为输出的子项，缓存命中率使用缓存读取量除以总输入。重试事件和有用量回执的调用分列，均不换算为周额度。用量页面不向模型提问。
 - DSH-32、DSH-33。案笺通过 desktop/dsh/skills 中的工作区与材料技能解释案件检索和归档位置。文件引用与材料复制由 hm-application 的 model_chat/resources/harness 处理，桌面层提供文件访问。模型 API 路径不预先注入材料全文。智合网站沿用其原件上传接口。
 - DSH-34、DSH-35。CaseResearch 使用统一会话工作区。标准预设控制模型会话中的工具选择、计划、问询、技能加载和子任务。智合网站、定时任务和提醒保留原驱动。Windows 安装器调用 src-tauri/src/assistant_install.rs 部署组件，匹配的组件可复用。

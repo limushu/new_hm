@@ -12,6 +12,7 @@ mod tools;
 use super::model_chat::{skill_owner, verify_owner};
 use hm_application::model_chat::{resources::harness, FileRef};
 use hm_runtime::platform::{DriverError, DriverResult as Result};
+pub(crate) use inference::PlanTransport;
 use inference::Route;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -233,14 +234,9 @@ pub fn dsh_pick_files(window: WebviewWindow) -> Result<Vec<String>> {
     if window.label() != "main" {
         return Err(error("permission_denied"));
     }
-    let platform = window.state::<crate::platforms::NativeDrivers>();
-    platform
-        .manifest()
-        .require(hm_runtime::Capability::LocalFilePicker)?;
-    Ok(platform
-        .local_filesystem
-        .pick_files("选择要引用的文件", true)?
-        .unwrap_or_default()
+    Ok(window
+        .state::<hm_application::documents::DocumentService>()
+        .pick_local_files("选择要引用的文件", true)?
         .into_iter()
         .map(|p| p.to_string_lossy().into_owned())
         .collect())
@@ -297,7 +293,7 @@ pub fn dsh_history(
     }
     verify_owner(&window, &case_id, &owner)?;
     Ok(
-        json!({"workspace":dunce::simplified(&root.join("work").join(&case_id)),"rows":rows,"view":view,"skills":skills,"skillError":skill_error,"installed":option_env!("ANJIAN_SDK_SHA").is_some()}),
+        json!({"workspace":dunce::simplified(&root.join("work").join(&case_id)),"rows":rows,"view":view,"skills":skills,"skillError":skill_error,"installed":window.state::<Box<dyn hm_runtime::platform::AssistantRuntimeDriver>>().installed()}),
     )
 }
 #[derive(serde::Deserialize)]

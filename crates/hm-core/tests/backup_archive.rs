@@ -175,3 +175,26 @@ fn rejects_traversal_links_extras_and_corrupt_material_before_restore() {
     assert!(PreparedBackup::read(&mut Cursor::new(writer.finish().unwrap().into_inner())).is_err());
     assert!(PreparedBackup::read(&mut Cursor::new(b"not a ZIP")).is_err());
 }
+
+#[test]
+fn failed_directory_driver_never_publishes_a_partial_backup_and_allows_retry() {
+    let (root, store, _case) = workspace("目录提交失败样案");
+    drop(store);
+    let path = root.path().join("workspace.sqlite3");
+    let backups = tempfile::tempdir().unwrap();
+    let blocked = Store::open_with_directory_commit(&path, |_, _| {
+        Err(std::io::ErrorKind::PermissionDenied.into())
+    })
+    .unwrap();
+    assert!(blocked.create_backup(backups.path(), true).is_err());
+    assert_eq!(std::fs::read_dir(backups.path()).unwrap().count(), 0);
+    drop(blocked);
+    let original = Store::open(&path).unwrap();
+    let retry = original.create_backup(backups.path(), true).unwrap();
+    assert_eq!(
+        Store::inspect_backup(std::path::Path::new(&retry.directory))
+            .unwrap()
+            .case_count,
+        1
+    );
+}
