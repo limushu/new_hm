@@ -87,10 +87,15 @@ export function useCaseAttachments({
       })
       .finally(() => setPendingFiles((n) => n - 1));
   }
-  function rename(id: string) {
-    if (selected.some((f) => f.id === id)) {
-      setSelected((list) => list.filter((f) => f.id !== id));
-      report('所选材料已更改，已移除这份引用。请重新选择。');
+  function materialSaved(id: string, name?: string) {
+    if (!selected.some((file) => file.id === id)) return;
+    // rename_material preserves both identity and extension. Keep the original
+    // size and digest so the sender still rejects a concurrent content change.
+    if (name) {
+      setSelected((list) => list.map((file) => (file.id === id ? { ...file, name } : file)));
+    } else {
+      setSelected((list) => list.filter((file) => file.id !== id));
+      report('材料已移入回收站，已从草稿中移除引用。');
     }
   }
   async function archiveDrops() {
@@ -136,7 +141,7 @@ export function useCaseAttachments({
     attachPaths,
     pasteImages,
     attach,
-    rename,
+    materialSaved,
     archiveDrops,
   };
 }

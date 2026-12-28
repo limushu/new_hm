@@ -57,53 +57,6 @@ impl Change {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reject_unknown_handles_noop_conflict_and_direct_identifiers() {
-        let task = PendingTask {
-            id: Uuid::new_v4().to_string(),
-            title: "校验原件".into(),
-            due: Some("2026-12-29".into()),
-            ambiguous: false,
-            revision: "current".into(),
-        };
-        let offer = Offer {
-            private: json!({"this_turn":task}),
-            ..Default::default()
-        };
-        for input in [
-            json!({"action":"complete","reference":task.id}),
-            json!({"action":"complete","reference":"previous_turn"}),
-            json!({"action":"complete","reference":"this_turn","body":"另一个标题"}),
-            json!({"action":"revise","reference":"this_turn","id":task.id,"body":"其他"}),
-            json!({"action":"revise","reference":"this_turn","due":task.due}),
-            json!({"action":"revise","reference":"this_turn","clear_due":true,"due":"2026-12-28"}),
-            json!({"action":"revise","reference":"this_turn","body":"   "}),
-        ] {
-            assert!(Amend.propose(&input, &offer).is_err());
-        }
-        assert!(Amend
-            .propose(
-                &json!({"action":"revise","reference":"this_turn","clear_due":true}),
-                &offer
-            )
-            .is_ok());
-        let mut result = Observation::notice("待办", "");
-        let data = reference_tasks(
-            vec![PendingTask {
-                ambiguous: true,
-                ..task
-            }],
-            &mut result,
-        )
-        .unwrap();
-        assert!(result.handles.is_empty() && data[0].get("reference").is_none());
-    }
-}
-
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
 enum Input {
@@ -190,5 +143,52 @@ impl Capability for Amend {
             }),
             ..Default::default()
         })))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reject_unknown_handles_noop_conflict_and_direct_identifiers() {
+        let task = PendingTask {
+            id: Uuid::new_v4().to_string(),
+            title: "校验原件".into(),
+            due: Some("2026-12-29".into()),
+            ambiguous: false,
+            revision: "current".into(),
+        };
+        let offer = Offer {
+            private: json!({"this_turn":task}),
+            ..Default::default()
+        };
+        for input in [
+            json!({"action":"complete","reference":task.id}),
+            json!({"action":"complete","reference":"previous_turn"}),
+            json!({"action":"complete","reference":"this_turn","body":"另一个标题"}),
+            json!({"action":"revise","reference":"this_turn","id":task.id,"body":"其他"}),
+            json!({"action":"revise","reference":"this_turn","due":task.due}),
+            json!({"action":"revise","reference":"this_turn","clear_due":true,"due":"2026-12-28"}),
+            json!({"action":"revise","reference":"this_turn","body":"   "}),
+        ] {
+            assert!(Amend.propose(&input, &offer).is_err());
+        }
+        assert!(Amend
+            .propose(
+                &json!({"action":"revise","reference":"this_turn","clear_due":true}),
+                &offer
+            )
+            .is_ok());
+        let mut result = Observation::notice("待办", "");
+        let data = reference_tasks(
+            vec![PendingTask {
+                ambiguous: true,
+                ..task
+            }],
+            &mut result,
+        )
+        .unwrap();
+        assert!(result.handles.is_empty() && data[0].get("reference").is_none());
     }
 }

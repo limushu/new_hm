@@ -93,6 +93,14 @@ pub(super) fn preview(driver: &dyn SourceDriver, row: &Candidate) -> DriverResul
     Ok(bytes)
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Address {
+    pub session: String,
+    pub choice: String,
+    pub row: usize,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -109,12 +117,4 @@ mod tests {
         assert!(jpeg_size(&[0xff, 0xd8, 0xff, 0xe1, 0, 0]).is_none());
         assert!(jpeg_size(&[0xff, 0xd8, 0xff, 0xff]).is_none());
     }
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Address {
-    pub session: String,
-    pub choice: String,
-    pub row: usize,
 }

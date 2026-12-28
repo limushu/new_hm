@@ -204,7 +204,13 @@ Object.assign(window, {
       if (withAgent && name === 'dsh_pin_material') {
         if (args.caseId !== 'case-fixture' || args.key !== 'file-a') throw Error('材料不在本案');
         calls.push({ name, args });
-        return { id: 'file-a', name: '验收条件.docx', digest: 'a'.repeat(64) };
+        return {
+          id: 'file-a',
+          name: '验收条件.docx',
+          size: 3072,
+          mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          digest: 'a'.repeat(64),
+        };
       }
       if (withAgent && name === 'dsh_history' && args.scopeOnly) {
         const { provider } = args.route as { provider: string };

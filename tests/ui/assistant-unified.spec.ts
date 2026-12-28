@@ -778,6 +778,9 @@ test('SDK 接收前冻结发送，拒收保留原稿，重试后只有对应的�
     );
   await expect.poll(queries).toHaveLength(1);
   const [first] = await queries();
+  // The channel may announce readiness again while a receipt is still outstanding.
+  await page.evaluate(() => Reflect.get(window, 'emitAgentEvent')({ type: 'ready' }));
+  expect(await queries()).toEqual([first]);
   await page.evaluate(() =>
     Reflect.get(window, 'emitAgentEvent')({ type: 'failure', text: '模拟连接拒收' }),
   );

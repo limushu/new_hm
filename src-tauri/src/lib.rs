@@ -145,7 +145,7 @@ pub fn run() {
         }
         context
     };
-    subsystems::configure(tauri::Builder::default())
+    let app = subsystems::configure(tauri::Builder::default())
         .setup(move |app| {
             #[cfg(desktop)]
             let location = StorageLocation::resolve(
@@ -460,11 +460,13 @@ pub fn run() {
             subsystems::updates::install_update,
         ])
         .build(context)
-        .expect("应用启动失败")
-        .run(|app, event| match event {
-            tauri::RunEvent::Exit => subsystems::shutdown(app),
-            #[cfg(mobile)]
-            tauri::RunEvent::Ready | tauri::RunEvent::Resumed => subsystems::mobile::resume(app),
-            _ => {}
-        });
+        .expect("应用启动失败");
+    #[cfg(windows)]
+    subsystems::host::prepare_webviews(app.handle());
+    app.run(|app, event| match event {
+        tauri::RunEvent::Exit => subsystems::shutdown(app),
+        #[cfg(mobile)]
+        tauri::RunEvent::Ready | tauri::RunEvent::Resumed => subsystems::mobile::resume(app),
+        _ => {}
+    });
 }

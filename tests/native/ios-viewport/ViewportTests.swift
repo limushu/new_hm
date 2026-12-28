@@ -21,12 +21,26 @@ final class ViewportTests: XCTestCase {
     image.lifetime = .keepAlways
     add(image)
   }
-  func testFullWindowAndCaseActionsAcrossAllTabs() {
+  override func setUp() {
+    super.setUp()
     continueAfterFailure=false
     XCUIDevice.shared.orientation = .portrait
     app.activate()
     XCTAssertTrue(app.wait(for:.runningForeground,timeout:30))
-    XCTAssertTrue(app.buttons["案件"].firstMatch.waitForExistence(timeout:30))
+  }
+
+  private func openFixture() {
+    let title=app.textViews["案件名称"].firstMatch
+    if !title.exists {
+      XCTAssertTrue(app.buttons["案件"].firstMatch.waitForExistence(timeout:30))
+      tap("案件")
+      tap("SQLite upgrade fixture (fictional)")
+    }
+    XCTAssertTrue(title.waitForExistence(timeout:15))
+    XCTAssertGreaterThanOrEqual(title.frame.height,30)
+  }
+
+  func testFullWindowAndCaseActionsAcrossAllTabs() {
     // UITest Runner's UIScreen can report its own compatibility dimensions.
     // Compare the tested app's window to the physical screenshot instead.
     let screen=app.frame
@@ -35,11 +49,7 @@ final class ViewportTests: XCTestCase {
     XCTAssertEqual(screen.minY,0,accuracy:1)
     XCTAssertEqual(screen.width/screen.height,pixels.width/pixels.height,accuracy:0.001)
     capture("today")
-    tap("案件")
-    tap("SQLite upgrade fixture (fictional)")
-    let title=app.textViews["案件名称"].firstMatch
-    XCTAssertTrue(title.waitForExistence(timeout:15))
-    XCTAssertGreaterThanOrEqual(title.frame.height,30)
+    openFixture()
     for (index,name) in ["脉络","材料","人员","费用"].enumerated() {
       tap(name)
       let create=app.buttons.matching(NSPredicate(format:"label == %@","创建")).firstMatch
@@ -56,6 +66,12 @@ final class ViewportTests: XCTestCase {
       capture("\(index)-case")
     }
 
+  }
+
+  // Keep the real keyboard and its text assertion in an independent test:
+  // capturing the four tabs on a cold simulator can exhaust its time budget.
+  func testWorkRecordInputWithSoftwareKeyboard() {
+    openFixture()
     tap("脉络")
     tap("创建")
     let record=app.buttons.matching(NSPredicate(format:"label BEGINSWITH %@","工作记录")).firstMatch
@@ -72,11 +88,15 @@ final class ViewportTests: XCTestCase {
         introduction.tap()
       }
     }
-    content.typeText("Fictional keyboard layout check")
     let keyboard=app.keyboards.firstMatch
     XCTAssertTrue(keyboard.waitForExistence(timeout:10))
     XCTAssertGreaterThan(keyboard.keys.count,20,"Expected letter keys, not keyboard onboarding")
-    XCTAssertTrue((content.value as? String)?.contains("Fictional keyboard layout check") == true)
+    let text="Fictional keyboard layout check"
+    content.typeText(text)
+    let entered=XCTNSPredicateExpectation(
+      predicate:NSPredicate(format:"value CONTAINS %@",text), object:content)
+    wait(for:[entered],timeout:10)
+    XCTAssertTrue((content.value as? String)?.contains(text) == true, "Field value: \(String(describing:content.value))")
     let save=app.buttons["保存记录"].firstMatch
     XCTAssertTrue(save.isHittable)
     XCTAssertLessThanOrEqual(save.frame.maxY,keyboard.frame.minY+1)

@@ -543,7 +543,15 @@ try {
   const chat = page.locator('.dsh:visible').last();
   const button = (name) => chat.getByRole('button', { name, exact: true }).last();
   if (verifySessionAction) {
-    await verifySessionAction(page, expect);
+    const panelErrors = [];
+    const collectError = (error) => panelErrors.push(error.message);
+    page.on('pageerror', collectError);
+    try {
+      await verifySessionAction(page, expect);
+    } finally {
+      page.off('pageerror', collectError);
+    }
+    assert.deepEqual(panelErrors, [], 'opening and closing the plugin must not throw in WebView2');
     assert.equal(round, 0, 'local filtering must not send a model request');
   }
   const shot = (name) => page.screenshot({ path: join(root, name + '.png') });

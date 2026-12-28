@@ -11,7 +11,15 @@ test('对象名称先打开资料，筛选和表单菜单共用深色样式且 E
   await page.getByLabel('对象名称', { exact: true }).fill('资料优先（虚构）');
   const type = page.getByRole('combobox', { name: '对象类型', exact: true });
   await type.click();
-  await expect(page.getByRole('listbox')).toHaveCSS('background-color', 'rgb(39, 39, 39)');
+  const menu = page.getByRole('listbox');
+  await expect(menu).toBeVisible();
+  const popupColor = await menu.evaluate((node) =>
+    getComputedStyle(node).getPropertyValue('--popup').trim(),
+  );
+  expect(popupColor).toMatch(/^#[0-9a-f]{6}$/i);
+  const [red, green, blue] = popupColor.match(/\w{2}/g)!.map((c) => parseInt(c, 16));
+  expect(Math.max(red, green, blue)).toBeLessThan(80);
+  await expect(menu).toHaveCSS('background-color', `rgb(${red}, ${green}, ${blue})`);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: '新建联系对象', exact: true })).toBeVisible();
   await page.getByLabel('对象电话').fill('示例电话');

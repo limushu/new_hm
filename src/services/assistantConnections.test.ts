@@ -39,6 +39,64 @@ function setup() {
 
 afterEach(() => vi.useRealTimers());
 
+test('commands and receipts stay with their session, including during a switch', async () => {
+  const { client, driver, complete } = setup();
+  const a = await complete('A');
+  const pending = expect(client.control({ operation: 'cancel' })).rejects.toThrow('会话已关闭');
+  await client.leave(true, true);
+  await pending;
+  expect(driver.close).toHaveBeenCalledWith('1');
+  const b = await complete('B');
+  const control = client.control({ operation: 'edit', message: 'message', text: '修订' });
+  const [host, action] = driver.dispatch.mock.calls.at(-1)!;
+  expect(host).toBe('2');
+  const { id } = action as { id: string };
+  a.send({ type: 'controlled', id });
+  b.send({ type: 'controlled', id, rejected: '消息已发出' });
+  await expect(control).rejects.toThrow('消息已发出');
+  driver.dispatch.mockRejectedValueOnce(Error('transport'));
+  await expect(client.control({ operation: 'cancel' })).rejects.toThrow('消息未送达');
+  await client.leave();
+});
+
+test('a failed park cannot mark a restored connection ready for another message', async () => {
+  const { client, driver, complete } = setup();
+  await complete('A');
+  let fail!: (e: Error) => void;
+  driver.dispatch.mockImplementationOnce(
+    () =>
+      new Promise<void>((_, reject) => {
+        fail = reject;
+      }),
+  );
+  await client.leave(true, true);
+  const notify = vi.fn();
+  client.connect('case', route, 'A', notify, true);
+  expect(client.ready).toBeUndefined();
+  fail(Error('closed'));
+  await flush();
+  expect(notify.mock.calls.map(([e]) => e.type)).toEqual(['prepared', 'fatal']);
+  await expect(client.query({ id: 'q', text: '消息', attachments: [], paths: [] })).rejects.toThrow(
+    '连接未就绪',
+  );
+  expect(driver.dispatch).toHaveBeenCalledTimes(1);
+  await client.leave();
+});
+
+test('preparation and ready notifications are consumed once per host, not once per event', async () => {
+  const { client, driver, channels } = setup();
+  const notify = vi.fn();
+  client.connect('case', route, undefined, notify, true);
+  await flush();
+  client.connect('case', route, undefined, notify, false);
+  for (let repeat = 0; repeat < 2; ++repeat) channels[0]({ type: 'prepared', view: [] });
+  for (let repeat = 0; repeat < 2; ++repeat) channels[0]({ type: 'ready' });
+  channels[0]({ type: 'prepared', view: [] });
+  expect(driver.dispatch).toHaveBeenCalledTimes(1);
+  expect(notify.mock.calls.map(([event]) => event.type)).toEqual(['prepared', 'ready']);
+  await client.leave();
+});
+
 test('local preparation does not activate a model, even if a query races the opening handshake', async () => {
   const { client, driver, channels } = setup();
   const notify = vi.fn();

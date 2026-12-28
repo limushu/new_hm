@@ -398,12 +398,11 @@ test('先预览引用和动作，案件待办及记录只在确认后写入', as
   await expect(chat.locator('.ca-answer')).toContainText('核对签收单原件');
 });
 test('助手在桌面、手机和深浅主题保持输入框可见', async ({ page }, testInfo) => {
-  await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
+  await page.goto('/tests/ui/fixtures/research.html?agent', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: '案件助手', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '案件助手' }),
-    chat = dialog.getByRole('region', { name: '智合普通对话' });
-  await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
-  await expect(chat.getByRole('button', { name: '智合连接 · 已连接' })).toBeVisible();
+    chat = dialog.getByRole('region', { name: '案件助手', exact: true });
+  await expect(chat.locator('[data-model-seat] button').first()).toContainText('智合');
   for (const [w, h, theme] of [
     [1080, 800, 'light'],
     [390, 844, 'dark'],
@@ -413,17 +412,17 @@ test('助手在桌面、手机和深浅主题保持输入框可见', async ({ pa
     await page.evaluate((theme) => {
       document.documentElement.dataset.theme = theme;
     }, theme);
-    await expect(chat.getByRole('button', { name: '发送给智合' })).toBeVisible();
-    await expect(chat.getByRole('button', { name: /梳理案件争点/ })).toBeVisible();
+    await expect(chat.getByRole('button', { name: '发送' })).toBeVisible();
+    await expect(chat.getByLabel('向案件助手提问')).toBeInViewport({ ratio: 1 });
     // Compare one frame. Separate browser round trips can straddle a resize or font load.
     const layout = await chat.evaluate(async (el) => {
       await document.fonts.ready;
       await new Promise(requestAnimationFrame);
-      const send = el.querySelector('.ca-send')!.getBoundingClientRect();
-      const composer = el.querySelector('.ca-composer')!.getBoundingClientRect();
-      const starters = [...el.querySelectorAll('.ca-starters button')];
+      const send = el.querySelector('[aria-label="发送"]')!.getBoundingClientRect();
+      const composer = el.querySelector('.dsh-bottom')!.getBoundingClientRect();
+      const canvas = el.getBoundingClientRect();
       return {
-        gap: Math.min(...starters.map((b) => b.getBoundingClientRect().top)) - composer.bottom,
+        gap: canvas.bottom - composer.bottom,
         left: send.left,
         right: send.right,
         top: send.top,
@@ -439,7 +438,7 @@ test('助手在桌面、手机和深浅主题保持输入框可见', async ({ pa
     expect(layout.overflow).toBeLessThanOrEqual(1);
     if (process.env.CASE_ASSISTANT_PREVIEWS && w !== 320) {
       await page.evaluate(() => {
-        const el = document.querySelector('.ca-case-name');
+        const el = document.querySelector('.dsh-current');
         if (el) el.textContent = '示例 · 借款合同纠纷';
       });
       await dialog.screenshot({
@@ -495,10 +494,10 @@ test('案情栏可查看案号、预览和引用资料，窄屏可收起继续�
   await expect(chat.getByRole('button', { name: '移除验收条件.docx' })).toBeVisible();
 });
 test('口述追加到最新问题，拒绝权限可继续打字，转录不自动发送', async ({ page }) => {
-  await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
+  await page.goto('/tests/ui/fixtures/research.html?agent', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: '案件助手', exact: true }).click();
-  const chat = page.getByRole('region', { name: '智合普通对话' }),
-    input = chat.getByLabel('普通对话问题');
+  const chat = page.getByRole('region', { name: '案件助手', exact: true }),
+    input = chat.getByLabel('向案件助手提问');
   await input.fill('手写');
   await page.evaluate(() => Reflect.set(window, 'denyMic', true));
   await chat.getByRole('button', { name: '语音输入', exact: true }).click();
@@ -508,7 +507,13 @@ test('口述追加到最新问题，拒绝权限可继续打字，转录不自�
   await input.fill('边录边写');
   await chat.getByRole('button', { name: '结束并转文字' }).click();
   await expect(input).toHaveValue('边录边写\n\n请核对签收单');
-  expect(await page.evaluate(() => Reflect.get(window, 'researchCalls'))).toEqual([]);
+  expect(
+    await page.evaluate(() =>
+      Reflect.get(window, 'researchCalls').filter(
+        (call: { name: string }) => call.name !== 'dsh_history',
+      ),
+    ),
+  ).toEqual([]);
 });
 
 test('文件没有落盘时显示失败，归档与重试期间均可追问', async ({ page }) => {

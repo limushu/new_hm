@@ -125,7 +125,6 @@ const reason: Record<string, string> = {
   dsh_session_busy: '上一轮正在退出，请稍后重试。',
   dsh_session_closed: '当前会话已关闭，请从历史记录恢复。',
 };
-type Host = { id: string; session: string };
 // Keep workspace and pane preferences mounted across service changes.
 // The keyed session owns only the active service's transient state and subscriptions.
 export default function DshChat(props: Props) {
@@ -215,7 +214,7 @@ function ChatSession({
     attachPaths,
     pasteImages,
     attach,
-    rename,
+    materialSaved,
     archiveDrops,
   } = useCaseAttachments({
     caseId,
@@ -324,7 +323,6 @@ function ChatSession({
   }
   const workspace = useRef<string | undefined>(undefined);
   const [connections] = useState(() => sharedConnections ?? new AssistantConnections(harness));
-  const live = useRef<Host | undefined>(undefined);
   const recorded = useRef(false);
   const session = useRef<string | undefined>(undefined);
   const pages = usePluginPages(caseId, canManagePlugins && panes.left, session.current);
@@ -333,7 +331,6 @@ function ChatSession({
     panes.collapse();
     pages.open(name);
   };
-  const ready = useRef(false);
   useEffect(() => {
     if (!panes.modal) return;
     const escape = (e: KeyboardEvent) => {
@@ -379,39 +376,18 @@ function ChatSession({
     show(undefined);
     requestAnimationFrame(() => input.current?.focus());
   }, []);
-  const answer = useCallback(async (id: string, value: unknown) => {
-    if (!connections.current) throw Error('会话已结束');
-    await harness.dispatch(connections.current.id, { type: 'answer', id, value });
-  }, []);
+  const answer = useCallback(
+    (id: string, value: unknown) => connections.answer(id, value),
+    [connections],
+  );
   const stoppedTurn = useRef<number | undefined>(undefined);
   const afterOpen = useRef<((ok: boolean) => void) | undefined>(undefined);
-  const controls = useRef(new Map<string, (rejected?: string) => void>());
-  function control(
-    operation: QueueAction['kind'] | 'cancel' | 'page',
-    message?: string,
-    text?: string | PageChoice,
-  ) {
-    const host = live.current;
-    if (!host || !ready.current) return Promise.reject(Error('连接未就绪'));
-    const id = crypto.randomUUID();
-    return new Promise<void>((resolve, reject) => {
-      const finish = (rejected?: string) => {
-        controls.current.delete(id);
-        if (rejected) reject(Error(rejected));
-        else resolve();
-      };
-      controls.current.set(id, finish);
-      void harness
-        .dispatch(host.id, { type: 'control', id, operation, message, text })
-        .catch(() => finish('消息未送达'));
-    });
-  }
   async function ensureActive() {
-    if (!ready.current && session.current) {
+    if (!connections.ready && session.current) {
       await new Promise<void>((resolve, reject) => {
         if (afterOpen.current) return reject(Error('正在恢复会话'));
         afterOpen.current = (ok) => (ok ? resolve() : reject(Error('会话未能恢复')));
-        if (!live.current) openHost();
+        openHost();
       });
     }
   }
@@ -422,13 +398,13 @@ function ChatSession({
     missing: pages.missing,
     async act(message: string, choice: PageChoice) {
       await ensureActive();
-      await control('page', message, choice);
+      await connections.control({ operation: 'page', message, text: choice });
     },
   };
   async function updateQueue(message: string, action: QueueAction) {
     const text = action.kind === 'edit' ? action.content[0].text : undefined;
     await ensureActive();
-    await control(action.kind, message, text);
+    await connections.control({ operation: action.kind, message, text });
     queue((list) =>
       list.flatMap((row) =>
         row.message !== message ? [row] : text !== undefined ? [{ ...row, text }] : [],
@@ -440,20 +416,16 @@ function ChatSession({
       switchTopic &&
       prepare &&
       recorded.current &&
-      ready.current &&
+      !!connections.ready &&
       !pending.current &&
       !busy &&
       !question &&
       !queued.length &&
-      !controls.current.size &&
       activation !== 'armed';
     afterOpen.current?.(false);
     afterOpen.current = undefined;
-    for (const finish of controls.current.values()) finish('会话已关闭');
     generation.current++;
     if (!recorded.current) session.current = undefined;
-    live.current = undefined;
-    ready.current = false;
     machine.dispatch({ type: 'release' });
     escapes.reset();
     pending.current?.reply?.({ ok: false, error: { message: '会话已关闭', code: 'closed' } });
@@ -467,9 +439,9 @@ function ChatSession({
       chat.stop();
       return;
     }
-    if (ready.current && live.current) {
+    if (connections.ready) {
       const g = generation.current;
-      void control('cancel').catch(() => {
+      void connections.control({ operation: 'cancel' }).catch(() => {
         if (g === generation.current) report('停止请求未送达，请重试。');
       });
       return;
@@ -550,11 +522,10 @@ function ChatSession({
   }
   function deliver() {
     const request = pending.current;
-    if (!live.current || !request) return;
+    if (!request) return;
     const g = generation.current;
-    void harness
-      .dispatch(live.current.id, {
-        type: 'query',
+    void connections
+      .query({
         id: request.id,
         text: request.attempt.draftSnapshot,
         attachments: request.files,
@@ -595,21 +566,15 @@ function ChatSession({
       ]);
       return;
     }
-    if (e.type === 'controlled') {
-      if (e.id) controls.current.get(e.id)?.(e.rejected);
-      return;
-    }
     if (e.type === 'usage') {
       setUsage(e.usage);
       return;
     }
     if (e.type === 'ready') {
-      const host = connections.current;
+      const host = connections.ready;
       if (!host) return;
-      live.current = host;
       workspace.current = host.workspace;
       session.current = host.session;
-      ready.current = true;
       afterOpen.current?.(true);
       afterOpen.current = undefined;
       if (pending.current) {
@@ -812,11 +777,11 @@ function ChatSession({
       placement: busy || queued.length ? 'queued' : 'transcript',
     };
     if (!command) queue((q) => [...q, echo]);
-    if (ready.current) {
+    if (connections.ready) {
       deliver();
       return;
     }
-    if (!live.current && !afterOpen.current) openHost();
+    if (!afterOpen.current) openHost();
   }
   function openHost(warm = false) {
     if (!warm) setPhase('正在准备会话…');
@@ -1837,7 +1802,7 @@ function ChatSession({
                       !panes.modal &&
                       !route.kind &&
                       busy &&
-                      live.current &&
+                      connections.ready &&
                       !e.ctrlKey &&
                       !e.metaKey &&
                       !e.altKey &&
@@ -1846,10 +1811,10 @@ function ChatSession({
                       e.preventDefault();
                       e.stopPropagation();
                       escapes.press({
-                        sessionId: live.current.session as Parameters<
+                        sessionId: connections.ready.session as Parameters<
                           StopSequence['press']
                         >[0]['sessionId'],
-                        generation: live.current,
+                        generation: connections.ready,
                         turn: since,
                         region: e.currentTarget,
                         cancel: stop,
@@ -2025,7 +1990,7 @@ function ChatSession({
           attach={attach}
           preview={previewMaterial}
           attachedIds={selected.map((f) => f.id)}
-          rename={rename}
+          materialSaved={materialSaved}
         />
       )}
     </>

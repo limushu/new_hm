@@ -450,7 +450,7 @@ export function CaseFiles({
   attach,
   attachedIds,
   preview,
-  rename,
+  materialSaved,
 }: {
   work: CaseWork;
   provider: string;
@@ -462,7 +462,7 @@ export function CaseFiles({
   attach: (id: string, name: string) => void;
   attachedIds?: readonly string[];
   preview: (id: string) => void;
-  rename: (id: string, name?: string) => void;
+  materialSaved: (id: string, name?: string) => void;
 }) {
   const files = work.data.materials.filter(
     (m) => m.caseId === work.item.id && !m.deletedAt && m.kind === 'file',
@@ -491,7 +491,7 @@ export function CaseFiles({
         if (modal) close();
         attach(file.id, file.name);
       }}
-      onFileChanged={rename}
+      onFileChanged={materialSaved}
     />
   );
 }

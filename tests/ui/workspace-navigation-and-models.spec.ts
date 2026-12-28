@@ -386,12 +386,12 @@ test('运行记录区分等人、接收答复和投递未确认，继续入口�
   await page.getByText('截止时间', { exact: true }).click();
   await page.getByRole('button', { name: '提交选择' }).click();
   await expect(page.getByText('已完成待办复核 1', { exact: true })).toBeVisible();
-  await page.locator('.ca-icon[aria-label="关闭"]').click();
+  await page.getByRole('button', { name: '关闭案件助手', exact: true }).click();
   await expect(details.getByRole('button', { name: '继续回答' })).toHaveCount(0);
   await expect(details.getByText('已完成', { exact: true })).toHaveCount(1);
   await details.getByRole('button', { name: '继续接收' }).click();
   await expect(page.getByText('已完成待办复核 2', { exact: true })).toBeVisible();
-  await page.locator('.ca-icon[aria-label="关闭"]').click();
+  await page.getByRole('button', { name: '关闭案件助手', exact: true }).click();
   await expect(details.getByText('已完成', { exact: true })).toHaveCount(2);
   const requests = await page.evaluate(() => Reflect.get(window, 'continuedRuns'));
   expect(requests).toMatchObject([
@@ -759,25 +759,29 @@ test('文档仍在侧边编辑时，导航可取消，也可将修改写入原�
 for (const theme of ['light', 'dark']) {
   test(`首轮和追问均能区分两侧气泡，${theme}主题`, async ({ page }, info) => {
     await page.setViewportSize({ width: theme === 'dark' ? 1366 : 390, height: 768 });
-    await page.goto('/tests/ui/fixtures/research.html?newUser');
+    await page.goto('/tests/ui/fixtures/research.html?agent&newUser');
     await page.evaluate((value) => (document.documentElement.dataset.theme = value), theme);
     await page.getByRole('button', { name: '案件助手', exact: true }).click();
-    const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
-    await chat.getByLabel('普通对话问题').fill('哪些材料可以证明签收？');
-    await chat.getByRole('button', { name: '发送给DeepSeek' }).click();
-    await expect(chat.locator('.ca-answer-bubble')).toContainText('第二段。');
-    await chat.getByLabel('继续追问').fill('请再列一项。');
-    await chat.getByRole('button', { name: '发送给DeepSeek' }).click();
-    await expect(chat.locator('.ca-turn')).toHaveCount(2);
-    for (const turn of await chat.locator('.ca-turn').all()) {
-      const question = turn.locator('.ca-question');
-      const answer = turn.locator('.ca-answer-bubble');
-      await expect(answer).toHaveCSS('border-top-style', 'solid');
+    const chat = page.getByRole('region', { name: '案件助手', exact: true });
+    const questions = chat.locator('.dsh-user');
+    const answers = chat.locator('.dsh-answer');
+    for (const [i, text] of ['哪些材料可以证明签收？', '请再列一项。'].entries()) {
+      await chat.getByLabel('向案件助手提问').fill(text);
+      await chat.getByRole('button', { name: '发送', exact: true }).click();
+      await expect(questions).toHaveCount(i + 1);
+      await expect(answers).toHaveCount(i + 1);
+      const question = questions.nth(i);
+      const answer = answers.nth(i);
+      await expect(question).toHaveText(text);
+      await expect(answer).toContainText('测试答复');
       await expect(question).toHaveCSS('font-size', '14px');
-      await expect(answer.locator('.ca-answer')).toHaveCSS('font-size', '14px');
-      expect((await turn.boundingBox())!.height).toBeLessThan(180);
+      await expect(answer.locator('p').first()).toHaveCSS('font-size', '14px');
       await expect(question).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-      expect((await answer.boundingBox())!.x).toBeLessThan((await question.boundingBox())!.x);
+      const userBox = (await question.boundingBox())!;
+      const replyBox = (await answer.boundingBox())!;
+      expect(replyBox.x).toBeLessThan(userBox.x);
+      expect(replyBox.y).toBeGreaterThanOrEqual(userBox.y + userBox.height);
+      expect(replyBox.y + replyBox.height - userBox.y).toBeLessThan(180);
     }
     await chat.screenshot({ path: info.outputPath('conversation.png') });
   });
@@ -1165,21 +1169,26 @@ test('大文件从侧栏和 @ 引用均留在本机按需查阅，发消息不�
   await expect(chat.getByLabel('继续追问')).toHaveValue('接下来补充什么？');
 });
 
-test('侧栏可引用、改名、取消删除及确认回收，当前草稿保持一致', async ({ page }) => {
+async function renameAttachedMaterial(page: Page) {
   await page.setViewportSize({ width: 1500, height: 850 });
-  await page.goto('/tests/ui/fixtures/research.html?embedded');
+  await page.goto('/tests/ui/fixtures/research.html?agent&embedded&newUser');
   const side = page.getByRole('complementary', { name: '本案资料栏' });
   await expect(side).toBeVisible();
   if (!(await side.getByRole('button', { name: '操作材料 验收条件.docx' }).count()))
     await side.getByRole('button', { name: /^材料/ }).click();
   await side.getByRole('button', { name: '引用验收条件.docx', exact: true }).click();
-  await expect(page.getByRole('button', { name: '移除验收条件.docx' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '移除 验收条件.docx' })).toBeVisible();
   await side.getByRole('button', { name: '操作材料 验收条件.docx' }).click();
   await side.getByRole('menuitem', { name: '重命名' }).click();
   const rename = page.getByRole('dialog', { name: '重命名材料' });
   await rename.getByLabel('材料名称').fill('改名样件.docx');
   await rename.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(page.getByRole('button', { name: '移除改名样件.docx' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '移除 改名样件.docx' })).toBeVisible();
+  return side;
+}
+
+test('侧栏可引用、改名、取消删除及确认回收，当前草稿保持一致', async ({ page }) => {
+  const side = await renameAttachedMaterial(page);
   const remove = async () => {
     await side.getByRole('button', { name: '操作材料 改名样件.docx' }).click();
     await side.getByRole('menuitem', { name: '移入回收站' }).click();
@@ -1190,8 +1199,47 @@ test('侧栏可引用、改名、取消删除及确认回收，当前草稿保�
   await expect(side.getByRole('button', { name: '已引用改名样件.docx' })).toBeVisible();
   await remove();
   await confirm.getByRole('button', { name: '移入回收站', exact: true }).click();
-  await expect(page.getByRole('button', { name: '移除改名样件.docx' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '移除 改名样件.docx' })).toHaveCount(0);
   await expect(side.getByRole('button', { name: '操作材料 改名样件.docx' })).toHaveCount(0);
+});
+
+test('材料改名后发送仍以原件大小和指纹校验，只附一份引用', async ({ page }) => {
+  await renameAttachedMaterial(page);
+  const input = page.getByLabel('向案件助手提问');
+  await input.fill('核对这份材料');
+  await input.press('Enter');
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const calls = Reflect.get(window, 'researchCalls') as {
+          name: string;
+          args: { type: string; text: string; attachments: unknown[] };
+        }[];
+        return {
+          pins: calls.filter((v) => v.name === 'dsh_pin_material').length,
+          queries: calls
+            .filter((v) => v.name === 'dsh_dispatch' && v.args.type === 'query')
+            .map(({ args }) => ({ text: args.text, attachments: args.attachments })),
+        };
+      }),
+    )
+    .toEqual({
+      pins: 1,
+      queries: [
+        {
+          text: '核对这份材料',
+          attachments: [
+            {
+              id: 'file-a',
+              name: '改名样件.docx',
+              digest: 'a'.repeat(64),
+              size: 3072,
+              mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            },
+          ],
+        },
+      ],
+    });
 });
 
 test('需求地图分别展示本轮办案验收、已发布版本和候选需求', async ({ page }) => {

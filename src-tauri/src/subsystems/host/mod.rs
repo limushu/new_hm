@@ -4,6 +4,15 @@ use std::sync::Mutex;
 use tauri::Manager;
 use tauri_plugin_autostart::ManagerExt;
 
+// Wry injects even main-frame scripts in Windows child frames. The unused
+// JavaScript path plugin assumes its bootstrap has already run there. Remove
+// that guest API before creating any window. The Rust PathResolver has already
+// been initialized by Builder::build and remains managed by the application.
+#[cfg(windows)]
+pub(crate) fn prepare_webviews(handle: &tauri::AppHandle) {
+    handle.remove_plugin("path");
+}
+
 #[derive(Default)]
 pub struct HostState {
     #[cfg(windows)]

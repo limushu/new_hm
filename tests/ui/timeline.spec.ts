@@ -82,6 +82,12 @@ test('默认周时间表，小月历跳转，空闲时间可创建且不自动�
   await expect(page.locator('.time-event.personal-event')).toHaveCount(2);
   await page.getByRole('button', { name: '下一周', exact: true }).click();
   await expect(page.locator('.time-event')).toHaveCount(0);
+  const nextDate = await page
+    .locator('.mini-month [aria-pressed="true"]')
+    .getAttribute('aria-label');
+  if (nextDate?.slice(0, -3) !== date?.slice(0, -3)) {
+    await page.getByRole('button', { name: '小月历上个月', exact: true }).click();
+  }
   await page.getByRole('button', { name: `跳转到 ${key}`, exact: true }).click();
   await expect(page.locator('.time-event')).toHaveCount(2);
   await selectOption(page, page.getByRole('combobox', { name: '日历视图' }), 'day');

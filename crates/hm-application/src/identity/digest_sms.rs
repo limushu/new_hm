@@ -12,9 +12,9 @@ pub struct VerifiedRecipient {
 }
 
 pub struct MainlandPhone(String);
-impl TryFrom<&str> for MainlandPhone {
-    type Error = hm_runtime::platform::DriverError;
-    fn try_from(phone: &str) -> DriverResult<Self> {
+impl std::str::FromStr for MainlandPhone {
+    type Err = hm_runtime::platform::DriverError;
+    fn from_str(phone: &str) -> DriverResult<Self> {
         let number = phone.strip_prefix("+86").unwrap_or(phone);
         if number.len() != 11
             || !number.bytes().all(|c| c.is_ascii_digit())
@@ -24,6 +24,13 @@ impl TryFrom<&str> for MainlandPhone {
             return Err(failure("sms_invalid_phone"));
         }
         Ok(Self(format!("+86{number}")))
+    }
+}
+
+impl TryFrom<&str> for MainlandPhone {
+    type Error = <Self as std::str::FromStr>::Err;
+    fn try_from(phone: &str) -> DriverResult<Self> {
+        phone.parse()
     }
 }
 
@@ -94,5 +101,29 @@ impl DigestSmsDriver for IdentityService {
             .sms_request(Some(&message.owner), body)
             .map_err(|e| e.code)?;
         serde_json::from_value(reply["state"].clone()).map_err(|_| "sms_unavailable".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MainlandPhone;
+
+    #[test]
+    fn phone_inputs_share_one_parser() {
+        for input in ["13900000000", "+8613900000000"] {
+            let parsed = input.parse::<MainlandPhone>().unwrap();
+            assert_eq!(parsed.0, "+8613900000000");
+            assert_eq!(MainlandPhone::try_from(input).unwrap().0, parsed.0);
+        }
+        for input in [
+            "+861390000000",
+            "12900000000",
+            "13900000000 ",
+            "+861390000000a",
+        ] {
+            let err = input.parse::<MainlandPhone>().err().unwrap();
+            assert_eq!(err.code, "sms_invalid_phone");
+            assert_eq!(MainlandPhone::try_from(input).err().unwrap().code, err.code);
+        }
     }
 }
