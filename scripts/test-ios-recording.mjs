@@ -21,12 +21,13 @@ function run(binary, args) {
 try {
   // The plugin builder prunes Tests from its .tauri API copy. Xcode's resolver
   // validates that declared target, so use Cargo's complete resolved SDK.
+  // A cold simulator build can omit metadata-only dependencies. Let Cargo
+  // fetch missing crates while --locked keeps the SDK version unchanged.
   const metadata = spawnSync(
     'cargo',
     [
       'metadata',
       '--locked',
-      '--offline',
       '--format-version',
       '1',
       '--filter-platform',

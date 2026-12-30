@@ -78,8 +78,9 @@ jobs:
     # The default Mac pool remained queued; use the available signing pool.
     # The verifier selects the simulator target for the runner architecture.
     runs-on: macos-15-intel
-    # Cold Intel application + XCTest builds exceeded the shared 35m budget.
-    timeout-minutes: 60
+    # On cold Intel runners, viewport tests alone can finish at minute 59.
+    # Leave room for the recording XCTest host and artifact uploads.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
