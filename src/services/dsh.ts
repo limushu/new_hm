@@ -1,3 +1,4 @@
+import { AssistantWriters } from './assistantWriters';
 import type { WordPreview } from '../domain/types';
 import { Channel } from '@tauri-apps/api/core';
 import { nativeInvoke } from '../platform/ipc';
@@ -156,7 +157,7 @@ export type History = {
   rows: { session: string; title: string; time: number }[];
   skills: { name: string; description: string; body?: string }[];
 };
-type Session = { id: string; session: string; workspace: string };
+type Session = { id: string; session: string; workspace: string; deviceScope?: string };
 function notifyArchive(e: Entry) {
   if (e.kind === 'receipt' && (e.material || e.filing) && !e.failed)
     window.dispatchEvent(new Event(assistantArchived));
@@ -168,6 +169,29 @@ export type WechatAccess = {
   label?: string;
   problem?: string;
 };
+
+function start(
+  caseId: string,
+  route: Route,
+  session: string | undefined,
+  receive: (value: EventData) => void,
+  prepare = false,
+  im?: { scope: string; version: string },
+) {
+  const onEvent = new Channel<EventData>();
+  onEvent.onmessage = (e) => {
+    if (e.type === 'entry' && (e.material || e.filing) && !e.failed) {
+      window.dispatchEvent(new Event(workspaceChanged));
+      notifyArchive(e);
+    }
+    receive(e);
+  };
+  return nativeInvoke<Session>('dsh_open', { caseId, route, session, onEvent, prepare, im });
+}
+
+export const writers = new AssistantWriters(start, (id, message) =>
+  nativeInvoke<void>('dsh_dispatch', { id, message }),
+);
 
 export const harness = {
   wechatAccess: (id: string, enabled?: boolean, expected?: string) =>
@@ -244,20 +268,14 @@ export const harness = {
     prepare = false,
     im?: { scope: string; version: string },
   ) {
-    const onEvent = new Channel<EventData>();
-    onEvent.onmessage = (e) => {
-      if (e.type === 'entry' && (e.material || e.filing) && !e.failed) {
-        window.dispatchEvent(new Event(workspaceChanged));
-        notifyArchive(e);
-      }
-      receive(e);
-    };
-    return nativeInvoke<Session>('dsh_open', { caseId, route, session, onEvent, prepare, im });
+    return im
+      ? start(caseId, route, session, receive, prepare, im)
+      : writers.open(caseId, route, session, receive, prepare);
   },
   dispatch(id: string, message: object) {
-    return nativeInvoke<void>('dsh_dispatch', { id, message });
+    return writers.direct(id, message);
   },
   async close(id: string) {
-    await harness.dispatch(id, { type: 'close' }).catch(() => undefined);
+    await writers.close(id);
   },
 };

@@ -364,6 +364,7 @@ pub fn dsh_open(
         (root.join("home"), root.join("work").join(&case_id))
     };
     let (efforts, image_input) = inference::model_capabilities(&window, &route)?;
+    let device_scope = plugin_scope(&owner);
     let host = Arc::new(Host {
         id: id.clone(),
         owner,
@@ -408,7 +409,9 @@ pub fn dsh_open(
             list.remove(&host.id);
         }
     });
-    Ok(json!({"id":id,"session":session,"workspace":dunce::simplified(&cwd)}))
+    Ok(
+        json!({"id":id,"session":session,"workspace":dunce::simplified(&cwd),"deviceScope":device_scope}),
+    )
 }
 #[tauri::command(async)]
 pub async fn dsh_dispatch(window: WebviewWindow, id: String, message: Value) -> Result<()> {

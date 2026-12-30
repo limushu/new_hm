@@ -1,7 +1,7 @@
 {
   "name": "hm-workspace",
   "private": true,
-  "version": "2.0.21",
+  "version": "2.0.22",
   "type": "module",
   "scripts": {
     "tauri": "tauri",
@@ -9,6 +9,7 @@
     "icons:check": "python3 scripts/verify-ios-icons.py --assets",
     "dev": "vite --host 127.0.0.1",
     "build": "node scripts/copy-pdf-assets.mjs && tsc -b && vite build",
+    "build:remote": "node scripts/build-remote.mjs",
     "preview": "vite preview --host 127.0.0.1",
     "desktop:dev": "tauri dev",
     "desktop:build": "node scripts/build-desktop.mjs",
@@ -66,6 +67,7 @@
     "@tauri-apps/api": "^2.12.4",
     "clsx": "2.1.1",
     "immer": "10.2.0",
+    "jose": "6.3.1",
     "lucide-react": "^1.58.0",
     "pdfjs-dist": "6.4.299",
     "qrcode.react": "4.2.0",

@@ -43,6 +43,16 @@ jobs:
           npx playwright test tests/ui/assistant-unified.spec.ts tests/ui/assistant-commands.spec.ts
           tests/ui/assistant-permissions.spec.ts tests/ui/case-assistant.spec.ts
           tests/ui/agent-sources.spec.ts tests/ui/agent-library.spec.ts tests/ui/assistant-word.spec.ts
+          tests/ui/remote.spec.ts
+      - name: Check mobile companion and Windows file boundary
+        run: |
+          cargo test --locked -p hm-app --lib ipc::dsh::clipboard
+          npm run build:remote
+      - uses: actions/upload-artifact@v4
+        with:
+          name: remote-web
+          path: dist-remote/
+          if-no-files-found: error
       - name: Build signed updater and installer
         run: npm run desktop:build -- --ci
         env:

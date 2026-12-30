@@ -106,7 +106,10 @@ pub fn manifest() -> hm_runtime::RuntimeManifest {
     let mut m = RuntimeManifest::desktop();
     for sub in &mut m.subsystems {
         let cap = match sub.id {
-            SubsystemId::Host => Capability::AssistantPlugins,
+            SubsystemId::Host => {
+                sub.capabilities.push(Capability::RemoteHost);
+                Capability::AssistantPlugins
+            }
             SubsystemId::Documents => {
                 sub.capabilities.push(Capability::SkillResources);
                 sub.capabilities.push(Capability::SessionFiles);

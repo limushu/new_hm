@@ -4,6 +4,8 @@
 <dict>
   <key>ITSAppUsesNonExemptEncryption</key>
   <false/>
+  <key>NSCameraUsageDescription</key>
+  <string>仅在你选择拍摄配对码或添加照片时使用相机。</string>
   <key>NSMicrophoneUsageDescription</key>
     <string>用于在你主动开始录音或语音输入后录制音频，供你保存案件录音或将语音转成正文草稿。</string>
   <key>NSCalendarsUsageDescription</key>

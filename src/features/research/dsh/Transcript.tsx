@@ -185,6 +185,7 @@ export function Transcript({
   view,
   open,
   openFiling,
+  remoteOutput,
   running,
   ctx,
 }: {
@@ -193,6 +194,7 @@ export function Transcript({
   view: ChatView;
   open?: (id: string) => void;
   openFiling?: (caseId: string) => void;
+  remoteOutput?: (path: string, label?: React.ReactNode) => React.ReactNode;
   running: boolean;
   ctx: OutputContext;
 }) {
@@ -210,17 +212,20 @@ export function Transcript({
     if (row.kind === 'artifacts') turnPaths.push(...(row.paths ?? []));
     if (row.kind === 'assistant') delivered.set(index, turnPaths);
   });
-  const output = (path: string, label?: React.ReactNode, compact = false) => (
-    <OutputCard
-      key={JSON.stringify([ctx.caseId, ctx.route.connection, ctx.session, path])}
-      ctx={ctx}
-      path={path}
-      open={open}
-      receipts={receipts}
-      compact={compact}
-      label={label}
-    />
-  );
+  const output = (path: string, label?: React.ReactNode, compact = false) =>
+    remoteOutput ? (
+      remoteOutput(path, label)
+    ) : (
+      <OutputCard
+        key={JSON.stringify([ctx.caseId, ctx.route.connection, ctx.session, path])}
+        ctx={ctx}
+        path={path}
+        open={open}
+        receipts={receipts}
+        compact={compact}
+        label={label}
+      />
+    );
   return (
     <>
       {rows.map((e, i) => {

@@ -36,6 +36,8 @@ pub enum Capability {
     AccountLogin,
     ModelConversation,
     AssistantPlugins,
+    RemoteHost,
+    RemoteClient,
     LocalPanels,
 }
 

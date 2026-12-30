@@ -85,7 +85,7 @@ export type AssistantNavigation = {
   openCase?: (id: string, tab?: 'overview' | 'materials', materialId?: string) => void;
   sessionId?: string;
 };
-export const generalChatId = '00000000-0000-0000-0000-000000000000';
+export { generalChatId } from '../../services/assistantTopics';
 export const starters = [
   {
     id: 'issues',

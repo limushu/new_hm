@@ -127,6 +127,16 @@ pub fn dsh_output(
                 documents.open_verified(&target, FileAction::Reveal)?;
             }
         }
+        "remotePreview" => {
+            use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+            let item = file.ok_or_else(invalid)?;
+            if item.size > 8 * 1024 * 1024 {
+                return Err(error("手机预览仅支持 8 MB 以内的文件"));
+            }
+            let bytes = artifact::read(&root, &item, |f| dir.check(f))?;
+            verify_owner(&window, &case_id, &owner)?;
+            return Ok(json!(URL_SAFE_NO_PAD.encode(bytes)));
+        }
         "previewWord" => {
             let item = file.ok_or_else(invalid)?;
             let preview = artifact::preview_word(&root, &item, |f| dir.check(f))?;

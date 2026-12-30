@@ -51,6 +51,8 @@ fn label(capability: Capability) -> &'static str {
         AccountLogin => "账号登录",
         ModelConversation => "模型对话",
         AssistantPlugins => "助手插件管理",
+        RemoteHost => "远程工作区配对",
+        RemoteClient => "连接电脑会话",
         LocalPanels => "本机组件",
     }
 }

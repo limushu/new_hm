@@ -17,6 +17,8 @@ import Welcome from './components/Welcome';
 import { WELCOME_EDITION } from './domain/welcome';
 import UpdateNotice from './components/UpdateNotice';
 import Contacts, { ContactDetail } from './features/contacts/Contacts';
+import { lazy as lazyView, Suspense as PendingView } from 'react';
+import { MonitorSmartphone } from 'lucide-react';
 import SettingsPage from './features/settings/Settings';
 import GlobalSearch from './components/GlobalSearch';
 import Notifications from './components/Notifications';
@@ -62,6 +64,13 @@ import { useBackNavigation } from './components/useBackNavigation';
 export default function App() {
   useSystemBack();
   const { manifest } = useSubsystems();
+  const remoteRole =
+    nativeRuntime && supports(manifest, 'remote-host')
+      ? 'desktop'
+      : nativeRuntime && supports(manifest, 'remote-client')
+        ? 'phone'
+        : undefined;
+  const [showRemote, setShowRemote] = useState(false);
   const hasSchedules = nativeRuntime && supports(manifest, 'agent-task-scheduling');
   const hasPlugins = nativeRuntime && supports(manifest, 'assistant-plugins');
   useEffect(() => observeViewport(window, document.documentElement), []);
@@ -291,6 +300,17 @@ export default function App() {
 
   return (
     <div className={'app-shell' + (!compact && navCollapsed ? ' nav-collapsed' : '')}>
+      {remoteRole && !loading && !welcome && (remoteRole === 'desktop' || showRemote) && (
+        <PendingView fallback={null}>
+          <RemoteAccess
+            key={remoteRole}
+            role={remoteRole}
+            visible={showRemote}
+            dismiss={() => setShowRemote(false)}
+            cases={activeCases}
+          />
+        </PendingView>
+      )}
       {hasPlugins && <RobotSession key={syncGeneration} cases={activeCases} />}
       {!compact && navCollapsed && (
         <button
@@ -439,10 +459,16 @@ export default function App() {
               <CalendarClock />
             </button>
           )}
-          {nativeRuntime && (
-            <button aria-label="案件助手" onClick={openAssistant}>
-              <AssistantMark />
+          {remoteRole === 'phone' ? (
+            <button aria-label="远程工作区" onClick={() => setShowRemote(true)}>
+              <MonitorSmartphone />
             </button>
+          ) : (
+            nativeRuntime && (
+              <button aria-label="案件助手" onClick={openAssistant}>
+                <AssistantMark />
+              </button>
+            )
           )}
           <button aria-label="搜索工作区" onClick={() => setSearchOpen(true)}>
             <Search />
@@ -522,7 +548,11 @@ export default function App() {
           />
         )}
         <RetainedView active={page === 'settings'}>
-          <SettingsPage save={save} storage={storage} />
+          <SettingsPage
+            save={save}
+            storage={storage}
+            remote={remoteRole && (() => setShowRemote(true))}
+          />
         </RetainedView>
       </main>
       {welcome && <Welcome onDone={() => setWelcome(false)} />}
@@ -606,3 +636,5 @@ export default function App() {
     </div>
   );
 }
+
+const RemoteAccess = lazyView(() => import('./features/remote/RemoteAccess'));

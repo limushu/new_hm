@@ -28,6 +28,8 @@ export type Capability =
   | 'system-notifications'
   | 'account-login'
   | 'local-panels'
+  | 'remote-host'
+  | 'remote-client'
   | 'assistant-plugins'
   | 'model-conversation';
 

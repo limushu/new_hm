@@ -1,15 +1,18 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
-export async function createPdfLoadingTask(url: string) {
+export async function createPdfLoadingTask(url: string | Uint8Array<ArrayBuffer>) {
   const lib = await import('pdfjs-dist');
   lib.GlobalWorkerOptions.workerSrc = worker;
   return lib.getDocument({
-    url,
-    cMapUrl: '/pdfjs/cmaps/',
+    ...(typeof url === 'string' ? { url } : { data: url }),
+    cMapUrl: new URL(import.meta.env.BASE_URL + 'pdfjs/cmaps/', document.baseURI).href,
     cMapPacked: true,
-    standardFontDataUrl: '/pdfjs/standard_fonts/',
-    wasmUrl: '/pdfjs/wasm/',
+    standardFontDataUrl: new URL(
+      import.meta.env.BASE_URL + 'pdfjs/standard_fonts/',
+      document.baseURI,
+    ).href,
+    wasmUrl: new URL(import.meta.env.BASE_URL + 'pdfjs/wasm/', document.baseURI).href,
   });
 }
 

@@ -76,6 +76,7 @@ pub fn setup(app: &mut tauri::App) -> Result<RuntimeManifest, Box<dyn std::error
             .find(|s| s.id == hm_runtime::SubsystemId::Host)
         {
             host.capabilities.push(hm_runtime::Capability::WindowTheme);
+            host.capabilities.push(hm_runtime::Capability::RemoteClient);
             #[cfg(target_os = "android")]
             host.capabilities.push(hm_runtime::Capability::SystemBack);
         }

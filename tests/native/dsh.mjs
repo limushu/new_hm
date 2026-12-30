@@ -655,6 +655,43 @@ try {
   await expect(wordPane).toHaveCount(0);
   assert.deepEqual(readFileSync(join(workspace(), 'template.docx')), original);
   assert.deepEqual(readFileSync(join(workspace(), outputName)), readFileSync(out));
+  // Native mobile staging and preview use the same isolated account, without
+  // another SDK invocation or access to any personal files.
+  const pairedOwner = await invoke('remote_owner', { caseId: id });
+  const mobileText = '远程附件校验\n正文末段';
+  const staged = await page.evaluate(
+    async ([caseId, scope, name, text]) => {
+      return window.__TAURI_INTERNALS__.invoke(
+        'stage_remote_attachment',
+        new TextEncoder().encode(text),
+        {
+          headers: {
+            'x-anjian-case': caseId,
+            'x-anjian-owner': scope,
+            'x-anjian-name': name,
+          },
+        },
+      );
+    },
+    [id, pairedOwner, Buffer.from('样案.txt').toString('base64url'), mobileText],
+  );
+  assert.equal(readFileSync(staged, 'utf8'), mobileText);
+  const profile = await invoke('research_model_profile', { provider: 'compatible' });
+  const inspectScope = {
+    caseId: id,
+    route: { provider: 'compatible', model: profile.model, connection: profile.connection },
+  };
+  const checked = await invoke('dsh_output', {
+    ...inspectScope,
+    action: 'inspect',
+    path: outputName,
+  });
+  const contents = await invoke('dsh_output', {
+    ...inspectScope,
+    action: 'remotePreview',
+    file: checked,
+  });
+  assert.deepEqual(Buffer.from(contents, 'base64url'), readFileSync(out));
   await expect(chat.locator('.assistant-usage')).toContainText('80.00%');
   await send('/usage');
   const usage = page.getByRole('dialog', { name: '模型用量' });

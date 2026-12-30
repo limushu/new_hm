@@ -26,7 +26,9 @@ import { supports } from '../../platform/subsystems';
 export default function Settings({
   save,
   storage,
+  remote,
 }: {
+  remote?: () => void;
   save: SaveAction;
   storage: Commands['storage_info']['result'] | null;
 }) {
@@ -140,6 +142,19 @@ export default function Settings({
         <p className="error-message" role="alert">
           {error || subsystemError}
         </p>
+      )}
+      {remote && (
+        <section className="settings-section">
+          <h2>远程工作区</h2>
+          <p className="field-hint">
+            {supports(manifest, 'remote-host')
+              ? '从手机接续这台电脑上的会话。电脑须保持唤醒并运行案笺。'
+              : '配对后，在手机上查看电脑会话、发送附件和处理待确认操作。'}
+          </p>
+          <Button variant="secondary" onClick={remote}>
+            {supports(manifest, 'remote-host') ? '连接手机' : '连接电脑'}
+          </Button>
+        </section>
       )}
       <section className="settings-section">
         <h2>外观</h2>

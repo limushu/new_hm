@@ -207,6 +207,10 @@ pub(crate) fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
         #[cfg(windows)]
         dsh::clipboard::dsh_paste_image,
         #[cfg(windows)]
+        dsh::clipboard::remote_owner,
+        #[cfg(windows)]
+        dsh::clipboard::stage_remote_attachment,
+        #[cfg(windows)]
         dsh::dsh_pin_material,
         #[cfg(windows)]
         dsh::outputs::dsh_output,

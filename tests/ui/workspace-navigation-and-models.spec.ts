@@ -94,6 +94,7 @@ async function desktopPreview(page: Page, documentContent: string | null = null)
                 ],
               };
             }
+            if (name === 'remote_owner') return 'sample-owner';
             if (name === 'subsystem_manifest') {
               return {
                 version: 1,
@@ -108,7 +109,11 @@ async function desktopPreview(page: Page, documentContent: string | null = null)
                       'personal-wechat',
                     ],
                   },
-                  { id: 'host', state: 'ready', capabilities: ['assistant-plugins'] },
+                  {
+                    id: 'host',
+                    state: 'ready',
+                    capabilities: ['assistant-plugins', 'remote-host'],
+                  },
                   { id: 'identity', state: 'ready', capabilities: ['account-login'] },
                   { id: 'documents', state: 'ready', capabilities: ['external-open'] },
                   { id: 'modelChat', state: 'ready', capabilities: ['model-conversation'] },
@@ -1085,4 +1090,17 @@ test('桌面四个工作区共用紧凑新建入口，任务模板与主按钮�
   await expect(page.getByRole('complementary', { name: '任务详情' })).toContainText('每日待办摘要');
   await page.getByRole('button', { name: '新建', exact: true }).click();
   await expect(page.getByRole('complementary', { name: '新建自动化任务' })).toBeVisible();
+});
+
+test('远程工作区 · 设置内主动操作之前不连接中继', async ({ page }) => {
+  const connections: string[] = [];
+  page.on('websocket', (ws) => {
+    if (ws.url().includes('supabase.co')) connections.push('relay');
+  });
+  await desktopPreview(page);
+  await page.goto('/?preview=1');
+  await page.locator('.sidebar').getByRole('button', { name: '设置', exact: true }).click();
+  await page.getByRole('button', { name: '连接手机' }).click();
+  await expect(page.getByRole('button', { name: '生成配对码' })).toBeEnabled();
+  expect(connections).toEqual([]);
 });
