@@ -26,7 +26,8 @@ jobs:
     if: github.ref == 'refs/heads/main'
     # The ARM pool cancelled the signed archive before starting due to capacity.
     runs-on: macos-15-intel
-    timeout-minutes: 45
+    # A cold Intel build can take over 40 minutes before Xcode even starts archiving.
+    timeout-minutes: 105
     environment: ios-testflight
     steps:
       - uses: actions/checkout@v4
