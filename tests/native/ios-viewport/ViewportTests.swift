@@ -41,7 +41,10 @@ final class ViewportTests: XCTestCase {
   }
 
   func testAssistantEntryFromHome() {
-    let entry=app.buttons["AI 助手"].firstMatch
+    // WKWebView reports the dialog trigger as Other. Locate it
+    // by the same accessible name as VoiceOver, then require a real tap.
+    let entry=app.descendants(matching:.any)
+      .matching(NSPredicate(format:"label == %@", "AI 助手")).firstMatch
     XCTAssertTrue(entry.waitForExistence(timeout:30))
     XCTAssertTrue(entry.isHittable)
     XCTAssertGreaterThanOrEqual(entry.frame.height,44)
