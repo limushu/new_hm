@@ -286,19 +286,19 @@ button[aria-checked='true']:has([data-anjian-effort]) {
   outline: 2px solid var(--dsw-focus-ring-color);
   outline-offset: -1px;
 }
-.dsh :is(header, .dsh-receipt, .dsh-status, .dsh-plan div, .dsh-wait, .dsh-options) {
+.dsh :is(.dsh-toolbar, .dsh-receipt, .dsh-status, .dsh-plan div, .dsh-wait, .dsh-options) {
   display: flex;
   align-items: center;
   gap: 9px;
 }
-.dsh header {
+.dsh .dsh-toolbar {
   padding: 7px 14px;
   min-height: 52px;
   flex: none;
   border-bottom: 1px solid var(--desk-border);
   gap: 4px;
 }
-.dsh :is(header, .dsh-answer, .dsh-receipt, .dsh-panel, .dsh-wait) button {
+.dsh :is(.dsh-toolbar, .dsh-answer, .dsh-receipt, .dsh-panel, .dsh-wait) button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -311,12 +311,14 @@ button[aria-checked='true']:has([data-anjian-effort]) {
   color: var(--muted);
   font-size: var(--text-sm);
 }
-.dsh header button:first-child {
+.dsh .dsh-toolbar button:first-child {
   max-width: 35%;
   color: var(--text);
   font-weight: 550;
 }
-.dsh :is(header, .dsh-answer, .dsh-receipt, .dsh-panel, .dsh-wait) button:not(:disabled):hover {
+.dsh
+  :is(.dsh-toolbar, .dsh-answer, .dsh-receipt, .dsh-panel, .dsh-wait)
+  button:not(:disabled):hover {
   background: var(--hover);
   color: var(--text);
 }
@@ -325,7 +327,7 @@ button[aria-checked='true']:has([data-anjian-effort]) {
 }
 .dsh button span,
 .dsh-current,
-.dsh small {
+.dsh small:not(:where(.ca-turn-choice *)) {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -350,7 +352,7 @@ button[aria-checked='true']:has([data-anjian-effort]) {
   border-radius: 16px;
   overflow-wrap: anywhere;
 }
-.dsh-panel header {
+.dsh-panel .dsh-toolbar {
   justify-content: space-between;
   margin-bottom: 6px;
   padding: 4px 8px;
@@ -365,7 +367,7 @@ button[aria-checked='true']:has([data-anjian-effort]) {
 .dsh-panel :is(p, details, small) {
   padding: 7px;
 }
-.dsh small {
+.dsh small:not(:where(.ca-turn-choice *)) {
   display: block;
   font-size: var(--text-sm);
   line-height: 1.5;
@@ -835,11 +837,11 @@ button[aria-checked='true']:has([data-anjian-effort]) {
     font-size: 21px;
     line-height: 28px;
   }
-  .dsh header {
+  .dsh .dsh-toolbar {
     padding-inline: 7px;
     gap: 2px;
   }
-  .dsh header button:not(:first-child) {
+  .dsh .dsh-toolbar button:not(:first-child) {
     padding-inline: 6px;
   }
 }

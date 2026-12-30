@@ -137,18 +137,6 @@ export default function TurnChoice({
                   if (!canRead(next)) setRemember(false);
                 }}
               />
-              {selectedReads && (
-                <label className="ca-remember">
-                  <input
-                    type="checkbox"
-                    checked={remember}
-                    disabled={disabled || !canRead(selected)}
-                    onChange={(e) => setRemember(e.target.checked)}
-                  />
-                  本轮允许模型按需阅读所选文件的正文，无需逐段确认
-                  {readable && readable.length < preview.length && '（仅名称的文件除外）'}
-                </label>
-              )}
             </>
           ) : purpose ? (
             <small className="ca-permission-purpose">{purpose}</small>
@@ -170,6 +158,18 @@ export default function TurnChoice({
             </label>
           )}
         </header>
+        {staged && selectedReads && (
+          <label className="ca-remember">
+            <input
+              type="checkbox"
+              checked={remember}
+              disabled={disabled || !canRead(selected)}
+              onChange={(e) => setRemember(e.target.checked)}
+            />
+            本轮允许模型按需阅读所选文件的正文，无需逐段确认
+            {readable && readable.length < preview.length && '（仅名称的文件除外）'}
+          </label>
+        )}
         <div className="ca-choice-footer">
           <span role="status">
             {submitting ? (

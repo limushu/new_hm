@@ -821,6 +821,11 @@ test('新来源先授权检索再预览多选，问题和未选名称不混入�
         return button.right < label.left && Math.abs(button.y - label.y) < 8;
       }),
   ).toBe(true);
+  const filename = panel.locator('.ca-share-row > span').first();
+  expect(await filename.evaluate((el) => el.clientWidth)).toBeGreaterThan(200);
+  const disclosure = panel.locator('.ca-permission > small').last();
+  expect(await disclosure.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await expect(submit).toBeInViewport({ ratio: 1 });
   await panel.screenshot({ path: testInfo.outputPath('staged-approval.png') });
   await submit.click();
   await expect(chat.locator('.dsh-answer').last()).toContainText('第二段');

@@ -1301,7 +1301,7 @@ function ChatSession({
           />
         )}
 
-        <header>
+        <header className="dsh-toolbar">
           <button
             title={sidebarLabel}
             aria-label={(panes.left ? '收起' : '展开') + sidebarLabel}
@@ -1405,7 +1405,7 @@ function ChatSession({
         )}
         {panel === 'library' && (
           <aside className="dsh-panel" aria-label="会话选项">
-            <header>
+            <header className="dsh-toolbar">
               <strong>模板库</strong>
               <button aria-label="收起" onClick={() => show(undefined)}>
                 <X size={17} />

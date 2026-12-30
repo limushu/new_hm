@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
 for (const width of [320, 1366]) {
-  test('本机检索按范围筛选、翻页并保留真实选择 · ' + width, async ({ page }) => {
+  test('本机检索按范围筛选、翻页并保留真实选择 · ' + width, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 768 });
     await page.goto('/tests/ui/fixtures/research.html?agent&embedded&efforts&legacyChat');
     await page.evaluate(
@@ -30,6 +30,7 @@ for (const width of [320, 1366]) {
     const filter = card.getByRole('combobox', { name: '筛选范围' });
     const read = card.getByLabel(/本轮允许模型/);
     await expect(read).toBeDisabled();
+    await expect(read).toBeInViewport({ ratio: 1 });
     await all.click();
     await next.click();
     await all.click();
@@ -85,7 +86,24 @@ for (const width of [320, 1366]) {
       });
     await expect(chat.locator('.dsh-user').last()).toContainText('查找回执');
     await read.check();
-    await card.getByRole('button', { name: '允许阅读所选文件' }).click();
+    await expect(read).toBeInViewport({ ratio: 1 });
+    const submit = card.getByRole('button', { name: '允许阅读所选文件' });
+    await expect(submit).toBeInViewport({ ratio: 1 });
+    const label = card.locator('.ca-share-row > span').first();
+    expect(await label.evaluate((el) => el.clientWidth)).toBeGreaterThan(140);
+    await page.screenshot({ path: testInfo.outputPath('files-' + width + '.png') });
+    if (width === 320) {
+      await page.setViewportSize({ width: 320, height: 480 });
+      await expect(submit).toBeInViewport({ ratio: 1 });
+      await expect(read).toBeInViewport({ ratio: 1 });
+      const list = card.locator('.ca-choice-content');
+      await list.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      await expect(card.getByLabel('提供第 51 项', { exact: true })).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: testInfo.outputPath('files-short.png') });
+    }
+    await submit.click();
     await expect(chat.locator('.dsh-answer').last()).toContainText('第二段');
     const requests = await page.evaluate(() =>
       Reflect.get(window, 'researchCalls')

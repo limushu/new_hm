@@ -162,7 +162,7 @@
 }
 .assistant-layout .ca-turn-choice {
   container: ca-choice / inline-size;
-  margin-top: 8px;
+  margin: 8px auto 0;
   width: min(100%, 650px);
   display: flex;
   flex-direction: column;
@@ -181,6 +181,7 @@
 }
 .ca-choice-heading {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   margin-bottom: 10px;
   overflow-wrap: anywhere;

@@ -75,7 +75,7 @@
 
 ## 验证路径
 
-以下表格保留独立助手的历史验收范围。2.0.20 起的现行入口及原脚本去向见[统一助手的界面回归检查](assistant-regression.md)。
+以下表格保留独立助手的历史验收范围。2.0.21 起的现行入口及原脚本去向见[统一助手的界面回归检查](assistant-regression.md)。
 
 - 引擎使用 `cargo test --locked -p hm-application --lib model_chat`。主要测试在 [model_chat/tests](../../crates/hm-application/src/model_chat/tests)。消息历史和服务端会话由不同配置的受控驱动复现。
 - 公开文库单测使用 `cargo test --locked -p hm-application --lib public_collection_returns_a_pinned_revision -- --ignored --nocapture`。只发公开查询词，验证读取指定版本。文库和测试网页不提供法律结论。
