@@ -453,11 +453,22 @@ button[aria-checked='true']:has([data-anjian-effort]) {
   word-break: break-word;
 }
 .dsh-receipt {
+  max-width: 100%;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   border: 1px solid var(--line-strong);
   padding: 12px 16px;
   border-radius: 12px;
   color: var(--accent-text);
   align-self: start;
+}
+.dsh-provider-file > span {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.dsh .dsh-provider-file button {
+  color: var(--accent-text);
+  background: var(--hover);
 }
 /* The transcript owns the remaining space. The dock is outside that scroller
    and stays on the same baseline for a new session, a reply or a task. */

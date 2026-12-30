@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw, ShieldCheck } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import Dialog from '../../components/Dialog';
 import Button from '../../components/Button';
 import { errorMessage } from '../../services/errors';
@@ -8,21 +8,10 @@ import './tool-permissions.css';
 
 type Props = {
   session: string | null;
-  inCase: boolean;
-  enabled: boolean;
-  destination: string;
-  change?: (enabled: boolean) => void;
   close: () => void;
 };
 
-export default function ToolPermissions({
-  session,
-  inCase,
-  enabled,
-  destination,
-  change,
-  close,
-}: Props) {
+export default function ToolPermissions({ session, close }: Props) {
   const [rows, setRows] = useState<ReadLease[]>([]);
   const [generation, refresh] = useState(0);
   const [busy, setBusy] = useState(true);
@@ -70,33 +59,6 @@ export default function ToolPermissions({
   return (
     <Dialog className="ca-permissions-dialog" title="工具权限" showFooter={false} onClose={close}>
       <div className="ca-permissions">
-        {change && (
-          <section>
-            <h3>
-              <ShieldCheck size={17} />
-              下一次提问
-            </h3>
-            <p>默认按需询问。手动添加的引用会随问题一起发送，仍有效的临时授权可用于相同的读取。</p>
-            <div className="ca-permission-rule">
-              <strong>{inCase ? '查阅本案' : '查阅全部在办台账'}</strong>
-              <p>
-                {inCase
-                  ? '允许查阅本案材料、当事人、进展、待办和已授权要点。'
-                  : '允许查阅全部在办案件的名称、节点、工作记录摘录和待办日期。'}
-                相关内容可交给 {destination}。发送一次后自动关闭。
-              </p>
-              <Button
-                variant={enabled ? 'secondary' : 'primary'}
-                onClick={() => {
-                  change(!enabled);
-                  close();
-                }}
-              >
-                {enabled ? '取消本轮授权' : '仅允许下一次提问'}
-              </Button>
-            </div>
-          </section>
-        )}
         <section>
           <div className="ca-permission-heading">
             <h3>本机临时授权</h3>

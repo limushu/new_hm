@@ -265,18 +265,23 @@ async function desktopPreview(page: Page, documentContent: string | null = null)
             }
             if (Reflect.get(window, 'activeCaseChat')) {
               if (name === 'model_status')
-                return { status: 'ready', connection: 'official-web', model: null };
+                return (args as { provider: string }).provider === 'zhihe-main'
+                  ? { status: 'ready', connection: 'official-web', model: null }
+                  : { status: 'closed', connection: null, model: null };
+              if (name === 'model_history_open') return [];
+              if (name === 'model_pending_turn') return null;
               if (name === 'model_send') {
+                const requests = Reflect.get(window, 'caseChatRequests') ?? [];
+                Reflect.set(window, 'caseChatRequests', [
+                  ...requests,
+                  (args as { request: unknown }).request,
+                ]);
                 return {
                   conversationId: 'current-session',
                   state: 'complete',
-                  answer:
-                    '根据两份材料，建议先检查签收人身份和交付日期。\n\n1. 确认交付数量。\n2. 核对付款的银行凭证。\n3. 确认另一方是否收到。',
-                  suggestions: [
-                    '补充签收凭证的来源',
-                    '如何核实付款凭证',
-                    '列出后续需要核实的事项并检查存在的分歧',
-                  ],
+                  answer: requests.length
+                    ? '核对日期、金额和付款主体。'
+                    : '根据两份材料，建议先检查签收人身份和交付日期。\n\n1. 确认交付数量。\n2. 核对付款的银行凭证。\n3. 确认另一方是否收到。',
                   historySaved: true,
                 };
               }
@@ -604,7 +609,7 @@ for (const [theme, width, height] of [
   ['light', 1366, 768],
   ['dark', 1110, 620],
 ] as const) {
-  test('案件助手重复唤醒保留草稿，追问随消息滚动，' + theme, async ({ page }, info) => {
+  test('案件助手重复唤醒保留草稿，追问沿用同一会话，' + theme, async ({ page }, info) => {
     await desktopPreview(page);
     await page.setViewportSize({ width, height });
     await page.goto('/?preview=1', { waitUntil: 'domcontentloaded' });
@@ -617,110 +622,38 @@ for (const [theme, width, height] of [
     const tab = page.getByRole('tab', { name: '案件助手' });
     await tab.click();
     const chat = page.locator('#case-conversation-panel');
-    const q = chat.getByLabel('普通对话问题');
+    const q = chat.getByLabel('向案件助手提问');
     await expect(q).toBeFocused();
     await q.fill('请核对目前进展');
-    await chat.getByRole('button', { name: '历史对话' }).click();
+    await chat.getByRole('button', { name: /^(展开|收起)本案会话$/ }).click();
     await page.locator('.sidebar-bottom').getByRole('button', { name: '案件助手' }).click();
     await expect(q).toBeFocused();
     await expect(q).toHaveValue('请核对目前进展');
-    await page.getByRole('button', { name: /展开案件信息/ }).click();
-    await expect(page.getByLabel('案件名称', { exact: true })).toBeVisible();
+    await page.getByRole('tab', { name: '材料', exact: true }).click();
+    await expect(q).toBeHidden();
     await tab.click();
     await expect(q).toBeFocused();
+    await expect(q).toHaveValue('请核对目前进展');
     await q.press('Enter');
-    const stream = chat.locator('.ca-scroll');
-    await expect(stream.getByRole('group', { name: '建议追问' })).toBeVisible();
+    const stream = chat.locator('.dsh-scroll');
+    await expect(stream.locator('.dsh-answer')).toContainText('签收人身份');
     const logSize = await stream.boundingBox();
     expect(logSize!.height).toBeGreaterThan(height * 0.52);
-    await expect(chat.locator('.ca-send')).toBeInViewport({ ratio: 1 });
+    await expect(chat.getByRole('button', { name: '发送', exact: true })).toBeInViewport({
+      ratio: 1,
+    });
     await page.screenshot({ path: info.outputPath('case-chat.png') });
-    await stream.getByRole('button', { name: '如何核实付款凭证' }).click();
-    const follow = chat.getByLabel('继续追问');
-    await expect(follow).toHaveValue('如何核实付款凭证');
-    await expect(follow).toBeFocused();
-    await expect(chat.locator('.ca-turn')).toHaveCount(1);
+    await q.fill('如何核实付款凭证');
+    await q.press('Enter');
+    await expect(stream.locator('.dsh-user')).toHaveText(['请核对目前进展', '如何核实付款凭证']);
+    await expect(stream.locator('.dsh-answer')).toHaveCount(2);
+    await expect(stream.locator('.dsh-answer').last()).toBeInViewport();
+    expect(await page.evaluate(() => Reflect.get(window, 'caseChatRequests'))).toMatchObject([
+      { input: { question: '请核对目前进展' }, provider: 'zhihe-main', conversationId: null },
+      { input: { question: '如何核实付款凭证' }, conversationId: 'current-session' },
+    ]);
   });
 }
-
-test('修改原件全选后仍需单独核对跨格式项目，暂不写入保留原件', async ({ page }, testInfo) => {
-  await page.setViewportSize({ width: 480, height: 820 });
-  await page.goto('/tests/ui/fixtures/research.html?newUser');
-  await page.evaluate(() => {
-    Reflect.set(window, 'mixedReviewScenario', true);
-  });
-  await page.getByRole('button', { name: '案件助手', exact: true }).click();
-  const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
-  const q = chat.getByLabel('普通对话问题');
-  await q.fill('@验收');
-  await chat.getByRole('option', { name: /验收条件.docx/ }).click();
-  await chat.getByRole('button', { name: '修改原件：验收条件.docx' }).click();
-  await q.fill('修改原句中的收款要求');
-  await chat.getByRole('button', { name: '发送给DeepSeek' }).click();
-  const card = chat.getByRole('region', { name: '原件修改建议' });
-  const write = card.getByRole('button', { name: /写入所选修改/ });
-  const committed = () =>
-    page.evaluate(() =>
-      Reflect.get(window, 'researchCalls').filter(
-        (v: { name: string }) => v.name === 'apply_chat_word_edit',
-      ),
-    );
-  await expect(write).toBeDisabled();
-  await card.getByRole('checkbox', { name: '采纳第 1 条修改' }).check();
-  await expect(write).toBeEnabled();
-  await card.getByRole('button', { name: '全选' }).click();
-  await expect(write).toBeDisabled();
-  await card.getByRole('button', { name: '暂不写入' }).click();
-  expect(await committed()).toEqual([]);
-  await card.getByRole('button', { name: /审核 2 条修改/ }).click();
-  const consent = card.getByRole('checkbox', { name: /第 2 条跨越不同样式/ });
-  await consent.check();
-  await expect(write).toBeEnabled();
-  await card.getByRole('button', { name: '清除选择' }).click();
-  await card.getByRole('checkbox', { name: '采纳第 2 条修改' }).check();
-  await expect(write).toBeDisabled();
-  const consentBox = await consent.boundingBox();
-  const labelBox = await card.locator('.review-style-confirm span').boundingBox();
-  expect(consentBox!.x + consentBox!.width).toBeLessThan(labelBox!.x);
-  expect(Math.abs(consentBox!.y - labelBox!.y)).toBeLessThan(8);
-  await card.screenshot({ path: testInfo.outputPath('format-review.png') });
-  await consent.check();
-  await write.click();
-  await expect(card).toContainText('1 条修改已写入原件');
-  expect(await committed()).toMatchObject([
-    { args: { selected: [1], confirmedMixed: [1], caseId: 'case-fixture' } },
-  ]);
-});
-
-test('复制提问与编辑后再问保留原轮次和未发草稿', async ({ page }) => {
-  await page.goto('/tests/ui/fixtures/research.html?newUser');
-  await page.evaluate(() => {
-    Object.defineProperty(navigator, 'clipboard', {
-      value: { writeText: async (text: string) => Reflect.set(window, 'justCopied', text) },
-    });
-  });
-  await page.getByRole('button', { name: '案件助手', exact: true }).click();
-  const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
-  await chat.getByLabel('普通对话问题').fill('确认日期\n以及数量');
-  await chat.getByRole('button', { name: '发送给DeepSeek' }).click();
-  const q = chat.getByLabel('继续追问');
-  await q.fill('草稿，稍后处理');
-  await chat.getByRole('button', { name: '复制问题' }).click();
-  expect(await page.evaluate(() => Reflect.get(window, 'justCopied'))).toBe('确认日期\n以及数量');
-  const edit = chat.getByRole('button', { name: '编辑后再问' }).first();
-  await edit.click();
-  await expect(q).toHaveValue('确认日期\n以及数量');
-  await expect(q).toBeFocused();
-  await chat.getByRole('button', { name: '取消并返回草稿' }).click();
-  await expect(q).toHaveValue('草稿，稍后处理');
-  await edit.click();
-  await q.fill('只确认日期');
-  await q.press('Enter');
-  await expect(chat.locator('.ca-turn')).toHaveCount(2);
-  await expect(chat.locator('.ca-question').first()).toContainText('以及数量');
-  await expect(chat.locator('.ca-question').last()).toContainText('只确认日期');
-  await expect(q).toHaveValue('草稿，稍后处理');
-});
 
 test('文档仍在侧边编辑时，导航可取消，也可将修改写入原材料后再离开', async ({ page }) => {
   const sample = readFileSync('tests/native/fixtures/sample-report.docx').toString('base64');
@@ -732,10 +665,12 @@ test('文档仍在侧边编辑时，导航可取消，也可将修改写入原�
   await page.locator('.case-card').first().click();
   await page.getByRole('tab', { name: '案件助手', exact: true }).click();
   const panel = page.getByRole('complementary', { name: '本案资料栏' });
+  await expect(page.getByLabel('向案件助手提问')).toBeVisible();
+  if (!(await panel.isVisible()))
+    await page.getByRole('button', { name: '案卷', exact: true }).click();
   await expect(panel).toBeVisible();
   await panel.getByRole('button', { name: /^材料\s*1$/ }).click();
   await panel.getByRole('button', { name: '查看导航样件.docx' }).click();
-  await panel.getByRole('button', { name: '打开 Word 文档' }).click();
   const word = page.getByRole('dialog', { name: 'Word 文档 · 导航样件.docx' });
   await word.getByRole('button', { name: '编辑', exact: true }).click();
   const body = word
@@ -793,17 +728,17 @@ for (const [label, index] of [
   ['允许 30 分钟', 2],
 ] as const) {
   test(`本机读取申请在原会话显示范围和去向，${label}后只提交本地决定`, async ({ page }) => {
-    await page.goto('/tests/ui/fixtures/research.html?newUser');
+    await page.goto('/tests/ui/fixtures/research.html?agent&embedded&efforts&legacyChat');
     await page.evaluate(() => {
       Reflect.set(window, 'permissionScenario', true);
     });
-    await page.getByRole('button', { name: '案件助手', exact: true }).click();
-    const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
-    await chat.getByLabel('普通对话问题').fill('请核对本案当事人');
-    await chat.getByRole('button', { name: '发送给DeepSeek' }).click();
+    await expect(page.locator('.dsh-answer')).toContainText('原来保存的回复');
+    const chat = page.getByRole('region', { name: '案件助手', exact: true });
+    await chat.getByLabel('向案件助手提问').fill('请核对本案当事人');
+    await chat.getByRole('button', { name: '发送', exact: true }).click();
     const prompt = chat.locator('.ca-turn-choice');
     await expect(prompt).toContainText('本案当事人姓名和立场');
-    await expect(prompt).toContainText('当前模型（DeepSeek）');
+    await expect(prompt).toContainText('当前模型（ChatGPT）');
     if (index === 2) {
       await prompt.getByRole('button', { name: '管理授权' }).click();
       const access = page.getByRole('dialog', { name: '工具权限' });
@@ -812,8 +747,8 @@ for (const [label, index] of [
       await prompt.getByLabel(/记住 30 分钟/).check();
     }
     await prompt.getByRole('button', { name: label, exact: true }).click();
-    await expect(chat.locator('.ca-turn')).toHaveCount(1);
-    await expect(chat.locator('.ca-answer-bubble')).toContainText('第二段');
+    await expect(chat.locator('.dsh-user')).toHaveCount(2);
+    await expect(chat.locator('.dsh-answer').last()).toContainText('第二段');
     const calls = await page.evaluate(
       () =>
         Reflect.get(window, 'researchCalls') as { name: string; args: Record<string, unknown> }[],
@@ -821,38 +756,48 @@ for (const [label, index] of [
     const sends = calls.filter((c) => c.name === 'model_send');
     expect(sends).toHaveLength(2);
     expect(sends[1].args).toMatchObject({
-      conversationId: 'fixture-api',
+      conversationId: 'saved-chat',
       decision: { id: 'local-approval', selected: [index] },
     });
     if (index === 2) {
       await page.setViewportSize({ width: 414, height: 740 });
-      await chat.locator('.ca-mode').click();
+      await chat.getByRole('button', { name: '管理临时授权' }).click();
       const access = page.getByRole('dialog', { name: '工具权限' });
-      await expect(access).toContainText('当前会话 · DeepSeek · model-test');
+      await expect(access).toContainText('当前会话 · ChatGPT · gpt-6.3-astra');
       expect(await access.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
       await access.getByRole('button', { name: '撤销 查看当事人及立场' }).click();
       await expect(access).toContainText('暂无临时授权');
+      const actions = await page.evaluate(() =>
+        Reflect.get(window, 'researchCalls')
+          .filter((c: { name: string }) => c.name === 'assistant_read_permissions')
+          .map((c: { args: { request: unknown } }) => c.args.request),
+      );
+      expect(actions).toEqual([
+        { action: 'list' },
+        { action: 'list' },
+        { action: 'revoke', id: 'lease-test' },
+      ]);
     }
   });
 }
 
 test('新来源先授权检索再预览多选，问题和未选名称不混入确认回执', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 434, height: 760 });
-  await page.goto('/tests/ui/fixtures/research.html?newUser');
+  await page.goto('/tests/ui/fixtures/research.html?agent&embedded&efforts&legacyChat');
   await page.evaluate(() => {
     Reflect.set(window, 'stagedScenario', true);
   });
-  await page.getByRole('button', { name: '案件助手', exact: true }).click();
-  const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
-  await chat.getByLabel('普通对话问题').fill('检索文件夹里的合同');
-  await chat.getByRole('button', { name: '发送给DeepSeek' }).click();
+  await expect(page.locator('.dsh-answer')).toContainText('原来保存的回复');
+  const chat = page.getByRole('region', { name: '案件助手', exact: true });
+  await chat.getByLabel('向案件助手提问').fill('检索文件夹里的合同');
+  await chat.getByRole('button', { name: '发送', exact: true }).click();
   const panel = chat.locator('.ca-turn-choice');
   await expect(panel).toContainText('检索词「合同」');
   await expect(panel.locator('input')).toHaveCount(0);
   await panel.getByRole('button', { name: '允许并预览' }).click();
   await expect(panel).toContainText('列出 3 项，未读取正文');
   await expect(panel).toContainText('读取正文时会再次询问');
-  await expect(panel).toContainText('仅将勾选的名称和引用编号发送给 DeepSeek');
+  await expect(panel).toContainText('仅将勾选的名称和引用编号发送给 ChatGPT');
   const submit = panel.getByRole('button', { name: /发送.*名称/ });
   await expect(submit).toBeDisabled();
   await panel.getByRole('button', { name: '全选本页' }).click();
@@ -878,7 +823,7 @@ test('新来源先授权检索再预览多选，问题和未选名称不混入�
   ).toBe(true);
   await panel.screenshot({ path: testInfo.outputPath('staged-approval.png') });
   await submit.click();
-  await expect(chat.locator('.ca-answer-bubble')).toContainText('第二段');
+  await expect(chat.locator('.dsh-answer').last()).toContainText('第二段');
   const sends = await page.evaluate(() =>
     Reflect.get(window, 'researchCalls').filter((c: { name: string }) => c.name === 'model_send'),
   );
@@ -887,287 +832,63 @@ test('新来源先授权检索再预览多选，问题和未选名称不混入�
   expect(sends[2].args.decision).toEqual({ id: 'choose-sources', selected: [1, 3] });
   expect(JSON.stringify(sends[2])).not.toContain('隐私记录');
 });
-test('助手起草、审核、保存、引用指定版本和停用技能都由用户控制', async ({ page }, info) => {
-  await page.setViewportSize({ width: 420, height: 740 });
-  await page.goto('/tests/ui/fixtures/research.html?newUser');
-  await page.evaluate(() => {
-    Reflect.set(window, 'skillScenario', true);
-  });
-  await page.getByRole('button', { name: '案件助手', exact: true }).click();
-  const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
-  const question = chat.getByLabel('普通对话问题');
-  await question.fill('把方法整理成技能');
-  const send = chat.getByRole('button', { name: '发送给DeepSeek' });
-  await send.click();
-  await chat.getByRole('button', { name: /审阅技能草案/ }).click();
-  const dialog = page.getByRole('dialog').last();
-  await expect(dialog.getByLabel('操作步骤')).toHaveValue('逐项比对内容再列出不同');
-  await dialog.getByLabel('操作步骤').fill('先检查来源，逐项比对内容再列出不同');
-  await dialog.getByLabel(/在其他案件/).check();
-  const save = dialog.getByRole('button', { name: '保存技能' });
-  await expect(save).toBeDisabled();
-  await dialog.getByLabel(/已检查并移除/).check();
-  await save.click();
-  await dialog.getByRole('button', { name: '编辑技能 逐项核对' }).click();
-  await dialog.getByLabel('交付标准').fill('列出原文和出处');
-  await dialog.getByLabel('仅手动使用').check();
-  await dialog.getByLabel(/已检查并移除/).check();
-  await dialog.getByRole('button', { name: '保存新版本' }).click();
-  await expect(dialog).toContainText('第 2 版');
-  await dialog.getByRole('button', { name: '关闭', exact: true }).click();
-  const follow = chat.getByLabel('继续追问');
-  await follow.fill('请核对');
-  await chat.getByRole('button', { name: '技能库' }).click();
-  await dialog.getByRole('button', { name: '使用', exact: true }).click();
-  await expect(follow).toHaveValue('请核对');
-  await expect(chat).toContainText('逐项核对 · v2');
-  await chat.getByRole('button', { name: '移除逐项核对 · v2' }).click();
-  const methods = chat.getByRole('listbox', { name: '技能与命令' });
-  await follow.fill('https://example.org/核对');
-  await expect(methods).toHaveCount(0);
-  await follow.fill('/逐项');
-  const choice = methods.getByRole('option', { name: /逐项核对/ });
-  await expect(choice).toContainText('个人 · v2 · 手动');
-  await page.screenshot({ path: info.outputPath('methods.png') });
-  await follow.press('Escape');
-  await expect(methods).toHaveCount(0);
-  await follow.fill('请核对');
-  await follow.press('Home');
-  await follow.press('Space');
-  await follow.press('Home');
-  await follow.press('/');
-  await expect(choice).toBeVisible();
-  await follow.press('Tab');
-  await expect(follow).toHaveValue('请核对');
-  await expect(chat).toContainText('逐项核对 · v2');
-  await expect(methods).toHaveCount(0);
-  await send.click();
-  await expect(chat).toContainText('第二段');
-  const request = await page.evaluate(
-    () =>
-      Reflect.get(window, 'researchCalls')
-        .filter((c: { name: string }) => c.name === 'model_send')
-        .at(-1).args,
-  );
-  expect(request.skill).toEqual({ id: 'skill-a', revision: 'revision-2' });
-  expect(JSON.stringify(request)).not.toContain('先检查来源');
-  await follow.fill('新草稿');
-  await chat.locator('.ca-agent-steps summary').last().click();
-  const repeatMethod = chat.getByRole('button', { name: '再次选用' });
-  await repeatMethod.click();
-  await expect(chat.getByRole('button', { name: '移除逐项核对 · v2' })).toBeVisible();
-  await expect(follow).toHaveValue('新草稿');
-  await chat.getByRole('button', { name: '技能库' }).click();
-  await dialog.getByRole('button', { name: '停用' }).click();
-  await expect(dialog.getByRole('button', { name: '使用', exact: true })).toBeDisabled();
-  await dialog.getByRole('button', { name: '编辑技能 逐项核对' }).click();
-  await dialog.getByRole('button', { name: '删除技能' }).click();
-  await dialog.getByRole('button', { name: '确认删除' }).click();
-  await expect(dialog).toContainText('还没有保存技能');
-  await dialog.getByRole('button', { name: '关闭', exact: true }).click();
-  await repeatMethod.click();
-  await expect(chat.getByText(/该版技能已更改或不可用/)).toBeVisible();
-  await expect(follow).toHaveValue('新草稿');
-  await expect(chat.getByRole('button', { name: '移除逐项核对 · v2' })).toHaveCount(0);
-  await follow.fill('/逐项');
-  await expect(methods).toContainText('没有匹配的技能');
-  await expect(choice).toHaveCount(0);
-  await follow.press('Escape');
-  await follow.fill('/计划');
-  await methods.getByRole('option', { name: /仅拟计划/ }).click();
-  await expect(follow).toHaveValue('');
-  await expect(chat.getByRole('button', { name: '工作模式 · 计划' })).toBeVisible();
-});
-
-test('模型配置从本案进入对应服务，切换供应商保持草稿并用已存密钥选模型', async ({ page }, info) => {
-  await page.setViewportSize({ width: 1100, height: 650 });
-  await page.goto('/tests/ui/fixtures/research.html');
-  await page.getByRole('button', { name: '案件助手', exact: true }).click();
-  await page.getByRole('button', { name: /智合连接 ·/ }).click();
-  await page.getByRole('button', { name: '服务选项' }).click();
-  await page.getByRole('button', { name: '连接设置', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: '智合账号' })).toContainText('主站普通对话与研究');
-  const switcher = page.getByRole('navigation', { name: '切换模型供应商' });
-  await switcher.getByRole('button', { name: 'DeepSeek' }).click();
-  await expect(page.getByRole('dialog', { name: 'DeepSeek', exact: true })).toBeVisible();
-  await switcher.getByRole('button', { name: '智合', exact: true }).click();
-  await switcher.getByRole('button', { name: 'OpenAI API' }).click();
-  const draft = page.getByLabel('API 密钥', { exact: true });
-  await draft.fill('fixture-key');
-  await switcher.getByRole('button', { name: '智合', exact: true }).click();
-  await switcher.getByRole('button', { name: 'OpenAI API' }).click();
-  await expect(draft).toHaveValue('fixture-key');
-  await expect(draft).toHaveAttribute('type', 'password');
-  await page.evaluate(() => (document.documentElement.dataset.theme = 'light'));
-  const directory = page.locator('.model-settings-dialog');
-  await expect(directory.getByRole('region', { name: '主办模型' }).getByRole('button')).toHaveCount(
-    4,
-  );
-  await expect(directory.getByRole('region', { name: '法律研究' }).getByRole('button')).toHaveCount(
-    2,
-  );
-  await directory.screenshot({ path: info.outputPath('model-settings.png') });
-  await switcher.getByRole('button', { name: 'DeepSeek' }).click();
-  await expect(switcher.getByRole('button', { name: 'DeepSeek' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  await page.setViewportSize({ width: 390, height: 760 });
-  await expect.poll(() => directory.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
-  await page.setViewportSize({ width: 1100, height: 650 });
-  const editor = page.getByRole('dialog', { name: 'DeepSeek', exact: true });
-  await expect(editor.getByLabel('API 密钥')).toHaveValue('');
-  await editor.getByRole('button', { name: '读取可用模型' }).click();
-  await editor.getByRole('combobox', { name: '选择模型' }).click();
-  await page.getByRole('option', { name: 'fixture-review', exact: true }).click();
-  await editor.getByRole('button', { name: '验证并保存' }).click();
-  await expect(editor).toHaveCount(0);
-  expect(
-    await page.evaluate(
-      () =>
-        Reflect.get(window, 'researchCalls')
-          .filter((v: { name: string }) => v.name === 'research_model_save')
-          .at(-1)?.args,
-    ),
-  ).toEqual({ provider: 'deepseek', token: '', model: 'fixture-review' });
-});
-
-test('在输入框切换服务保留草稿，模型窗口与正在编辑的预算分别显示', async ({ page }, info) => {
-  await page.setViewportSize({ width: 1366, height: 768 });
-  await page.goto('/tests/ui/fixtures/research.html?newUser');
-  await page.getByRole('button', { name: '案件助手', exact: true }).click();
-  const deep = page.getByRole('region', { name: 'DeepSeek普通对话' });
-  const question = deep.getByLabel('普通对话问题');
-  await question.fill('案笺的微信提醒在哪里设置？');
-  await deep.getByRole('button', { name: '功能入口 · 自动化任务 → 微信提醒' }).click();
-  const help = page.getByRole('dialog', { name: '功能地图与使用指南' });
-  await expect(help).toContainText('逐条确认');
-  await expect(help).not.toContainText('管理对象信息');
-  await help.locator('.dialog-close').click();
-  await expect(question).toHaveValue('案笺的微信提醒在哪里设置？');
-  await deep.getByLabel('普通对话问题').fill('保留原来的草稿');
-  await expect(deep.locator('.ca-capability-hint')).toHaveCount(0);
-  await deep
-    .locator('.ca-composer')
-    .getByRole('button', { name: /DeepSeek连接/ })
-    .click();
-  const menu = page.getByRole('group', { name: '选择对话模型' });
-  await expect(menu).toBeInViewport();
-  await menu.getByRole('button', { name: 'DeepSeek', exact: true }).click();
-  await expect(menu.getByRole('button', { name: 'fixture-review' })).toBeVisible();
-  await menu.getByRole('button', { name: 'DeepSeek', exact: true }).click();
-  await expect(menu.getByRole('button', { name: 'fixture-review' })).toHaveCount(0);
-  await menu.getByRole('button', { name: '选择 DeepSeek 的模型' }).click();
-  await expect(menu.getByRole('button', { name: 'fixture-review' })).toBeVisible();
-  await expect(menu.getByRole('button', { name: '返回模型供应商' })).toHaveCount(0);
-  await menu.screenshot({ path: info.outputPath('model-picker.png') });
-  await menu.getByRole('button', { name: '智合', exact: true }).click();
-  const other = page.getByRole('region', { name: '智合普通对话' });
-  await expect(other.getByLabel('普通对话问题')).toHaveValue('');
-  await other.getByRole('button', { name: /智合连接/ }).click();
-  await menu.getByRole('button', { name: 'DeepSeek', exact: true }).click();
-  await expect(deep.getByLabel('普通对话问题')).toHaveValue('保留原来的草稿');
-  await deep.getByRole('button', { name: '发送给DeepSeek' }).click();
-  await expect(deep.getByRole('button', { name: '模型上下文，8%' })).toBeVisible();
-  await deep.getByLabel('继续追问').fill('后续草稿');
-  await deep.getByRole('button', { name: /模型上下文，本机/ }).click();
-  const breakdown = page.getByRole('region', { name: '上下文用量明细' });
-  await expect(breakdown).toContainText('上轮最后一次模型回执8%');
-  await expect(breakdown).toContainText('窗口容量 8,000 tokens');
-  await expect(breakdown).toContainText('其中功能索引 320 字节');
-  await breakdown.getByText('上轮实际请求 · 1 步').click();
-  await expect(breakdown.getByText('已保留工具说明，省略产品帮助。')).toBeVisible();
-  await expect(breakdown.getByText(/未带入切换模型前的问答摘录/)).toBeVisible();
-  await expect(breakdown.getByText('带入历史 0 轮，省略 0 轮')).toBeVisible();
-  await expect(breakdown).toContainText('带入最近 1 轮');
-  await expect(breakdown.getByRole('progressbar', { name: '本机发送预算' })).toBeVisible();
-});
-test('大文件从侧栏和 @ 引用均留在本机按需查阅，发消息不夹带原件和开头摘录', async ({ page }) => {
-  await page.setViewportSize({ width: 1500, height: 850 });
-  await page.addInitScript(() => {
-    Reflect.set(window, 'longMaterial', true);
-    Object.defineProperty(navigator, 'clipboard', {
-      value: {
-        writeText: async (text: string) => {
-          if (Reflect.get(window, 'denyCopy')) throw Error('clipboard blocked');
-          Reflect.set(window, 'citationCopied', text);
-        },
+for (const source of ['侧栏', '@']) {
+  test('大文件从' + source + '引用只固定原件版本，发送不夹带正文或路径', async ({ page }) => {
+    await page.setViewportSize({ width: 1500, height: 850 });
+    await page.addInitScript(() => Reflect.set(window, 'longMaterial', true));
+    await page.goto('/tests/ui/fixtures/research.html?agent&embedded&newUser');
+    const input = page.getByLabel('向案件助手提问');
+    const calls = () =>
+      page.evaluate(
+        () =>
+          Reflect.get(window, 'researchCalls') as { name: string; args: Record<string, unknown> }[],
+      );
+    if (source === '侧栏') {
+      const panel = page.getByRole('complementary', { name: '本案资料栏' });
+      await panel.getByRole('button', { name: /查看本案材料/ }).click();
+      await panel.getByRole('button', { name: '引用验收条件.docx', exact: true }).click();
+    } else {
+      await input.fill('@验收');
+      await page.getByRole('option').filter({ hasText: '验收条件.docx' }).click();
+    }
+    await expect(page.getByTitle('预览 验收条件.docx')).toBeVisible();
+    const preflight = await calls();
+    expect(preflight.filter((c) => c.name === 'dsh_pin_material')).toMatchObject([
+      { args: { caseId: 'case-fixture', key: 'file-a' } },
+    ]);
+    expect(preflight.filter((c) => c.name === 'dsh_dispatch' && c.args.type === 'query')).toEqual(
+      [],
+    );
+    await input.fill('查找文末交付条款');
+    await input.press('Enter');
+    await expect(page.locator('.dsh-answer')).toContainText('测试答复');
+    const sent = await calls();
+    expect(
+      sent.filter((c) =>
+        [
+          'model_prepare_reference',
+          'model_original_file',
+          'model_material_excerpt',
+          'model_send',
+        ].includes(c.name),
+      ),
+    ).toEqual([]);
+    const queries = sent.filter((c) => c.name === 'dsh_dispatch' && c.args.type === 'query');
+    expect(queries).toHaveLength(1);
+    expect(queries[0].args.text).toBe('查找文末交付条款');
+    expect(queries[0].args.paths).toEqual([]);
+    expect(queries[0].args.attachments).toEqual([
+      {
+        id: 'file-a',
+        name: '验收条件.docx',
+        digest: 'a'.repeat(64),
+        size: 35_123_456,
+        mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       },
-    });
+    ]);
+    expect(JSON.stringify(queries)).not.toContain('虚构材料摘录');
   });
-  await page.goto('/tests/ui/fixtures/research.html?embedded&newUser');
-  const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
-  const q = chat.getByLabel('普通对话问题');
-  const side = page.getByRole('complementary', { name: '本案资料栏' });
-  await expect(side).toBeVisible();
-  if (!(await side.getByRole('button', { name: '操作材料 验收条件.docx' }).count()))
-    await side.getByRole('button', { name: /^材料/ }).click();
-  await side.getByRole('button', { name: '引用验收条件.docx', exact: true }).click();
-  const label = chat.getByText(/本机查阅 · 321,456 字/);
-  await chat.getByRole('button', { name: '预览验收条件.docx' }).click();
-  await expect(label).toBeVisible();
-  await expect(label).toContainText('查找或读取正文前，会向你申请授权');
-  await chat.getByRole('button', { name: '收起引用预览' }).click();
-  await chat.getByRole('button', { name: '移除验收条件.docx' }).click();
-  await expect(label).toHaveCount(0);
-  await q.fill('@验收');
-  await chat.getByRole('option', { name: /验收条件.docx/ }).click();
-  await chat.getByRole('button', { name: '预览验收条件.docx' }).click();
-  await expect(label).toBeVisible();
-  await expect(label).toContainText('查找或读取正文前，会向你申请授权');
-  await chat.getByRole('button', { name: '收起引用预览' }).click();
-  await q.fill('查找文末交付条款');
-  await chat.getByRole('button', { name: '发送给DeepSeek' }).click();
-  await expect(chat.locator('.ca-answer-bubble')).toContainText('第二段');
-  const calls = await page.evaluate(
-    () =>
-      Reflect.get(window, 'researchCalls') as {
-        name: string;
-        args: { input: Record<string, unknown>; localFiles?: unknown[] };
-      }[],
-  );
-  expect(calls.filter((c) => c.name === 'model_prepare_reference')).toHaveLength(2);
-  expect(
-    calls.filter((c) => ['model_original_file', 'model_material_excerpt'].includes(c.name)),
-  ).toHaveLength(0);
-  const send = calls.find((c) => c.name === 'model_send')!.args;
-  expect(send.localFiles).toEqual([
-    expect.objectContaining({ id: 'file-a', size: 35123456, digest: 'a'.repeat(64) }),
-  ]);
-  expect(send.input.files).toEqual([]);
-  expect(JSON.stringify(send)).not.toContain('虚构材料摘录');
-  await chat.getByLabel('继续追问').fill('接下来补充什么？');
-  await chat.locator('.ca-agent-steps summary').click();
-  const source = chat.getByRole('button', { name: /验收条件.docx · 第/ });
-  await source.click();
-  const excerpt = chat.getByRole('region', { name: '核对原文' });
-  await expect(excerpt).toContainText('正文第 121 行 · 第 12561 字');
-  await expect(excerpt.locator('mark')).toHaveText('验收须签字。');
-  await expect(excerpt).toContainText('款项另行结算。');
-  const copy = excerpt.getByRole('button', { name: '复制引文', exact: true });
-  await page.evaluate(() => Reflect.set(window, 'denyCopy', true));
-  await copy.click();
-  await expect(excerpt.getByRole('alert')).toContainText('未能写入剪贴板');
-  await page.evaluate(() => Reflect.set(window, 'denyCopy', false));
-  await copy.click();
-  await expect(excerpt.getByRole('button', { name: '已复制引文' })).toBeVisible();
-  expect(await page.evaluate(() => Reflect.get(window, 'citationCopied'))).toBe(
-    '验收须签字。\n《验收条件.docx》 · 正文第 121 行 · 第 12561 字 · 原件 SHA-256 前 12 位 aaaaaaaaaaaa',
-  );
-  await page.evaluate(() => {
-    Reflect.set(window, 'sourceChanged', true);
-    Reflect.set(window, 'citationCopied', '不应再次写入');
-  });
-  await excerpt.getByRole('button', { name: '已复制引文' }).click();
-  await expect(excerpt).toHaveCount(0);
-  expect(await page.evaluate(() => Reflect.get(window, 'citationCopied'))).toBe('不应再次写入');
-  await source.click();
-  await source.click();
-  await expect(chat.getByRole('alert')).toContainText('案件材料已更改');
-  await expect(excerpt).toHaveCount(0);
-  await expect(chat.locator('blockquote')).toHaveText('验收须签字。');
-  await expect(chat.getByLabel('继续追问')).toHaveValue('接下来补充什么？');
-});
+}
 
 async function renameAttachedMaterial(page: Page) {
   await page.setViewportSize({ width: 1500, height: 850 });
@@ -1331,118 +1052,6 @@ test('主导航管理任务和短信，铃铛直接返回，需求地图可查�
     page.locator('.mobile-utilities').getByRole('button', { name: '自动化任务' }),
   ).toBeInViewport();
   expect(await scheduler.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-});
-
-test('在办案件须授权查阅，微信草稿须确认投递，刷新回执不会重复发送', async ({ page }) => {
-  await page.goto('/tests/ui/fixtures/research.html?newUser');
-  await page.getByRole('button', { name: '案件助手', exact: true }).click();
-  const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
-  await chat.getByLabel('普通对话问题').fill('请汇总所有在办案件并发到我的微信');
-  await chat.getByRole('button', { name: '发送给DeepSeek' }).click();
-  const confirm = page.getByRole('dialog', { name: '查阅在办案件台账' });
-  await confirm.getByRole('button', { name: '查阅并发送' }).click();
-  const draft = chat.getByRole('region', { name: '微信消息草稿' });
-  await expect(draft).toContainText('早安，今日有一项待办。');
-  const sends = () =>
-    page.evaluate(
-      () =>
-        Reflect.get(window, 'researchCalls').filter(
-          (c: { name: string }) => c.name === 'personal_wechat',
-        ).length,
-    );
-  expect(await sends()).toBe(0);
-  await draft.getByRole('button', { name: '确认发送' }).click();
-  await expect(draft).toContainText('微信已受理');
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(draft.getByRole('button', { name: '确认发送' })).toHaveCount(0);
-  expect(await sends()).toBe(1);
-});
-
-test('技能文件只在审核后保存，更新核对依赖差异，回退和导出只针对已保存版本', async ({
-  page,
-}, info) => {
-  await page.setViewportSize({ width: 420, height: 740 });
-  await page.goto('/tests/ui/fixtures/research.html?newUser');
-  await page.getByRole('button', { name: '案件助手', exact: true }).click();
-  await page.getByRole('button', { name: '技能库' }).click();
-  const panel = page.getByRole('dialog').last();
-  const choose = panel.getByRole('button', { name: '导入', exact: true });
-  await choose.click();
-  await expect(panel).toContainText('还没有保存技能');
-  const stage = async (update: boolean) =>
-    page.evaluate((isUpdate) => {
-      Reflect.set(window, 'skillFile', {
-        source: {
-          license: 'MIT',
-          compatibility: '仅桌面',
-          digest: (isUpdate ? 'b' : 'a').repeat(64),
-        },
-        originalName: 'proof-check',
-        declaredTools: 'example-tool',
-        draft: {
-          name: '证据核对',
-          description: '确认来源',
-          inputs: '原件',
-          instructions: isUpdate ? '核对原件和付款凭证' : '先核对原件',
-          outcome: '列明待核实项',
-          dependencies: isUpdate ? ['case.find'] : ['case.read'],
-        },
-      });
-    }, update);
-  await stage(false);
-  await choose.click();
-  await expect(panel).toContainText('已忽略文件中的预授权声明');
-  await expect(panel.getByLabel('启用技能')).not.toBeChecked();
-  const save = panel.getByRole('button', { name: '保存技能' });
-  await expect(save).toBeDisabled();
-  await panel.getByRole('button', { name: '取消' }).click();
-  await expect(panel).toContainText('还没有保存技能');
-  await choose.click();
-  await expect(save).toBeInViewport();
-  await panel.screenshot({ path: info.outputPath('skill-import.png') });
-  await panel.getByLabel(/已核对来源/).check();
-  await save.click();
-  await expect(panel.getByRole('button', { name: '使用', exact: true })).toBeDisabled();
-  const open = panel.getByRole('button', { name: '编辑技能 证据核对' });
-  await stage(true);
-  await choose.click();
-  await panel.getByRole('button', { name: /更新本案/ }).click();
-  await expect(panel.getByRole('button', { name: '保存新版本' })).toBeInViewport();
-  await expect(panel).toContainText('新增依赖　case.find');
-  await expect(panel).toContainText('移除依赖　case.read');
-  await panel.getByText('对照原步骤').click();
-  await expect(panel.locator('details')).toContainText('先核对原件');
-  await panel.getByLabel(/已核对来源/).check();
-  await panel.getByLabel('启用技能').check();
-  const saveNext = panel.getByRole('button', { name: '保存新版本' });
-  await expect(saveNext).toBeDisabled();
-  await panel.getByLabel(/已核对来源/).check();
-  await saveNext.click();
-  await open.click();
-  await panel.getByRole('button', { name: '第 2 版' }).click();
-  await panel.getByRole('button', { name: /第 1 版/ }).click();
-  await expect(panel.getByLabel('操作步骤')).toHaveValue('先核对原件');
-  await saveNext.click();
-  await open.click();
-  await panel.getByLabel('操作步骤').fill('尚未保存，不导出');
-  await panel.getByRole('button', { name: '导出', exact: true }).click();
-  await expect(panel).toContainText('未保存的改动不会导出');
-  await panel.getByRole('button', { name: '另存为 SKILL.md' }).click();
-  await expect(panel).toContainText('已导出第 3 版');
-  await expect(panel.getByLabel('操作步骤')).toHaveValue('尚未保存，不导出');
-  const calls = await page.evaluate(
-    () =>
-      Reflect.get(window, 'researchCalls') as {
-        name: string;
-        args: { base?: { revision: string } };
-      }[],
-  );
-  expect(calls.filter((c) => c.name === 'model_send')).toHaveLength(0);
-  const exports = calls.filter((c) => c.name === 'export_skill_file');
-  expect(exports).toHaveLength(1);
-  expect(exports[0].args.base?.revision).toBe('revision-3');
-  expect(JSON.stringify(exports)).not.toContain('尚未保存');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(420);
 });
 
 test('桌面四个工作区共用紧凑新建入口，任务模板与主按钮各自独立', async ({ page }) => {

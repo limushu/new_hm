@@ -11,11 +11,14 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { harness, type Artifact, type Entry, type Route } from '../../../services/dsh';
+import { archiveChatDocument, useChatDocument, type ArchiveDocument } from '../chatDocuments';
+import { errorMessage } from '../../../services/errors';
 import type { OpenWord } from '../../materials/WordWorkspace';
 import { fileSize, isWordFile } from '../../materials/materialPresentation';
 import './outputs.css';
 
 export type OutputContext = {
+  archiveDocument?: ArchiveDocument;
   caseId: string;
   route: Route;
   session?: string;
@@ -25,6 +28,65 @@ export type OutputContext = {
   previewWord: (key: string, file: OpenWord) => void;
   onReceipt: (entry: Entry) => void;
 };
+
+type ReceiptProps = { ctx: OutputContext; open?: (id: string) => void };
+export function ArchivedReceipt({
+  ctx,
+  open,
+  id,
+  name,
+  warning,
+}: ReceiptProps & { id: string; name?: string; warning?: boolean }) {
+  const archived = ctx.materials.get(id);
+  return (
+    <div className="dsh-receipt">
+      <FileText size={18} />
+      <span>
+        {archived
+          ? '已归入「' + ctx.caseTitle + '」材料 · ' + archived
+          : '归档回执 · ' + name + ' · 当前材料列表中未找到'}
+        {warning && '（会话记录未保存）'}
+      </span>
+      {archived && open && <button onClick={() => open(id)}>查看归档件</button>}
+    </div>
+  );
+}
+
+export function ProviderFile({
+  ctx,
+  open,
+  file,
+}: ReceiptProps & { file: NonNullable<Entry['providerFile']> }) {
+  const { caseId, archiveDocument } = ctx;
+  const request = { caseId, id: file.session, turn: file.ordinal, name: file.name };
+  const state = useChatDocument(request);
+  if (state?.phase === 'filed')
+    return <ArchivedReceipt ctx={ctx} open={open} id={state.id} name={file.name} />;
+  const failed =
+    state?.phase === 'failed'
+      ? state.error
+      : !state && file.error
+        ? errorMessage({ code: file.error })
+        : undefined;
+  return (
+    <div className="dsh-receipt dsh-provider-file">
+      <FileText size={18} />
+      <span role={failed ? 'alert' : 'status'}>
+        {file.name}
+        {failed
+          ? ' · ' + failed
+          : state?.phase === 'retrieving'
+            ? ' · 正在取回并归档'
+            : ' · 尚未归档'}
+      </span>
+      {failed && archiveDocument && (state?.phase === 'failed' || file.verified) && (
+        <button type="button" onClick={() => void archiveChatDocument(archiveDocument, request)}>
+          重新取回
+        </button>
+      )}
+    </div>
+  );
+}
 
 const documentName =
   /\.(?:txt|md|markdown|csv|docx?|dotx|pptx?|potx|xlsx?|xltx|wps|wpt|dpt|dps|et|ett|pdf|rtf|odt|ods|odp|png|jpe?g|gif|webp|tiff?|bmp|heic)$/i;

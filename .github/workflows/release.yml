@@ -37,8 +37,12 @@ jobs:
         run: cargo test --locked -p hm-app --lib personal_wechat
       - run: npm test
       - name: Verify account recovery, QR decoding and case material references
-        run: npx playwright test tests/ui/workspace-navigation-and-models.spec.ts tests/ui/research.spec.ts --grep "本机微信|主站在一次登录后|套餐连接独立保存代理|侧栏可引用|材料改名后发送"
-      - run: npx playwright test tests/ui/assistant-unified.spec.ts
+        run: npx playwright test tests/ui/workspace-navigation-and-models.spec.ts tests/ui/research.spec.ts --grep "本机微信|主站在一次登录后|套餐连接独立保存代理|侧栏可引用|材料改名后发送|本机读取申请|新来源先授权|大文件从|文档仍在侧边"
+      - name: Verify assistant conversations, permissions and document recovery
+        run: >
+          npx playwright test tests/ui/assistant-unified.spec.ts tests/ui/assistant-commands.spec.ts
+          tests/ui/assistant-permissions.spec.ts tests/ui/case-assistant.spec.ts
+          tests/ui/agent-sources.spec.ts tests/ui/agent-library.spec.ts tests/ui/assistant-word.spec.ts
       - name: Build signed updater and installer
         run: npm run desktop:build -- --ci
         env:

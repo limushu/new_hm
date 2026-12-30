@@ -1,14 +1,16 @@
+import { agentQueries } from './fixtures/assistant';
 import { test, expect } from '@playwright/test';
 import type { LibraryCursor, LibraryView } from '../../src/services/modelChat';
 
 for (const width of [320, 1366]) {
   test('资料库在本机搜索、标出原句、保留草稿 · ' + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 780 });
-    await page.goto('/tests/ui/fixtures/research.html', { waitUntil: 'domcontentloaded' });
+    await page.goto('/tests/ui/fixtures/research.html?agent&newUser&embedded', {
+      waitUntil: 'domcontentloaded',
+    });
     await page.evaluate((dark) => {
       document.documentElement.dataset.theme = dark ? 'dark' : 'light';
       const base = { id: 'library', revision: 'v1' };
-      Reflect.set(window, 'localCollection', { action: 'browse', base });
       const native = Reflect.get(window, '__TAURI_INTERNALS__');
       const invoke = native.invoke;
       let reads = 0;
@@ -17,6 +19,8 @@ for (const width of [320, 1366]) {
         args: { request: LibraryCursor & { action: string } },
       ) => {
         if (name !== 'assistant_resources') return invoke(name, args);
+        if (args.request.action === 'collections')
+          return { kind: 'collections', rows: [{ base, title: '本案验收资料', count: 1 }] };
         if (args.request.action === 'browse')
           return {
             kind: 'library',
@@ -59,15 +63,11 @@ for (const width of [320, 1366]) {
         return invoke(name, args);
       };
     }, width === 320);
-    await page.getByRole('button', { name: '案件助手', exact: true }).click();
-    const chat = page.getByRole('region', { name: '智合普通对话' });
-    await chat.getByRole('button', { name: '打开智合官方登录页' }).click();
-    const composer = chat.locator('textarea[aria-autocomplete="list"]');
-    await composer.fill('请打开本案资料库');
-    await chat.getByRole('button', { name: '发送给智合' }).click();
-    await expect(chat.locator('.ca-answer')).toHaveCount(1);
+    const composer = page.getByLabel('向案件助手提问');
     await composer.fill('未发出的施工款核对问题');
-    await chat.getByRole('button', { name: '打开资料库' }).click();
+    await page.getByRole('button', { name: '会话工具' }).click();
+    await page.getByRole('option').filter({ hasText: '模板库' }).click();
+    await page.getByRole('button', { name: /本案验收资料/ }).click();
     const dialog = page.getByRole('dialog', { name: '资料库', exact: true });
     const button = (name: string) => dialog.getByRole('button', { name, exact: true });
     await dialog.getByRole('button', { name: /查阅留存副本/ }).click();
@@ -102,5 +102,6 @@ for (const width of [320, 1366]) {
     await button('资料列表').click();
     await button('关闭').click();
     await expect(composer).toHaveValue('未发出的施工款核对问题');
+    expect(await agentQueries(page)).toEqual([]);
   });
 }

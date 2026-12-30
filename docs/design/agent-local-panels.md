@@ -47,4 +47,4 @@
 
 ## 复验
 
-运行 `cargo test --locked -p hm-application --lib model_chat::panels` 复验字节、边界输入、资源限制、版本与撤销。界面用例在 `tests/ui/agent-panels.spec.ts`。Windows 的 `tests/native/agent-panels.mjs` 由 `tests/native/model-chat.mjs` 调用，使用专用测试资料和回环模型服务。正式发布需要单独走版本流程。
+运行 `cargo test --locked -p hm-application --lib model_chat::panels` 复验字节、边界输入、资源限制、版本与撤销。[旧版界面用例](https://github.com/limushu/new_hm/blob/v2.0.19/tests/ui/agent-panels.spec.ts)对应的入口已退役。现行覆盖见[统一助手的界面回归检查](assistant-regression.md)。Windows 的 `tests/native/agent-panels.mjs` 由 `tests/native/model-chat.mjs` 调用，使用专用测试资料和回环模型服务。正式发布需要单独走版本流程。

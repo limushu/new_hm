@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 for (const width of [320, 1366]) {
   test('本机检索按范围筛选、翻页并保留真实选择 · ' + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 768 });
-    await page.goto('/tests/ui/fixtures/research.html?newUser');
+    await page.goto('/tests/ui/fixtures/research.html?agent&embedded&efforts&legacyChat');
     await page.evaluate(
       ({ dark, png }) => {
         Reflect.set(window, 'stagedScenario', 'large');
@@ -19,19 +19,10 @@ for (const width of [320, 1366]) {
       },
       { dark: width === 320, png: readFileSync('src-tauri/icons/128x128.png').toString('base64') },
     );
-    await page.getByRole('button', { name: '案件助手', exact: true }).click();
-    const chat = page.getByRole('region', { name: 'DeepSeek普通对话' });
-    if (width === 320) {
-      const more = chat.getByRole('button', { name: '更多会话操作' });
-      await more.click();
-      await expect(chat.getByRole('button', { name: '技能库' })).toBeVisible();
-      await expect(chat.getByRole('button', { name: '本案要点', exact: true })).toBeVisible();
-      await page.keyboard.press('Escape');
-      await expect(more).toBeFocused();
-      await expect(more).toHaveAttribute('aria-expanded', 'false');
-    }
-    await chat.getByLabel('普通对话问题').fill('查找回执');
-    await chat.getByRole('button', { name: '发送给DeepSeek' }).click();
+    await expect(page.locator('.dsh-answer')).toContainText('原来保存的回复');
+    const chat = page.getByRole('region', { name: '案件助手', exact: true });
+    await chat.getByLabel('向案件助手提问').fill('查找回执');
+    await chat.getByRole('button', { name: '发送', exact: true }).click();
     const card = chat.locator('.ca-turn-choice');
     await card.getByRole('button', { name: '允许并预览' }).click();
     const next = card.getByRole('button', { name: '下一页' });
@@ -92,10 +83,10 @@ for (const width of [320, 1366]) {
       await page.screenshot({
         path: process.env.ANJIAN_NATIVE_VERIFY_DIR + '/directory-' + width + '.png',
       });
-    expect(await chat.locator('.ca-case-name').evaluate((e) => e.clientWidth)).toBeGreaterThan(58);
+    await expect(chat.locator('.dsh-user').last()).toContainText('查找回执');
     await read.check();
     await card.getByRole('button', { name: '允许阅读所选文件' }).click();
-    await expect(chat.locator('.ca-answer-bubble')).toContainText('第二段');
+    await expect(chat.locator('.dsh-answer').last()).toContainText('第二段');
     const requests = await page.evaluate(() =>
       Reflect.get(window, 'researchCalls')
         .filter((r: { name: string }) => r.name === 'model_send')

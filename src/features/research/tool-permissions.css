@@ -87,7 +87,7 @@
   min-width: 0;
   gap: 6px;
 }
-.case-assistant .ca-permission .ca-share-row {
+.assistant-layout .ca-permission .ca-share-row {
   color: var(--text);
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr);
@@ -105,16 +105,16 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.case-assistant .ca-permission .ca-share-row:has(:checked) {
+.assistant-layout .ca-permission .ca-share-row:has(:checked) {
   border-color: color-mix(in srgb, var(--accent-text) 43%, var(--line));
   background: color-mix(in srgb, var(--accent-text) 5%, var(--surface));
 }
-.case-assistant .ca-permission .ca-share-row:focus-within {
+.assistant-layout .ca-permission .ca-share-row:focus-within {
   outline: 2px solid var(--accent-text);
   outline-offset: 1px;
 }
-.case-assistant .ca-share-row input[type='checkbox'],
-.case-assistant .ca-remember input[type='checkbox'] {
+.assistant-layout .ca-share-row input[type='checkbox'],
+.assistant-layout .ca-remember input[type='checkbox'] {
   flex: none;
   width: 16px;
   height: 16px;
@@ -124,7 +124,7 @@
 }
 .ca-permission-heading,
 .ca-permissions h3,
-.case-assistant .ca-remember {
+.assistant-layout .ca-remember {
   display: flex;
   flex-direction: row;
   gap: 8px;
@@ -148,7 +148,7 @@
 .ca-permission-rule button {
   flex: none;
 }
-.case-assistant .ca-remember {
+.assistant-layout .ca-remember {
   cursor: pointer;
   padding-top: 4px;
 }

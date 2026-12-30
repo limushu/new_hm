@@ -23,8 +23,9 @@ import { Plugins } from './Plugins';
 import { useModelConversation } from '../useModelConversation';
 import { useTopic, type TopicNavigation } from './useTopic';
 import { sameAddress, lastExchange, type Channel } from '../../../services/assistantTopics';
-import { useChatDocuments } from '../chatDocuments';
+import type { ArchiveDocument } from '../chatDocuments';
 import TurnChoice from '../TurnChoice';
+import ToolPermissions from '../ToolPermissions';
 import { providerTranscript } from './providerTranscript';
 import type { Turn } from '../../../services/research';
 import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
@@ -34,6 +35,7 @@ import {
   Library,
   PanelRight,
   LoaderCircle,
+  ShieldCheck,
   SquarePen,
   Puzzle,
   X,
@@ -181,6 +183,7 @@ function ChatSession({
   const effort = levels.includes(preference) ? preference : '';
   const [permission, setPermission] = useState('workspace-write');
   const [risk, setRisk] = useState(false);
+  const [readAccess, setReadAccess] = useState(false);
   const [planning, plan] = useState(false);
   const [goal, project] = useState<GoalSnapshot>();
   const [activation, setActivation] = useState<'armed' | 'disarmed'>('disarmed');
@@ -257,6 +260,9 @@ function ChatSession({
   const attachments = paths.length + selected.length;
 
   const [phase, setPhase] = useState('');
+  const archiveDocument: ArchiveDocument | undefined = work
+    ? (request) => work.save('archive_chat_document', request)
+    : undefined;
   const chat = useModelConversation({
     enabled: direct && !!route.connection,
     caseId,
@@ -273,21 +279,17 @@ function ChatSession({
     setError: report,
     beforeSend: () => setSelected([]),
     restore: (parts) => setSelected(parts.flatMap((p) => (p.file ? [p.file] : []))),
-    archiveDocument: work
-      ? (id, turn, name) => work.save('archive_chat_document', { caseId, id, turn, name })
-      : undefined,
+    archiveDocument,
   });
-  const transfer = useChatDocuments();
   const draft = direct ? chat.question : agentDraft;
   const edit = direct ? chat.setQuestion : editAgent;
   const busy = agentBusy || (direct && !!chat.pending);
   const rows = direct
-    ? providerTranscript(chat, transfer)
+    ? providerTranscript(chat)
     : research
       ? [
           ...providerTranscript(
             chat,
-            transfer,
             research.turns.map((t) => ({ ...t, refs: [] })),
           ),
           ...agentRows,
@@ -882,7 +884,6 @@ function ChatSession({
     draft,
     selected,
     paths,
-    transfer,
     opening: switching || (direct && chat.opening),
     saved: !direct || (!chat.pending && !chat.uncertain && chat.turns.every(storedTurn)),
     report,
@@ -923,6 +924,7 @@ function ChatSession({
     return () => clearTimeout(timer);
   }, [prepare, route.connection, route.model, effort, currentSession, switching]);
   const ctx = {
+    archiveDocument,
     caseId,
     route,
     session: currentSession,
@@ -1273,6 +1275,9 @@ function ChatSession({
           }
         }}
       >
+        {direct && readAccess && (
+          <ToolPermissions session={chat.handle} close={() => setReadAccess(false)} />
+        )}
         {risk && (
           <ConfirmAccess
             locked={locked}
@@ -1624,6 +1629,7 @@ function ChatSession({
             <TurnChoice
               key={chat.interaction.id}
               choice={chat.interaction}
+              manage={() => setReadAccess(true)}
               pictures={
                 chat.handle
                   ? { session: chat.handle, choice: chat.interaction.id, caseId }
@@ -1860,6 +1866,18 @@ function ChatSession({
                             }}
                           />
                         </span>
+                      )}
+                      {route.kind === 'direct' && (
+                        <button
+                          type="button"
+                          className="dsh-mode"
+                          aria-label="管理临时授权"
+                          title="管理临时授权"
+                          onClick={() => setReadAccess(true)}
+                        >
+                          <ShieldCheck size={16} />
+                          <span>临时授权</span>
+                        </button>
                       )}
                       {direct &&
                         (chat.status !== 'ready' ? (

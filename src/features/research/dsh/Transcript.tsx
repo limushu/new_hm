@@ -35,7 +35,14 @@ import reply from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/AssistantMark
 import { MarkdownText } from '../../../../desktop/dsh/ui/primitives';
 import { openAssistantPlugins } from '../../../services/assistantPlugins';
 import { PageControls, type PageActions } from './PluginPages';
-import { OutputCard, outputPath, outputMarkdown, type OutputContext } from './Outputs';
+import {
+  ProviderFile,
+  ArchivedReceipt,
+  OutputCard,
+  outputPath,
+  outputMarkdown,
+  type OutputContext,
+} from './Outputs';
 export const labels: Record<string, string> = {
   skill: skillWords['row.title'],
   case_context: '查阅案件摘要',
@@ -286,22 +293,24 @@ export function Transcript({
           !e.failed &&
           (!e.caseId || e.caseId === ctx.caseId)
         ) {
-          const archived = ctx.materials.get(e.material);
           return (
-            <div key={i} className="dsh-receipt">
-              <FileText size={18} />
-              <span>
-                {archived
-                  ? '已归入「' + ctx.caseTitle + '」材料 · ' + archived
-                  : '归档回执 · ' +
-                    (e.archivedName || e.file?.name || e.text) +
-                    ' · 当前材料列表中未找到'}
-                {e.historyWarning && '（会话记录未保存）'}
-              </span>
-              {archived && open && <button onClick={() => open(e.material!)}>查看归档件</button>}
-            </div>
+            <ArchivedReceipt
+              key={i}
+              ctx={ctx}
+              open={open}
+              id={e.material}
+              name={e.archivedName || e.file?.name || e.text}
+              warning={e.historyWarning}
+            />
           );
         }
+        if (
+          e.kind === 'receipt' &&
+          e.providerFile &&
+          (ctx.route.kind === 'site' || ctx.route.kind === 'direct') &&
+          ctx.session === e.providerFile.session
+        )
+          return <ProviderFile key={i} ctx={ctx} open={open} file={e.providerFile} />;
         if (e.kind === 'receipt')
           return (
             <div key={i} className="dsh-receipt">

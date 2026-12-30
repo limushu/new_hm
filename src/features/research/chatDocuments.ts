@@ -1,16 +1,17 @@
 import { useSyncExternalStore } from 'react';
 import { errorMessage } from '../../services/errors';
-import { modelHistory, type TransferTimes } from '../../services/modelChat';
+import type { Commands } from '../../domain/types';
 
 type Transfer =
   | { phase: 'retrieving' }
-  | { phase: 'failed'; error: string; timing?: TransferTimes }
-  | { phase: 'filed'; id: string; timing?: TransferTimes };
-type Archive = (session: string, turn: number, name: string) => Promise<string>;
+  | { phase: 'failed'; error: string }
+  | { phase: 'filed'; id: string };
+type DocumentRequest = Commands['archive_chat_document']['args'];
+export type ArchiveDocument = (request: DocumentRequest) => Promise<string>;
 const transfers = new Map<string, Transfer>();
 const subscribers = new Set<() => void>();
-let revision = 0;
-const key = (session: string, turn: number, name: string) => JSON.stringify([session, turn, name]);
+const key = ({ caseId, id, turn, name }: DocumentRequest) =>
+  JSON.stringify([caseId, id, turn, name]);
 function publish(id: string, value: Transfer) {
   transfers.set(id, value);
   if (transfers.size > 128) {
@@ -19,7 +20,6 @@ function publish(id: string, value: Transfer) {
     );
     if (oldest) transfers.delete(oldest[0]);
   }
-  revision++;
   subscribers.forEach((notify) => notify());
 }
 function subscribe(notify: () => void) {
@@ -28,40 +28,24 @@ function subscribe(notify: () => void) {
     subscribers.delete(notify);
   };
 }
-const lookup = (session: string, turn: number, name: string) =>
-  transfers.get(key(session, turn, name));
-export function useChatDocuments() {
-  useSyncExternalStore(subscribe, () => revision);
-  return lookup;
+// Resolve each receipt against the original case and turn even after changing models.
+export function useChatDocument(request: DocumentRequest) {
+  const id = key(request);
+  return useSyncExternalStore(subscribe, () => transfers.get(id));
 }
 export async function archiveChatDocument(
-  archive: Archive,
-  session: string,
-  turn: number,
-  name: string,
+  archive: ArchiveDocument,
+  request: DocumentRequest,
   resume = false,
 ) {
-  const id = key(session, turn, name);
-  if (transfers.get(id)?.phase === 'retrieving' || (resume && transfers.has(id))) return;
+  const id = key(request);
+  const current = transfers.get(id);
+  if (current && (resume || current.phase !== 'failed')) return;
   publish(id, { phase: 'retrieving' });
-  let result: Exclude<Transfer, { phase: 'retrieving' }>;
   try {
-    const material = await archive(session, turn, name);
-    result = { phase: 'filed', id: material };
+    const material = await archive(request);
+    publish(id, { phase: 'filed', id: material });
   } catch (error) {
-    result = { phase: 'failed', error: errorMessage(error) };
+    publish(id, { phase: 'failed', error: errorMessage(error) });
   }
-  const timing = (await modelHistory.open(session).catch(() => []))[turn]?.transferTimes?.[name];
-  publish(id, { ...result, timing });
-}
-export function describeTransfer(t?: TransferTimes) {
-  if (!t) return;
-  const seconds = (n: number) => (n < 100 ? '不足 0.1 秒' : (n / 1000).toFixed(1) + ' 秒');
-  return [
-    `取回 ${seconds(t.retrieveMs)}`,
-    t.validateMs === null ? '' : `校验 ${seconds(t.validateMs)}`,
-    t.archiveMs === null ? '' : `归档 ${seconds(t.archiveMs)}`,
-  ]
-    .filter(Boolean)
-    .join(' · ');
 }

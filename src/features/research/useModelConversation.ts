@@ -9,7 +9,7 @@ import {
 } from '../../services/modelChat';
 import { errorMessage, isOperationError } from '../../services/errors';
 import { modelActions } from '../../services/modelPresentation';
-import { archiveChatDocument } from './chatDocuments';
+import { archiveChatDocument, type ArchiveDocument } from './chatDocuments';
 import {
   recentChat,
   storedTurn,
@@ -42,7 +42,7 @@ export function useModelConversation({
   setError: (error: string) => void;
   beforeSend: () => void;
   restore: (parts: ContextPart[]) => void;
-  archiveDocument?: (session: string, turn: number, name: string) => Promise<string>;
+  archiveDocument?: ArchiveDocument;
 }) {
   const scope = JSON.stringify([caseId, service.id, service.profile]);
   const initialChat = !enabled || fresh || sessionId ? undefined : recentChat(scope);
@@ -123,7 +123,7 @@ export function useModelConversation({
           if (!turn.verifiedOutputs) return;
           for (const name of turn.documents ?? []) {
             if (!turn.fileIds?.[name] && !turn.fileErrors?.[name])
-              void archiveChatDocument(archive, id!, index, name, true);
+              void archiveChatDocument(archive, { caseId, id: id!, turn: index, name }, true);
           }
         });
       }
@@ -420,7 +420,12 @@ export function useModelConversation({
         if (archiveDocument && completed.documents.length) {
           const ordinal = turns.filter(storedTurn).length;
           for (const name of completed.documents) {
-            void archiveChatDocument(archiveDocument, r.conversationId, ordinal, name);
+            void archiveChatDocument(archiveDocument, {
+              caseId,
+              id: r.conversationId,
+              turn: ordinal,
+              name,
+            });
           }
         }
       }

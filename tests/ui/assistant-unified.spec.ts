@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
+import { composer, agentQueries, readAnswers, openFixture, project } from './fixtures/assistant';
 
-const composer = (page: Page) => page.getByLabel('向案件助手提问');
 test('会话列表和案卷可分别调宽、收起再展开和复位，窄屏不挤占正文', async ({ page }) => {
   await page.setViewportSize({ width: 1510, height: 850 });
   await page.goto('/tests/ui/fixtures/research.html?agent&embedded&newUser');
@@ -673,16 +673,6 @@ const files = {
   multiSelect: true,
   options: [{ label: '答辩状' }, { label: '起诉状' }, { label: '委托书' }],
 };
-const readAnswers = (page: Page) =>
-  page.evaluate(() =>
-    Reflect.get(window, 'researchCalls')
-      .filter(
-        (c: { name: string; args?: { type?: string } }) =>
-          c.name === 'dsh_dispatch' && c.args?.type === 'answer',
-      )
-      .map((c: { args: unknown }) => c.args),
-  );
-
 test('问询单选连续改选后只提交最后的答案', async ({ page }) => {
   await openDecision(page, [method]);
   const radios = page.getByRole('radio');
@@ -1076,30 +1066,6 @@ test('审批只响应当前请求，不重复回答，发送失败后可以拒�
   ]);
 });
 
-async function agentQueries(page: Page) {
-  return page.evaluate(() =>
-    (
-      Reflect.get(window, 'researchCalls') as {
-        name: string;
-        args: { type: string; id: string; text: string };
-      }[]
-    )
-      .filter((v) => v.name === 'dsh_dispatch' && v.args.type === 'query')
-      .map((v) => v.args),
-  );
-}
-async function project(page: Page, event: Record<string, unknown>) {
-  await page.evaluate((e) => Reflect.get(window, 'emitAgentEvent')(e), event);
-}
-async function openFixture(page: Page) {
-  await page.goto('/tests/ui/fixtures/research.html?agent&embedded&newUser');
-  const input = composer(page);
-  await input.fill('开始隔离测试');
-  await input.press('Enter');
-  await expect(page.locator('.dsh-answer')).toContainText('测试答复');
-  await page.evaluate(() => Reflect.set(window, 'holdQuery', true));
-  return input;
-}
 test('独立助手的权限菜单可点击，完全权限须明确确认，取消不发送', async ({ page }) => {
   await page.goto('/tests/ui/fixtures/research.html?agent&general&newUser');
   await page.getByRole('button', { name: '案件助手', exact: true }).click();

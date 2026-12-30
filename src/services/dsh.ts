@@ -78,6 +78,14 @@ export type Entry = {
   material?: string;
   caseId?: string;
   archivedName?: string;
+  // Local service receipts only. SDK output paths are handled separately.
+  providerFile?: {
+    session: string;
+    ordinal: number;
+    name: string;
+    error?: string;
+    verified: boolean;
+  };
   skill?: string;
   library?: string;
   items?: Todo[];

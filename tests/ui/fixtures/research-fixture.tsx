@@ -53,7 +53,7 @@ const samples = [
   {
     id: 'file-a',
     name: '验收条件.docx',
-    size: 3072,
+    size: Reflect.get(window, 'longMaterial') ? 35_123_456 : 3072,
     caseId: 'case-fixture',
     kind: 'file',
     deletedAt: null,
@@ -207,7 +207,7 @@ Object.assign(window, {
         return {
           id: 'file-a',
           name: '验收条件.docx',
-          size: 3072,
+          size: samples[0].size,
           mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
           digest: 'a'.repeat(64),
         };
@@ -832,9 +832,9 @@ Object.assign(window, {
                 operation: '查看当事人及立场',
                 target: '本案当事人姓名和立场',
                 title: '待办核对',
-                model: 'model-test',
-                provider: 'DeepSeek',
-                session: 'fixture-api',
+                model: 'gpt-6.3-astra',
+                provider: 'ChatGPT',
+                session: 'saved-chat',
                 expires: Date.now() + 1_800_000,
               },
             ]
@@ -1028,15 +1028,15 @@ Object.assign(window, {
           return {
             state: 'waiting',
             answer: '',
-            conversationId: 'fixture-api',
+            conversationId: legacyChat ? 'saved-chat' : 'fixture-api',
             interaction: {
               id: preview ? 'choose-sources' : 'find-sources',
               prompt: '本机检索',
               multiple: !!preview,
               options: preview ? ['不提供', ...preview] : ['仅允许这一次', '拒绝'],
               permission: {
-                provider: 'DeepSeek',
-                model: 'model-test',
+                provider: 'ChatGPT',
+                model: 'gpt-6.3-astra',
                 version: 1,
                 capability: 'source.directory',
                 disclosure: preview ? 'names' : undefined,
@@ -1062,15 +1062,15 @@ Object.assign(window, {
         if (Reflect.get(window, 'permissionScenario') && !payload.decision) {
           return {
             state: 'waiting',
-            conversationId: 'fixture-api',
+            conversationId: legacyChat ? 'saved-chat' : 'fixture-api',
             answer: '',
             interaction: {
               permission: {
                 operation: '查看当事人及立场',
                 target: '本案当事人姓名和立场',
-                provider: 'DeepSeek',
+                provider: 'ChatGPT',
                 capability: 'case.parties',
-                model: 'model-test',
+                model: 'gpt-6.3-astra',
                 rememberMinutes: 30,
                 version: 1,
               },
@@ -1085,7 +1085,7 @@ Object.assign(window, {
           return {
             state: 'complete',
             answer: '微信消息已拟好，请核对正文后确认发送。',
-            conversationId: 'fixture-api',
+            conversationId: legacyChat ? 'saved-chat' : 'fixture-api',
             steps: [
               {
                 label: '准备微信消息',
@@ -1097,8 +1097,8 @@ Object.assign(window, {
           };
         }
         if (Reflect.get(window, 'retryScenario')) {
-          channel.onmessage({ type: 'submitted', text: 'fixture-api' });
-          channel.onmessage({ type: 'running', text: 'fixture-api' });
+          channel.onmessage({ type: 'submitted', text: legacyChat ? 'saved-chat' : 'fixture-api' });
+          channel.onmessage({ type: 'running', text: legacyChat ? 'saved-chat' : 'fixture-api' });
           channel.onmessage({ type: 'retrying', text: 1 });
           await new Promise<void>((yes) => {
             stops.set(id, yes);
@@ -1135,7 +1135,7 @@ Object.assign(window, {
         return {
           state: 'complete',
           answer: '第一段。第二段。',
-          conversationId: 'fixture-api',
+          conversationId: legacyChat ? 'saved-chat' : 'fixture-api',
           steps,
         };
       }

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowRight, Check, ChevronLeft, ShieldCheck } from 'lucide-react';
 import Button from '../../components/Button';
 import DisclosureList from './DisclosureList';
+import './tool-permissions.css';
 import type { Decision, Interaction, PictureList } from '../../services/modelChat';
 
 export default function TurnChoice({

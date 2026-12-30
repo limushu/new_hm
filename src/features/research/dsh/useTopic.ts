@@ -12,7 +12,6 @@ import {
   type SwitchState,
 } from '../../../services/assistantTopics';
 import type { Entry } from '../../../services/dsh';
-import type { useChatDocuments } from '../chatDocuments';
 import { savedTranscript } from './providerTranscript';
 
 export type TopicNavigation = {
@@ -35,7 +34,6 @@ export function useTopic(
     draft,
     selected,
     paths,
-    transfer,
     opening,
     saved,
     report,
@@ -45,7 +43,6 @@ export function useTopic(
     rows: Entry[];
     workspace?: string;
     draft: string;
-    transfer: ReturnType<typeof useChatDocuments>;
     opening: boolean;
     saved: boolean;
     report: (error: string) => void;
@@ -73,7 +70,7 @@ export function useTopic(
         frames.set(
           v.channel,
           'turns' in loaded
-            ? { ...v, rows: savedTranscript(v.session, transfer, loaded.turns) }
+            ? { ...v, rows: savedTranscript(v.session, loaded.turns) }
             : { ...v, rows: loaded.rows, workspace: loaded.workspace },
         );
       }),
@@ -86,7 +83,7 @@ export function useTopic(
     return () => {
       live = false;
     };
-  }, [loading, caseId, key, prior, channels, transfer, report]);
+  }, [loading, caseId, key, prior, channels, report]);
 
   const count = rows.filter(isQuestion).length;
   const visits = useMemo(

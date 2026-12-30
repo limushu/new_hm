@@ -8,7 +8,7 @@
   align-items: stretch;
   min-width: 0;
 }
-.case-assistant .ca-photo-entry > button,
+.assistant-layout .ca-photo-entry > button,
 .ca-picture button {
   display: inline-flex;
   align-items: center;
@@ -26,7 +26,7 @@
   opacity: 0.5;
 }
 .ca-picture button:enabled:hover,
-.case-assistant .ca-photo-entry > button:enabled:hover {
+.assistant-layout .ca-photo-entry > button:enabled:hover {
   border-color: var(--accent-text);
 }
 .workspace-dialog.photo-dialog {
