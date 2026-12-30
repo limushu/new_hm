@@ -818,6 +818,17 @@ h3 {
     width: 17px;
     height: 17px;
   }
+  .sidebar .phone-navigation {
+    gap: 0;
+  }
+  .sidebar .phone-navigation button {
+    flex: 1 1 auto;
+    min-width: 44px;
+    min-height: 46px;
+    padding-inline: 0;
+    justify-content: center;
+    white-space: nowrap;
+  }
   .main-content {
     margin: 0;
     padding-bottom: calc(70px + var(--safe-bottom));

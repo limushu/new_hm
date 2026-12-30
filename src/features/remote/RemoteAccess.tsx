@@ -452,7 +452,7 @@ export default function RemoteAccess({
     <main className="remote-full">{content}</main>
   ) : (
     <Dialog
-      title="远程工作区"
+      title={host ? '远程工作区' : 'AI 助手 · 电脑'}
       className={'remote-dialog ' + (host ? '' : 'remote-phone')}
       onClose={dismiss}
       showFooter={false}

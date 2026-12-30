@@ -40,6 +40,22 @@ final class ViewportTests: XCTestCase {
     XCTAssertGreaterThanOrEqual(title.frame.height,30)
   }
 
+  func testAssistantEntryFromHome() {
+    let entry=app.buttons["AI 助手"].firstMatch
+    XCTAssertTrue(entry.waitForExistence(timeout:30))
+    XCTAssertTrue(entry.isHittable)
+    XCTAssertGreaterThanOrEqual(entry.frame.height,44)
+    XCTAssertGreaterThanOrEqual(entry.frame.width,44)
+    entry.tap()
+    let setup=app.descendants(matching:.any)
+      .matching(NSPredicate(format:"label CONTAINS %@", "连接我的电脑")).firstMatch
+    XCTAssertTrue(setup.waitForExistence(timeout:20))
+    capture("assistant-pairing")
+    tap("关闭")
+    XCTAssertTrue(entry.waitForExistence(timeout:10))
+    XCTAssertTrue(entry.isHittable)
+  }
+
   func testFullWindowAndCaseActionsAcrossAllTabs() {
     // UITest Runner's UIScreen can report its own compatibility dimensions.
     // Compare the tested app's window to the physical screenshot instead.
@@ -68,6 +84,17 @@ final class ViewportTests: XCTestCase {
 
   }
 
+  private func dismissKeyboardIntroduction() {
+    // On a fresh simulator QuickPath can also appear *after* the first keystroke.
+    for host in [app, XCUIApplication(bundleIdentifier:"com.apple.springboard")] {
+      let introduction=host.buttons["Continue"].firstMatch
+      if introduction.waitForExistence(timeout:2) && introduction.isHittable {
+        introduction.tap()
+        return
+      }
+    }
+  }
+
   // Keep the real keyboard and its text assertion in an independent test:
   // capturing the four tabs on a cold simulator can exhaust its time budget.
   func testWorkRecordInputWithSoftwareKeyboard() {
@@ -82,20 +109,17 @@ final class ViewportTests: XCTestCase {
     content.tap()
     // A fresh simulator can show the system QuickPath introduction instead of
     // letter keys. Dismiss it and require the real keyboard before measuring.
-    for host in [app, XCUIApplication(bundleIdentifier:"com.apple.springboard")] {
-      let introduction=host.buttons["Continue"].firstMatch
-      if introduction.waitForExistence(timeout:2) && introduction.isHittable {
-        introduction.tap()
-      }
-    }
+    dismissKeyboardIntroduction()
     let keyboard=app.keyboards.firstMatch
     XCTAssertTrue(keyboard.waitForExistence(timeout:10))
     XCTAssertGreaterThan(keyboard.keys.count,20,"Expected letter keys, not keyboard onboarding")
     let text="Fictional keyboard layout check"
     content.typeText(text)
+    dismissKeyboardIntroduction()
     let entered=XCTNSPredicateExpectation(
       predicate:NSPredicate(format:"value CONTAINS %@",text), object:content)
-    wait(for:[entered],timeout:10)
+    wait(for:[entered],timeout:30)
+    XCTAssertGreaterThan(keyboard.keys.count,20)
     XCTAssertTrue((content.value as? String)?.contains(text) == true, "Field value: \(String(describing:content.value))")
     let save=app.buttons["保存记录"].firstMatch
     XCTAssertTrue(save.isHittable)

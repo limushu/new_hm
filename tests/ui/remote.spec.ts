@@ -1,3 +1,4 @@
+import { samplePdf } from './fixtures/samplePdf';
 import { readFileSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -116,7 +117,7 @@ test('远程工作区 · 手机按原件显示 Word 和 PDF', async ({ page, con
   test.setTimeout(60000);
   const phone = await context.newPage();
   await pair(page, phone);
-  const pdf = await page.pdf({ width: '320px', height: '500px' });
+  const pdf = samplePdf();
   const doc = readFileSync('tests/native/fixtures/sample-report.docx');
   await page.evaluate(
     ([word, pdf]) => {

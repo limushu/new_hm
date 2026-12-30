@@ -18,7 +18,6 @@ import { WELCOME_EDITION } from './domain/welcome';
 import UpdateNotice from './components/UpdateNotice';
 import Contacts, { ContactDetail } from './features/contacts/Contacts';
 import { lazy as lazyView, Suspense as PendingView } from 'react';
-import { MonitorSmartphone } from 'lucide-react';
 import SettingsPage from './features/settings/Settings';
 import GlobalSearch from './components/GlobalSearch';
 import Notifications from './components/Notifications';
@@ -39,6 +38,7 @@ import {
   Search,
   Bell,
   PanelLeftClose,
+  Smartphone,
   PanelLeftOpen,
 } from 'lucide-react';
 import { command, nativeRuntime, previewMode } from './services/repository';
@@ -71,6 +71,7 @@ export default function App() {
         ? 'phone'
         : undefined;
   const [showRemote, setShowRemote] = useState(false);
+  const phoneAssistant = remoteRole === 'phone';
   const hasSchedules = nativeRuntime && supports(manifest, 'agent-task-scheduling');
   const hasPlugins = nativeRuntime && supports(manifest, 'assistant-plugins');
   useEffect(() => observeViewport(window, document.documentElement), []);
@@ -353,7 +354,7 @@ export default function App() {
             <Bell />
           </button>
         </div>
-        <nav>
+        <nav className={phoneAssistant ? 'phone-navigation' : undefined}>
           <button
             className={page === 'today' && !openItem ? 'active' : ''}
             aria-current={page === 'today' && !openItem ? 'page' : undefined}
@@ -379,6 +380,17 @@ export default function App() {
             <Folder />
             案件
           </button>
+          {phoneAssistant && (
+            <button
+              type="button"
+              aria-label="AI 助手"
+              aria-haspopup="dialog"
+              aria-expanded={showRemote}
+              onClick={() => setShowRemote(true)}
+            >
+              <AssistantMark size={17} /> AI 助手
+            </button>
+          )}
           <button
             className={page === 'contacts' && !openItem ? 'active' : ''}
             aria-current={page === 'contacts' && !openItem ? 'page' : undefined}
@@ -429,9 +441,9 @@ export default function App() {
             <button
               className="workspace-assistant-trigger"
               onClick={openAssistant}
-              title="案件助手（Ctrl+Shift+J）"
+              title={phoneAssistant ? '本机助手' : '案件助手（Ctrl+Shift+J）'}
             >
-              <AssistantMark /> 案件助手
+              <AssistantMark /> {phoneAssistant ? '本机助手' : '案件助手'}
             </button>
           )}
 
@@ -453,22 +465,22 @@ export default function App() {
             界面预览 · 虚构示例 · 刷新后重置。桌面应用使用 SQLite 保存数据。
           </div>
         )}
-        <div className="mobile-utilities">
+        <div className={'mobile-utilities' + (phoneAssistant ? ' phone-utilities' : '')}>
           {hasSchedules && compact && (
             <button aria-label="自动化任务" onClick={() => navigatePage('automations')}>
               <CalendarClock />
             </button>
           )}
-          {remoteRole === 'phone' ? (
-            <button aria-label="远程工作区" onClick={() => setShowRemote(true)}>
-              <MonitorSmartphone />
-            </button>
-          ) : (
-            nativeRuntime && (
-              <button aria-label="案件助手" onClick={openAssistant}>
+          {nativeRuntime && (
+            <button aria-label={phoneAssistant ? '本机助手' : '案件助手'} onClick={openAssistant}>
+              {phoneAssistant ? (
+                <>
+                  <Smartphone /> 本机助手
+                </>
+              ) : (
                 <AssistantMark />
-              </button>
-            )
+              )}
+            </button>
           )}
           <button aria-label="搜索工作区" onClick={() => setSearchOpen(true)}>
             <Search />
