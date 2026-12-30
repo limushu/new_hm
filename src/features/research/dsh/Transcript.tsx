@@ -351,7 +351,7 @@ export function Transcript({
               {e.attachments?.map((attachment) => (
                 <span key={attachment.key} className="dsh-mention-chip">
                   <FileText size={14} />
-                  {attachment.name}
+                  {attachment.name.replace(/^手机-[\da-f]{32}-/, '')}
                 </span>
               ))}
             </UserMessageBubble>

@@ -99,6 +99,24 @@ Object.assign(window, {
           emit({ type: 'status', status: 'running' });
           emit(question);
           emit({ type: 'accepted', id: m.id });
+          if (m.text === '手机问询') {
+            emit({
+              type: 'ask',
+              id: 'ask-method',
+              kind: 'question',
+              detail: {
+                sessionId: a.id,
+                questions: [
+                  {
+                    id: 'method',
+                    question: '按什么方式整理？',
+                    options: [{ label: '按文种' }, { label: '按年度' }],
+                  },
+                ],
+              },
+            });
+            return;
+          }
           emit({
             type: 'ask',
             id: 'archive-1',
@@ -107,6 +125,12 @@ Object.assign(window, {
           });
         }
         if (m.type === 'answer') {
+          if (m.id === 'ask-method') {
+            writes.push('answer:' + m.value.answers[0].selected.join(','));
+            emit({ type: 'settled', id: m.id });
+            emit({ type: 'status', status: 'idle' });
+            return;
+          }
           writes.push('decision:' + m.value.allow);
           emit({ type: 'settled', id: m.id });
           const entries: Entry[] = [

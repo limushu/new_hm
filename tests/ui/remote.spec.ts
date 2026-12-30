@@ -146,3 +146,31 @@ test('远程工作区 · 手机按原件显示 Word 和 PDF', async ({ page, con
   );
   await phone.screenshot({ path: info.outputPath('mobile-pdf.png') });
 });
+
+test('远程工作区 · 手机选择问询后刷新进度与编辑草稿不丢选项，只答复一次', async ({
+  page,
+  context,
+}) => {
+  const phone = await context.newPage();
+  await pair(page, phone);
+  await phone.getByText('桌面上的会话').click();
+  await phone.getByLabel('远程消息').fill('手机问询');
+  await button(phone, '发送消息').click();
+  const option = phone.getByRole('radio', { name: '按年度' });
+  await option.click();
+  await expect(option).toBeChecked();
+  await phone.getByLabel('远程消息').fill('还未发出的补充');
+  const before = await page.evaluate(() => Reflect.get(window, 'packets').length);
+  await button(phone, '刷新消息').click();
+  await expect
+    .poll(() => page.evaluate(() => Reflect.get(window, 'packets').length))
+    .toBeGreaterThan(before);
+  await expect(option).toBeChecked();
+  await button(phone, '提交').click();
+  await expect(option).toHaveCount(0);
+  await expect(phone.getByLabel('远程消息')).toHaveValue('还未发出的补充');
+  expect(await page.evaluate(() => Reflect.get(window, 'writes'))).toEqual([
+    'query:手机问询 ',
+    'answer:按年度',
+  ]);
+});

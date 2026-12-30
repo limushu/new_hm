@@ -33,13 +33,21 @@ type Props = {
 function merge(old: Thread | undefined, next: Thread, earlier = false): Thread {
   if (!old || old.header.id !== next.header.id) return next;
   if (earlier) return { ...old, entries: [...next.entries, ...old.entries], offset: next.offset };
+  // Each relay frame deserializes the question again. The SDK's composer
+  // ties its selection and free-text draft to the identity of this array.
+  const pending = next.pending.map((decision) => {
+    if (decision.kind !== 'question') return decision;
+    const prior = old.pending.find((d) => d.id === decision.id);
+    return prior && JSON.stringify(prior) === JSON.stringify(decision) ? prior : decision;
+  });
   if (next.offset >= old.offset && next.offset <= old.offset + old.entries.length)
     return {
       ...next,
+      pending,
       entries: [...old.entries.slice(0, next.offset - old.offset), ...next.entries],
       offset: old.offset,
     };
-  return next;
+  return { ...next, pending };
 }
 export default function Chat({ room, index, start, call, change, online, status, back }: Props) {
   const initial = index.topics.find((h) => h.id === start.session && h.caseId === room.id);
@@ -185,10 +193,14 @@ export default function Chat({ room, index, start, call, change, online, status,
   const pending = thread?.pending[0];
   const tokens = thread?.usage?.turn;
   const rows = thread?.entries ?? [];
-  const reply = async (id: string, value: unknown) => {
-    await call('decide', { ...target, id, value });
-    await refresh();
-  };
+  const reply = useCallback(
+    async (id: string, value: unknown) => {
+      await call('decide', { ...target, id, value });
+      await refresh();
+    },
+    [call, target, refresh],
+  );
+  const appendDraft = useCallback((s: string) => edit((v) => v + s), []);
   return (
     <div className="dsh remote-chat">
       <div className="remote-tools">
@@ -281,7 +293,7 @@ export default function Chat({ room, index, start, call, change, online, status,
             item={pending}
             send={reply}
             model={thread!.header.model}
-            append={(s) => edit((v) => v + s)}
+            append={appendDraft}
           />
         </fieldset>
       )}
